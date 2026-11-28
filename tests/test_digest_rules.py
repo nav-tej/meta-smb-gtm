@@ -43,6 +43,7 @@ class MemoryStore:
 def mail_outbox(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.setenv("RESEND_API_KEY", "re_test_placeholder")
     monkeypatch.setenv("EMAIL_TOKEN_SECRET", "test-secret")
+    monkeypatch.setenv("EMAIL_POSTAL_ADDRESS", "123 Fixture Lane, Example City, CA 00000")
     monkeypatch.setenv("APP_URL", "https://muse.test")
     monkeypatch.setenv("CRON_SECRET", "")
     get_settings.cache_clear()

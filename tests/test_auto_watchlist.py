@@ -247,9 +247,18 @@ def watchlist_harness(
     )
 
 
-def test_flag_off_keeps_exact_legacy_behavior(watchlist_harness: SimpleNamespace) -> None:
-    # Cron and pause routes are 404 when flag is off
-    assert watchlist_harness.client.get("/api/v1/watchlist/run").status_code == 404
+def test_flag_off_keeps_exact_legacy_behavior(
+    watchlist_harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Disabled feature still returns404 after scheduler authentication.
+    monkeypatch.setenv("CRON_SECRET", "disabled-feature-fixture")
+    get_settings.cache_clear()
+    assert (
+        watchlist_harness.client.get(
+            "/api/v1/watchlist/run", headers={"Authorization": "Bearer disabled-feature-fixture"}
+        ).status_code
+        == 404
+    )
     assert (
         watchlist_harness.client.post(
             "/api/v1/competitors/auto-check",
@@ -370,15 +379,16 @@ def test_cron_auth_strict_and_runner_handles_errors_budget_and_privacy(
     monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ACCOUNTS_PER_RUN", "10")
     get_settings.cache_clear()
 
-    # Empty CRON_SECRET -> 401 even with vercel-cron user-agent
+    # Empty CRON_SECRET -> 503 even with vercel-cron user-agent
     monkeypatch.delenv("CRON_SECRET", raising=False)
     r_empty = watchlist_harness.client.get(
         "/api/v1/watchlist/run",
         headers={"Authorization": "Bearer ", "User-Agent": "vercel-cron/1.0"},
     )
-    assert r_empty.status_code == 401
+    assert r_empty.status_code == 503
 
     monkeypatch.setenv("CRON_SECRET", "super-secret-token")
+    get_settings.cache_clear()
     # Missing Authorization -> 401
     assert watchlist_harness.client.get("/api/v1/watchlist/run").status_code == 401
     # Wrong Authorization -> 401

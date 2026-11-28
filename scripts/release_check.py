@@ -31,6 +31,7 @@ SOCIAL_REFUSAL = (
     "That is a Facebook or Instagram link. Muse can't read those pages, so use the "
     "competitor's own website instead. No run was used."
 )
+CHECK_USER_AGENT = "Muse-Release-Check/1.0"
 MAX_BYTES = 5_000_000
 
 
@@ -109,6 +110,11 @@ class Transport:
                 "--deployment",
                 self.base,
                 "--",
+                "--disable",
+                "--header",
+                f"User-Agent: {CHECK_USER_AGENT}",
+                "--header",
+                "Authorization:",
                 "--request",
                 method,
                 "--include",
@@ -128,7 +134,10 @@ class Transport:
             self.base + path,
             data=body,
             method=method,
-            headers={"Content-Type": "application/json"} if body is not None else {},
+            headers={
+                "User-Agent": CHECK_USER_AGENT,
+                **({"Content-Type": "application/json"} if body is not None else {}),
+            },
         )
         try:
             response = self.opener.open(request, timeout=20)
@@ -251,6 +260,8 @@ def check_api(transport: Transport, watchlist: str, skip_oauth: bool) -> list[Ch
         "oauth",
         "ad_library",
         "watchlist",
+        "monitor_cron",
+        "digest_cron",
         "saved_competitor",
         "remove_competitor",
     ):
@@ -291,10 +302,16 @@ def check_api(transport: Transport, watchlist: str, skip_oauth: bool) -> list[Ch
                     + ("matched" if ok else "did not match"),
                 )
             elif name == "watchlist":
-                expected = 401 if watchlist == "on" else 404
+                expected = 401
                 status = transport.request("/api/v1/watchlist/run").status
                 check = Check(
                     name, status == expected, f"HTTP {status}; expected {expected} ({watchlist})"
+                )
+            elif name in {"monitor_cron", "digest_cron"}:
+                path = "/api/v1/monitor/run" if name == "monitor_cron" else "/api/v1/digest/send"
+                reply = transport.request(path)
+                check = Check(
+                    name, reply.status == 401, f"HTTP {reply.status}; expected signed-out 401"
                 )
             elif name == "saved_competitor":
                 status = transport.request(

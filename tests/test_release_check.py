@@ -31,6 +31,8 @@ CHECKS = {
     "oauth",
     "ad_library",
     "watchlist",
+    "monitor_cron",
+    "digest_cron",
     "saved_competitor",
     "remove_competitor",
 }
@@ -62,6 +64,7 @@ def release_server(
     monkeypatch.setenv("DEMO_KEY", "")
     monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "outputs"))
     monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ENABLED", "false")
+    monkeypatch.setenv("CRON_SECRET", "local-checker-fixture-secret")
     from src.api import accounts, intel
     from src.api.main import app
     from src.clients.meta import MetaClient
@@ -140,6 +143,15 @@ def release_server(
         async def mutate(request: Request, call_next: Any) -> Response:
             path = request.url.path
             requests.append(f"{request.method} {path}")
+            if path in {"/api/v1/monitor/run", "/api/v1/digest/send", "/api/v1/watchlist/run"}:
+                assert request.method == "GET"
+                assert not request.headers.get("authorization")
+                assert request.headers.get("user-agent") == "Muse-Release-Check/1.0"
+            if mutation.startswith("cron_") and path in {
+                "/api/v1/monitor/run",
+                "/api/v1/digest/send",
+            }:
+                return Response(status_code=int(mutation.removeprefix("cron_")))
             if mutation.startswith("remove_") and path == "/api/v1/competitors/saved/remove":
                 assert request.method == "POST"
                 assert await request.json() == {"urls": ["https://example.com"]}
@@ -325,7 +337,7 @@ def test_oauth_validates_redirect_and_never_prints_secrets(
         assert secret not in result.stdout + result.stderr
 
 
-@pytest.mark.parametrize(("mode", "status"), [("off", 401), ("on", 404)])
+@pytest.mark.parametrize(("mode", "status"), [("off", 404), ("on", 404)])
 def test_watchlist_wrong_mode_fails(
     release_server: Callable[..., Any], mode: str, status: int
 ) -> None:
@@ -670,3 +682,36 @@ def test_logs_incomplete_pages_fail_closed(
     result = checker["check_logs"]()
     assert result.ok is False
     assert "private" not in result.detail
+
+
+@pytest.mark.parametrize("status", [200, 302, 403, 404, 500, 503])
+def test_scheduled_job_checks_reject_success_redirect_or_server_error(
+    release_server: Callable[..., Any], status: int
+) -> None:
+    base, requests = release_server(f"cron_{status}")
+    checks = report(run_check(base))
+    assert checks["monitor_cron"]["ok"] is False
+    assert checks["digest_cron"]["ok"] is False
+    assert "GET /api/v1/monitor/run" in requests
+    assert "GET /api/v1/digest/send" in requests
+
+
+def test_vercel_scheduled_probes_clear_credentials_and_set_ordinary_agent(
+    checker: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        assert command[2] in {"/api/v1/monitor/run", "/api/v1/digest/send"}
+        assert "Authorization:" in command
+        assert "User-Agent: Muse-Release-Check/1.0" in command
+        assert all(
+            "vercel-cron" not in part.lower() and "bearer " not in part.lower() for part in command
+        )
+        assert command[command.index("--") + 1] == "--disable"
+        assert command[command.index("--request") + 1] == "GET"
+        assert command[command.index("--max-redirs") + 1] == "0"
+        return subprocess.CompletedProcess(command, 0, b"HTTP/2 401 Unauthorized\r\n\r\n{}")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    transport = checker["Transport"]("https://hosted-fixture.invalid", "vercel")
+    assert transport.request("/api/v1/monitor/run").status == 401
+    assert transport.request("/api/v1/digest/send").status == 401

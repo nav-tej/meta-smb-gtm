@@ -253,7 +253,7 @@ def test_cron_entry_point_requires_the_secret_when_set(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(monitor, "crawl_entries", unchanged_fetcher())
-    assert client.get("/api/v1/monitor/run").status_code == 403
+    assert client.get("/api/v1/monitor/run").status_code == 503
     monkeypatch.setenv("CRON_SECRET", "s3cret")
     get_settings.cache_clear()
     assert client.get("/api/v1/monitor/run").status_code == 401

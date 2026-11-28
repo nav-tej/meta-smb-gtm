@@ -27,6 +27,7 @@ SHOP = "https://shop.example"
 def mail(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     monkeypatch.setenv("RESEND_API_KEY", "re_test_placeholder")
     monkeypatch.setenv("EMAIL_TOKEN_SECRET", "test-secret")
+    monkeypatch.setenv("EMAIL_POSTAL_ADDRESS", "123 Fixture Lane, Example City, CA 00000")
     monkeypatch.setenv("APP_URL", "https://muse.test")
     monkeypatch.setenv("CRON_SECRET", "")
     get_settings.cache_clear()
@@ -185,10 +186,10 @@ def test_weekly_job_only_runs_for_the_scheduler(
 
     monkeypatch.setattr(digest_email, "run_weekly", fake_run)
     client = TestClient(app)
-    assert client.get("/api/v1/digest/send").status_code == 403
+    assert client.get("/api/v1/digest/send").status_code == 503
     assert (
-        client.get("/api/v1/digest/send", headers={"user-agent": "vercel-cron/1.0"}).json()["due"]
-        == 0
+        client.get("/api/v1/digest/send", headers={"user-agent": "vercel-cron/1.0"}).status_code
+        == 503
     )
     monkeypatch.setenv("CRON_SECRET", "s3cret")
     get_settings.cache_clear()

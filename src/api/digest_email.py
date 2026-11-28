@@ -97,12 +97,13 @@ async def weekly_send(
     authorization: Annotated[str | None, Header()] = None,
 ) -> dict[str, int]:
     """Weekly Vercel Cron entry point. Repeating it sends nothing new (6-day rule in SQL)."""
-    secret = get_settings().cron_secret
-    if secret:
-        if not (authorization and hmac.compare_digest(authorization, f"Bearer {secret}")):
-            raise HTTPException(401, "This scheduled job needs the cron secret.")
-    elif not request.headers.get("user-agent", "").startswith("vercel-cron"):
-        raise HTTPException(403, "Scheduled job only.")
+    secret = get_settings().cron_secret.strip()
+    if not secret:
+        raise HTTPException(503, "Scheduled jobs are off until the cron secret is set.")
+    if not authorization or not hmac.compare_digest(
+        authorization.encode(), f"Bearer {secret}".encode()
+    ):
+        raise HTTPException(401, "This scheduled job needs the cron secret.")
     await durable_state.hydrate_monitor()
     try:
         summary = await digest_email.run_weekly()

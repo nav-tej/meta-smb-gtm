@@ -1,30 +1,73 @@
 # Release runbook
 
 > Nov 28 (Claude, at merge): `scripts/release_check.py` passed 9/9 against production
-> (`3fb9707`, with `--logs`) and 8/8 against its protected preview (`--transport vercel`).
+> (`3fb9707`, with `--logs`) and 8/8 against its protected preview (historical checker count) (`--transport vercel`).
 
 For the coordinator. Commands below are release instructions, not authorization to run them.
 Use [AGENTS.md — Production and releases](../../AGENTS.md) and
 [the Nov 26 assignment](codex-release-check-nov26.md) as the release policy.
 
-## Nav's one-time steps
+## Nav's digest go-live steps — separate approval for every action
 
-These are steps for Nav, not actions authorized for this checker assignment.
+These are instructions for Nav/Claude, not actions authorized for the scheduled-jobs assignment.
+Production tracks **main** (AGENTS.md is authoritative); the historical production-branch switch
+plan is dropped. This assignment never pushes main/production or deploys.
 
-1. Create `production` at the current production commit (`3fb9707` since Nov 28; AGENTS.md's
-   top section always has the current one), or approve Claude doing it. Pushing that branch before the tracking switch only builds a preview.
-2. In Vercel's dashboard, open `meta-smb-gtm` → Settings → Environments → Production →
-   Branch Tracking and set it to `production`. The dashboard asks for two-factor setup first;
-   that is Nav's choice. Verify the actual setting before using the Git release path.
-3. To enable weekly watchlist checks, obtain Nav's approval for each action and do these
-   in order: apply `supabase/migrations/watchlist_checks.sql` to hosted Supabase; Nav adds
-   `CRON_SECRET` in Vercel; release; set `WATCHLIST_AUTO_CHECK_ENABLED=true`; then run the
-   checker with `--watchlist on` (expects signed-out 401). The default `--watchlist off`
-   expects 404. Neither mode accepts 200 or 5xx. The checker also requires signed-out
-   `PUT /api/v1/competitors/saved` and
-   `POST /api/v1/competitors/saved/remove` (body `{"urls":["https://example.com"]}`)
-   to return 401 before workspace reads/writes. Both fail on any other status, including
-   200 and all 5xx responses.
+1. **Nav approval: verify the sender domain in Resend.** For the configured EMAIL_FROM (default
+   Muse Growth Studio <digest@nplusalpha.com>), verify its domain and required DNS records. Confirm
+   EMAIL_REPLY_TO (default help@nplusalpha.com) reaches a monitored inbox. Review provider-side
+   open/click tracking and keep it disabled unless the privacy policy explicitly covers it;
+   generated previews contain no tracking pixels, but provider injection was not inspected. Verification was not
+   performed by Codex and a configured string alone does not prove verification.
+2. **Nav approval: verify database prerequisites.** docs/launch/BILLING.md records that
+   digest_subscribers.sql and the private muse-state bucket migration were applied previously.
+   This is historical evidence, not a new hosted check. Nav must verify table/RPC grants, existing
+   subscriber data and snapshot storage before activation; approve any missing migration separately.
+   Existing SQL is tested on local PGlite. No new SQL migration is needed by this patch.
+3. **Nav approval: add/review keys privately.** Set RESEND_API_KEY, EMAIL_FROM and a stable random
+   EMAIL_TOKEN_SECRET (at least32 random bytes). Preserve the existing token secret if present:
+   rotation invalidates outstanding confirmation and unsubscribe links. Verify existing Supabase
+   configuration and canonical HTTPS APP_URL for links; never print/pull secrets into a release log.
+4. **Nav approval: add the real EMAIL_POSTAL_ADDRESS.** It must be the business's physical mailing
+   address, not the fictional preview address. Missing/blank address now refuses digest and operator
+   alert sends with a logged reason. Key enablement can allow confirmation mail immediately on the
+   old release, so do not expose the key to the old unauthenticated cron code while awaiting release:
+   stage settings for the approved guarded release, or release guards first with mail kept disabled.
+5. **Nav approval: add a nonblank CRON_SECRET privately** (at least32 random bytes). Ensure all
+   three scheduled paths receive Authorization: Bearer <secret> from the scheduler; this is a
+   verification step for Nav, never a credentialed hosted probe from release_check.py. Missing
+   secret returns503 before work, including watchlist feature-off; configured but missing/wrong
+   bearer returns401. With valid bearer, a disabled watchlist remains404.
+   Use an independent nonblank cron secret in each preview/production environment where the
+   checker must pass. Preview needs no Resend key; keep preview email delivery disabled.
+6. **Nav approval: release the exact tested SHA** through the current approved main release path
+   in AGENTS.md. Re-run full gate with BILLING_PGLITE_DIR, both audits,8contracts, fixture email
+   previews and the checker on its protected preview before release. Keep watchlist auto checks off
+   unless its separate migration/feature approval has been completed. Config plus deployment can
+   enable mail immediately: the next due cron and new signups may send; approval must cover that.
+7. **Nav approval: run the uncredentialed release checker** against the exact release and production
+   using the proper transport. It sends ordinary Muse-Release-Check/1.0 GETs to monitor/run and
+   digest/send, requires401, and rejects200 and all5xx. No vercel-cron User-Agent or job bearer is
+   sent, and redirects are not followed. Both watchlist modes now require401: authentication occurs
+   before the feature flag, so an anonymous probe cannot establish whether auto checks are enabled.
+   A503 is a real missing-configuration failure, not a successful release check.
+8. **Nav approval: verify one intended delivery and monitoring** using a consenting fixture/test
+   subscriber and the real scheduler after activation. Verify inbox, unsubscribe, reply-to and postal
+   footer; no such email or hosted job is authorized here. Record sanitized results and rollback.
+   A second serial run within6days must not resend marked subscribers; existing SQL/idempotency
+   does not provide a distributed job lease. Review the outstanding concurrency/abuse controls
+   before broad rollout or a free-run increase. Missing-key/postal refusal also disables operator
+   email alerts, so logs remain essential.
+
+Offline preview (fictional settings only, socket/DNS/send calls blocked):
+
+```sh
+/Users/nav/meta-smb-gtm/.venv/bin/python scripts/digest_dry_run.py --output outputs/digest-preview
+```
+
+It writes6 HTML and6 text previews plus a manifest, never sends, never reads deployment keys or
+loads .env, and crawls fixture data only. Preview links use .invalid and are verified by offline
+route tests; they intentionally do not contact a hosted app. No tracking pixels are generated.
 
 ## 1. Pick and verify the exact commit
 
@@ -75,7 +118,7 @@ do not waive it to get a green result. Save only the checker's sanitized output.
 
 The checker supports the protected-preview transport. Its per-request command shape is `vercel curl PATH --deployment BASE -- --request METHOD
 --include --max-redirs 0 ...` (curl options after `--`, explicit base, no redirect following).
-It must parse the response internally, including expected 302/422/404/401 responses, without
+It must parse the response internally, including expected 302/422/401 responses, without
 printing raw headers, cookies, OAuth state or code challenges. `--json` above belongs to the
 checker, not Vercel. Use existing CLI authentication; do not weaken protection or read/pull
 env files to make checks pass. Official syntax: [Vercel curl](https://vercel.com/docs/cli/curl).
@@ -90,35 +133,12 @@ separate approvals; this runbook does not authorize them.
 
 ## 3. Release the approved SHA and verify production
 
-**Future Git path — only after verified configuration:** Nav intends to switch Vercel's
-production branch from `main` to `production`. Before using this path, the coordinator must
-verify and record the actual project production-branch setting is `production`; intent or
-the branch's existence is insufficient. Only then, with this release's approval:
+Follow AGENTS.md's current production policy: main tracks production. Nav must explicitly
+approve this exact SHA and its rollback before the coordinator advances main. The older
+production-branch switch and detached CLI deployment plan is superseded. This document and
+this assignment do not authorize any release command.
 
-```sh
-git push origin "$RELEASE_SHA":production
-```
-
-Do not force-push or substitute `main`. A rejected push is a coordination stop.
-
-**Current path — clean detached CLI deployment:** until that switch is verified, deploy
-from the same clean detached checkout tested in step 1. Set `VERCEL_ORG_ID` and
-`VERCEL_PROJECT_ID` to the coordinator's verified IDs for the team/project above; team slug
-and project name are not IDs. Their values are intentionally not supplied here. Do not
-copy `.env` files or other untracked application inputs into the release checkout.
-
-```sh
-test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
-! git symbolic-ref -q HEAD
-test -z "$(git status --porcelain)"
-: "${VERCEL_ORG_ID:?set the verified organization ID}"
-: "${VERCEL_PROJECT_ID:?set the verified project ID}"
-VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_PROJECT_ID" \
-  vercel deploy --prod --yes --cwd "$RELEASE_DIR" --scope navtejs-6321s-projects
-```
-
-`--prod` creates a production deployment: [Vercel deploy](https://vercel.com/docs/cli/deploy).
-For either path, wait for READY, verify the new deployment belongs to the intended project
+After the approved release, wait for READY, verify the new deployment belongs to the intended project
 and approved SHA, and verify the production alias resolves to it. Then run:
 
 ```sh

@@ -18,7 +18,11 @@ _last_sent: dict[str, float] = {}
 
 async def alert(kind: str, detail: str) -> bool:
     """Email ALERT_EMAIL once per kind per 15 minutes. True if an email was accepted."""
-    to = get_settings().alert_email.strip()
+    settings = get_settings()
+    if not settings.email_postal_address.strip():
+        logger.warning("Alert email disabled: EMAIL_POSTAL_ADDRESS is not set")
+        return False
+    to = settings.alert_email.strip()
     now = time.monotonic()
     if (
         not to
