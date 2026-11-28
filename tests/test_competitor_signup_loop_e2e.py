@@ -241,6 +241,11 @@ def test_signup_loop_and_real_suggestions_e2e(live_server_url: str) -> None:
             page.evaluate("window.museAccount.refresh()")
             page.wait_for_url("**/welcome", timeout=15000)
             page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
+            # Step 1 is visible in the page's HTML before welcome.js runs; wait for the wizard
+            # to adopt the handoff and save it (under load it lands after the panel shows).
+            page.wait_for_function(
+                "localStorage.getItem('muse_onboarding_u-loop-1') !== null", timeout=15000
+            )
             saved = page.evaluate("JSON.parse(localStorage.getItem('muse_onboarding_u-loop-1'))")
             urls = [c["url"] for c in saved["competitors"]]
             assert urls == ["https://rival-shop.example/"], saved["competitors"]
