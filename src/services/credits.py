@@ -12,9 +12,9 @@ Verified Supabase accounts (ACCOUNTS_REQUIRED) keep using the durable Supabase q
 
 Storage is one JSON ledger file guarded by an exclusive file lock and replaced atomically.
 Known limit on Vercel: the ledger lives in /tmp, which is per function instance and is wiped on a
-cold start, so a balance can reset there. On a hosted deployment live calls also need a valid
-`X-Demo-Key` or a verified account, so a reset never unlocks billed calls for the public; the
-hourly live cap still applies. Durable credits need Supabase accounts or a shared store.
+cold start, so a balance can reset there. Hosted live calls require a verified account and
+durable accounting; the legacy presenter path is local-only. File credits never authorize
+hosted provider spend.
 """
 
 from __future__ import annotations

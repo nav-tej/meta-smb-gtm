@@ -149,4 +149,73 @@ begin
 end $$;
 revoke all on function public.muse_reserve_public_work(text,text,integer,text) from public,anon,authenticated;
 grant execute on function public.muse_reserve_public_work(text,text,integer,text) to service_role;
+-- The portal saves through the verified server RPC, never direct browser Data API writes.
+-- Close that bypass and keep a bounded project-wide logical payload budget.
+lock table public.muse_workspaces in share row exclusive mode;
+revoke insert,update on public.muse_workspaces from authenticated;
+create table if not exists muse_private.workspace_storage_budget (
+    id boolean primary key default true check (id),
+    payload_bytes bigint not null check (payload_bytes >= 0),
+    workspace_count bigint not null check (workspace_count >= 0)
+);
+alter table muse_private.workspace_storage_budget enable row level security;
+revoke all on muse_private.workspace_storage_budget from public,anon,authenticated;
+grant select,update on muse_private.workspace_storage_budget to service_role;
+insert into muse_private.workspace_storage_budget(id,payload_bytes,workspace_count)
+    select true,coalesce(sum(octet_length(document::text)),0),count(*) from public.muse_workspaces
+    on conflict(id) do nothing;
+create or replace function muse_private.bound_workspace_storage()
+-- Auth deletion cascades run under an Auth role without private-table grants.
+-- Only this fixed row trigger needs owner rights; callers cannot invoke trigger functions.
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+    v_old muse_private.workspace_storage_budget%rowtype;
+    v_bytes bigint;
+    v_count bigint;
+begin
+    select * into v_old from muse_private.workspace_storage_budget where id for update;
+    if not found then
+        raise exception using errcode='P5400',message='workspace budget unavailable';
+    end if;
+    if tg_op = 'INSERT' then
+        v_bytes := v_old.payload_bytes + octet_length(new.document::text);
+        v_count := v_old.workspace_count + 1;
+    elsif tg_op = 'UPDATE' then
+        v_bytes := v_old.payload_bytes - octet_length(old.document::text) + octet_length(new.document::text);
+        v_count := v_old.workspace_count;
+    else
+        v_bytes := v_old.payload_bytes - octet_length(old.document::text);
+        v_count := v_old.workspace_count - 1;
+    end if;
+    -- Existing over-budget data is retained; shrink/delete/re-saving identical data works.
+    if (v_bytes > 104857600 and v_bytes > v_old.payload_bytes)
+       or (v_count > 1000 and v_count > v_old.workspace_count) then
+        raise exception using errcode='P5400',message='workspace budget reached';
+    end if;
+    update muse_private.workspace_storage_budget set payload_bytes=v_bytes,workspace_count=v_count where id;
+    return null;
+end $$;
+revoke all on function muse_private.bound_workspace_storage() from public,anon,authenticated;
+grant execute on function muse_private.bound_workspace_storage() to service_role;
+drop trigger if exists muse_workspace_storage_bound on public.muse_workspaces;
+create trigger muse_workspace_storage_bound after insert or update or delete on public.muse_workspaces
+    for each row execute function muse_private.bound_workspace_storage();
+do $$ begin
+    if to_regprocedure('muse_private.save_workspace_before_abuse(uuid,jsonb,bigint)') is null then
+        alter function public.muse_save_workspace(uuid,jsonb,bigint) set schema muse_private;
+        alter function muse_private.muse_save_workspace(uuid,jsonb,bigint) rename to save_workspace_before_abuse;
+    end if;
+end $$;
+revoke all on function muse_private.save_workspace_before_abuse(uuid,jsonb,bigint) from public,anon,authenticated;
+grant execute on function muse_private.save_workspace_before_abuse(uuid,jsonb,bigint) to service_role;
+create or replace function public.muse_save_workspace(
+    p_user_id uuid,p_document jsonb,p_expected_version bigint default null
+) returns jsonb language plpgsql security invoker set search_path = '' as $$
+begin
+    return muse_private.save_workspace_before_abuse(p_user_id,p_document,p_expected_version);
+exception when sqlstate 'P5400' then
+    return jsonb_build_object('allowed',false,'status_code',503,'code','workspace_storage_limit');
+end $$;
+revoke all on function public.muse_save_workspace(uuid,jsonb,bigint) from public,anon,authenticated;
+grant execute on function public.muse_save_workspace(uuid,jsonb,bigint) to service_role;
 commit;

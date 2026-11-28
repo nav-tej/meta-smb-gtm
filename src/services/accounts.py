@@ -426,6 +426,12 @@ async def save_workspace(
         },
     )
     if result.get("allowed") is not True:
+        if result.get("code") == "workspace_storage_limit":
+            raise HTTPException(
+                503,
+                "Muse can't save more data right now. "
+                "Keep this draft on your device and try again later.",
+            )
         status = result.get("status_code")
         status = status if status in {403, 409, 413} else 503
         messages = {

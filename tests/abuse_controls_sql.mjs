@@ -140,15 +140,59 @@ try{
   assert.equal((await admit('scan',hash(1))).allowed,true);
   assert.equal(await count('public_work_reservations'),1);
  });
+ await test('direct workspace writes are revoked but owner read policy remains',async()=>{
+  assert.equal(await call("has_table_privilege('authenticated','public.muse_workspaces','INSERT')"),false);
+  assert.equal(await call("has_table_privilege('authenticated','public.muse_workspaces','UPDATE')"),false);
+  assert.equal(await call("has_table_privilege('authenticated','public.muse_workspaces','SELECT')"),true);
+ });
+ await test('workspace budget blocks growth but preserves CAS and shrinking',async()=>{
+  let r=await call('public.muse_save_workspace($1,$2::jsonb,0)',[U,JSON.stringify({text:'a'.repeat(100)})]);
+  assert.equal(r.allowed,true);
+  const original=Number((await db.query('select payload_bytes from muse_private.workspace_storage_budget')).rows[0].payload_bytes);
+  await db.exec('reset role');
+  await db.query('update muse_private.workspace_storage_budget set payload_bytes=104857600,workspace_count=1000');
+  await db.exec('set role service_role');
+  r=await call('public.muse_save_workspace($1,$2::jsonb,1)',[U,JSON.stringify({text:'b'.repeat(101)})]);
+  assert.equal(r.code,'workspace_storage_limit');
+  assert.equal(Number((await db.query('select version from public.muse_workspaces where user_id=$1',[U])).rows[0].version),1);
+  // A retry with the same byte footprint may update content at the limit.
+  assert.equal((await call('public.muse_save_workspace($1,$2::jsonb,1)',[U,JSON.stringify({text:'b'.repeat(100)})])).allowed,true);
+  assert.equal((await call('public.muse_save_workspace($1,$2::jsonb,1)',[U,'{}'])).code,'workspace_conflict');
+  assert.equal((await call('public.muse_save_workspace($1,$2::jsonb,2)',[U,'{}'])).allowed,true);
+  const after=Number((await db.query('select payload_bytes from muse_private.workspace_storage_budget')).rows[0].payload_bytes);
+  assert.equal(after,104857600-original+2);
+ });
+ await test('workspace row cap refuses a new account without allocating a row',async()=>{
+  await db.exec('reset role');
+  await db.exec('update muse_private.workspace_storage_budget set workspace_count=1000');
+  await db.exec('set role service_role');
+  const r=await call('public.muse_save_workspace($1,$2::jsonb,0)',[U,'{}']);
+  assert.equal(r.code,'workspace_storage_limit');
+  assert.equal(Number((await db.query('select count(*) as n from public.muse_workspaces')).rows[0].n),0);
+ });
+ await test('Auth user deletion can cascade without private-budget grants',async()=>{
+  assert.equal((await call('public.muse_save_workspace($1,$2::jsonb,0)',[U,'{}'])).allowed,true);
+  await db.exec(`reset role; create role fixture_auth_delete;
+    grant usage on schema auth to fixture_auth_delete;
+    grant select,delete on auth.users to fixture_auth_delete;
+    set local role fixture_auth_delete;`);
+  await db.query('delete from auth.users where id=$1',[U]);
+  await db.exec('set local role service_role');
+  assert.equal(Number((await db.query('select workspace_count from muse_private.workspace_storage_budget')).rows[0].workspace_count),0);
+ });
  if(!process.env.ABUSE_SQL_MATCH){
   const r=await begin();await finish(r.operation_id,'completed');
   const before=await count('operations');
+  assert.equal((await call('public.muse_save_workspace($1,$2::jsonb,0)',[U,'{}'])).allowed,true);
   await db.exec('reset role');
   await db.exec(await sql('../supabase/migrations/abuse_controls_rollback.sql'));
   await db.exec(await sql('../supabase/migrations/abuse_controls_rollback.sql'));
   await db.exec('set role service_role');
   assert.equal(await count('operations'),before);
   assert.equal((await begin(hash(100))).allowed,true);
+  assert.equal((await call('public.muse_save_workspace($1,$2::jsonb,1)',[U,'{"kept":true}'])).allowed,true);
+  assert.equal(Number((await db.query('select count(*) as n from public.muse_workspaces')).rows[0].n),1);
+  assert.equal(await call("has_table_privilege('authenticated','public.muse_workspaces','INSERT')"),true);
   assert.equal(await call("to_regclass('muse_private.public_work_reservations')"),null);
   passed++;console.log('PASS rollback preserves run history and restores the original allocator');
  }

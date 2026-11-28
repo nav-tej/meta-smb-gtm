@@ -153,16 +153,16 @@ async def live_mode(
             # cache hits and saved fallbacks are given back (supabase/migrations/run_refunds.sql).
             await usage_meter.finish_operation(outcome, operation_id=operation_id)
         return
-    if getattr(settings, "hosted_environment", False):
-        # A presenter secret is not a durable spending reservation across cold starts.
-        raise HTTPException(
-            503, "Live Muse needs a verified account here. Sign in, or use saved examples."
-        )
     if not valid_demo_key(x_demo_key):
         logger.warning("Live request refused (presenter access missing)")
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             detail="This session doesn't have access to live Muse. Use saved examples for now.",
+        )
+    if getattr(settings, "hosted_environment", False):
+        # A presenter secret is not a durable spending reservation across cold starts.
+        raise HTTPException(
+            503, "Live Muse needs a verified account here. Sign in, or use saved examples."
         )
     remaining = _reserve_live_slot(settings.live_calls_per_hour)
     logger.warning(

@@ -8,6 +8,7 @@ import hashlib
 import os
 import shutil
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -131,6 +132,23 @@ def test_scan_capacity_recovers_only_after_old_windows_expire(
     monkeypatch.setattr(scan_guard, "_now", lambda: 600.0)
     assert scan_guard.reserve_scans("second", 1) is None
     assert len(scan_guard._visits) == 1
+
+
+def test_parallel_scan_requests_share_one_local_visitor_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings(monkeypatch, scans_per_visitor_per_10_min=1)
+
+    class YieldingDeque(scan_guard.deque):
+        def __len__(self) -> int:
+            count = super().__len__()
+            time.sleep(0.001)
+            return count
+
+    monkeypatch.setattr(scan_guard, "deque", YieldingDeque)
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        results = list(pool.map(lambda _: scan_guard.reserve_scans("same-network", 1), range(60)))
+    assert results.count(None) == 1
 
 
 @pytest.mark.asyncio
@@ -271,7 +289,17 @@ def test_email_counter_capacity_is_bounded_without_eviction(
     assert len(accounts._email_sends) == 2
 
 
-def test_parallel_email_requests_obey_one_local_address_limit() -> None:
+def test_parallel_email_requests_obey_one_local_address_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class YieldingDeque(accounts.deque):
+        def __len__(self) -> int:
+            count = super().__len__()
+            time.sleep(0.001)  # Expose thread interleaving between checking and appending.
+            return count
+
+    monkeypatch.setattr(accounts, "deque", YieldingDeque)
+
     def attempt(_: int) -> bool:
         try:
             accounts.throttle_email_send(request(), "a@example.test", now=1.0)
@@ -368,6 +396,8 @@ def test_hosted_presenter_key_cannot_bypass_durable_account_metering(
     finally:
         app.dependency_overrides.pop(get_bid_advisor_service, None)
     assert response.status_code == 503
+    status = TestClient(app).get("/api/v1/credits").json()
+    assert "Hosted live Muse needs a verified account." in status["note"]
 
 
 def test_abuse_migration_on_disposable_pglite() -> None:
@@ -383,7 +413,7 @@ def test_abuse_migration_on_disposable_pglite() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr[-4000:]
-    assert "abuse SQL: 14 checks passed" in result.stdout
+    assert "abuse SQL: 18 checks passed" in result.stdout
 
 
 @pytest.mark.parametrize("has_cookie", [False, True])
@@ -439,3 +469,20 @@ async def test_large_workspace_is_rejected_before_database_write(
     with pytest.raises(HTTPException) as error:
         await accounts.save_workspace(account, {"large": "x" * (3 * 1024 * 1024)}, 0)
     assert error.value.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_global_workspace_storage_refusal_is_plain(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def rpc(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {"allowed": False, "status_code": 503, "code": "workspace_storage_limit"}
+
+    monkeypatch.setattr(accounts, "get_supabase_client", lambda: SimpleNamespace(rpc=rpc))
+    account = accounts.AccountSession(
+        "11111111-1111-4111-8111-111111111111", "a@example.test", True, "fixture", None
+    )
+    with pytest.raises(HTTPException) as error:
+        await accounts.save_workspace(account, {"draft": "keep"}, 0)
+    assert error.value.status_code == 503
+    assert error.value.detail == (
+        "Muse can't save more data right now. Keep this draft on your device and try again later."
+    )
