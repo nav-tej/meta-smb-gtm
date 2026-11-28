@@ -3,7 +3,7 @@
 Nav set up nplusalpha.com, a consulting business, and found three gaps:
 - Setup assumed a product shop. Step 1 now asks "What do you offer?" and guesses from the scan.
 - Once setup was finished it could not be changed: the server ignored a second submit, and step 4
-  reopened with default answers. "Edit shop setup" in the account dialog opens setup with the saved
+  reopened with default answers. "Edit setup" in the account dialog opens setup with the saved
   answers, and "Save changes" stores them (free).
 - "How can I get more leads from Clutch or Toptal traffic" was read as a pricing question.
 """
@@ -323,7 +323,7 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                     page.evaluate("window.museAccount.open('account')")
                 link = page.locator(".ma-dialog a.ma-setup-link")
                 link.wait_for(state="visible", timeout=10000)
-                assert link.inner_text() == "Edit shop setup"
+                assert link.inner_text() == "Edit setup"
                 assert link.get_attribute("href") == "/welcome?edit=1"
                 no_overflow(page, "account dialog " + str(width))
                 assert not errors, errors

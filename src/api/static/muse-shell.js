@@ -346,9 +346,9 @@
         button.onclick = () => { pricingDialog.close(); openCheckout(plan); };
       }
     });
-    const note = pricingDialog.querySelector('.ms-muted');
-    if (note && comingSoon) { note.textContent = 'Paid plans open soon. Your 3 free Muse runs work now.'; return; }
-    if (note) note.textContent = serverMode()
+    const noteText = pricingDialog.querySelector('.ms-pricing-note-text') || pricingDialog.querySelector('.ms-muted');
+    if (noteText && comingSoon) { noteText.textContent = 'Paid plans open soon. Your 3 free Muse runs work now.'; return; }
+    if (noteText) noteText.textContent = serverMode()
       ? 'Secure checkout via Stripe for n Plus Alpha LLC. Cancel anytime; runs reset monthly. 1 run = one competitor analysis, ad generation or budget review.'
       : 'Demo checkout: no card is needed and no payment is taken; runs are added to your demo balance. 1 run = one analysis, refinement, re-run or ad scene.';
   }
@@ -378,7 +378,17 @@
         grid.appendChild(card);
       }
       pricingDialog.appendChild(grid);
-      pricingDialog.appendChild(el('p', { class: 'ms-muted' }, ''));
+      const note = el('p', { class: 'ms-muted' });
+      note.appendChild(el('span', { class: 'ms-pricing-note-text' }, ''));
+      const legal = el('span', { class: 'ms-pricing-legal' });
+      legal.appendChild(el('span', {}, ' · '));
+      legal.appendChild(el('a', { href: '/static/legal/terms.html', target: '_blank', rel: 'noopener noreferrer' }, 'Terms'));
+      legal.appendChild(el('span', {}, ' · '));
+      legal.appendChild(el('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy'));
+      legal.appendChild(el('span', {}, ' · '));
+      legal.appendChild(el('a', { href: '/static/legal/refunds.html', target: '_blank', rel: 'noopener noreferrer' }, 'Refunds'));
+      note.appendChild(legal);
+      pricingDialog.appendChild(note);
       pricingDialog.addEventListener('click', (event) => { if (event.target === pricingDialog) pricingDialog.close(); });
       document.body.appendChild(pricingDialog);
     }
@@ -1181,12 +1191,35 @@
         return li;
       }), own ? 'Log a result after posting to see it here.' : 'Add campaign data to see trends.', String(brief.trends_source || ''));
       if (own) {
+        const OUTCOME_CHANNEL_LABELS = {
+          instagram_feed: 'Instagram Feed',
+          instagram_story: 'Instagram Story',
+          facebook_feed: 'Facebook Feed',
+          linkedin: 'LinkedIn',
+          tiktok: 'TikTok',
+          x: 'X',
+          email: 'Email or newsletter',
+          shop_direct: 'Website or direct',
+          instagram: 'Instagram',
+          facebook: 'Facebook',
+          website: 'Website',
+        };
+        const formatOutcomeChannel = (raw) => {
+          const key = String(raw || '').trim().toLowerCase();
+          if (!key) return '';
+          if (Object.hasOwn(OUTCOME_CHANNEL_LABELS, key)) return OUTCOME_CHANNEL_LABELS[key];
+          return String(raw).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+        };
         const outcomes = Array.isArray(brief.outcomes) ? brief.outcomes : [];
         card(trendsBox, 'Your logged results', outcomes.map((result) => {
           const li = el('li', { class: 'ms-trend' });
+          const ordersNum = Number(result.orders || 0);
+          const clicksNum = Number(result.clicks || 0);
+          const ordersText = ordersNum === 1 ? '1 order' : `${ordersNum} orders`;
+          const clicksText = clicksNum === 1 ? '1 click' : `${clicksNum} clicks`;
           li.appendChild(el('strong', {}, String(result.title || 'Logged result')));
-          li.appendChild(el('span', { class: 'ms-note' }, `${String(result.date || '')} · ${String(result.channel || '')}`));
-          li.appendChild(el('span', { class: 'ms-note' }, `${result.reach} reached · ${result.clicks} clicks · ${result.orders} orders · $${result.revenue} revenue`));
+          li.appendChild(el('span', { class: 'ms-note' }, `${String(result.date || '')} · ${formatOutcomeChannel(result.channel)}`));
+          li.appendChild(el('span', { class: 'ms-note' }, `${result.reach} reached · ${clicksText} · ${ordersText} · $${result.revenue} revenue`));
           if (result.notes) li.appendChild(el('span', { class: 'ms-note' }, String(result.notes)));
           return li;
         }), String(brief.results_note || 'Log a result after posting to see it here.'), outcomes.length ? String(brief.results_note || '') : '');
