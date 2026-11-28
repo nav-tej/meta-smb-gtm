@@ -256,7 +256,7 @@
     const passwordValue = password.value;
     if (selectedMode !== 'password' && (!emailValue || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailValue))) {
       retryCount += 1;
-      say(emailValue ? 'Enter a valid email address (for example, name@shop.com).' : 'Enter your email address first.', true);
+      say(emailValue ? 'Enter a valid email address (for example, name@example.com).' : 'Enter your email address first.', true);
       email.focus();
       return;
     }
@@ -463,13 +463,18 @@
     recover = node('button', { type: 'button', class: 'ma-recover' }, 'Forgot password?'); recover.addEventListener('click', () => { if (!busy) { setMode('recover', '', false, { preserveEmail: true }); focusInitialField(); } });
     resend = node('button', { type: 'button', class: 'ma-resend' }, 'Resend confirmation email'); resend.addEventListener('click', () => { if (!busy) { setMode('resend', '', false, { preserveEmail: true }); focusInitialField(); } });
     form.append(emailLabel, email, passwordLabel, password, submit); form.addEventListener('submit', onSubmit);
-    // Settings for the shop itself: what Muse knows about the business, editable any time (free).
-    setupLink = node('a', { href: '/welcome?edit=1', class: 'ma-primary ma-setup-link', style: 'box-sizing:border-box;text-align:center;text-decoration:none', 'data-track': 'account_edit_setup', hidden: '' }, 'Edit shop setup');
+    // Settings for the business itself: what Muse knows about it, editable any time (free).
+    setupLink = node('a', { href: '/welcome?edit=1', class: 'ma-primary ma-setup-link', style: 'box-sizing:border-box;text-align:center;text-decoration:none', 'data-track': 'account_edit_setup', hidden: '' }, 'Edit setup');
     accountSignoutButton = node('button', { type: 'button', class: 'ma-secondary ma-dialog-signout', hidden: '' }, 'Sign out');
     accountSignoutButton.addEventListener('click', signout);
     refreshButton = node('button', { type: 'button', class: 'ma-refresh' }, 'Refresh account');
     refreshButton.addEventListener('click', async () => { if (busy) return; setBusy(true); try { await refresh(); setMode(snapshot.user ? 'account' : 'signin', 'Account refreshed.'); } catch (error) { say(error.message, true); } finally { setBusy(false); } });
-    dialog.append(close, title, description, tabs, googleButton, divider, form, recover, resend, message, setupLink, accountSignoutButton, refreshButton);
+    const legalLinks = node('p', { class: 'ma-legal', style: 'margin:12px 0 0;font-size:12.5px;color:#536259;text-align:center;' });
+    const termsLink = node('a', { href: '/static/legal/terms.html', target: '_blank', rel: 'noopener noreferrer' }, 'Terms');
+    const legalSep = node('span', {}, ' · ');
+    const privacyLink = node('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy');
+    legalLinks.append(termsLink, legalSep, privacyLink);
+    dialog.append(close, title, description, tabs, googleButton, divider, form, recover, resend, message, setupLink, accountSignoutButton, refreshButton, legalLinks);
     dialog.addEventListener('keydown', event => {
       if (event.key !== 'Tab') return;
       const focusables = [...dialog.querySelectorAll('button:not([hidden]):not([disabled]), input:not([hidden]):not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(el => !el.closest('[hidden]'));
