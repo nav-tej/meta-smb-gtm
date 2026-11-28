@@ -17,7 +17,7 @@ client = TestClient(app)
             "/static/legal/terms.html",
             "Terms of Service",
             (
-                "Last updated November 9, 2026",
+                "Last updated November 28, 2026",
                 "n Plus Alpha LLC",
                 "help@nplusalpha.com",
                 "NPLUSALPHA.COM",
@@ -31,7 +31,7 @@ client = TestClient(app)
             "/static/legal/privacy.html",
             "Privacy Policy",
             (
-                "Last updated November 9, 2026",
+                "Last updated November 28, 2026",
                 "n Plus Alpha LLC",
                 "help@nplusalpha.com",
                 "Supabase",
@@ -45,7 +45,7 @@ client = TestClient(app)
             "/static/legal/refunds.html",
             "Cancellation &amp; Refund Policy",
             (
-                "Last updated November 9, 2026",
+                "Last updated November 28, 2026",
                 "n Plus Alpha LLC",
                 "help@nplusalpha.com",
                 "NPLUSALPHA.COM",
