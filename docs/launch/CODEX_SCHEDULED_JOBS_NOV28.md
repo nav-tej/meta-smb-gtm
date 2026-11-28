@@ -1,5 +1,7 @@
 # Scheduled jobs and digest readiness — November 28, 2026
 
+**Complete locally.** Implementation8144adf on codex/scheduled-jobs-nov28: full gate1008 passed (PGlite enabled, no skips), account audit27/27, browser audit20/20, Node contracts8/8 and all4 mutation checks caught. Nav's individually approved go-live steps are below and in RELEASE.md. No email, hosted service call, deployment or env setting/file change was performed.
+
 ## Resume checkpoint
 
 - Claude coordinates. Base0fbae41, isolated worktree /Users/nav/muse-worktrees/scheduled-jobs, branch codex/scheduled-jobs-nov28. Abuse-controls finished and pushed9ee05a6; its files remain untouched here.
@@ -55,3 +57,20 @@ Known limits: no live inbox/domain/provider tracking verification, no new distri
 - Full command above completed successfully: **1008 passed, 0 failed, 0 skipped**,439.66s; Ruff lint and366-file format check clean. One expected Pillow oversized-image fixture warning. Session87053 finished; log /tmp/codex-scheduled-gate.log. No test selection/exclusion or network email used.
 - All8 Node contracts passed: editor_drafts_contract.cjs, account_ui_contract.cjs, today_studio_contract.cjs, muse_shell_resilience.cjs, ui_polish_contract.cjs, shared_get_contract.cjs, creator_journey_smoke.cjs and creator_studio_contract.cjs (last takes src/api/static/creator.js). Commands node tests/<name>; log /tmp/codex-scheduled-contracts.log. All4 mutation failures above verified, sources restored before full gate.
 - Commit/push implementation checkpoint now; next executable step: run launch_account_audit.py and launch_browser_audit.py against local mock-backed servers, then final report-only checkpoint. No active test processes at this checkpoint; no hosted call, mail send, deployment or env file/setting change.
+
+
+## Audit resume checkpoint — November 28, 2026 (PT)
+
+- Implementation checkpoint8144adf committed/pushed to origin/codex/scheduled-jobs-nov28; upstream tracks only that task branch. Working code is the1008-pass gate tree; no further runtime changes planned.
+- Both audits running sequentially, exec session34598: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= /usr/bin/python3 tests/launch_account_audit.py --output /tmp/codex-scheduled-account-nov28; same environment tests/launch_browser_audit.py --output /tmp/codex-scheduled-browser-nov28. Logs /tmp/codex-scheduled-account.log and /tmp/codex-scheduled-browser.log. Local mocks only, no emails or hosted targets. Next: collect both totals, record final status/ownership release, push report-only checkpoint. Do not mark done before both finish.
+
+
+## Final verification and handoff — November 28, 2026 (PT)
+
+- **Full gate:**1008 passed,0 failed,0 skipped,439.66s; one expected Pillow oversized-fixture warning. Exact command: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check. Ruff lint/format passed (366 files); all existing SQL suites and new six-day boundary test ran locally. /tmp/codex-scheduled-gate.log, session87053 completed. No changed runtime/test source since this gate; final checkpoint updates this report only.
+- **Account audit:**27 passed,0 failed. DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= /usr/bin/python3 tests/launch_account_audit.py --output /tmp/codex-scheduled-account-nov28; log /tmp/codex-scheduled-account.log.
+- **Browser audit:**20 passed,0 failed. Same environment, /usr/bin/python3 tests/launch_browser_audit.py --output /tmp/codex-scheduled-browser-nov28; log /tmp/codex-scheduled-browser.log. Both used local127.0.0.1 mocked servers; sequential session34598 completed.
+- **Contracts:**8/8 passed; exact names and command forms at the gate checkpoint above, /tmp/codex-scheduled-contracts.log. **Mutations:**4/4 rejected; both restored User-Agent fallbacks execute the forbidden mocked job and fail test_forged_cron_agent_without_secret_never_runs_job. Postal refusal removal and checker200 acceptance also fail their named tests. All source files restored before final full gate and audits; /tmp/codex-scheduled-mutations.json. Targeted affected suite122 passed in12.69s.
+- **Preview:**6 fictional HTML +6 text files and manifest in /tmp/codex-scheduled-digest-preview; script command python scripts/digest_dry_run.py --output /tmp/codex-scheduled-digest-preview reported sent0. Tests render the same templates and validate all6 signed unsubscribe links through mocked local routes, postal address, reply-to and zero img/tracking pixels. No live inbox/provider tracking/domain verification claim.
+- **Scope:** only assigned files plus Nav's explicit approval for the watchlist auth guard in intel.py (and its unused os import). No abuse-controls files, static/legal files, migrations or env files edited. No main/production push, deploy, hosted Supabase/Vercel/Resend call, or actual mail send. Provider/header tests use mocks; no hosted checker target was contacted.
+- **Handoff:** Codex releases this scope to Claude. No active test/audit processes remain. Implementation checkpoint8144adf is pushed; this final report-only checkpoint is committed/pushed next. Nav's next executable work is the individually approved go-live sequence above; live settings and any missing hosted migration remain Nav's decision. Outstanding distributed-worker lease and provider-side verification limits are explicitly retained, not certified by offline success.
