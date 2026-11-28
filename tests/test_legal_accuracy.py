@@ -77,7 +77,7 @@ def test_legal_pages_factual_disclosures_and_no_em_dashes() -> None:
         assert "—" not in html, f"Unexpected em-dash in {name}.html"
         assert "Last updated November 28, 2026." in html, name
 
-    # Privacy: all active auth cookies, workspace caps, /tmp caches, and no-banner PostHog load.
+    # Privacy: auth cookies, workspace caps, /tmp caches, cookieless Europe, legal basis.
     for token in (
         "muse_access",
         "muse_refresh",
@@ -86,15 +86,18 @@ def test_legal_pages_factual_disclosures_and_no_em_dashes() -> None:
         "3 MB",
         "12 saved competitor briefs",
         "/tmp",
-        "no separate consent banner",
+        "without cookies or device storage",
+        "Turn off analytics",
+        "Legal basis and where data is processed",
+        "United States",
     ):
         assert token in privacy, f"Missing factual disclosure {token!r} in privacy.html"
 
-    # Refunds: automatic run restoration for failed/cached/fallback runs + 20-minute timeout.
+    # Refunds & Terms: Manage subscription self-serve cancel + automatic run restoration.
     assert "automatically restored" in refunds
     assert "20 minutes" in refunds
-
-    # Terms: account deletion is requested via support email (no self-serve delete endpoint).
+    assert "Account, Manage subscription" in refunds
+    assert "Account, Manage subscription" in terms
     assert "request account deletion by emailing" in terms
 
 
