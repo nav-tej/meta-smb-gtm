@@ -17,30 +17,32 @@
     </nav>
   </header>
   <main>
-    <p class="draft-banner"><strong>Last updated November 9, 2026.</strong></p>
+    <p class="draft-banner"><strong>Last updated November 28, 2026.</strong></p>
     <h1>Privacy Policy</h1>
     <p>Muse Growth Studio is operated by <strong>n Plus Alpha LLC</strong> (<a href="https://nplusalpha.com" target="_blank" rel="noopener noreferrer">nplusalpha.com</a>). This policy explains in plain language what data the app collects, where it goes, and how to delete it.</p>
 
     <h2>1. Information we store and process</h2>
     <ul>
-      <li><strong>Account email &amp; sign-in session:</strong> When you create an account, your email address and password authentication are managed via <strong>Supabase</strong>. Sign-in sessions use same-origin HttpOnly cookies (<code>muse_access</code> and <code>muse_refresh</code>). We do not use advertising trackers.</li>
-      <li><strong>Saved drafts:</strong> While you edit on <code>/today</code> or <code>/create</code>, your draft is saved in your browser’s local storage on your device. When you sign in and click <strong>Save to account</strong>, your workspace draft is stored in our Supabase database tied to your account ID so you can load it on another device.</li>
-      <li><strong>Product photos, prompts &amp; AI generation:</strong> When you run a live AI generation or analysis, the product photo, text prompt, or public storefront information you submit is sent to <strong>Meta’s Muse Model API</strong> (<code>api.meta.ai</code>) to generate your copy, image, or brief (and to a configured ComfyUI server if optional variant workflows are used). Saved demo mode does not send your photos to external AI providers.</li>
+      <li><strong>Account email &amp; sign-in session:</strong> When you create an account, you can sign in with email and password or with <strong>Google</strong> (managed via <strong>Supabase</strong>). Sign-in uses same-origin HttpOnly cookies: <code>muse_access</code> and <code>muse_refresh</code> for your session, plus short-lived security cookies during email signup (<code>muse_signup</code>) and Google sign-in (<code>muse_oauth_state</code>). We do not use advertising trackers.</li>
+      <li><strong>Saved workspace &amp; device drafts:</strong> While you edit on <code>/today</code>, <code>/create</code>, <code>/first-ad</code>, or <code>/progress</code>, drafts and preferences are saved in your browser’s local storage on your device. When you sign in, your Supabase workspace (capped at 3 MB) stores your business setup, saved competitors, up to 12 saved competitor briefs, any public YouTube video links you add, your logged outcomes, and any editor drafts you save to your account.</li>
+      <li><strong>Product photos, prompts, voice notes &amp; AI generation:</strong> When you run a live AI generation, analysis, or consented voice note transcription, the photo, text prompt, ad metrics, audio clip, or public site summary you submit is sent to <strong>Meta’s Muse Model API</strong> (<code>api.meta.ai</code>) (and to a configured ComfyUI server if optional variant workflows are used). Raw voice audio is not stored, and saved demo mode does not send your data to external AI providers.</li>
+      <li><strong>Public site checks &amp; temporary caches:</strong> When you enter shop, competitor, or YouTube links, the server reads those public pages (and Meta’s public Ad Library API when configured). Temporary caches for live results (up to 24 hours) and research crawls (up to 7 days) live in <code>/tmp</code> per Vercel server instance and clear when an instance restarts; competitor monitor snapshots are mirrored in private Supabase Storage.</li>
       <li><strong>Generated images:</strong> When you create a new image while signed in, a copy is stored privately in Supabase Storage under your account so you can open it again later and on other devices. Only you can load it.</li>
       <li><strong>Weekly competitor digest:</strong> If you sign up for the digest email, we store your email address, the 1 to 3 public shop links you chose, and a hashed network identifier to stop abuse. We only send it after you confirm by email, and every digest has an unsubscribe link. We read only those shops' public pages.</li>
       <li><strong>Payment &amp; billing records:</strong> Payments are processed by <strong>Stripe</strong>. n Plus Alpha LLC never sees or stores your full credit card number. We store your Stripe customer ID, subscription ID, billing period dates, and plan status in Supabase to provide your monthly runs.</li>
       <li><strong>Usage counts &amp; rate limiting:</strong> We store your run count, operation reservation records, and a hashed network identifier (SHA-256 IP hash) in Supabase to enforce plan run limits and prevent automated abuse.</li>
-      <li><strong>Product analytics:</strong> When enabled, we use <strong>PostHog</strong> to understand how the app is used: pages viewed, buttons clicked, and steps such as signing up, opening plans, starting checkout and completing a run. Signed-in visitors are identified by an internal account ID, never by email. We do not record your screen, we never send what you type, we remove sign-in links and other URL details before sending, and we honor your browser&rsquo;s Do Not Track setting.</li>
+      <li><strong>Product analytics:</strong> When enabled, <strong>PostHog</strong> loads automatically on page load (there is no separate consent banner) to record pages viewed, clicks, and steps such as signing up, opening plans, starting checkout, and completing a run, and the server also records subscription billing events by internal account ID. Signed-in visitors are identified by an internal account ID, never by email. We do not record your screen, we never send what you type, we strip sign-in tokens and query parameters (other than billing return status) before sending, and we honor your browser&rsquo;s Do Not Track setting.</li>
     </ul>
 
     <h2>2. Service providers we rely on</h2>
     <ul>
-      <li><strong>Supabase:</strong> Account authentication, workspace draft and generated image storage, digest subscriptions, and usage/subscription accounting.</li>
+      <li><strong>Supabase:</strong> Account authentication, workspace data and generated image storage, competitor monitor snapshots, digest subscriptions, and usage/subscription accounting.</li>
+      <li><strong>Google:</strong> Optional Google sign-in (verifying your Google account email) and reading public YouTube video metadata when you paste YouTube links.</li>
       <li><strong>Stripe:</strong> Checkout, subscription management, and payment processing (statement descriptor: <strong>NPLUSALPHA.COM</strong>).</li>
-      <li><strong>Meta (Muse API):</strong> AI text, vision, segmentation, and image generation when you run live Muse requests.</li>
-      <li><strong>PostHog:</strong> Product analytics (usage events and page views; no session recordings).</li>
-      <li><strong>Vercel:</strong> Application hosting and request delivery.</li>
-      <li><strong>Resend:</strong> Email delivery for the weekly digest and its confirmation emails.</li>
+      <li><strong>Meta (Muse API and Ad Library):</strong> AI text, vision, segmentation, voice transcription, and image generation when you run live Muse requests, plus public Ad Library lookups when configured.</li>
+      <li><strong>PostHog:</strong> Product and billing analytics (page views, clicks, and subscription status events; no session recordings).</li>
+      <li><strong>Vercel:</strong> Application hosting, request delivery, and temporary per-instance caches in <code>/tmp</code>.</li>
+      <li><strong>Resend:</strong> Email delivery for weekly digest confirmations, weekly digest emails, and internal service failure alerts.</li>
     </ul>
 
     <h2>3. How to delete your data</h2>
