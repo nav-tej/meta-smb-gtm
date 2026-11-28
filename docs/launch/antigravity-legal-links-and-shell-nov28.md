@@ -69,10 +69,10 @@ to `20261128-ag3` on every page, with its pin in `tests/test_state_aware_copy.py
 The full gate, both audits and all 8 Node contracts. No live calls, no deploys, no
 `*.vercel.app` targets, no secrets.
 
-## Part 3 (added Nov 28, Nav's decisions): sign-up terms, a cancel button, a basic consent banner
+## Part 3 (added Nov 28, Nav's decisions): sign-up terms, a cancel button, analytics on by default with an opt-out
 
-Nav decided: a basic analytics consent banner, a self-serve cancel button and sign-up terms
-now; the deletion script later. Do this on the same branch after Parts 1 and 2. It replaces
+Nav decided: a self-serve cancel button, sign-up terms and analytics always on where possible
+(no opt-in banner; see item 4); the deletion script later. Do this on the same branch after Parts 1 and 2. It replaces
 Part 1's "links only" rule for the two dialogs below. Use these words exactly, so Nav reviews
 one wording. No em-dashes.
 
@@ -96,24 +96,39 @@ one wording. No em-dashes.
      plain message.
    - The button is hidden on trial accounts, signed out, and in the sample shop.
    - No other server change.
-4. **Basic consent banner** (`analytics.js`):
-   - **Nothing loads before consent.** PostHog loads only after the visitor presses "Allow".
-     Until then, no PostHog script, request or cookie.
-   - **The banner.** Small, at the bottom, not blocking the page:
-     > Muse uses PostHog analytics to see which features help. It stays off unless you allow
-     > it. [Allow] [No thanks] Privacy
-   - **Remembering the choice.** Store it on the device under `muse.analytics.consent.v1`
-     (`granted` or `denied`), wrapped in try/catch. "No thanks" keeps analytics off and hides
-     the banner. Browser Do Not Track counts as "No thanks", and then no banner shows.
-   - **Changing it later.** Add a "Cookie settings" link to every site footer that reopens the
-     banner. Allowing then loads PostHog; declining after allowing calls
-     `posthog.opt_out_capturing()` and stops it.
-   - **Sign-in cookies** need no consent, and the banner doesn't mention them.
+4. **Analytics on by default, with an opt-out** (`analytics.js`). This replaces the opt-in
+   banner: Nav wants PostHog always on where possible.
+   - **Everyone:** PostHog loads on page load, as today. There's no consent banner.
+   - **Visitors in Europe** (EU, EEA, UK, Switzerland), detected in the browser from
+     `Intl.DateTimeFormat().resolvedOptions().timeZone`:
+     - which zones count: anything starting with `Europe/`, plus `Atlantic/Canary`,
+       `Atlantic/Madeira`, `Atlantic/Azores`, `Atlantic/Reykjavik`, `Africa/Ceuta`,
+       `Asia/Nicosia` and `Arctic/Longyearbyen`; the list is an approximation and may only
+       err on the side of including more people;
+     - PostHog runs in cookieless mode there, with nothing stored on the device. Check
+       PostHog's current docs (posthog.com/docs) for the option. It's `cookieless_mode` in
+       recent posthog-js, and needs a project setting Nav turns on. If that option isn't
+       available, use `persistence: 'memory'`.
+     - Don't use the server's country header: `/api/v1/analytics/config` is cached for
+       everyone at the CDN.
+   - **Opting out:** add "Turn off analytics" to every site footer.
+     - It calls `posthog.opt_out_capturing()` and stores `muse.analytics.optout.v1 = "1"` on
+       the device, wrapped in try/catch.
+     - With that set, PostHog never loads again on that device.
+     - The link then reads "Turn on analytics", which reverses it.
+   - **Do Not Track:** a browser with it on still gets no analytics. Keep `respect_dnt: true`.
 5. **Legal pages** (yours), so the text matches what ships:
-   - **`privacy.html`:** replace the "no separate consent banner" sentence. PostHog runs only
-     after you allow it in the banner, and you can change this anytime under Cookie settings.
-     Server-side billing events (by internal account ID) are still recorded to run the
-     service.
+   - **`privacy.html`, analytics.** Replace the "no separate consent banner" sentence: PostHog
+     product analytics is on by default; visitors in Europe are measured without cookies or
+     device storage; anyone can switch it off with "Turn off analytics" in the footer, and
+     browsers sending Do Not Track are not measured. Server-side billing events (by internal
+     account ID) are recorded to run the service.
+   - **`privacy.html`, new short section "Legal basis and where data is processed"** (facts
+     only):
+     - we process account and workspace data to provide the service you signed up for;
+     - analytics and security logs rest on our legitimate interest in running and improving
+       it, and you can object with the footer switch or by email;
+     - our providers (Section 2) process data in the United States.
    - **`terms.html` and `refunds.html`:** cancel anytime from Account, Manage subscription, or
      by emailing help@nplusalpha.com; access continues to the end of the paid period.
    - Update "Last updated".
@@ -124,13 +139,14 @@ one wording. No em-dashes.
      released;
    - update the pins.
 7. **Tests:**
-   - **Browser tests (local server), 375 and 1440 px:**
-     - with no choice saved, no request ever goes to the PostHog host, which is
-       route-intercepted and must stay at zero;
-     - "Allow" loads PostHog;
-     - "No thanks" persists across a reload;
-     - "Cookie settings" reopens the banner;
-     - Do Not Track gives no banner and no PostHog.
+   - **Browser tests (local server), 375 and 1440 px, with the PostHog host route-intercepted:**
+     - PostHog loads with no click;
+     - a `Europe/Berlin` timezone (set through Playwright's `timezone_id`) loads it cookieless
+       and leaves nothing stored on the device;
+     - `America/Los_Angeles` loads it normally;
+     - "Turn off analytics" stops it and survives a reload, and "Turn on analytics" brings it
+       back;
+     - Do Not Track gives no PostHog.
    - **Account and dialogs:**
      - "Manage subscription" shows only for a paid plan, posts to `/billing/portal` (mocked)
        and follows the URL;
@@ -139,11 +155,15 @@ one wording. No em-dashes.
    - **API calls:** the per-page ceilings in `tests/test_api_calls_per_page_e2e.py` stay the
      same or go down.
    - **Mutation checks:**
-     - load PostHog before consent, and a test fails;
+     - load PostHog with cookies for a `Europe/` timezone, and a test fails;
+     - drop the stored opt-out, and a test fails;
      - show "Manage subscription" on a trial account, and a test fails.
    - **Report:** add the before and after of every legal sentence you change.
 
-**Nav's step** (in the report, not yours): turn on Stripe's customer portal in live mode
+**Nav's steps** (in the report, not yours):
+- In PostHog's project settings, turn on cookieless mode. Report the exact setting name from
+  PostHog's docs.
+- Turn on Stripe's customer portal in live mode
 (Stripe dashboard, Settings, Billing, Customer portal), allow cancelling at the end of the
 period, updating the payment method and seeing invoices, and add the Terms and Privacy links
 there. Until then, the button answers "Billing portal is unavailable."
