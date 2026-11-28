@@ -130,3 +130,32 @@ Unchecked items are release prerequisites, not claims that the current local ass
 - [ ] Mandatory `CRON_SECRET` replaces User-Agent fallback for monitor/digest; **new required** forged-UA/no-secret rejection and parallel-job/send-lease tests pass before enabling delivery or automatic scheduled work.
 - [ ] **New required** media cache-replay dedup and atomic50MiB/account,1GiB/project storage-budget tests pass; the private5MiB/object bucket alone does not bound total storage.
 - [ ] **New required**4MiB streamed-body tests and Comfy paid-job reservation tests pass, including cached Meta inputs, 12 variants /24 optional jobs, timeout and retry; otherwise paid remote Comfy remains disabled. Shared pool alerts at80% and pause at100% are verified, with retention preserving quota/billing aggregates.
+
+
+## Releasable follow-up — November 28, 2026 (PT)
+
+- Resumed from Claude's04827f8 brief. Merged integration with merge commit7db382e (no rebase/force). The only conflict was the equivalent plain-error assertion; took Claude's stronger assertion (including no RuntimeError leak),7 review tests passed. Merge pushed; no reserved runtime edit from conflict.
+- New config ABUSE_CONTROLS_DB_ENABLED defaults false. Accounts, hosted public scan admission and the central public-work helper all skip the migration-dependent RPC while off. Existing in-memory/credit fixes remain active. Enabled-state tests explicitly turn it on; missing/new SQL failure remains safely refused only after opt-in. No env file/setting changed.
+- Added real-route off-state tests for hosted signup/resend/recovery and an actual public scan, including the local429 after its first crawl. Direct helper off-state test forbids any database RPC. New PGlite metadata assertion compares parameter names/types/defaults/return type for existing begin-operation, provider-reservation and workspace-save functions before/after migration; no hosted DB inspection. Verification pending below.
+- RELEASE.md now lists Nav-approved apply migration → release → enable flag → checker → optional scan settings. A release with the flag off can safely precede migration. The flag does not roll back already-applied SQL wrapper caps.
+- Next: flag-removal mutations, targeted tests, full gate with BILLING_PGLITE_DIR, both audits and8Node contracts, then commit/push. Scope held; no hosted calls, env changes, deployments or main/production pushes.
+
+
+### Follow-up verification checkpoint
+
+- Targeted abuse/scan/email/usage suites:98 passed in3.46s with PGlite. Flag-removal mutations3/3 caught and restored: accounts guard, scan guard, direct public-work helper guard; each corresponding off-state test fails when its guard is removed. Evidence /tmp/codex-abuse-releasable-mutations.json. First full-gate attempt stopped at lint only (one overlong explanatory docstring line); wrapped it, restarting full gate below.
+- SQL compatibility checked entirely locally: initialized PGlite from muse_schema.sql, billing_repair.sql and run_refunds.sql (the repository versions documented as applied), captured pg_get_function_arguments + pg_get_function_result, applied abuse_controls.sql, compared all3 results byte-for-byte, then ran existing tests/repeat apply/rollback. No hosted introspection was permitted or attempted.
+- All3 return jsonb. Unchanged signatures: muse_begin_operation(p_user_id uuid,p_ip_hash text,p_request_id uuid,p_session_id uuid DEFAULT NULL); muse_reserve_provider(p_operation_id uuid,p_kind text,p_amount_micros bigint,p_model text,p_call_id uuid); muse_save_workspace(p_user_id uuid,p_document jsonb,p_expected_version bigint DEFAULT NULL). Existing Python named-argument dictionaries match those old/new signatures. Only muse_reserve_public_work is newly required, and all paths to it are off by default.
+- Full gate log /tmp/codex-abuse-releasable-gate.log, BILLING_PGLITE_DIR set. Next: collect gate, run both audits and8contracts, commit/push follow-up. No hosted/env/deploy operations.
+
+
+### Active releasable gate
+
+- Confirmed the three baseline SQL files have no diff versus recorded production source6f491f1, so the local metadata comparison uses the current production commit's documented SQL definitions, not a guessed interface. This remains repository proof, not unauthorized hosted introspection.
+- Corrected the explanatory docstring wrap; lint/format now clean (371 files). Full gate running in session54213, /tmp/codex-abuse-releasable-gate.log. Contracts8/8 pass at this merged tree, log /tmp/codex-abuse-controls-releasable-contracts.log. Source frozen while gate runs. Next: both local audits and final checkpoint.
+
+
+### Releasable gate checkpoint
+
+- Full gate **1014 passed,0 failed,0 skipped**,453.52s; lint/format clean (371 files), one expected Pillow oversized-image fixture warning. BILLING_PGLITE_DIR set to the local PGlite installation. Command: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check. Log /tmp/codex-abuse-releasable-gate.log; session54213 completed.
+- Targeted98 tests passed; all3 flag-removal mutations rejected/restored; contracts8/8 passed. The SQL runner includes its18 functional checks plus unchanged old/new RPC metadata assertion. Source frozen after gate; committing/pushing the releasable implementation checkpoint, then both standalone local audits. No host/env changes.

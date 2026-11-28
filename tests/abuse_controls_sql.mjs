@@ -13,8 +13,20 @@ await db.exec(`create role anon; create role authenticated; create role service_
 create schema auth; create schema extensions; create table auth.users(id uuid primary key);
 create function auth.uid() returns uuid language sql as 'select null::uuid';`);
 for(const path of ['../supabase/muse_schema.sql','../supabase/migrations/billing_repair.sql',
-                  '../supabase/migrations/run_refunds.sql','../supabase/migrations/abuse_controls.sql'])
+                  '../supabase/migrations/run_refunds.sql'])
   await db.exec(await sql(path));
+const signatures=async()=> (await db.query(`select proname,
+ pg_get_function_arguments(oid) as arguments,pg_get_function_result(oid) as result
+ from pg_proc where oid in (
+ to_regprocedure('public.muse_begin_operation(uuid,text,uuid,uuid)'),
+ to_regprocedure('public.muse_reserve_provider(uuid,text,bigint,text,uuid)'),
+ to_regprocedure('public.muse_save_workspace(uuid,jsonb,bigint)')) order by proname`)).rows;
+const existingSignatures=await signatures();
+assert.equal(existingSignatures.length,3);
+await db.exec(await sql('../supabase/migrations/abuse_controls.sql'));
+const migratedSignatures=await signatures();
+assert.deepEqual(migratedSignatures,existingSignatures);
+console.log('PASS existing RPC parameter names, types, defaults and returns unchanged');
 // Repeat application must not wrap a wrapper or reset any state.
 await db.exec(await sql('../supabase/migrations/abuse_controls.sql'));
 const U='11111111-1111-4111-8111-111111111111';

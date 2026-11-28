@@ -15,8 +15,9 @@ guards, both off unless configured (Nav decides the values):
   a whole with 429 and Retry-After. Cached websites never count.
 
 Cache and fast-path counters live in memory. When hosted and the scan cap is enabled, the
-first cache miss reserves the entire public batch through muse_reserve_public_work before any
-crawl, sharing database limits across instances. That RPC requires abuse_controls.sql first.
+first cache miss, with ABUSE_CONTROLS_DB_ENABLED on, reserves the entire public batch through
+muse_reserve_public_work before any crawl, sharing database limits across instances.
+That RPC requires abuse_controls.sql first.
 Protected scheduled callers without a public preflight retain their own admission/lease rules.
 In-flight crawls are shared and bounded even with cache settings off. A firewall rule is still
 needed to stop abusive requests before the function runs.
@@ -179,7 +180,8 @@ def fresh_count(urls: list[str], max_urls: int) -> int:
 
 async def _admit_public_batch() -> None:
     batch = _batch.get()
-    if batch is None or not get_settings().hosted_environment:
+    settings = get_settings()
+    if batch is None or not settings.hosted_environment or not settings.abuse_controls_db_enabled:
         # Protected scheduled watchlist callers do not use public scan admission.
         return
     from src.services.usage_meter import reserve_public_work

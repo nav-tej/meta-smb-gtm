@@ -237,7 +237,12 @@ async def test_crawl_deadline_does_not_cache_a_timeout(monkeypatch: pytest.Monke
 async def test_hosted_public_scan_reserves_whole_batch_before_fetch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings(monkeypatch, hosted_environment=True, scans_per_visitor_per_10_min=6)
+    settings(
+        monkeypatch,
+        hosted_environment=True,
+        scans_per_visitor_per_10_min=6,
+        abuse_controls_db_enabled=True,
+    )
     events = []
 
     async def reserve(kind: str, visitor: str, count: int, *args: Any) -> None:
@@ -258,7 +263,12 @@ async def test_hosted_public_scan_reserves_whole_batch_before_fetch(
 async def test_shared_durable_refusal_blocks_all_scan_fetches(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings(monkeypatch, hosted_environment=True, scans_per_visitor_per_10_min=6)
+    settings(
+        monkeypatch,
+        hosted_environment=True,
+        scans_per_visitor_per_10_min=6,
+        abuse_controls_db_enabled=True,
+    )
     calls = []
 
     async def denied(*args: Any, **kwargs: Any) -> None:
@@ -317,7 +327,12 @@ def test_hosted_email_admission_precedes_auth_provider(
     monkeypatch: pytest.MonkeyPatch,
     action: str,
 ) -> None:
-    settings(monkeypatch, hosted_environment=True, app_url="https://testserver")
+    settings(
+        monkeypatch,
+        hosted_environment=True,
+        app_url="https://testserver",
+        abuse_controls_db_enabled=True,
+    )
     events = []
 
     async def denied(kind: str, visitor: str, count: int, address: str | None = None) -> None:
@@ -352,6 +367,8 @@ async def test_public_work_refuses_safely_when_shared_store_refuses(
     failure: str,
 ) -> None:
     from src.clients import supabase
+
+    settings(monkeypatch, abuse_controls_db_enabled=True)
 
     async def rpc(*args: Any, **kwargs: Any) -> Any:
         if failure == "backend":
@@ -486,3 +503,99 @@ async def test_global_workspace_storage_refusal_is_plain(monkeypatch: pytest.Mon
     assert error.value.detail == (
         "Muse can't save more data right now. Keep this draft on your device and try again later."
     )
+
+
+def test_abuse_database_controls_default_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.config import Settings
+
+    monkeypatch.delenv("ABUSE_CONTROLS_DB_ENABLED", raising=False)
+    get_settings.cache_clear()
+    assert Settings().abuse_controls_db_enabled is False
+    assert get_settings().abuse_controls_db_enabled is False
+
+
+@pytest.mark.parametrize("action", ["signup", "resend", "recover"])
+def test_hosted_email_with_db_flag_off_uses_existing_auth_only(
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+) -> None:
+    from src.api import accounts as account_api
+
+    settings(
+        monkeypatch,
+        hosted_environment=True,
+        abuse_controls_db_enabled=False,
+        app_url="https://testserver",
+    )
+    calls = []
+
+    async def auth(path: str, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        calls.append(path.split("?", 1)[0])
+        return {}
+
+    async def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Disabled abuse controls must never call the new reservation RPC")
+
+    monkeypatch.setattr(usage_meter, "reserve_public_work", forbidden)
+    monkeypatch.setattr(
+        account_api, "get_supabase_client", lambda: SimpleNamespace(auth=auth, rpc=forbidden)
+    )
+    body = {"email": "a@example.test"}
+    if action == "signup":
+        body["password"] = "fixture-long-password-123"
+    response = TestClient(app, base_url="https://testserver").post(
+        f"/api/v1/account/{action}",
+        json=body,
+        headers={"Origin": "https://testserver"},
+    )
+    assert response.status_code == 200, response.text
+    assert calls == [action]
+
+
+def test_hosted_scan_with_db_flag_off_uses_only_local_guards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    settings(
+        monkeypatch,
+        hosted_environment=True,
+        abuse_controls_db_enabled=False,
+        scans_per_visitor_per_10_min=1,
+        scan_cache_seconds=0,
+    )
+    fetched = []
+
+    async def collect(url: str, **kwargs: Any) -> Any:
+        fetched.append(url)
+        return [SitemapEntry(loc=url + "/product", title="Fixture product")], []
+
+    async def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Disabled scan controls must not call the new reservation RPC")
+
+    monkeypatch.setattr("src.api.intel.collect_entries", collect)
+    monkeypatch.setattr(usage_meter, "reserve_public_work", forbidden)
+    client = TestClient(app)
+    first = client.post(
+        "/api/v1/ingest-storefront", json={"website_url": "https://fixture.invalid"}
+    )
+    second = client.post(
+        "/api/v1/ingest-storefront", json={"website_url": "https://fixture.invalid"}
+    )
+    assert first.status_code == 200, first.text
+    assert second.status_code == 429
+    assert fetched == ["https://fixture.invalid"]
+
+
+@pytest.mark.asyncio
+async def test_public_work_with_db_flag_off_never_calls_rpc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.clients import supabase
+
+    settings(monkeypatch, abuse_controls_db_enabled=False)
+
+    async def forbidden(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("Disabled flag must protect direct reservation callers too")
+
+    monkeypatch.setattr(supabase, "get_supabase_client", lambda: SimpleNamespace(rpc=forbidden))
+    await usage_meter.reserve_public_work("scan", "f" * 64, 1)
+    await usage_meter.reserve_public_work("email", "f" * 64, 1, "a" * 64)

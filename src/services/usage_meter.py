@@ -206,7 +206,9 @@ async def finish_operation(status: str = "completed", *, operation_id: str | Non
 async def reserve_public_work(
     kind: str, ip_hash: str, count: int, address_hash: str | None = None
 ) -> None:
-    """Reserve free public work durably before crawling or sending an Auth email."""
+    """Reserve public work only after the separately approved DB migration is enabled."""
+    if not get_settings().abuse_controls_db_enabled:
+        return
     try:
         await _rpc(
             "muse_reserve_public_work",

@@ -153,7 +153,8 @@ def throttle_email_send(request: Request, email: str, now: float | None = None) 
 
 async def authorize_email_send(request: Request, email: str) -> None:
     """Hosted sign-up/reset/resend share a durable budget across instances and endpoints."""
-    if not get_settings().hosted_environment:
+    settings = get_settings()
+    if not settings.hosted_environment or not settings.abuse_controls_db_enabled:
         return
     from src.services.usage_meter import reserve_public_work
 
