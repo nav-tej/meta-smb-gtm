@@ -253,7 +253,9 @@ def check_oauth(transport: Transport) -> Check:
     return Check("oauth", valid, safe if valid else "Google redirect or callback did not match")
 
 
-def check_api(transport: Transport, watchlist: str, skip_oauth: bool) -> list[Check]:
+def check_api(
+    transport: Transport, watchlist: str, skip_oauth: bool, cron: str = "off"
+) -> list[Check]:
     checks = []
     for name in (
         "account",
@@ -302,16 +304,21 @@ def check_api(transport: Transport, watchlist: str, skip_oauth: bool) -> list[Ch
                     + ("matched" if ok else "did not match"),
                 )
             elif name == "watchlist":
-                expected = 401
+                expected = 401 if cron == "on" and watchlist == "on" else 404
                 status = transport.request("/api/v1/watchlist/run").status
                 check = Check(
-                    name, status == expected, f"HTTP {status}; expected {expected} ({watchlist})"
+                    name,
+                    status == expected,
+                    f"HTTP {status}; expected {expected} (cron {cron}, watchlist {watchlist})",
                 )
             elif name in {"monitor_cron", "digest_cron"}:
                 path = "/api/v1/monitor/run" if name == "monitor_cron" else "/api/v1/digest/send"
                 reply = transport.request(path)
+                expected = 401 if cron == "on" else 404
                 check = Check(
-                    name, reply.status == 401, f"HTTP {reply.status}; expected signed-out 401"
+                    name,
+                    reply.status == expected,
+                    f"HTTP {reply.status}; expected {expected} (cron {cron})",
                 )
             elif name == "saved_competitor":
                 status = transport.request(
@@ -445,6 +452,7 @@ def main() -> int:
     parser.add_argument("--logs", action="store_true")
     parser.add_argument("--skip-oauth", action="store_true")
     parser.add_argument("--watchlist", choices=("on", "off"), default="off")
+    parser.add_argument("--cron", choices=("off", "on"), default="off")
     parser.add_argument("--transport", choices=("http", "vercel"), default="http")
     args = parser.parse_args()
     base = args.base.rstrip("/")
@@ -464,7 +472,9 @@ def main() -> int:
     if args.skip_oauth and url.hostname not in {"127.0.0.1", "localhost", "::1"}:
         parser.error("--skip-oauth is only allowed on loopback")
     transport = Transport(base, args.transport)
-    checks = check_surfaces(transport) + check_api(transport, args.watchlist, args.skip_oauth)
+    checks = check_surfaces(transport) + check_api(
+        transport, args.watchlist, args.skip_oauth, args.cron
+    )
     if args.logs:
         checks.append(check_logs())
     ok = all(check.ok for check in checks)

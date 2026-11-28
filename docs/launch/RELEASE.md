@@ -36,21 +36,24 @@ plan is dropped. This assignment never pushes main/production or deploys.
 5. **Nav approval: add a nonblank CRON_SECRET privately** (at least32 random bytes). Ensure all
    three scheduled paths receive Authorization: Bearer <secret> from the scheduler; this is a
    verification step for Nav, never a credentialed hosted probe from release_check.py. Missing
-   secret returns503 before work, including watchlist feature-off; configured but missing/wrong
-   bearer returns401. With valid bearer, a disabled watchlist remains404.
+   secret returns404 with the off message before work. Monitor/digest with a configured secret
+   require bearer401 when missing/wrong; disabled watchlist stays404, enabled watchlist requires
+   the same secret before work.
    Use an independent nonblank cron secret in each preview/production environment where the
-   checker must pass. Preview needs no Resend key; keep preview email delivery disabled.
+   checker runs with --cron on. A preview without a secret instead uses --cron off.
+   Preview needs no Resend key; keep preview email delivery disabled.
 6. **Nav approval: release the exact tested SHA** through the current approved main release path
    in AGENTS.md. Re-run full gate with BILLING_PGLITE_DIR, both audits,8contracts, fixture email
    previews and the checker on its protected preview before release. Keep watchlist auto checks off
    unless its separate migration/feature approval has been completed. Config plus deployment can
    enable mail immediately: the next due cron and new signups may send; approval must cover that.
-7. **Nav approval: run the uncredentialed release checker** against the exact release and production
-   using the proper transport. It sends ordinary Muse-Release-Check/1.0 GETs to monitor/run and
-   digest/send, requires401, and rejects200 and all5xx. No vercel-cron User-Agent or job bearer is
-   sent, and redirects are not followed. Both watchlist modes now require401: authentication occurs
-   before the feature flag, so an anonymous probe cannot establish whether auto checks are enabled.
-   A503 is a real missing-configuration failure, not a successful release check.
+7. **Nav approval: run the uncredentialed release checker** against the exact release and
+   production. Default --cron off expects404 from all three scheduled routes; no200 or5xx.
+   Once Nav adds CRON_SECRET, Vercel automatically sends Authorization: Bearer <secret> on
+   scheduled calls; use --cron on from then on. It expects401 for monitor/digest, and combines
+   --watchlist off (404) or --watchlist on (401) for watchlist, as Nav clarified. No secret or
+   vercel-cron User-Agent is ever sent by the checker; redirects are not followed. Thus
+   --cron on --watchlist off passes without activating automatic watchlist checks.
 8. **Nav approval: verify one intended delivery and monitoring** using a consenting fixture/test
    subscriber and the real scheduler after activation. Verify inbox, unsubscribe, reply-to and postal
    footer; no such email or hosted job is authorized here. Record sanitized results and rollback.
@@ -196,3 +199,13 @@ every hosted result still requires coordinator verification. Local execution res
 [the release-check report](CODEX_RELEASE_CHECK_NOV26.md). No release SHA is certified by
 this document. This assignment pushed only `codex/release-check-nov26`; no application env
 reads, hosted target checks, settings changes or deployment commands were performed.
+
+
+## Releasable cron modes — November 28 follow-up
+
+A code release with CRON_SECRET absent is safe: cron paths return404 and do no work; use the
+checker's default --cron off. After Nav separately approves/adds CRON_SECRET, the scheduler
+supplies its Bearer automatically, while the checker remains unauthenticated and uses --cron on.
+Watchlist remains separately controlled: --watchlist off expects404, and only --cron on plus
+--watchlist on expects401 from watchlist. Never enable watchlist merely to make a checker pass.
+Historical503/off and unconditional401 instructions in older report checkpoints are superseded.

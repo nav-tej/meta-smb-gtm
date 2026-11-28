@@ -1,5 +1,7 @@
 # Scheduled jobs and digest readiness — November 28, 2026
 
+**Current releasable follow-up: full gate passed; audits pending.** Default404/cron-mode changes passed1025 tests with no skips on the unchanged full retry. Initial2 browser actionability timeouts passed isolated and in the full rerun. Collect the2 audits before declaring this follow-up complete.
+
 **Complete locally.** Implementation8144adf on codex/scheduled-jobs-nov28: full gate1008 passed (PGlite enabled, no skips), account audit27/27, browser audit20/20, Node contracts8/8 and all4 mutation checks caught. Nav's individually approved go-live steps are below and in RELEASE.md. No email, hosted service call, deployment or env setting/file change was performed.
 
 ## Resume checkpoint
@@ -74,3 +76,39 @@ Known limits: no live inbox/domain/provider tracking verification, no new distri
 - **Preview:**6 fictional HTML +6 text files and manifest in /tmp/codex-scheduled-digest-preview; script command python scripts/digest_dry_run.py --output /tmp/codex-scheduled-digest-preview reported sent0. Tests render the same templates and validate all6 signed unsubscribe links through mocked local routes, postal address, reply-to and zero img/tracking pixels. No live inbox/provider tracking/domain verification claim.
 - **Scope:** only assigned files plus Nav's explicit approval for the watchlist auth guard in intel.py (and its unused os import). No abuse-controls files, static/legal files, migrations or env files edited. No main/production push, deploy, hosted Supabase/Vercel/Resend call, or actual mail send. Provider/header tests use mocks; no hosted checker target was contacted.
 - **Handoff:** Codex releases this scope to Claude. No active test/audit processes remain. Implementation checkpoint8144adf is pushed; this final report-only checkpoint is committed/pushed next. Nav's next executable work is the individually approved go-live sequence above; live settings and any missing hosted migration remain Nav's decision. Outstanding distributed-worker lease and provider-side verification limits are explicitly retained, not certified by offline success.
+
+
+## Releasable follow-up — November 28, 2026 (PT)
+
+- Merged integration04827f8 with merge commit e1e0c0d and pushed (no rebase/force). Source production metadata and Antigravity changes preserved. No hosted calls or env changes.
+- Missing/blank CRON_SECRET now returns404 with the same off message, no hydration/job/claim. With a configured secret, monitor/digest require bearer401 otherwise. Watchlist remains404 while its feature is off; its secret is checked before any enabled runner work.
+- Added --cron off|on, default off. Off expects404 from all3. Nav explicitly resolved the watchlist interaction: --cron on --watchlist off expects monitor/digest401 and watchlist404, allowing secret activation without enabling watchlist. With both flags on all3 expect401. No bearer or privileged User-Agent probe; transport safety unchanged.
+- Tests cover all4 flag combinations, default CLI behavior, 404/no-work under forged User-Agent, wrong bearer401 and correct once-only mocked jobs, disabled watchlist404 and rejecting200/all5xx in both modes. RELEASE.md updated with Vercel's automatic scheduler bearer after Nav adds CRON_SECRET and --cron on from then on. Older503/off and unconditional401 instructions in historical checkpoints are superseded.
+- Next: 503-removal mutations, targeted tests, full gate with BILLING_PGLITE_DIR, both audits and8contracts, commit/push checkpoints. No email sends, hosted calls, env changes, deployments or main/production pushes.
+
+
+### Follow-up targeted checkpoint
+
+- Affected suites129 passed in15.07s (scheduled routes, checker, monitor, digest and watchlist), with BILLING_PGLITE_DIR set. All3 mutations restoring503 for missing cron secret fail the forged-User-Agent404/no-work test; all sources restored before further verification. Evidence /tmp/codex-scheduled-releasable-mutations.json.
+- Ruff lint/format clean (372 files), diff --check clean, contracts8/8 passed on merged source (/tmp/codex-scheduled-jobs-releasable-contracts.log). Waiting for abuse-controls' browser-heavy gate/audits before this branch's full gate, to avoid parallel Chromium contention. No active scheduled-jobs test process; no runtime changes planned before full verification.
+
+
+### Active follow-up full gate
+
+- Abuse-controls completed its browser-heavy gate and both audits; starting this branch's gate now without parallel browser processes. Exact command: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check. Log /tmp/codex-scheduled-releasable-gate.log; exec session67226.
+- Source frozen after129 targeted passes,3 caught/restored503 mutations and8/8 contracts. Next: collect full gate and run this branch's own2 audits, then commit/push its releasable checkpoint. No hosted calls or env changes.
+
+
+### Follow-up full-gate retry checkpoint
+
+- First full gate:1023 passed,2 failed,0 skipped in458.02s. Both failures are browser actionability timeouts: brand-tone summary click (#writingHelp summary) never stable, and seller-memory ignore-budget button never stable. No cron/mode test failed. Do not mark the branch complete on this result.
+- Reproducing the2 failing tests alone with unchanged source and BILLING_PGLITE_DIR set, session78834, log /tmp/codex-scheduled-releasable-browser-retry.log. No assertion/timeouts weakened, no tests skipped, no reserved UI edits. Next: inspect retry and local resource/process state, then rerun full gate and both audits. Original failing log /tmp/codex-scheduled-releasable-gate.log retained until retry gate is logged separately.
+
+
+- Isolated retry **2 passed in12.38s**, unchanged source/settings; session78834 completed. Process inventory showed only the active retry browser family, not a stale test-browser buildup. No cleanup or source workaround applied. Restarting the exact full gate, exec session39174, log /tmp/codex-scheduled-releasable-gate-retry.log, preserving the initial failure log. Still requires a full successful run before completion.
+
+
+### Releasable successful-gate checkpoint
+
+- Full retry **1025 passed,0 failed,0 skipped**,460.43s with BILLING_PGLITE_DIR set; lint/format clean (372 files), one expected Pillow oversized-fixture warning. Session39174 completed. Command: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check. Log /tmp/codex-scheduled-releasable-gate-retry.log. First failure and isolated retry logs retained above; no source/assertion/timeouts changed to obtain success.
+- Targeted129 passed;3/3 restoring503 mutations rejected/restored;8/8 contracts passed. Commit/push the implementation checkpoint, then this branch's own local account/browser audits. No active test process, no hosted/env changes, no deployment.

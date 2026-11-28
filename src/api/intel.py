@@ -736,13 +736,13 @@ async def run_scheduled_watchlist_checks(
     never_cache(response)
     cron_secret = get_settings().cron_secret.strip()
     if not cron_secret:
-        raise HTTPException(503, "Scheduled jobs are off until the cron secret is set.")
+        raise HTTPException(404, "Scheduled jobs are off until the cron secret is set.")
+    if not watchlist_store.auto_check_enabled():
+        raise HTTPException(status_code=404, detail="Automatic watchlist checks are not enabled.")
     if not authorization or not hmac.compare_digest(
         authorization.encode(), f"Bearer {cron_secret}".encode()
     ):
         raise HTTPException(status_code=401, detail="Unauthorized.")
-    if not watchlist_store.auto_check_enabled():
-        raise HTTPException(status_code=404, detail="Automatic watchlist checks are not enabled.")
 
     started = time.monotonic()
     per_run = max(1, min(int(get_settings().watchlist_auto_check_accounts_per_run or 10), 50))

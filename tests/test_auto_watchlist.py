@@ -379,13 +379,13 @@ def test_cron_auth_strict_and_runner_handles_errors_budget_and_privacy(
     monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ACCOUNTS_PER_RUN", "10")
     get_settings.cache_clear()
 
-    # Empty CRON_SECRET -> 503 even with vercel-cron user-agent
+    # Empty CRON_SECRET -> 404 even with vercel-cron user-agent
     monkeypatch.delenv("CRON_SECRET", raising=False)
     r_empty = watchlist_harness.client.get(
         "/api/v1/watchlist/run",
         headers={"Authorization": "Bearer ", "User-Agent": "vercel-cron/1.0"},
     )
-    assert r_empty.status_code == 503
+    assert r_empty.status_code == 404
 
     monkeypatch.setenv("CRON_SECRET", "super-secret-token")
     get_settings.cache_clear()

@@ -33,8 +33,8 @@ ROUTES = ("/api/v1/monitor/run", "/api/v1/digest/send", "/api/v1/watchlist/run")
 @pytest.mark.parametrize(
     ("secret", "authorization", "status"),
     [
-        ("", None, 503),
-        ("   ", "Bearer fixture", 503),
+        ("", None, 404),
+        ("   ", "Bearer fixture", 404),
         ("fixture", None, 401),
         ("fixture", "Bearer wrong", 401),
         ("fixture", "Basic fixture", 401),
@@ -66,7 +66,7 @@ def test_scheduled_jobs_require_configured_exact_bearer_before_work(
         headers["Authorization"] = authorization
     response = TestClient(app).get(route, headers=headers)
     assert response.status_code == status
-    if status == 503:
+    if status == 404:
         assert response.json() == {"detail": OFF}
     expected = 1 if status == 200 else 0
     assert run.await_count + weekly.await_count + claim.await_count == expected
@@ -87,7 +87,7 @@ def test_forged_cron_agent_without_secret_never_runs_job(
     monkeypatch.setattr(watchlist_store, "auto_check_enabled", lambda: True)
     monkeypatch.setattr(watchlist_store, "claim_due", forbidden)
     response = TestClient(app).get(route, headers={"User-Agent": "vercel-cron/1.0"})
-    assert response.status_code == 503
+    assert response.status_code == 404
     forbidden.assert_not_awaited()
 
 
@@ -201,3 +201,20 @@ def test_six_day_sql_delivery_boundary_on_local_pglite() -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr[-2000:]
     assert "six-day delivery boundary passed" in result.stdout
+
+
+@pytest.mark.parametrize("secret", ["", "fixture"])
+def test_disabled_watchlist_stays_404_without_work(
+    monkeypatch: pytest.MonkeyPatch,
+    secret: str,
+) -> None:
+    monkeypatch.setenv("CRON_SECRET", secret)
+    get_settings.cache_clear()
+    monkeypatch.setattr(watchlist_store, "auto_check_enabled", lambda: False)
+    forbidden = AsyncMock(side_effect=AssertionError("Disabled watchlist must not run"))
+    monkeypatch.setattr(watchlist_store, "claim_due", forbidden)
+    response = TestClient(app).get(
+        "/api/v1/watchlist/run", headers={"User-Agent": "vercel-cron/1.0"}
+    )
+    assert response.status_code == 404
+    forbidden.assert_not_awaited()

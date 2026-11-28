@@ -99,7 +99,7 @@ async def weekly_send(
     """Weekly Vercel Cron entry point. Repeating it sends nothing new (6-day rule in SQL)."""
     secret = get_settings().cron_secret.strip()
     if not secret:
-        raise HTTPException(503, "Scheduled jobs are off until the cron secret is set.")
+        raise HTTPException(404, "Scheduled jobs are off until the cron secret is set.")
     if not authorization or not hmac.compare_digest(
         authorization.encode(), f"Bearer {secret}".encode()
     ):

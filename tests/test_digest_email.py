@@ -186,10 +186,10 @@ def test_weekly_job_only_runs_for_the_scheduler(
 
     monkeypatch.setattr(digest_email, "run_weekly", fake_run)
     client = TestClient(app)
-    assert client.get("/api/v1/digest/send").status_code == 503
+    assert client.get("/api/v1/digest/send").status_code == 404
     assert (
         client.get("/api/v1/digest/send", headers={"user-agent": "vercel-cron/1.0"}).status_code
-        == 503
+        == 404
     )
     monkeypatch.setenv("CRON_SECRET", "s3cret")
     get_settings.cache_clear()
