@@ -1,5 +1,7 @@
 # Free-run and public-scan abuse controls
 
+**Releasable follow-up complete locally.** Integration04827f8 merged; DB controls default off via ABUSE_CONTROLS_DB_ENABLED. New gate1014 passed (PGlite enabled, no skips), audits27/27 and20/20, contracts8/8 and flag-removal mutations3/3 caught. Old/new RPC signatures verified locally; Nav's apply → release → enable flag → checker → scan-settings order is in RELEASE.md. No hosted/env changes.
+
 **Complete locally, November 28, 2026.** Branch codex/abuse-controls-nov28: final gate1003 passed with PGlite enabled, audits27/27 and20/20, contracts8/8, reverted controls25/25 rejected. Proposed hosted migration/settings remain unapplied. Free runs remain3; the final checklist names the remaining release prerequisites for Nav and Claude.
 
 ## Resume checkpoint — November 28, 2026 (PT)
@@ -159,3 +161,12 @@ Unchecked items are release prerequisites, not claims that the current local ass
 
 - Full gate **1014 passed,0 failed,0 skipped**,453.52s; lint/format clean (371 files), one expected Pillow oversized-image fixture warning. BILLING_PGLITE_DIR set to the local PGlite installation. Command: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check. Log /tmp/codex-abuse-releasable-gate.log; session54213 completed.
 - Targeted98 tests passed; all3 flag-removal mutations rejected/restored; contracts8/8 passed. The SQL runner includes its18 functional checks plus unchanged old/new RPC metadata assertion. Source frozen after gate; committing/pushing the releasable implementation checkpoint, then both standalone local audits. No host/env changes.
+
+
+### Releasable follow-up final handoff
+
+- Implementation22fa709 pushed after merging04827f8 via7db382e; no rebase/force. Full **1014 passed**,0 skipped,453.52s with BILLING_PGLITE_DIR; audit account **27/27**, browser **20/20**; contracts **8/8**; new flag mutations **3/3** rejected. All source restored before full gate/audits. No failures or active test processes remain on this branch.
+- Audit commands: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= /usr/bin/python3 tests/launch_account_audit.py --output /tmp/codex-abuse-releasable-account-nov28; same environment tests/launch_browser_audit.py --output /tmp/codex-abuse-releasable-browser-nov28. Logs /tmp/codex-abuse-releasable-account.log and /tmp/codex-abuse-releasable-browser.log; session21790 finished. Gate /tmp/codex-abuse-releasable-gate.log, contracts /tmp/codex-abuse-controls-releasable-contracts.log, mutations /tmp/codex-abuse-releasable-mutations.json.
+- Flag false is explicitly release-safe before the new migration: hosted email/public scan route tests make zero new reservation calls and retain local throttling. Enabled tests retain durable admission/refusal. SQL metadata proof compares all parameter names/types/defaults/results to the production-source baseline6f491f1 before and after the migration; the18 existing SQL checks/reapply/rollback also pass. No live schema introspection performed.
+- Release-safe does not mean the new durable controls are active: the free-run increase remains blocked while the DB flag is off and while earlier unchecked prerequisites remain. No hosted migration, env file/setting, deployment, main/production push or hosted call was performed.
+- Codex releases the abuse follow-up scope to Claude. Claude merges scheduled-jobs first, as requested, then this branch. Both edit RELEASE.md: retain the scheduled cron-mode instructions and this branch's abuse DB rollout section if integration needs a doc conflict resolution. These are separately verified branches; coordinator verifies the combined merge before any approved release.
