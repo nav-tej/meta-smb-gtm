@@ -1,0 +1,69 @@
+# Nav's go-live steps (Nov 29)
+
+Everything below is built, tested and released, but switched off until you take the hosted step.
+Each step is your action or approval. After each one, Claude redeploys (with your OK) and runs
+`scripts/release_check.py` against production. Order matters inside each group.
+
+## 1. Billing: cancel button (done Nov 29)
+
+- **Saved:** the live customer portal on Stripe account n Plus Alpha LLC
+  (`acct_1UZnY5PxYcxRFPXn`), default configuration `bpc_1UhFAHPxYcxRFPXnY0fxlGtO`. Claude
+  saved it in the dashboard after Nav entered the sign-in code. It allows:
+  - cancelling at the end of the billing period, with a short survey;
+  - updating payment methods;
+  - viewing invoices.
+- **Unlocks:** "Manage subscription" in the account dialog opens Stripe's portal.
+- **Left for Nav:** the portal's Terms and Privacy links and its name ("n Plus Alpha") come
+  from the account-wide Business details. They show on every n Plus Alpha Stripe page, not
+  just Muse's, so Claude didn't change them.
+
+## 2. Abuse limits shared across servers (before any growth push)
+
+1. **You:** run `supabase/migrations/abuse_controls.sql` in the Supabase SQL editor.
+2. **You:** set `ABUSE_CONTROLS_DB_ENABLED=true` for Production in Vercel.
+3. **Claude, with your OK:** redeploy and run the checker.
+4. **Optional, you:** lower `SCANS_PER_VISITOR_PER_10_MIN` to 6, as Codex recommends (it was
+   set to 20 on Nov 22).
+
+- **Unlocks:** sign-up, resend and recovery email, plus public scans, limited per network and
+  overall across every server instance. Today the limits are per instance only.
+
+## 3. Scheduled jobs: weekly competitor monitor
+
+1. **You:** run `supabase/migrations/digest_send_lease.sql` (claims and run leases).
+2. **You:** add `CRON_SECRET` for Production, at least 32 random characters (for example the
+   output of `openssl rand -hex 32`).
+3. **Claude, with your OK:** redeploy, then run the checker with `--cron on`.
+
+- **Unlocks:** the weekly monitor runs again (it stopped on Nov 28 because the old unprotected
+  route was closed), with a lease so overlapping runs can't double up.
+
+## 4. Weekly digest email (after 3)
+
+1. **You:** verify the sending domain in Resend.
+2. **You:** add these for Production:
+   - `RESEND_API_KEY`;
+   - `EMAIL_POSTAL_ADDRESS`, a real mailing address the law requires in marketing email;
+   - `EMAIL_FROM`, only if not `digest@nplusalpha.com`.
+3. **Claude, with your OK:** redeploy, then send one test digest to your own address and check
+   the unsubscribe link, the reply-to and the footer.
+
+- **Unlocks:** the weekly digest email. Each subscriber gets one email per week even if runs
+  overlap.
+
+## 5. Automatic weekly watchlist checks (optional, after 3)
+
+1. **You:** run `supabase/migrations/watchlist_checks.sql`.
+2. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true`.
+3. **Claude, with your OK:** redeploy, then run the checker with `--cron on --watchlist on`.
+
+## Decisions waiting on you
+
+- **The homepage title** says "AI marketing help for makers and artists". The product now
+  serves services and mixed businesses too. Claude suggests "AI marketing help for small
+  businesses". This is your positioning call.
+- **Repository visibility:** public or private.
+- **The Vercel plan:**
+  - the reminder on Dec 21 is to downgrade to Hobby;
+  - Vercel's Hobby terms exclude commercial use, and Muse now takes payments;
+  - check before downgrading.
