@@ -57,10 +57,12 @@ def test_scheduled_jobs_require_configured_exact_bearer_before_work(
     claim = AsyncMock(return_value=[])
     hydrate = AsyncMock()
     monkeypatch.setattr(monitor_api, "_run_or_cooldown", run)
+    monkeypatch.setattr(monitor_api.job_leases, "claim_monitor", AsyncMock(return_value=True))
+    monkeypatch.setattr(monitor_api.job_leases, "release_monitor", AsyncMock())
     monkeypatch.setattr(digest_email, "run_weekly", weekly)
     monkeypatch.setattr(watchlist_store, "auto_check_enabled", lambda: True)
     monkeypatch.setattr(watchlist_store, "claim_due", claim)
-    monkeypatch.setattr("src.api.digest_email.durable_state.hydrate_monitor", hydrate)
+    monkeypatch.setattr("src.services.durable_state.hydrate_monitor", hydrate)
     headers = {"User-Agent": "vercel-cron/1.0"}
     if authorization is not None:
         headers["Authorization"] = authorization

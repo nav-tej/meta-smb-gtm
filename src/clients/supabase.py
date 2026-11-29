@@ -19,6 +19,13 @@ class SupabaseError(Exception):
         super().__init__(detail)
 
 
+class SupabaseRPCMissingError(SupabaseError):
+    """The requested server RPC is absent from PostgREST's schema cache."""
+
+    def __init__(self) -> None:
+        super().__init__(503, "The requested server function is not available yet.")
+
+
 def configured() -> bool:
     """Whether both public authentication and server persistence are configured."""
     settings = get_settings()
@@ -64,6 +71,13 @@ class SupabaseClient:
             raise SupabaseError(503, "Account service is unavailable. Try again shortly.") from err
         if result.is_error or result.is_redirect:
             status = result.status_code
+            if status == 404 and path.startswith("/rest/v1/rpc/"):
+                try:
+                    payload = result.json()
+                except ValueError:
+                    payload = None
+                if isinstance(payload, dict) and payload.get("code") == "PGRST202":
+                    raise SupabaseRPCMissingError()
             if status in {400, 401, 403, 422}:
                 raise SupabaseError(
                     401, "Sign in failed. Check your details and confirm your email."

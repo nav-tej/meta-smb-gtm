@@ -252,6 +252,12 @@ def test_hosted_monitor_has_a_cooldown_unless_presenter(
 def test_cron_entry_point_requires_the_secret_when_set(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from src.services import job_leases
+
+    async def missing(run_id: str) -> bool:
+        raise job_leases.ClaimsMissing()
+
+    monkeypatch.setattr(job_leases, "claim_monitor", missing)
     monkeypatch.setattr(monitor, "crawl_entries", unchanged_fetcher())
     assert client.get("/api/v1/monitor/run").status_code == 404
     monkeypatch.setenv("CRON_SECRET", "s3cret")

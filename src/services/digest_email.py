@@ -21,10 +21,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode, urlsplit
+from uuid import uuid4
 
 from src.clients import email
 from src.clients.supabase import SupabaseError, configured, get_supabase_client
 from src.config import get_settings
+from src.services import alerts, job_leases
 from src.services import competitor_monitor as monitor
 
 logger = logging.getLogger(__name__)
@@ -535,15 +537,21 @@ async def run_weekly(
     store: SnapshotStore | None = None,
     now: datetime | None = None,
     runs_lookup: Callable[[str], Awaitable[int]] | None = None,
-) -> dict[str, int]:
-    """Check every watched shop once and email each due subscriber. Safe to repeat."""
+) -> dict[str, int | str]:
+    """Claim due subscribers before crawling or sending; retain retry delivery identities."""
     summary = {"due": 0, "sent": 0, "paused": 0, "failed": 0, "shops": 0}
     if not available():
         return summary
     now = now or datetime.now(UTC)
     store = store or SnapshotStore()
     fetcher = fetch_entries or monitor.crawl_entries
-    due = (await _rpc("muse_digest_due", {"p_limit": 200})).get("subscribers") or []
+    try:
+        claims = await job_leases.claim_digest(str(uuid4()))
+    except job_leases.ClaimsUnavailable:
+        logger.warning("DIGEST_SEND_CLAIMS_UNAVAILABLE")
+        await alerts.alert("Weekly digest claims unavailable", "DIGEST_SEND_CLAIMS_UNAVAILABLE")
+        return {**summary, "skipped": "send_claims_unavailable"}
+    due = [claim.model_dump(mode="json") for claim in claims]
     summary["due"] = len(due)
     shops = list(dict.fromkeys(url for sub in due for url in sub.get("competitors") or []))
     shops = shops[:MAX_SHOPS_PER_RUN]
@@ -558,7 +566,7 @@ async def run_weekly(
     week = now.strftime("%b %d")
     app_url = get_settings().app_url.rstrip("/")
 
-    for sub in due:
+    for sub, claim in zip(due, claims, strict=True):
         sub_id = str(sub["id"])
         sub_email = sub.get("email", "").strip().lower()
 
@@ -568,19 +576,17 @@ async def run_weekly(
         else:
             runs_left = await get_subscriber_runs(sub_email)
 
-        pause_key = f"pause_{sub_id}"
-
         # Revision 4 rule: Zero runs -> exactly ONE pause notification email, then pause
         if runs_left <= 0:
-            pause_record = await store.get(pause_key)
-            if pause_record and pause_record.get("paused"):
-                # Already received the single pause notice during this zero-run period
+            if claim.pause_notified:
+                await _settle_claim(claim, "skipped")
                 continue
 
             # Send single pause notification
             subject, body, text = render_paused_email(sub_id, app_url)
             leave = unsubscribe_url(sub_id)
-            ok = await email.send(
+            ok = await _send_claimed(
+                claim,
                 sub_email,
                 subject,
                 body,
@@ -589,32 +595,24 @@ async def run_weekly(
                     "List-Unsubscribe": f"<{leave}>",
                     "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
                 },
-                idempotency_key=f"digest-pause-{sub_id}",
+                idempotency_key=f"digest-pause-{sub_id}-{claim.delivery_id}",
             )
             if ok:
                 summary["paused"] += 1
-                try:
-                    await store.put(pause_key, {"paused": True, "paused_at": now.isoformat()})
-                except Exception as err:
-                    logger.warning("Could not persist pause state for %s: %s", sub_id, err)
+                await _settle_claim(claim, "paused")
             else:
                 summary["failed"] += 1
+                await _settle_claim(claim, "failed")
             continue
-
-        # If subscriber had been paused but now has runs > 0, clear pause state
-        pause_record = await store.get(pause_key)
-        if pause_record and pause_record.get("paused"):
-            try:
-                await store.put(pause_key, {"paused": False, "resumed_at": now.isoformat()})
-            except Exception as err:
-                logger.warning("Could not reset pause state for %s: %s", sub_id, err)
 
         mine = [reports[u] for u in sub.get("competitors") or [] if u in reports]
         if not mine:
+            await _settle_claim(claim, "skipped")
             continue  # over this run's shop cap: picked up by the next run
         subject, body, text = render_digest(mine, sub_id, week, runs_left=runs_left)
         leave = unsubscribe_url(sub_id)
-        ok = await email.send(
+        ok = await _send_claimed(
+            claim,
             sub_email,
             subject,
             body,
@@ -623,14 +621,42 @@ async def run_weekly(
                 "List-Unsubscribe": f"<{leave}>",
                 "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             },
-            idempotency_key=f"digest-{sub_id}-{now:%G-W%V}",
+            idempotency_key=f"digest-{sub_id}-{claim.delivery_id}",
         )
         if ok:
             summary["sent"] += 1
-            try:
-                await _rpc("muse_digest_mark_sent", {"p_id": sub_id})
-            except DigestError:
-                logger.warning("Digest sent but not marked; the idempotency key prevents a repeat.")
+            await _settle_claim(claim, "sent")
         else:
             summary["failed"] += 1
+            await _settle_claim(claim, "failed")
     return summary
+
+
+async def _settle_claim(claim: job_leases.DigestClaim, outcome: str) -> None:
+    try:
+        await job_leases.settle_digest(claim, outcome)
+    except job_leases.ClaimsUnavailable:
+        # Retain delivery_id and let expiry recover an ambiguous completion with the same key.
+        logger.warning("Digest claim settlement unavailable; retry identity retained")
+
+
+async def _send_claimed(
+    claim: job_leases.DigestClaim,
+    to: str,
+    subject: str,
+    body: str,
+    text: str,
+    *,
+    headers: dict[str, str],
+    idempotency_key: str,
+) -> bool:
+    try:
+        if not await job_leases.renew_digest(claim):
+            return False
+        return await asyncio.wait_for(
+            email.send(to, subject, body, text, headers=headers, idempotency_key=idempotency_key),
+            timeout=20,
+        )
+    except (job_leases.ClaimsUnavailable, TimeoutError):
+        logger.warning("Digest send refused or timed out; claim may be retried")
+        return False

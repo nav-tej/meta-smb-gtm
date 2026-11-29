@@ -7,18 +7,23 @@ the latest stored run is returned with `X-Muse-Monitor: cooldown`.
 
 from __future__ import annotations
 
+import asyncio
 import hmac
+import logging
 from typing import Annotated
+from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from src.api.cache_policy import cache_for_everyone
 from src.api.demo import valid_demo_key
 from src.config import get_settings
 from src.services import competitor_monitor as monitor
-from src.services import durable_state
+from src.services import durable_state, job_leases
 
 router = APIRouter(tags=["monitor"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/monitor", response_model=monitor.ChangeLog)
@@ -65,7 +70,7 @@ async def cron_check(
     request: Request,
     response: Response,
     authorization: Annotated[str | None, Header()] = None,
-) -> monitor.MonitorRun:
+) -> monitor.MonitorRun | Response:
     """Weekly Vercel Cron entry point (see vercel.json)."""
     secret = get_settings().cron_secret.strip()
     if not secret:
@@ -74,7 +79,28 @@ async def cron_check(
         authorization.encode(), f"Bearer {secret}".encode()
     ):
         raise HTTPException(401, "This scheduled check needs the cron secret.")
-    return await _run_or_cooldown(response, bypass=True, trigger="cron")
+    run_id = str(uuid4())
+    try:
+        acquired = await job_leases.claim_monitor(run_id)
+    except job_leases.ClaimsMissing:
+        # Pre-migration monitor behavior is explicitly retained; mail has no such fallback.
+        logger.info("Monitor lease RPC not installed; using legacy monitor behavior")
+        return await _run_or_cooldown(response, bypass=True, trigger="cron")
+    except job_leases.ClaimsUnavailable:
+        return JSONResponse({"skipped": "lease_store_unavailable"})
+    if not acquired:
+        return JSONResponse({"skipped": "already_running"})
+    try:
+        # Finish/cancel before the 300-second lease can expire.
+        async with asyncio.timeout(240):
+            return await _run_or_cooldown(response, bypass=True, trigger="cron")
+    except TimeoutError:
+        return JSONResponse({"skipped": "monitor_timeout"})
+    finally:
+        try:
+            await job_leases.release_monitor(run_id)
+        except job_leases.ClaimsUnavailable:
+            logger.warning("Monitor lease release unavailable; lease will expire")
 
 
 @router.get("/weekly-digest", response_model=monitor.WeeklyDigest)

@@ -1,0 +1,48 @@
+# Digest claims, monitor lease and owner media deduplication
+
+## Resume — November 28, 2026 (PT)
+
+- Claude coordinates. Read AGENTS, PLAN/STATUS and codex-job-leases-nov28.md. Base d97d157; branch codex/job-leases-nov28, worktree /Users/nav/muse-worktrees/job-leases. No existing diffs; prior branches merged by Claude.
+- Part1 first: service-role-only atomic subscriber claims, expiry, fenced renewal/settlement, stable delivery key across retry, monitor run lease; migration/rollback local PGlite only. Mail-off must never call new RPC; missing claim RPC must send no subscriber email, log a constant reason, alert once and return200/skipped. Missing monitor RPC retains legacy behavior; actual store outages should not start unleased work.
+- Current adapter erases missing-RPC identity, so add only a typed missing-function signal for PostgREST PGRST202 (no raw body leakage). Current digest snapshot/pause and six-day behavior must remain. Leases do not replace external email idempotency after an ambiguous network outcome; stable per-delivery keys will be retained across expired/failed claims.
+- Scope: digest service/route, monitor route, new lease service, narrow client error signal, new migration/rollback/tests, RELEASE.md and this report. Part2 later: media_store and only store_creatives block in creative.py; never static, legal, seller_memory, intel/main/onboarding/outcomes or other creative code. Byte-budget remains a proposal, no SQL/bucket/env changes for dedupe.
+- No hosted calls, env changes, real emails, deployment or main/production pushes. Tests use local PGlite and fake mail/storage/crawls. Next: implement Part1 and tests/mutations, checkpoint/gate, then Part2 and final full gate/audits/8contracts. No processes active yet.
+
+
+## Part 1 implementation checkpoint
+
+- New migration/rollback digest_send_lease.sql: service-role-only subscriber row claims (FOR UPDATE SKIP LOCKED),600s leases, fenced renewal/settlement, stable delivery UUID across failed/expired/unrecorded attempts, DB pause-notified state,6-day spacing after successful normal or pause mail. Monitor singleton job lease300s with fenced release and240s route deadline. Existing due/mark functions remain byte-for-byte unchanged and rollback preserves delivery history. **Not applied:** digest_send_lease.sql (plus earlier not-applied migrations in AGENTS). No hosted SQL/environment changes.
+- Python claims before crawl/send; missing/unavailable claim store returns200 sent0/skipped with one constant log reason and one alerts.alert invocation, without subscriber delivery. Mail-off skips claim RPC entirely. Removed redundant digest monitor hydration so the off/missing paths do no unrelated store work. Monitor recognizes typed missing-function fallback, treats real store errors as skip200, rejects overlapping active leases, and releases its own token in finally. Typed adapter signal handles PGRST202 only, never exposes upstream body; unrelated errors retain existing handling.
+- Part1 targeted command: DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite pytest tests/test_job_leases.py tests/test_digest_email.py tests/test_digest_rules.py tests/test_monitor.py tests/test_scheduled_jobs.py -q: **75 passed in9.12s**. Ruff lint/format clean (382 files). SQL runner7 checks passed; Python jobs use a JSON-line RPC bridge to the same local PGlite, with fake send/crawls.
+- Concurrency evidence is bounded honestly: PGlite provides one SQL session, so tests run overlapping Python jobs plus inspect the actual PostgreSQL EXPLAIN plan for a LockRows node. This detects removal of FOR UPDATE SKIP LOCKED while functional tests verify live-claim exclusion, expiry, stale-owner fencing and retry. Independent hosted multi-session stress was neither allowed nor run.
+- Stable external idempotency keys are retained after ambiguous send/mark outcomes; claims prevent active-owner overlap. No live Resend behavior/retention or inbox delivery was verified. This does not claim an atomic transaction across PostgreSQL and an external email provider. Apply/release before keys, and disable mail before rollback; RELEASE.md records it.
+- Existing template/rule fakes now speak the new claim protocol; actual delivery semantics are separately tested on PGlite. Part2 untouched. Next: required Part1 mutations, full make check with PGlite, commit/push checkpoint, then Part2. No active processes; all prior targeted sessions completed.
+
+
+## Part 1 mutation / gate checkpoint
+
+- Required mutations3/3 caught and restored: remove FOR UPDATE SKIP LOCKED (concurrent-job test rejects missing LockRows plan), mark sent before send (failed-send retry test fails), remove missing-RPC guard (200/no-5xx test fails). /tmp/codex-job-leases-part1-mutations.json. Initial harness invocation lacked BILLING_PGLITE_DIR and skipped the selected SQL test; it was rejected as invalid evidence and rerun with the path explicitly set. No skipped/timeout result counted as a caught mutation.
+- Restored targeted suite **75 passed in7.30s**, lint/format clean382 files. Starting full gate with local PGlite, log /tmp/codex-job-leases-part1-gate.log. Part2 source remains untouched. Next: collect gate, commit/push Part1, then owner/hash dedupe and its mutation, final gate/audits/8contracts. No hosted calls, env changes or actual mail.
+
+
+- Added a regression for stale legacy pause snapshots: it failed (expected a new pause after a later successful regular digest, got0). SQL state must be authoritative, so removed file-based pause decisions/writes; pause_notified changes atomically with claim settlement. Legacy template fakes now retain that DB-protocol flag. Interrupted the superseded full gate (not counted as a pass), fixing this before the Part1 checkpoint. New regression and full gate will be rerun. No Part2 edits yet.
+
+
+## Part 1 final-source checkpoint
+
+- Stale-pause regression fixed by making the claimed SQL pause_notified field authoritative; subscriber pause snapshots are no longer read/written. Shop snapshot caching stays unchanged. Targeted suite76 passed in9.07s. All3 mutations rerun after this fix and caught/restored. Lint/format clean382 files.
+- Superseded gate intentionally interrupted after558 passing tests in268.96s; not a completed gate. Fresh full gate now runs in session47393 with BILLING_PGLITE_DIR, /tmp/codex-job-leases-part1-final-gate.log (1078 collected). No Part2 edits. Next: collect full gate, commit/push Part1, then media dedupe.
+
+## Not applied / Nav's steps
+
+- **Not applied:** supabase/migrations/digest_send_lease.sql. New claim/monitor RPCs and columns exist only in disposable local PGlite here. Earlier unapplied migration status remains as AGENTS.md records it.
+- Keep digest keys disabled until Nav approves/applies this migration, releases the claim-aware code and ensures old sender jobs have stopped. Mail-off needs no new RPC; premature fully configured mail with missing RPC safely skips200 and alerts once. Monitor missing/unconfigured DB retains legacy behavior; no distributed monitor lease exists until migration.
+- Before an approved rollback, disable mail/stop jobs and reconcile uncertain deliveries: rollback drops pending claims/delivery UUIDs while preserving recorded last_sent_at and old due/mark functions. Do not treat rollback/reapply as a delivery reset.
+- Part2 byte budget remains a proposal (50MiB/owner,1GiB/project, plus existing5MiB/object), requiring new SQL and Nav's approval. No budget migration or bucket setting is changed by this assignment.
+
+
+## Part 1 verified checkpoint
+
+- Final-source full gate passed: `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check`: lint/format clean, **1078 passed in482.53s**, one existing Pillow image-size warning. Session47393 finished0; log /tmp/codex-job-leases-part1-final-gate.log. Required Part1 mutations3/3 caught/restored.
+- All8 offline Node contracts passed (editor_drafts_contract, account_ui_contract, today_studio_contract, muse_shell_resilience, ui_polish_contract, shared_get_contract, creator_journey_smoke, creator_studio_contract with creator.js argument); log /tmp/codex-job-leases-node-contracts.log.
+- Part2 source still untouched. Committing/pushing this Part1 checkpoint now; next executable step is owner/content-hash storage reuse, focused tests and replay mutation, then final gate and both audits. No processes active.
