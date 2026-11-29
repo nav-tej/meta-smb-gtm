@@ -84,7 +84,9 @@
       autocapture: { dom_event_allowlist: ['click', 'submit'] },
       disable_session_recording: true,
       respect_dnt: true,
-      before_send: scrub,
+      // Drop every event (pageviews, autocapture, page leaves) once the visitor opts out.
+      // PostHog ignores opt_out_capturing() in cookieless mode, so this is the real switch.
+      before_send: (event) => (isOptedOut() || isDoNotTrack() ? null : scrub(event)),
       sanitize_properties: (props) => scrub({ properties: props }).properties,
     };
     if (cookieless) {

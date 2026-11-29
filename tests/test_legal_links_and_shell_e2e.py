@@ -51,7 +51,10 @@ EXPECTED_PLANS_NOTICE = (
 
 
 def test_account_shell_and_analytics_versions_and_notices_contract() -> None:
-    """Script tags are pinned at 20261128-ag3 everywhere; exact notices live in JS."""
+    """Script versions are pinned (analytics.js 20261128-uxgap29, others 20261128-ag3).
+
+    The exact notices live in JS.
+    """
     for page in (
         "index.html",
         "today.html",
@@ -62,7 +65,7 @@ def test_account_shell_and_analytics_versions_and_notices_contract() -> None:
         "welcome.html",
     ):
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
-        assert "analytics.js?v=20261128-ag3" in html, page
+        assert "analytics.js?v=20261128-uxgap29" in html, page
         assert "account.js?v=20261128-ag3" in html, page
         if page != "welcome.html":
             assert "muse-shell.js?v=20261128-ag3" in html, page
@@ -434,6 +437,15 @@ with sync_playwright() as p:
             ph_cookies = [c["name"] for c in ectx.cookies() if "ph_" in c["name"]]
             assert ph_ls == [], f"Europe cookieless wrote localStorage: {{ph_ls}}"
             assert ph_cookies == [], f"Europe cookieless wrote cookies: {{ph_cookies}}"
+            # PostHog ignores opt_out_capturing() in cookieless mode, so turning analytics off
+            # must drop every event (autocapture, pageviews) in before_send on the same page.
+            sample = (
+                "() => window.__phInitOpts.before_send("
+                "{{event: '$autocapture', properties: {{}}}})"
+            )
+            assert epage.evaluate(sample) is not None, "before_send dropped events while opted in"
+            epage.locator("footer.site-footer [data-analytics-toggle]").click()
+            assert epage.evaluate(sample) is None, "events still sent after Turn off analytics"
             ectx.close()
 
             # 3. Do Not Track: PostHog never loads
