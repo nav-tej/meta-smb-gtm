@@ -1,36 +1,40 @@
-# Qwen (local) brief: architecture notes from open source projects, in your own words (Nov 29)
+# Hermes brief: architecture notes from open source projects, in your own words (Nov 29)
 
 Coordinator: Claude. You are the **reader**, not a builder. You read four open source projects
 and write architecture notes. Codex and Antigravity then build Muse's own code from your notes
 and our codebase, without reading those projects' source. Read AGENTS.md sections 1, 4, 10 and
 11, and `docs/launch/OSS_REFERENCES_NOV29.md`, first.
 
-## Setup (Nav does this once)
+## Setup (on the machine Hermes runs on)
 
-- **A model:** a local Qwen coding model through Ollama (installed on this Mac, no model pulled
-  yet). A ~30B coder model at 4-bit is about 19 GB and fits in 36 GB of RAM.
-- **A harness:** Qwen Code or LM Studio, pointed at Ollama's local endpoint.
-- **The sources:** clone into a separate folder outside the Muse repo:
-  - `/Users/nav/muse-research/src/mautic` (github.com/mautic/mautic);
-  - `/Users/nav/muse-research/src/changedetection.io` (github.com/dgtlmoon/changedetection.io);
-  - `/Users/nav/muse-research/src/dittofeed` (github.com/dittofeed/dittofeed);
-  - `/Users/nav/muse-research/src/activepieces` (github.com/activepieces/activepieces).
-- **Never run** their install scripts, tests or code. Read only.
-- **Worktree:** `/Users/nav/muse-worktrees/research-notes` from
-  `origin/claude/ux-gap-ad-loop-nov17`, on branch `qwen/architecture-notes-nov29`.
+1. **A branch:** a checkout of `origin/claude/ux-gap-ad-loop-nov17`, on a new branch
+   `hermes/architecture-notes-nov29`.
+   - On Nav's main Mac use the worktree `/Users/nav/muse-worktrees/research-notes`.
+   - On another machine use any folder outside `/tmp`, and record the path in your first note.
+2. **The sources:** shallow clones in a separate folder outside the Muse checkout (for example
+   `muse-research/src/`):
+   - `github.com/mautic/mautic`;
+   - `github.com/dgtlmoon/changedetection.io`;
+   - `github.com/dittofeed/dittofeed`;
+   - `github.com/activepieces/activepieces`.
+3. **Never run** their install scripts, tests or code. Read files only.
 
 ## Rules
 
-- **Write only under `docs/research/` in your worktree.** No edits anywhere else, no browser,
-  no network beyond the clones above, no hosted URLs, never push to `main`. Commit and push
-  your branch after each note.
+- **No browser at all.** No Playwright, no headless Chrome, no opening any `*.vercel.app` or
+  production URL. On Nov 19 to 20, tabs left open by Hermes's browser sent 1.5 million requests
+  and got the whole Vercel team blocked for a day.
+- **Write only under `docs/research/` on your branch.** No edits anywhere else, no network beyond
+  the clones above, never push to `main` or `production`. Commit and push your branch after each
+  note.
 - **Mautic is GPL-3.0: describe it in your own words.** Use plain-language pseudo-code at most,
   and never paste or closely paraphrase its code.
 - **changedetection.io (Apache-2.0), Dittofeed (MIT) and Activepieces (MIT core):** you may
   quote short snippets under 15 lines, each with its file path and license.
 - **Never read** Activepieces' `packages/ee/` or `packages/server/api/src/app/ee`, or any other
   enterprise folder.
-- **Every claim names the file it came from,** so Claude can check it. If unsure, say so.
+- **Every claim names the file it came from,** so Claude can check it. If your context can't
+  hold a file, say which parts you read. If unsure, say so.
 
 ## The four notes
 
