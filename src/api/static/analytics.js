@@ -139,7 +139,7 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('data-analytics-toggle', '1');
-      btn.style.cssText = 'background:none;border:0;padding:0;margin:0;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;';
+      btn.style.cssText = 'background:none;border:0;padding:10px 6px;margin:0;min-height:44px;display:inline-flex;align-items:center;font:inherit;color:inherit;text-decoration:underline;cursor:pointer;';
       const syncLabel = () => {
         btn.textContent = isOptedOut() ? 'Turn on analytics' : 'Turn off analytics';
       };

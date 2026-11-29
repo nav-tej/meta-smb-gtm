@@ -188,10 +188,16 @@ input:not([type="checkbox"]), textarea, select {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-input:focus, textarea:focus, select:focus {
+input:focus-visible, textarea:focus-visible, select:focus-visible {
   border-color: var(--green);
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(35, 75, 62, 0.12);
+  outline: 2px solid #1b6e44;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(35, 75, 62, 0.18);
+}
+
+input:focus:not(:focus-visible), textarea:focus:not(:focus-visible), select:focus:not(:focus-visible) {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(35, 75, 62, 0.14);
 }
 
 .form-card select {
@@ -562,5 +568,24 @@ label.check:hover {
     height: 20px;
     line-height: 20px;
     font-size: 10.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+  .steps button,
+  .choice,
+  .goal,
+  .primary,
+  .secondary,
+  .posting-channels .check,
+  input,
+  textarea,
+  select {
+    transition: none;
+    transform: none;
   }
 }

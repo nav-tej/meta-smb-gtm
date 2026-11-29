@@ -26,7 +26,8 @@ a {
   text-underline-offset: 2px;
 }
 
-a:focus-visible {
+a:focus-visible,
+button:focus-visible {
   outline: 3px solid #ad583b;
   outline-offset: 3px;
 }
@@ -124,8 +125,20 @@ footer.site-footer {
   padding: 18px 20px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.6;
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  header .brand,
+  header nav a,
+  footer.site-footer a,
+  footer.site-footer button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 6px 4px;
+  }
 }

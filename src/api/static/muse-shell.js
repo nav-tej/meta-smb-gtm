@@ -2195,14 +2195,29 @@
       (node) => !node.hidden && !node.closest('[hidden]') && node.getClientRects?.().length !== 0
     );
   }
+  function isVisibleControl(node) {
+    return Boolean(
+      node &&
+      typeof node.focus === 'function' &&
+      document.contains(node) &&
+      !node.hidden &&
+      !node.closest?.('[hidden]') &&
+      (typeof node.getClientRects !== 'function' || node.getClientRects().length > 0)
+    );
+  }
   function bindDialogFocusReturn(dialog) {
     if (!dialog || dialog.__msFocusBound) return;
     dialog.__msFocusBound = true;
     dialog.addEventListener('close', () => {
       const opener = dialog.__msOpener;
       dialog.__msOpener = null;
-      if (opener && typeof opener.focus === 'function' && document.contains(opener)) {
-        try { opener.focus({ preventScroll: true }); } catch { try { opener.focus(); } catch {} }
+      let target = isVisibleControl(opener) ? opener : null;
+      if (!target && opener?.closest?.('header.ms-topbar')) {
+        const menuBtn = opener.closest('header.ms-topbar').querySelector('.ms-menu-btn');
+        if (isVisibleControl(menuBtn)) target = menuBtn;
+      }
+      if (target) {
+        try { target.focus({ preventScroll: true }); } catch { try { target.focus(); } catch {} }
       }
     });
   }

@@ -10,6 +10,7 @@
   let mode = 'signin';
   let busy = false;
   let retryCount = 0;
+  let lastOpener = null;
   let dialog;
   let form;
   let title;
@@ -252,7 +253,10 @@
       : text;
     track('auth_dialog_opened', { mode: targetMode });
     setMode(targetMode, resolvedText);
-    if (!dialog.open) dialog.showModal();
+    if (!dialog.open) {
+      lastOpener = document.activeElement;
+      dialog.showModal();
+    }
     focusInitialField();
     if (!snapshot.configured) say('Accounts are not available right now. Your saved demo and draft still work.', true);
   }
@@ -527,7 +531,7 @@
     accountSignoutButton.addEventListener('click', signout);
     refreshButton = node('button', { type: 'button', class: 'ma-refresh' }, 'Refresh account');
     refreshButton.addEventListener('click', async () => { if (busy) return; setBusy(true); try { await refresh(); setMode(snapshot.user ? 'account' : 'signin', 'Account refreshed.'); } catch (error) { say(error.message, true); } finally { setBusy(false); } });
-    signupTerms = node('p', { class: 'ma-signup-terms', style: 'margin:10px 0 0;font-size:12.5px;line-height:1.5;color:#536259;', hidden: '' });
+    signupTerms = node('p', { class: 'ma-signup-terms', style: 'margin:10px 0 0;font-size:14px;line-height:1.5;color:#535d53;', hidden: '' });
     signupTerms.append(
       node('span', {}, 'By creating an account or continuing with Google, you agree to the '),
       node('a', { href: '/static/legal/terms.html', target: '_blank', rel: 'noopener noreferrer' }, 'Terms of Service'),
@@ -535,15 +539,15 @@
       node('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy Policy'),
       node('span', {}, ", and confirm you're at least 16.")
     );
-    legalLinks = node('p', { class: 'ma-legal', style: 'margin:12px 0 0;font-size:12.5px;color:#536259;text-align:center;' });
+    legalLinks = node('p', { class: 'ma-legal', style: 'margin:12px 0 0;font-size:14px;color:#535d53;text-align:center;' });
     const termsLink = node('a', { href: '/static/legal/terms.html', target: '_blank', rel: 'noopener noreferrer' }, 'Terms');
-    const legalSep = node('span', {}, ' · ');
+    const legalSep = node('span', { 'aria-hidden': 'true' }, ' · ');
     const privacyLink = node('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy');
     legalLinks.append(termsLink, legalSep, privacyLink);
     dialog.append(close, title, description, tabs, googleButton, divider, form, signupTerms, recover, resend, message, setupLink, manageSubButton, accountSignoutButton, refreshButton, legalLinks);
     dialog.addEventListener('keydown', event => {
       if (event.key !== 'Tab') return;
-      const focusables = [...dialog.querySelectorAll('button:not([hidden]):not([disabled]), input:not([hidden]):not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(el => !el.closest('[hidden]'));
+      const focusables = [...dialog.querySelectorAll('a[href], button:not([hidden]):not([disabled]), input:not([hidden]):not([disabled]):not([type="hidden"]), select:not([hidden]):not([disabled]), textarea:not([hidden]):not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(el => !el.hidden && !el.closest?.('[hidden]') && (typeof el.getClientRects !== 'function' || el.getClientRects().length > 0));
       if (!focusables.length) return;
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
@@ -553,6 +557,19 @@
       } else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) {
         event.preventDefault();
         first.focus();
+      }
+    });
+    dialog.addEventListener('close', () => {
+      const opener = lastOpener;
+      lastOpener = null;
+      const visible = nodeEl => Boolean(nodeEl && typeof nodeEl.focus === 'function' && document.contains?.(nodeEl) && !nodeEl.hidden && !nodeEl.closest?.('[hidden]') && (typeof nodeEl.getClientRects !== 'function' || nodeEl.getClientRects().length > 0));
+      let target = visible(opener) ? opener : null;
+      if (!target && opener?.closest?.('header.ms-topbar')) {
+        const menuBtn = opener.closest('header.ms-topbar').querySelector?.('.ms-menu-btn');
+        if (visible(menuBtn)) target = menuBtn;
+      }
+      if (target) {
+        try { target.focus({ preventScroll: true }); } catch { try { target.focus(); } catch {} }
       }
     });
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); else password.value = ''; });

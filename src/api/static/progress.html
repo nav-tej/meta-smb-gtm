@@ -8,9 +8,9 @@
   <meta name="description" content="Track your marketing moves, log real sales results, and measure your return on investment against your plan cost.">
   <link rel="canonical" href="https://meta-smb-gtm.vercel.app/progress">
   <meta name="robots" content="index, follow">
-  <link rel="stylesheet" href="/static/digest.css?v=20261129-ag1">
-  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag1">
-  <link rel="stylesheet" href="/static/account.css?v=20261112-integrated">
+  <link rel="stylesheet" href="/static/digest.css?v=20261129-ag2">
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2">
+  <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/reco-actions.css?v=20261112-integrated">
   <style>
     .pg-wrap { max-width: 960px; margin: 2rem auto; padding: 0 1.25rem 4rem; }
@@ -19,10 +19,11 @@
     .pg-head p { font-size: 0.95rem; color: #5a554a; margin: 0; line-height: 1.5; }
     .pg-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 0.85rem; margin-bottom: 1.5rem; }
     .pg-kpi-card { padding: 1.1rem 1.25rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.35rem; }
-    .pg-kpi-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #6b665c; }
+    .pg-kpi-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #534f46; }
     .pg-kpi-val { font-size: 1.75rem; font-weight: 800; color: #1e3a29; font-variant-numeric: tabular-nums; }
-    .pg-kpi-sub { font-size: 0.75rem; color: #888277; }
-    .pg-roi-banner { padding: 0.9rem 1.2rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.2); font-size: 0.86rem; color: #1e3a29; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+    .pg-kpi-sub { font-size: 14px; color: #5d584e; }
+    .pg-roi-banner { padding: 0.9rem 1.2rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.2); font-size: 14px; color: #1e3a29; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+    .pg-roi-banner .jr-btn-primary, .pg-actions .jr-btn-primary, .pg-actions .jr-btn-secondary { min-height: 44px; padding: 10px 18px; display: inline-flex; align-items: center; justify-content: center; }
     .pg-timeline-sec { margin-top: 2rem; }
     .pg-timeline-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
     .pg-timeline-head h2 { font-size: 1.25rem; color: #1e3a29; margin: 0; }
@@ -30,24 +31,25 @@
     .pg-timeline-item { padding: 1rem 1.25rem; border-radius: 12px; background: #fff; border: 1px solid #e5dfd3; border-left: 4px solid #2f6f4f; display: grid; gap: 0.4rem; }
     .pg-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
     .pg-item-title { font-weight: 700; font-size: 0.98rem; color: #1e3a29; }
-    .pg-item-date { font-size: 0.76rem; color: #888277; }
-    .pg-item-metrics { display: flex; gap: 1rem; font-size: 0.82rem; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
-    .pg-empty { padding: 2.5rem 1.5rem; text-align: center; border-radius: 16px; background: #fff; border: 1px dashed #cfcabf; color: #6b665c; }
+    .pg-item-date { font-size: 14px; color: #5d584e; }
+    .pg-item-metrics { display: flex; gap: 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+    .pg-empty { padding: 2.5rem 1.5rem; text-align: center; border-radius: 16px; background: #fff; border: 1px dashed #cfcabf; color: #534f46; }
     .pg-empty strong { display: block; font-size: 1.05rem; margin-bottom: 0.4rem; color: #1e3a29; }
 
     /* Modal dialog */
-    .pg-dialog { max-width: 480px; width: 92%; border: none; border-radius: 18px; padding: 1.5rem; background: #faf8f5; box-shadow: 0 10px 40px rgba(0,0,0,0.2); }
-    .pg-dialog::backdrop { background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); }
+    .pg-dialog { max-width: 480px; width: 92%; border: none; border-radius: 18px; padding: 1.5rem; background: #faf8f5; box-shadow: 0 10px 40px rgba(0,0,0,0.2); overscroll-behavior: contain; }
+    .pg-dialog::backdrop { background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); overflow: hidden; overscroll-behavior: contain; }
     .pg-form { display: grid; gap: 0.85rem; margin-top: 1rem; }
-    .pg-form label { display: grid; gap: 0.3rem; font-size: 0.85rem; font-weight: 600; color: #2e2a23; }
-    .pg-form input, .pg-form select { min-height: 42px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #cfcabf; background: #fff; font: inherit; }
+    .pg-form label { display: grid; gap: 0.3rem; font-size: 14px; font-weight: 600; color: #2e2a23; }
+    .pg-form input, .pg-form select { min-height: 44px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #cfcabf; background: #fff; font: inherit; }
     .pg-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
     .pg-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
+    @media (max-width: 480px) { .pg-form-row { grid-template-columns: 1fr; } }
   </style>
-  <script src="/static/analytics.js?v=20261128-ag4" defer></script>
-  <script src="/static/account.js?v=20261128-ag3" defer></script>
+  <script src="/static/analytics.js?v=20261129-ag2" defer></script>
+  <script src="/static/account.js?v=20261129-ag2" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261129-ag1" defer></script>
+  <script src="/static/muse-shell.js?v=20261129-ag2" defer></script>
 </head>
 <body>
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="progress"></header>
@@ -97,7 +99,7 @@
     <section class="pg-timeline-sec" aria-labelledby="pgTimelineTitle">
       <div class="pg-timeline-head">
         <h2 id="pgTimelineTitle">Move History &amp; Results</h2>
-        <span id="pgTimelineCount" style="font-size:0.85rem;color:#888277;"></span>
+        <span id="pgTimelineCount" style="font-size:14px;color:#5d584e;"></span>
       </div>
 
       <div class="pg-empty" id="pgEmptyState">
@@ -112,7 +114,7 @@
     <dialog class="pg-dialog" id="pgLogModal" aria-labelledby="pgModalTitle">
       <form id="pgLogForm" class="pg-form" method="dialog">
         <h3 id="pgModalTitle" style="margin:0 0 0.25rem;color:#1e3a29;">Log a result</h3>
-        <p style="margin:0 0 0.5rem;font-size:0.85rem;color:#6b665c;">Record what really happened after a post, a website change or a promotion.</p>
+        <p style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">Record what really happened after a post, a website change or a promotion.</p>
 
         <label>
           Move / Idea
@@ -430,6 +432,6 @@
       syncAccount();
     })();
   </script>
-  <footer class="site-footer" style="max-width:1160px;margin:28px auto;padding:18px 20px;border-top:1px solid rgba(38,61,53,.14);color:#536259;font-size:12.5px;line-height:1.6;display:block;text-align:center;overflow-wrap:anywhere;">Muse Growth Studio is operated by n Plus Alpha LLC · <a href="mailto:help@nplusalpha.com">help@nplusalpha.com</a> · <a href="/static/legal/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="/static/legal/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="/static/legal/refunds.html" target="_blank" rel="noopener noreferrer">Refunds</a></footer>
+  <footer class="site-footer" style="max-width:1160px;margin:28px auto;padding:18px 20px;border-top:1px solid rgba(38,61,53,.14);color:#536259;font-size:14px;line-height:1.6;display:block;text-align:center;overflow-wrap:anywhere;">Muse Growth Studio is operated by n Plus Alpha LLC · <a href="mailto:help@nplusalpha.com">help@nplusalpha.com</a> · <a href="/static/legal/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="/static/legal/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="/static/legal/refunds.html" target="_blank" rel="noopener noreferrer">Refunds</a></footer>
 </body>
 </html>

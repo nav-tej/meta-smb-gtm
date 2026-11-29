@@ -21,8 +21,8 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,san
 .fa-panel{background:#fffdf8;border:1px solid #dfd8ca;border-radius:12px;padding:18px}
 .fa-panel[hidden]{display:none}
 .fa-panel h2{margin:0 0 6px;font-size:1.3rem;color:#183b2b}
-.fa-muted{color:#55635a}
-.fa-small{font-size:.84rem}
+.fa-muted{color:#4d5c53}
+.fa-small{font-size:14px}
 .fa-choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
 .fa-choice{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;min-height:44px;border:1px solid #cfc8b8;border-radius:10px;background:#fff;cursor:pointer;color:#1b241f}
 .fa-choice.is-selected{border:2px solid #183b2b;background:#eef5f1}
@@ -65,3 +65,5 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,san
   .fa-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
   .fa-choice-grid,.fa-two-col,.fa-budget-grid{grid-template-columns:1fr}
 }
+.fa-main a:focus-visible,.fa-main button:focus-visible,.fa-main input:focus-visible,.fa-main select:focus-visible,.fa-main textarea:focus-visible{outline:2px solid #1b6e44;outline-offset:2px}
+.fa-radio-row,.fa-check-row{min-height:44px}
