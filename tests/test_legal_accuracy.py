@@ -90,6 +90,10 @@ def test_legal_pages_factual_disclosures_and_no_em_dashes() -> None:
         "Turn off analytics",
         "Legal basis and where data is processed",
         "United States",
+        # Retention (Nav, Nov 28): kept while the account is open, deleted on request.
+        "for as long as your account is open",
+        "until you ask us to delete them",
+        "We complete deletion requests within 30 days.",
     ):
         assert token in privacy, f"Missing factual disclosure {token!r} in privacy.html"
 
