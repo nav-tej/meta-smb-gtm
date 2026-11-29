@@ -1,4 +1,9 @@
-# Account deletion — Codex checkpoint
+# Account deletion — verification report
+
+Completed November 29, 2026 (PT). Implementation5a0e661 on codex/account-deletion-nov29;
+full gate1117 passed, audits27/27 and20/20, Node contracts8/8, required mutations4/4 caught.
+The account_deletion.sql migration is **unapplied** and needs Nav's review/approval before use.
+Runbook: [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md). Historical resume checkpoints follow.
 
 ## Resume — November 29, 2026 (PT)
 
@@ -45,3 +50,18 @@
 - Required mutations4/4 caught/restored; billing additionally fails retained-row assertion even with DELETE permission granted only in an isolated mutated database. Node contracts8/8 passed. Report and runbook flag provider log/deletion policy gaps; no legal edits.
 - Committing/pushing the implementation now. Next executable steps: serial offline audits `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= /usr/bin/python3 tests/launch_account_audit.py --output /tmp/codex-account-deletion-account-nov29` and corresponding `tests/launch_browser_audit.py --output /tmp/codex-account-deletion-browser-nov29`; then final report commit/push. No processes active before audit launch.
 - **Not applied:** supabase/migrations/account_deletion.sql (and rollback). Nav must review/approve application before using the tool. No hosted calls, real deletion, email, env changes or main/production pushes.
+
+- Implementation committed/pushed as5a0e661; local HEAD matched origin/codex/account-deletion-nov29. Serial audits active in session26732, logs /tmp/codex-account-deletion-account-audit.log then /tmp/codex-account-deletion-browser-audit.log. Next: collect both report.json files, record final results, commit/push report and confirm clean matching branch.
+
+
+## Completed — November 29, 2026 (PT)
+
+- Full gate1117 passed/0skipped/1existing Pillow warning in612.70s; lint/format clean394 files. New local deletion suite28 tests passed inside that gate. No runtime edits after gate start.
+- Audits against committed5a0e661 both completed0 in session26732: account27 passed/0failed, browser20 passed/0failed. Evidence: /tmp/codex-account-deletion-account-nov29/report.json and /tmp/codex-account-deletion-browser-nov29/report.json; screenshots/requests beside them. Both use frozen local UI and fixture APIs, not hosted services.
+- Contracts8/8: node tests/editor_drafts_contract.cjs; account_ui_contract.cjs; today_studio_contract.cjs; muse_shell_resilience.cjs; ui_polish_contract.cjs; shared_get_contract.cjs; creator_journey_smoke.cjs; creator_studio_contract.cjs src/api/static/creator.js. All invoked with node tests/ prefix; /tmp/codex-account-deletion-contracts.log.
+- Required mutations4/4 caught/restored: skip media -> apply test refuses remaining media; delete billing -> retained-row assertion fails even with DELETE explicitly granted in isolated PGlite; bypass confirmation -> both missing/wrong-confirm cases fail; omit watchlist table -> schema coverage fails. /tmp/codex-account-deletion-mutations.json and per-mutation logs. No mutated repository source remains.
+- Input UUID/email identity, dry-run inventories and apply/confirm are tested; apply blocks access, atomically cleans owner database rows/unlinks financial history, removes media, then deletes Auth and verifies cleanup. Receipts are private, hashed and resumable, including same-day attempt history. Re-registered email protection prevents stale receipt deletion of a new account's digest. Read-only Stripe pagination checks owner metadata (including unmirrored subscriptions) and linked/pseudonymous customers before mutations and before Auth deletion; no Stripe write method exists.
+- Coverage classifies every application table in muse_schema and all forward migrations, both storage buckets and declared owner prefixes. New/omitted tables and alternate owner prefixes fail; SQL also refuses unknown public/private application tables at runtime. Optional feature tables may be absent. Role tests deny anon/authenticated. Repeat migration and safe rollback were tested; rollback deliberately refuses after retained owners are unlinked. Global provider spending is not refunded and workspace-byte counters are reclaimed by their existing trigger.
+- **Not applied:** supabase/migrations/account_deletion.sql. This separate migration is essential because old billing FKs cascade on Auth deletion; it adds the service-role RPC and nullable SET NULL financial owner FKs/pseudonymous retry hash. Nav must review/approve/apply it before real use. No hosted schema, bucket, Auth, Vercel, Stripe or environment settings were changed. No actual customer deletion/email, deployment or main/production push occurred.
+- Limits and Nav steps: verify requester ownership; quiet in-flight work; cancel actual Stripe subscriptions first and let local mirror settle; preserve private receipts; finish the separate Vercel/PostHog/provider-data steps and customer reply within30days. Provider logs/backups/Stripe tax retention and device-local drafts are outside this script. Privacy Section5's broad deletion promise has no clear Vercel/PostHog log-retention/automated-deletion exception; reported for Claude/Nav/Antigravity, legal pages unchanged. Hosted provider semantics, live delivery/deletion and distributed concurrent behavior were not tested.
+- Implementation committed/pushed at5a0e661; final report checkpoint follows on the same authorized branch. All required work complete; no active processes or open assignment blockers. Claude coordinates integration.
