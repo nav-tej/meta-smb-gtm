@@ -19,7 +19,7 @@ router = APIRouter(tags=["credits"])
 
 PERSISTENCE_NOTE = (
     "Credits are tracked on this server. On the hosted demo they are kept per server instance "
-    "and can reset after a restart; billed live calls still need the presenter key."
+    "and can reset after a restart. Hosted live Muse needs a verified account."
 )
 
 

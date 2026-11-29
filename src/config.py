@@ -59,6 +59,8 @@ class Settings(BaseModel):
     # off. See src/services/scan_guard.py.
     scan_cache_seconds: int = 0
     scans_per_visitor_per_10_min: int = 0
+    # Opt in only after Nav approves/applies supabase/migrations/abuse_controls.sql.
+    abuse_controls_db_enabled: bool = False
 
     # Freemium accounts: verified users spend runs from a Supabase-tracked quota
     # instead of the shared demo key. 1 run = one live action; the trial is 3 runs,

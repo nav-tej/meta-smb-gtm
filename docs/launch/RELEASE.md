@@ -209,3 +209,23 @@ supplies its Bearer automatically, while the checker remains unauthenticated and
 Watchlist remains separately controlled: --watchlist off expects404, and only --cron on plus
 --watchlist on expects401 from watchlist. Never enable watchlist merely to make a checker pass.
 Historical503/off and unconditional401 instructions in older report checkpoints are superseded.
+
+## Abuse-controls DB rollout — default off until Nav's approval
+
+`ABUSE_CONTROLS_DB_ENABLED=false` is the code default. Before the new migration, releases keep
+in-memory scan/email controls and local-credit fixes and never call muse_reserve_public_work.
+Existing begin-operation/provider/save-workspace RPC names and arguments remain compatible.
+Each hosted action below requires Nav's approval; this task performs none:
+
+1. Apply supabase/migrations/abuse_controls.sql after review and local PGlite verification.
+2. Release the tested code with ABUSE_CONTROLS_DB_ENABLED still false. This also permits a
+   code-first release before step1: no new RPC is called while the flag is off.
+3. Nav enables ABUSE_CONTROLS_DB_ENABLED=true only after the migration exists.
+4. Run the read-only checker and inspect sanitized failures. No secret/bypass cron probe.
+5. Only after that, Nav considers SCAN_CACHE_SECONDS=900 and
+   SCANS_PER_VISITOR_PER_10_MIN=6. No setting is changed by this assignment.
+
+The flag gates Python's new public-work RPC, not already-applied SQL wrappers on the existing
+RPCs. Turning it off does not undo a migration or its provider/workspace caps; SQL rollback
+is a separate approved action. Historical instructions saying migration-before-code is
+mandatory are superseded by this default-off rollout.
