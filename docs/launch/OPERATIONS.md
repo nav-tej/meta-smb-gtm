@@ -32,21 +32,13 @@ Raise it only after topping up the Meta Model API balance.
 **Weekly digest.** Runs Mondays 15:00 UTC (`/api/v1/digest/send`, Vercel Cron) after the monitor at 14:00. Re-running sends nothing new (6-day rule). Manual run: `curl -H "Authorization: Bearer $CRON_SECRET" https://meta-smb-gtm.vercel.app/api/v1/digest/send` (only when `CRON_SECRET` is set; otherwise only Vercel Cron can call it).
 
 ## Data deletion request (privacy policy: within 30 days)
-1. Confirm the request came from the account's email address.
-2. Find the account id (Supabase SQL editor): `select id from auth.users where email = lower('<email>');`
-3. Delete stored images (from the repo, with `.env.local` present):
-   `.venv/bin/python -c "import asyncio; from src.services.media_store import delete_owner_media; print(asyncio.run(delete_owner_media('<user-id>')))"`
-4. Delete run records and the digest subscription:
-   ```sql
-   delete from muse_private.provider_reservations where operation_id in (select id from muse_private.operations where user_id = '<user-id>');
-   delete from muse_private.operations where user_id = '<user-id>';
-   select public.muse_digest_forget('<email>');
-   ```
-5. Supabase Dashboard → Authentication → Users → delete the user. This cascades to the workspace, entitlements and billing rows. Stripe keeps its own payment and tax records.
-6. PostHog (project nav-dev): Persons → search the account id → Delete person.
-7. Reply to the customer confirming deletion; note the date in your records.
-
-Digest-only requests: `select public.muse_digest_forget('<email>');`
+Use [ACCOUNT_DELETION.md](ACCOUNT_DELETION.md). The old manual Auth deletion recipe could
+cascade into billing records and must not be used. The new operator tool is dry-run by default
+and requires the separately approved, unapplied `account_deletion.sql` migration before use.
+It retains billing, removes owner data/images/digest, refuses active subscriptions and writes a
+private sanitized receipt. Vercel/PostHog handling remains a separate provider step.
+Digest-only requests without an Auth account retain the verified `muse_digest_forget` support
+procedure; see the runbook and use a parameterized operator call.
 
 ## Rollback
 - **App:** Vercel Dashboard → Deployments → previous Production deployment → Promote (or `vercel rollback`). Releases deploy from committed `main` in a clean worktree; the commit SHA is in each STATUS.md/BILLING.md checkpoint.

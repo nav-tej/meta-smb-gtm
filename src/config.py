@@ -128,3 +128,9 @@ def get_settings() -> Settings:
     if os.environ.get("VERCEL_ENV") == "preview" and os.environ.get("VERCEL_URL"):
         values.setdefault("app_url", f"https://{os.environ['VERCEL_URL']}")
     return Settings(**values)
+
+
+def get_operator_settings() -> Settings:
+    """Read operator credentials from the process only; never open dotenv files."""
+    fields = ("supabase_url", "supabase_secret_key", "stripe_secret_key")
+    return Settings(**{name: os.environ.get(name.upper(), "").strip() for name in fields})
