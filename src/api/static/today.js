@@ -136,6 +136,7 @@
   function applyOfferWording() {
     const sample = isEffectiveSample();
     const services = !sample && offersServices();
+    const both = !sample && ownBusinessType === 'both';
     const find = selector => (typeof document.querySelector === 'function' ? document.querySelector(selector) : null);
     const swap = (el, ownText, attr) => {
       if (!el || !el.dataset) return;
@@ -146,9 +147,9 @@
     };
     swap(find('#noPhoto span'), 'Add a photo to finish this post.');
     swap(find('label[for="productLink"]'), 'Link people should visit');
-    swap(find('label[for="sellerName"]'), services ? 'Your name / business' : 'Your name / shop');
-    swap(find('#goal option[value="visits"]'), services ? 'Website visits' : 'Shop visits');
-    swap($('quickFindItems'), services ? 'Find items on my site' : 'Find products');
+    swap(find('label[for="sellerName"]'), (services || both) ? 'Your name / business' : 'Your name / shop');
+    swap(find('#goal option[value="visits"]'), services ? 'Website visits' : both ? 'Website or shop visits' : 'Shop visits');
+    swap($('quickFindItems'), services ? 'Find items on my site' : both ? 'Find items or pages' : 'Find products');
     swap($('saveWebsiteOnlyBtn'), 'Save website only');
     swap($('itemHint'), `Choose the page for this ${offerWords()}. Each destination keeps its own price and link.`);
     swap($('sceneNote'), 'AI scenes can change details in your photo. Compare with your original.');
@@ -161,15 +162,15 @@
       if (prompt.value === previousDefault) prompt.value = nextPrompt;
       prompt.dataset.defaultPrompt = nextPrompt;
     }
-    swap($('productName'), services ? 'Name the service or offer' : 'Name the item you are sharing', 'placeholder');
-    swap(find('label[for="shopUrl"]'), services ? 'Website or page link' : 'Shop or product link');
-    swap($('readListing'), services ? 'Use this page' : 'Use this listing');
-    swap($('shopUrl'), services ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
-    swap($('quickShopUrl'), services ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
+    swap($('productName'), services ? 'Name the service or offer' : both ? 'Name the product or service' : 'Name the item you are sharing', 'placeholder');
+    swap(find('label[for="shopUrl"]'), services ? 'Website or page link' : both ? 'Website or shop link' : 'Shop or product link');
+    swap($('readListing'), services ? 'Use this page' : both ? 'Use this page or listing' : 'Use this listing');
+    swap($('shopUrl'), (services || both) ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
+    swap($('quickShopUrl'), (services || both) ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
     swap($('researchSavedLink'), 'Open your full workspace →');
     swap($('researchSavedLink'), '/', 'href');
-    swap(find('#resultsDetails > p.muted'), services ? 'From your channel insights or website. Saved on this device.' : 'From your channel insights or shop. Saved on this device.');
-    swap(find('label[for="salesGoal"]'), services ? 'Weekly client goal (optional)' : 'Weekly sales target (optional)');
+    swap(find('#resultsDetails > p.muted'), services ? 'From your channel insights or website. Saved on this device.' : both ? 'From your channel insights, shop or website. Saved on this device.' : 'From your channel insights or shop. Saved on this device.');
+    swap(find('label[for="salesGoal"]'), services ? 'Weekly client goal (optional)' : both ? 'Weekly sales or bookings goal (optional)' : 'Weekly sales target (optional)');
     swap($('collectionLabel'), 'Collection (optional)');
     const seriesList = $('series');
     if (seriesList && typeof seriesList.replaceChildren === 'function' && typeof document.createElement === 'function') {
@@ -183,7 +184,7 @@
         }
       }
     }
-    swap(find('.sources > p'), services ? 'Starter drafts use your offer and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee client inquiries or sales.' : 'Starter drafts use your item and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a sales target does not guarantee sales.');
+    swap(find('.sources > p'), services ? 'Starter drafts use your offer and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee client inquiries or sales.' : both ? 'Starter drafts use your product or service and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee sales or bookings.' : 'Starter drafts use your item and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a sales target does not guarantee sales.');
   }
   const deviceKey = () => `muse-editor-v1:${draftNamespace}:${isEffectiveSample() ? 'sample' : (draftOwner ? 'account:' + encodeURIComponent(draftOwner) : 'guest')}`;
   function persistDraft() {
@@ -667,9 +668,12 @@
       $('planCards').append(button);
     }
     const svcPerf = !sampleWords && offersServices();
-    $('insightTitle').textContent = state.performance ? `${state.performance.clicks} ${svcPerf ? 'link clicks' : 'shop clicks'} · ${state.performance.sales} ${svcPerf ? 'clients' : 'sales'}` : 'Give people one clear next step.';
+    const bothPerf = !sampleWords && ownBusinessType === 'both';
+    const clickLabel = (svcPerf || bothPerf) ? 'link clicks' : 'shop clicks';
+    const outcomeLabel = svcPerf ? 'clients' : bothPerf ? 'sales or bookings' : 'sales';
+    $('insightTitle').textContent = state.performance ? `${state.performance.clicks} ${clickLabel} · ${state.performance.sales} ${outcomeLabel}` : 'Give people one clear next step.';
     $('insightAction').textContent = plan?.insight?.next_action || 'Post once, then note the visits or inquiries it brings.';
-    $('resultsSource').textContent = (state.performance ? 'Your last-7-days counts · no post-level attribution' : 'No performance data added') + (state.salesGoal ? ` · weekly goal: ${state.salesGoal} ${svcPerf ? 'clients' : 'sales'}${plan?.insight?.sales_remaining != null ? ` · ${plan.insight.sales_remaining} to go` : ''}` : '');
+    $('resultsSource').textContent = (state.performance ? 'Your last-7-days counts · no post-level attribution' : 'No performance data added') + (state.salesGoal ? ` · weekly goal: ${state.salesGoal} ${outcomeLabel}${plan?.insight?.sales_remaining != null ? ` · ${plan.insight.sales_remaining} to go` : ''}` : '');
     $('sources').replaceChildren();
     for (const source of plan?.sources || []) { const url = safeURL(source.url); if (!url) continue; const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = source.title; $('sources').append(a); }
     paint();
@@ -1404,6 +1408,20 @@
         ],
       };
     }
+    if (ownBusinessType === 'both') {
+      const linkLine = url ? `See details or book at ${url}.` : 'Save this post or reply to ask about products and bookings.';
+      const thing = named ? title : `what ${shop} makes and offers`;
+      return {
+        mode: 'starter',
+        insight: { next_action: `Share one post on ${names[ch] || ch}, then note visits, replies or bookings.` },
+        sources: [],
+        posts: [
+          { day_offset: 0, channel: ch, format: 'image', hook: named ? `Closer look at ${title}` : `New from ${shop}`, caption: `${named ? `Sharing ${title} from ${shop}.` : `What is new at ${shop}.`} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Lead with a clear photo of what you make or offer, then add one close-up detail.', posting_tip: 'Lead with the product or experience.' },
+          { day_offset: 2, channel: ch, format: 'image', hook: named ? `Behind ${title}` : `Behind the scenes at ${shop}`, caption: `People like knowing what goes into ${thing}. Share how it is made or what a session looks like, and who it is for.`, visual_direction: 'Show materials, a detail, or people working with you.', posting_tip: 'Add one short story.' },
+          { day_offset: 5, channel: ch, format: 'video', hook: named ? `A quick look · ${title}` : `A quick look · ${shop}`, caption: `A short look at ${thing}. ${linkLine}`, visual_direction: 'Slow 6-second crop reveal from a detail to the full view.', posting_tip: 'Use short vertical framing.' },
+        ],
+      };
+    }
     const linkLine = url ? `See details at ${url}.` : 'Save this post or reply to ask about it.';
     const thing = named ? title : `what ${shop} makes`;
     return {
@@ -1427,9 +1445,13 @@
     state.source = shopName ? `My workspace · ${shopName}` : 'Suggested from my workspace';
     state.why_this = services
       ? 'Name one service or offer with “Enter details manually”, or start with the posts below.'
-      : shopName
-        ? `Start with one item from ${shopName}, or bring in items from your website above.`
-        : 'Add your website above, choose an item, or enter details manually.';
+      : ownBusinessType === 'both'
+        ? (shopName
+          ? `Start with one product or service from ${shopName}, or bring in pages from your website above.`
+          : 'Add your website above, choose a product or service, or enter details manually.')
+        : shopName
+          ? `Start with one item from ${shopName}, or bring in items from your website above.`
+          : 'Add your website above, choose an item, or enter details manually.';
     // People who sell a service usually want a conversation, not a shop visit.
     if (services && state.goal === 'visits') state.goal = 'inquiries';
     state.offers = {};

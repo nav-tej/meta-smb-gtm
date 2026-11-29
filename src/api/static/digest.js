@@ -423,8 +423,9 @@
     const shopUrls = Array.isArray(onboarding.shop_urls) ? onboarding.shop_urls : [];
     const shopName = onboarding.business_name || (shopUrls[0] ? shopUrls[0] : 'My workspace');
     const isSvc = onboarding.business_type === 'services';
+    const isBoth = onboarding.business_type === 'both';
     if (typeof document !== 'undefined') {
-      document.title = isSvc
+      document.title = (isSvc || isBoth)
         ? 'Weekly competitor digest | Muse Growth Studio'
         : 'Weekly competitor digest for small shops | Muse Growth Studio';
       const listingCb = document.querySelector('#digestDraftForm input[name="draftTopic"][value="listing_changes"]');

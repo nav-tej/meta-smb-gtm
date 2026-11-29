@@ -62,7 +62,7 @@ def test_account_shell_and_analytics_versions_and_notices_contract() -> None:
         "welcome.html",
     ):
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
-        assert "analytics.js?v=20261128-ag3" in html, page
+        assert "analytics.js?v=20261128-ag4" in html, page
         assert "account.js?v=20261128-ag3" in html, page
         if page != "welcome.html":
             assert "muse-shell.js?v=20261128-ag3" in html, page
