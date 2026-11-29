@@ -106,8 +106,8 @@ def test_robots_sitemap_llms_and_progress_routes(client: TestClient) -> None:
     progress_resp = client.get("/progress")
     assert progress_resp.status_code == 200
     assert progress_resp.headers.get("x-robots-tag") == "noindex, nofollow"
-    assert "<title>Progress &amp; ROI Tracker | Muse Growth Studio</title>" in progress_resp.text
-    assert "Progress &amp; ROI Tracker" in progress_resp.text
+    assert "<title>Progress | Muse Growth Studio</title>" in progress_resp.text
+    assert "<h1>Progress</h1>" in progress_resp.text
     assert "Moves Completed" in progress_resp.text
     assert "Logged Revenue" in progress_resp.text
     assert "Transparent ROI Rule" in progress_resp.text
@@ -356,7 +356,7 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
 
                 # 4. Test /progress page
                 page.goto(f"{{base}}/progress", wait_until="domcontentloaded")
-                assert "Progress & ROI Tracker" in page.title()
+                assert "Progress | Muse Growth Studio" in page.title()
                 kpi_grid = page.locator(".pg-kpi-grid")
                 kpi_grid.wait_for(state="visible", timeout=15000)
                 page.wait_for_function(

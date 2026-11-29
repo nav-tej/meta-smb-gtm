@@ -466,7 +466,7 @@
       all[actionKey] = {
         ...(all[actionKey] || {}),
         status: 'done',
-        title: state.product.title || 'Daily Desk Post',
+        title: state.product.title || 'Today’s Post',
         href: location.pathname + location.search,
         page: location.pathname,
         at: new Date().toISOString()

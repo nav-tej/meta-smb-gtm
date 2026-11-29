@@ -54,8 +54,8 @@ a {
   display: none !important;
 }
 
-/* 1. Top Header */
-header {
+/* 1. Top Header (legacy fallback; unified header uses header.ms-topbar) */
+header:not(.ms-topbar) {
   max-width: 1160px;
   margin: auto;
   padding: 18px 24px;
@@ -66,7 +66,7 @@ header {
   font-size: 13px;
 }
 
-header > a:last-child {
+header:not(.ms-topbar) > a:last-child {
   margin-left: auto;
   font-weight: 600;
   color: var(--green);
@@ -77,7 +77,7 @@ header > a:last-child {
   transition: all 0.15s ease;
 }
 
-header > a:last-child:hover {
+header:not(.ms-topbar) > a:last-child:hover {
   background: #deead4;
 }
 
@@ -463,17 +463,17 @@ input:focus, textarea:focus, select:focus {
 }
 
 .primary {
-  background: var(--green);
+  background: var(--ms-green, #1b6e44);
   color: white;
-  border: 1.5px solid var(--green);
-  box-shadow: 0 2px 6px rgba(39, 83, 68, 0.2);
+  border: 1.5px solid var(--ms-green, #1b6e44);
+  box-shadow: 0 2px 6px rgba(27, 110, 68, 0.22);
 }
 
 .primary:hover:not(:disabled) {
-  background: #1b3d32;
-  border-color: #1b3d32;
+  background: var(--ms-green-hover, #155a37);
+  border-color: var(--ms-green-hover, #155a37);
   transform: translateY(-1px);
-  box-shadow: 0 4px 10px rgba(39, 83, 68, 0.25);
+  box-shadow: 0 4px 10px rgba(27, 110, 68, 0.28);
 }
 
 .secondary {
@@ -701,25 +701,26 @@ footer {
 
 /* 8. Mobile Responsiveness (390px iPhone & Small Screens) */
 @media (max-width: 760px) {
-  header {
+  header:not(.ms-topbar) {
     padding: 16px 20px;
     gap: 12px;
   }
 
-  header > span {
+  header:not(.ms-topbar) > span {
     display: none;
   }
 
   main {
-    padding: 20px 18px;
+    padding: 14px 16px;
   }
 
   .intro {
     align-items: flex-start;
+    margin-bottom: 12px;
   }
 
   h1 {
-    font-size: 34px;
+    font-size: 30px;
   }
 
   .intro > button {
@@ -733,11 +734,11 @@ footer {
   }
 
   .visual {
-    padding: 20px 16px;
+    padding: 14px 14px;
   }
 
   .image-wrap {
-    max-width: 280px;
+    max-width: 220px;
   }
 
   /* No photo yet: a short prompt instead of an empty 4:5 frame, so the editor starts higher. */

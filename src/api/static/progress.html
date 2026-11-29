@@ -4,20 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#faf8f5">
-  <title>Progress &amp; ROI Tracker | Muse Growth Studio</title>
+  <title>Progress | Muse Growth Studio</title>
   <meta name="description" content="Track your marketing moves, log real sales results, and measure your return on investment against your plan cost.">
   <link rel="canonical" href="https://meta-smb-gtm.vercel.app/progress">
   <meta name="robots" content="index, follow">
-  <link rel="stylesheet" href="/static/digest.css?v=20261112-integrated">
-  <link rel="stylesheet" href="/static/muse-shell.css?v=20261112-integrated">
+  <link rel="stylesheet" href="/static/digest.css?v=20261129-ag1">
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag1">
   <link rel="stylesheet" href="/static/account.css?v=20261112-integrated">
   <link rel="stylesheet" href="/static/reco-actions.css?v=20261112-integrated">
   <style>
     .pg-wrap { max-width: 960px; margin: 2rem auto; padding: 0 1.25rem 4rem; }
     .pg-head { margin-bottom: 2rem; }
-    .pg-head h1 { font-size: 1.85rem; color: #1e3a29; margin: 0 0 0.5rem; }
+    .pg-head h1 { font-family: var(--ms-font-display, Georgia, serif); font-size: clamp(1.9rem, 3.6vw, 2.35rem); font-weight: 400; color: #1e3a29; margin: 0 0 0.5rem; }
     .pg-head p { font-size: 0.95rem; color: #5a554a; margin: 0; line-height: 1.5; }
-    .pg-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .pg-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 0.85rem; margin-bottom: 1.5rem; }
     .pg-kpi-card { padding: 1.1rem 1.25rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.35rem; }
     .pg-kpi-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #6b665c; }
     .pg-kpi-val { font-size: 1.75rem; font-weight: 800; color: #1e3a29; font-variant-numeric: tabular-nums; }
@@ -47,26 +47,15 @@
   <script src="/static/analytics.js?v=20261128-ag4" defer></script>
   <script src="/static/account.js?v=20261128-ag3" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261128-ag3" defer></script>
+  <script src="/static/muse-shell.js?v=20261129-ag1" defer></script>
 </head>
 <body>
-  <header class="topbar ms-topbar">
-    <a class="brand" href="/">
-      <span class="brand-logo" aria-hidden="true">M</span>
-      <span><span class="brand-title">Muse Growth Studio</span><span class="brand-sub">Progress &amp; ROI</span></span>
-    </a>
-    <div class="topbar-right">
-      <a class="topbar-link" href="/">← Home loop</a>
-      <a class="topbar-link" href="/today">Daily desk</a>
-      <a class="topbar-link" href="/digest">Weekly digest</a>
-      <a class="topbar-link" href="/first-ad" data-mode-link="/first-ad">First ad guide</a>
-    </div>
-  </header>
+  <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="progress"></header>
 
   <main class="pg-wrap">
     <div class="pg-head">
       <p class="dg-eyebrow">Outcomes &amp; Lift</p>
-      <h1>Progress &amp; ROI Tracker</h1>
+      <h1>Progress</h1>
       <p>Measure your returns over time. Every recommendation you mark done can have a 30-second result logged to track real return on investment against your plan cost.</p>
     </div>
 
@@ -111,9 +100,9 @@
         <span id="pgTimelineCount" style="font-size:0.85rem;color:#888277;"></span>
       </div>
 
-      <div id="pgEmptyState" class="pg-empty">
+      <div class="pg-empty" id="pgEmptyState">
         <strong>Log one result to see your ROI.</strong>
-        <p>You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales.</p>
+        <p>You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales, or <a href="/first-ad" data-mode-link="/first-ad">prepare your first ad →</a>.</p>
       </div>
 
       <ul class="pg-timeline-list" id="pgTimelineList" hidden></ul>

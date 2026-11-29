@@ -54,19 +54,18 @@ def test_both_walkthrough_script_versions() -> None:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261128-ag4" in html, page
         assert "account.js?v=20261128-ag3" in html, page
-        if page != "welcome.html":
-            assert "muse-shell.js?v=20261128-ag3" in html, page
+        assert "muse-shell.js?v=20261129-ag1" in html, page
 
-    assert "today.js?v=20261129-uxgap30" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261128-ag4" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.js?v=20261128-ag4" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
         encoding="utf-8"
     )
-    assert "digest.js?v=20261128-ag4" in (REPO_ROOT / "src/api/static/digest.html").read_text(
+    assert "digest.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/digest.html").read_text(
         encoding="utf-8"
     )
 
@@ -423,7 +422,7 @@ with sync_playwright() as p:
             # /create
             page.goto(BASE + '/create', wait_until='networkidle', timeout=20000)
             page.wait_for_function(
-                "() => document.title === 'Create Your Next Post | Muse Growth Studio'"
+                "() => document.title === 'Create | Muse Growth Studio'"
             )
             assert (page.locator('#importProducts').text_content() or '').strip() == (
                 'Find items & pages'
@@ -481,7 +480,7 @@ with sync_playwright() as p:
             # /digest
             page.goto(BASE + '/digest', wait_until='networkidle', timeout=20000)
             page.wait_for_function(
-                "() => document.title === 'Weekly competitor digest | Muse Growth Studio'"
+                "() => document.title === 'Digest | Muse Growth Studio'"
             )
             digest_text = page.locator('body').inner_text()
             assert 'Claycraft Studio' in digest_text

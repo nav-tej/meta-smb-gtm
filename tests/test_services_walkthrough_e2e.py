@@ -348,7 +348,7 @@ with sync_playwright() as p:
                 "() => document.getElementById('sellerName')?.value === 'n Plus Alpha Ventures'",
                 timeout=15000,
             )
-            assert page.title() == "Create Your Next Post | Muse Growth Studio", page.title()
+            assert page.title() == "Create | Muse Growth Studio", page.title()
             page.evaluate("document.getElementById('moreDetails').open = true")
             assert page.locator("label[for='sellerName']").inner_text() == "Your business name"
             assert page.locator("#shopUrl").get_attribute("placeholder") == (
@@ -413,7 +413,7 @@ with sync_playwright() as p:
                 "() => document.querySelectorAll('#dgCompetitors .dg-card').length === 3",
                 timeout=15000,
             )
-            assert page.title() == "Weekly competitor digest | Muse Growth Studio", page.title()
+            assert page.title() == "Digest | Muse Growth Studio", page.title()
             draft_text = page.locator("#digestDraftForm").inner_text()
             assert "New and removed pages" in draft_text, draft_text
             assert "New and removed listings or pages" not in draft_text, draft_text

@@ -215,6 +215,11 @@ class AccountAudit(Audit):
     def status(self, page: Page, text: str) -> None:
         expect(page.locator("#draftStatus")).to_contain_text(text)
 
+    def open_draft_more(self, page: Page) -> None:
+        menu = page.locator("#draftMoreMenu")
+        if menu.count() and not menu.evaluate("el => el.open"):
+            page.locator("#draftMoreSummary").click()
+
     def save(self, page: Page) -> None:
         page.locator("#saveAccountDraft").click()
         self.status(page, "Saved to your account")
@@ -234,6 +239,13 @@ class AccountAudit(Audit):
         self.save(page)
         a_cloud = deepcopy(self.workspaces["qa-a"])
         a_local = self.local(page, path)
+        menu_btn = page.locator("header.ms-topbar .ms-menu-btn")
+        if (
+            menu_btn.count()
+            and menu_btn.is_visible()
+            and menu_btn.get_attribute("aria-expanded") != "true"
+        ):
+            menu_btn.click()
         with page.expect_navigation(wait_until="networkidle"):
             page.locator(".ma-signout").click()
         expect(page.locator(self.hook(path))).not_to_have_value(HOOK)
@@ -284,6 +296,7 @@ class AccountAudit(Audit):
         assert mem_probe["okRecBody"]["owner_id"] == "qa-b"
         assert mem_probe["badRecStatus"] == 409
         expect(page.locator(self.hook(path))).not_to_have_value(HOOK)
+        self.open_draft_more(page)
         page.locator("#loadAccountDraft").click()
         self.status(page, "No account draft")
         page.locator("#postHook" if path == "/today" else "#productName").fill("B private draft")
@@ -295,6 +308,7 @@ class AccountAudit(Audit):
         self.switch_owner(page, "qa-a")
         expect(page.locator(self.hook(path))).to_have_value(HOOK)
         assert self.local(page, path) == a_local, "A device draft changed across account switch"
+        self.open_draft_more(page)
         page.locator("#loadAccountDraft").click()
         self.status(page, "Account draft loaded")
         expect(page.locator(self.hook(path))).to_have_value(HOOK)
@@ -314,6 +328,7 @@ class AccountAudit(Audit):
         expect(page.locator("#replaceAccountDraft")).to_be_visible()
         assert not self.writes, "Conflict silently overwrote the server"
         expect(page.locator(self.hook(path))).to_have_value(HOOK)
+        self.open_draft_more(page)
         backup = json.loads(
             self.download(page, "#downloadDraft", "local-before-conflict.json").read_text()
         )
@@ -325,9 +340,11 @@ class AccountAudit(Audit):
         page.locator("#replaceAccountDraft").click()
         self.status(page, "A different account draft exists")
         assert not self.writes, "Replacement overwrote a newer unseen revision"
+        self.open_draft_more(page)
         page.locator("#loadAccountDraft").click()
         self.status(page, "Account draft loaded")
         expect(page.locator(self.hook(path))).to_have_value("Remote second revision")
+        self.open_draft_more(page)
         page.locator("#recoverDraft").click()
         expect(page.locator(self.hook(path))).to_have_value(HOOK)
         self.save(page)
@@ -353,6 +370,7 @@ class AccountAudit(Audit):
         assert self.workspaces[self.owner]["document"]["documents"][namespace] == remote
         assert len(self.writes) == 2, "409 retried a write automatically"
         assert self.writes[-1]["expected_version"] == 1
+        self.open_draft_more(page)
         backup = json.loads(
             self.download(page, "#downloadDraft", "local-after-409.json").read_text()
         )
@@ -385,6 +403,7 @@ class AccountAudit(Audit):
             for path in ("/today", "/create"):
                 self.goto(device, path)
                 expect(device.locator(self.hook(path))).not_to_have_value(HOOK)
+                self.open_draft_more(device)
                 device.locator("#loadAccountDraft").click()
                 self.status(device, "Account draft loaded")
                 expect(device.locator(self.hook(path))).to_have_value(HOOK)

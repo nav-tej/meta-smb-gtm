@@ -936,7 +936,7 @@
     { stage: 'loop-research', kicker: 'Step 1 · Research', title: 'See who sells similar art', body: 'Four competitors are on your watchlist, with what they charge next to your $14–$22 Pixels prints, and what is new at each shop.', art: '1' },
     { stage: 'loop-create', kicker: 'Step 2 · Create', title: 'Start from ads Muse already made', body: 'Muse Image staged your paintings in collector rooms. Open one, then make your own ready-to-post image and caption.', art: '2' },
     { stage: 'loop-improve', kicker: 'Step 3 · Improve', title: 'Pick the next move', body: 'Muse Spark ranks five ideas by impact, like featuring your Empowering Women series, which competitors don’t have.', art: '3' },
-    { stage: 'loop-iterate', kicker: 'Step 4 · Iterate', title: 'Learn, then go again', body: 'Log how a post did in the daily desk, try the next idea and re-check competitors. Each run uses 1 credit.', art: '4' },
+    { stage: 'loop-iterate', kicker: 'Step 4 · Iterate', title: 'Learn, then go again', body: 'Log how a post did in Today, try the next idea and re-check competitors. Each run uses 1 credit.', art: '4' },
   ];
   let tourDialog;
   let tourIndex = 0;
@@ -1431,7 +1431,9 @@
       store.set('muse.briefHidden', open ? '' : '1');
     });
     if (store.get('muse.briefHidden') === '1') { body.hidden = true; toggle.textContent = 'Show brief'; toggle.setAttribute('aria-expanded', 'false'); }
-    main.insertBefore(section, main.firstChild);
+    const todayDesk = location.pathname.startsWith('/today') ? main.querySelector(':scope > section.desk') : null;
+    if (todayDesk) todayDesk.insertAdjacentElement('afterend', section);
+    else main.insertBefore(section, main.firstChild);
   }
 
 
@@ -1621,11 +1623,239 @@
     updateHeroCtas();
   }
 
+  // ---------- Shared Header (one shell across every page) ----------
+  const SHELL_NAV_ITEMS = [
+    { page: 'home', label: 'Home', href: '/' },
+    { page: 'today', label: 'Today', href: '/today' },
+    { page: 'create', label: 'Create', href: '/create' },
+    { page: 'digest', label: 'Digest', href: '/digest' },
+    { page: 'progress', label: 'Progress', href: '/progress' },
+    { page: 'first-ad', label: 'First ad', href: '/first-ad', secondary: true, track: 'nav_first_ad' },
+  ];
+  function detectShellPage(header) {
+    const explicit = header?.dataset?.shellPage;
+    if (explicit) return explicit;
+    const p = location.pathname || '/';
+    if (p.startsWith('/welcome')) return 'setup';
+    if (p.startsWith('/today')) return 'today';
+    if (p.startsWith('/create')) return 'create';
+    if (p.startsWith('/digest')) return 'digest';
+    if (p.startsWith('/progress')) return 'progress';
+    if (p.startsWith('/first-ad')) return 'first-ad';
+    return 'home';
+  }
+  function mountSharedHeader() {
+    const header = document.querySelector('header[data-shell-header]');
+    if (!header || header.dataset.shellMounted === '1') return;
+    header.dataset.shellMounted = '1';
+    const mode = header.dataset.shellHeader || 'app';
+    const currentPage = detectShellPage(header);
+
+    // Preserve page-owned interactive nodes and their bound event listeners.
+    const existingLoginBtn = header.querySelector('#openLoginBtn');
+    const existingLocalBtn = header.querySelector('#openLocalEngineBtn');
+    const existingAccountControls = header.querySelector('.ma-account-controls') || document.querySelector('body > .ma-account-controls');
+    const existingRunsPill = header.querySelector('#wkRunsPill');
+
+    header.classList.add('topbar', 'ms-topbar');
+    header.replaceChildren();
+
+    const brandHref = mode === 'setup' ? '/' : '/';
+    const brandAttrs = { class: 'brand ms-brand', href: brandHref };
+    if (mode !== 'setup') brandAttrs['data-mode-link'] = '/';
+    const brand = el('a', brandAttrs);
+    const mark = el('span', { class: 'brand-logo ms-brand-mark', 'aria-hidden': 'true' }, 'M');
+    const brandCopy = el('span', { class: 'ms-brand-copy' });
+    brandCopy.appendChild(el('span', { class: 'brand-title ms-brand-name' }, 'Muse Growth Studio'));
+    if (mode === 'setup') {
+      brandCopy.appendChild(el('span', { class: 'ms-brand-sub' }, 'Set up your business'));
+    }
+    brand.append(mark, brandCopy);
+    header.appendChild(brand);
+
+    const right = el('div', { class: 'topbar-right' });
+
+    if (mode === 'setup') {
+      const runsPill = existingRunsPill || el('span', { class: 'wk-runs-pill', id: 'wkRunsPill', 'aria-live': 'polite', hidden: '' }, '');
+      const syncSetupRuns = () => {
+        const snap = serverSnapshot();
+        const signedIn = Boolean(snap?.user);
+        runsPill.hidden = !signedIn;
+      };
+      syncSetupRuns();
+      window.addEventListener('account-change', syncSetupRuns);
+      right.appendChild(runsPill);
+      if (existingAccountControls) right.appendChild(existingAccountControls);
+      header.appendChild(right);
+      return;
+    }
+
+    const nav = el('nav', { class: 'topbar-nav ms-nav', id: 'msPrimaryNav', 'aria-label': 'Main' });
+    for (const item of SHELL_NAV_ITEMS) {
+      const attrs = {
+        class: `topbar-link ms-nav-link${item.secondary ? ' ms-nav-secondary' : ''}`,
+        href: item.href,
+        'data-mode-link': item.href,
+        'data-nav-page': item.page,
+      };
+      if (item.track) attrs['data-track'] = item.track;
+      if (item.page === currentPage) attrs['aria-current'] = 'page';
+      nav.appendChild(el('a', attrs, item.label));
+    }
+    header.appendChild(nav);
+
+    if (existingLoginBtn) {
+      right.appendChild(existingLoginBtn);
+    } else {
+      const wsBtn = el('button', { type: 'button', class: 'ms-ws-switch', 'aria-label': 'Switch workspace' }, 'Sample shop');
+      const syncWsBtn = (modeState) => {
+        const s = modeState || window.museModes?.current?.() || { isSample: false, isAuthenticated: false };
+        if (s.isSample) {
+          wsBtn.classList.add('is-sample');
+          wsBtn.textContent = s.isAuthenticated ? 'Sample shop · Switch to mine' : 'Sample shop';
+          wsBtn.hidden = false;
+        } else {
+          wsBtn.classList.remove('is-sample');
+          wsBtn.textContent = s.isAuthenticated ? 'Your workspace' : 'Try sample shop';
+          wsBtn.hidden = false;
+        }
+      };
+      wsBtn.addEventListener('click', () => {
+        const s = window.museModes?.current?.();
+        if (!window.museModes) return;
+        if (s?.isSample) {
+          window.museModes.goToOwnWorkspace();
+        } else {
+          window.museModes.enterSampleMode();
+        }
+      });
+      syncWsBtn();
+      window.museModes?.subscribe?.(syncWsBtn);
+      window.addEventListener('muse:mode-change', (ev) => syncWsBtn(ev.detail));
+      right.appendChild(wsBtn);
+    }
+
+    if (existingLocalBtn) {
+      right.appendChild(existingLocalBtn);
+    }
+
+    const plansBtn = el('button', {
+      type: 'button',
+      class: 'topbar-link topbar-plans',
+      'data-open-pricing': '',
+      'data-track': 'nav_plans',
+    }, 'Plans');
+    right.appendChild(plansBtn);
+
+    if (existingAccountControls) right.appendChild(existingAccountControls);
+    header.appendChild(right);
+    window.museModes?.syncModeLinks?.();
+  }
+
+  // ---------- Task-first compact context bar on /today and /create ----------
+  function mountCompactStudioContext() {
+    const isEditor = location.pathname.startsWith('/today') || location.pathname.startsWith('/create');
+    if (!isEditor) return;
+    const main = document.querySelector('main');
+    const intro = main?.querySelector(':scope > .intro');
+    if (!main || !intro) return;
+
+    let syncing = false;
+    const enhanceBar = (bar) => {
+      if (!bar || syncing) return;
+      syncing = true;
+      try {
+        // Keep the context bar below the page title (.intro), never above it.
+        if (intro.nextElementSibling !== bar) {
+          intro.insertAdjacentElement('afterend', bar);
+        }
+        bar.classList.add('ms-context-compact');
+        const badges = [...bar.querySelectorAll('.sm-badge')].map((b) => (b.textContent || '').trim()).filter(Boolean);
+        const goalRaw = badges.find((t) => /^Goal:/i.test(t)) || '';
+        const timeRaw = badges.find((t) => /^Up to \d+/i.test(t) || /minutes? a week/i.test(t)) || '';
+        const goalText = goalRaw.replace(/^Goal:\s*/i, '').trim();
+        const timeText = timeRaw.replace(/^Up to\s+/i, '').replace(/\bminutes\b/i, 'min').trim();
+        const moveRaw = badges.find((t) => /^Selected move:/i.test(t)) || '';
+        const moveText = moveRaw.replace(/^Selected move:\s*/i, '').trim();
+
+        let strip = bar.querySelector(':scope > .ms-context-bar');
+        if (!strip) {
+          strip = el('div', { class: 'ms-context-bar' });
+          const summary = el('span', { class: 'ms-context-summary' });
+          const toggle = el('button', {
+            type: 'button',
+            class: 'ms-quiet ms-context-toggle',
+            'aria-expanded': String(bar.classList.contains('is-expanded')),
+          }, bar.classList.contains('is-expanded') ? 'Done' : 'Edit');
+          toggle.addEventListener('click', () => {
+            const expanded = !bar.classList.contains('is-expanded');
+            bar.classList.toggle('is-expanded', expanded);
+            toggle.setAttribute('aria-expanded', String(expanded));
+            toggle.textContent = expanded ? 'Done' : 'Edit';
+          });
+          strip.append(summary, toggle);
+          bar.prepend(strip);
+        }
+        const summary = strip.querySelector('.ms-context-summary');
+        const toggle = strip.querySelector('.ms-context-toggle');
+        if (summary) {
+          summary.replaceChildren();
+          summary.appendChild(document.createTextNode('Using: '));
+          const parts = [];
+          if (goalText) parts.push(goalText);
+          else if (moveText) parts.push(moveText);
+          if (timeText) parts.push(timeText);
+          if (!parts.length) {
+            const headTitle = bar.querySelector('.sm-card-header strong')?.textContent?.trim();
+            parts.push(headTitle || 'Your saved context');
+          }
+          parts.forEach((part, idx) => {
+            if (idx === 0) summary.appendChild(el('span', { class: 'ms-context-chip' }, part));
+            else summary.appendChild(document.createTextNode(` · ${part}`));
+          });
+        }
+        if (toggle) {
+          const expanded = bar.classList.contains('is-expanded');
+          toggle.setAttribute('aria-expanded', String(expanded));
+          toggle.textContent = expanded ? 'Done' : 'Edit';
+        }
+      } finally {
+        syncing = false;
+      }
+    };
+
+    const watchBar = (bar) => {
+      if (!bar || bar.__msCompactWatched) return;
+      bar.__msCompactWatched = true;
+      if (bar.querySelector('.sm-card-header')) enhanceBar(bar);
+      if (typeof MutationObserver !== 'undefined') {
+        new MutationObserver(() => {
+          if (bar.querySelector('.sm-card-header')) enhanceBar(bar);
+        }).observe(bar, { childList: true });
+      }
+    };
+
+    const existing = document.getElementById('smStudioContextBar');
+    if (existing) watchBar(existing);
+    if (typeof MutationObserver !== 'undefined') {
+      new MutationObserver(() => {
+        const bar = document.getElementById('smStudioContextBar');
+        if (bar) watchBar(bar);
+      }).observe(main, { childList: true });
+    }
+  }
+
   function mountMobileNav() {
     const header = document.querySelector('header.ms-topbar');
     const right = header?.querySelector('.topbar-right');
-    if (!header || !right || header.querySelector('.ms-menu-btn')) return;
-    const button = el('button', { type: 'button', class: 'ms-menu-btn', 'aria-expanded': 'false', 'aria-label': 'Open menu' });
+    if (!header || !right || header.dataset.shellHeader === 'setup' || header.querySelector('.ms-menu-btn')) return;
+    const button = el('button', {
+      type: 'button',
+      class: 'ms-menu-btn',
+      'aria-expanded': 'false',
+      'aria-controls': 'msPrimaryNav',
+      'aria-label': 'Open menu',
+    });
     button.appendChild(el('span', { class: 'ms-menu-icon', 'aria-hidden': 'true' }));
     right.appendChild(button);
     const setOpen = (open) => {
@@ -1639,8 +1869,8 @@
     document.addEventListener('click', (event) => { if (!header.contains(event.target)) closeMobileNav(); });
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && header.classList.contains('ms-nav-open')) { setOpen(false); button.focus(); } });
     // Choosing something in the menu closes it (dialogs and links take over from there).
-    header.addEventListener('click', (event) => { if (event.target.closest('.topbar-link, #openLocalEngineBtn, .workspace-btn, .ma-account-button, .ma-signup-button, .ma-signout')) closeMobileNav(); });
-    window.matchMedia?.('(min-width: 641px)').addEventListener?.('change', (event) => { if (event.matches) closeMobileNav(); });
+    header.addEventListener('click', (event) => { if (event.target.closest('.topbar-link, #openLocalEngineBtn, .workspace-btn, .ms-ws-switch, .ma-account-button, .ma-signup-button, .ma-signout')) closeMobileNav(); });
+    window.matchMedia?.('(min-width: 1021px)').addEventListener?.('change', (event) => { if (event.matches) closeMobileNav(); });
   }
 
   // ---------- Notifications: competitor changes, new ideas, weekly digest ----------
@@ -2031,28 +2261,35 @@
   }
 
   function init() {
+    const isSetupHeader = !!document.querySelector('header[data-shell-header="setup"]');
     revealFallback();
-    // The daily desk stays focused on the post; research lives in the portal.
+    // Today stays focused on the post; research lives on Home.
     removeGates();
     mountOfflineBanner();
     mountDialogAccessibility();
-    mountCredits();
-    mountSession();
-    mountNotifications();
-    mountMobileNav();
+    mountSharedHeader();
+    if (!isSetupHeader) {
+      mountCredits();
+      mountSession();
+      mountNotifications();
+      mountMobileNav();
+    }
     mountPlanLinks();
-    mountWatchlist();
-    syncCredits();
-    window.addEventListener('focus', () => { if (serverCredits) syncCredits(); });
-    window.addEventListener('muse:credits-refresh', () => syncCredits());
-    if (document.getElementById('journey') || location.pathname.startsWith('/today')) mountBrief();
-    mountActions();
-    mountRefine();
-    mountStages();
-    document.querySelectorAll('[data-open-gift]').forEach((node) => node.addEventListener('click', openGift));
-    document.querySelectorAll('[data-open-tour]').forEach((node) => node.addEventListener('click', openTour));
-    mountMyActions();
-    mountTriage();
+    if (!isSetupHeader) {
+      mountWatchlist();
+      syncCredits();
+      window.addEventListener('focus', () => { if (serverCredits) syncCredits(); });
+      window.addEventListener('muse:credits-refresh', () => syncCredits());
+      if (document.getElementById('journey') || location.pathname.startsWith('/today')) mountBrief();
+      mountCompactStudioContext();
+      mountActions();
+      mountRefine();
+      mountStages();
+      document.querySelectorAll('[data-open-gift]').forEach((node) => node.addEventListener('click', openGift));
+      document.querySelectorAll('[data-open-tour]').forEach((node) => node.addEventListener('click', openTour));
+      mountMyActions();
+      mountTriage();
+    }
   }
 
   window.museShell = { spend, spendLive, canRun, requireRun, syncCredits, fetch: museFetch, errorMessage, friendlyError, isOffline, setOfflineState, hasAccount: hasSession, progress, toast, openGift, openPricing, openSignup, openActions, openTour, showStage, refreshTriage, actionsChanged, watchlist: WATCH, signals: loadSignals, competitorStatus, changeBadges, notificationItems, pausedCompetitors: readPaused, toggleNotifications, markRead };

@@ -404,13 +404,13 @@ with sync_playwright() as p:
         spage.goto(BASE + "/progress?workspace=sample", wait_until="networkidle", timeout=20000)
         spage.wait_for_timeout(400)
         stxt = spage.evaluate("document.body.innerText")
-        assert "Progress & ROI Tracker" in stxt, stxt[:400]
+        assert "Progress" in stxt and "Transparent ROI Rule" in stxt, stxt[:400]
         assert spage.evaluate("window.museModes?.isSampleMode?.()") is True
 
         spage.goto(BASE + "/welcome?workspace=sample", wait_until="networkidle", timeout=20000)
         spage.wait_for_timeout(400)
         stxt = spage.evaluate("document.body.innerText")
-        assert "Explore Sample shop instead" in stxt, stxt[:400]
+        assert "Set up your business" in stxt, stxt[:400]
 
         sctx.close()
     finally:

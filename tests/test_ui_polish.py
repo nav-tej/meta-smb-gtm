@@ -24,7 +24,7 @@ def test_digest_page_is_served_and_wired_to_free_endpoints(client: TestClient) -
     assert resp.status_code == 200
     assert resp.headers["content-type"].startswith("text/html")
     html = resp.text
-    assert "Weekly Market Digest" in html
+    assert "<h1>Digest</h1>" in html
     assert "This week’s top insight" in html
     for node_id in ("dgCompetitors", "dgRecos", "dgStats", 'id="digest"'):
         assert node_id in html
@@ -46,7 +46,9 @@ def test_digest_page_data_endpoint_needs_no_model(client: TestClient) -> None:
 
 def test_portal_header_links_digest_and_add_shows_run_cost(client: TestClient) -> None:
     html = client.get("/portal").text
-    assert '<a class="topbar-link" href="/digest">Weekly digest</a>' in html
+    assert 'data-shell-header="app"' in html
+    shell_js = (ROOT / "src/api/static/muse-shell.js").read_text()
+    assert "href: '/digest'" in shell_js
     assert "Add · 🪙 1 run" in html
     assert "no run is used" in html
 
@@ -74,12 +76,11 @@ def _phone_css() -> str:
 
 def test_phone_header_collapses_only_on_portal_and_digest(client: TestClient) -> None:
     portal = client.get("/portal").text
-    assert '<header class="topbar ms-topbar">' in portal
+    assert 'class="topbar ms-topbar"' in portal
     # The watchlist bar and logged-out hero are styled from pricing-modal.css.
     assert "/static/pricing-modal.css" in portal
-    assert '<header class="topbar ms-topbar">' in client.get("/digest").text
-    # /create keeps its own header; the phone menu must not restyle it.
-    assert "ms-topbar" not in client.get("/create").text
+    assert 'class="topbar ms-topbar"' in client.get("/digest").text
+    assert 'class="topbar ms-topbar"' in client.get("/create").text
     script = (ROOT / "src/api/static/muse-shell.js").read_text()
     assert "function mountMobileNav()" in script
     assert "mountMobileNav();" in script

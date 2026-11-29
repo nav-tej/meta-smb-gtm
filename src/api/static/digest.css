@@ -3,15 +3,15 @@
   --bg: #faf8f5; --surface: #fff; --surface-subtle: #f4f1ea; --text: #181816; --text-muted: #615e57;
   --border: #e6e1d6; --accent: #b85d19; --gold: #c59341; --gold-soft: #fbf5e6;
   --success: #1b6e44; --success-soft: #e8f5ee; --c1: #1b6e44;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
-  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-serif: Georgia, "Times New Roman", serif;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 var(--font-sans); }
 a { color: var(--success); }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--success); outline-offset: 2px; }
 
-.topbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 1.5rem; background: rgba(250, 248, 245, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+.topbar:not(.ms-topbar) { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.75rem 1.5rem; background: rgba(250, 248, 245, 0.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
 .brand { display: flex; align-items: center; gap: 0.75rem; color: inherit; text-decoration: none; }
 .brand > span:last-child { display: grid; }
 .brand-logo { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, #181816 0%, #b85d19 100%); color: #fff; display: grid; place-items: center; font-weight: 700; }
@@ -33,7 +33,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--success); outli
 .dg-hero h2 { margin: 0 0 0.4rem; font: 400 clamp(1.4rem, 2.6vw, 1.85rem)/1.2 var(--font-serif); }
 .dg-hero p { margin: 0; opacity: 0.92; }
 .dg-hero-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 0.9rem !important; font-size: 0.78rem; }
-.dg-hero-cta { padding: 0.45rem 0.9rem; border-radius: 10px; background: var(--gold); color: #2a1c05; font-weight: 800; text-decoration: none; }
+.dg-hero-cta { padding: 0.45rem 0.9rem; border-radius: 10px; background: #fff; color: #1b6e44; font-weight: 750; text-decoration: none; border: 1px solid rgba(255, 255, 255, 0.4); }
 .dg-hero-cta:hover { filter: brightness(1.06); }
 .dg-hero-cta[hidden] { display: none; }
 .dg-hero-cta:focus-visible { outline-color: #f5d58f; }

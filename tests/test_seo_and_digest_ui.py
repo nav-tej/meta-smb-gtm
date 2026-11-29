@@ -107,7 +107,7 @@ def test_seo_meta_tags_contract() -> None:
     today_resp = client.get("/today")
     assert today_resp.status_code == 200
     today_html = today_resp.text
-    assert "<title>Daily Post Studio | Muse Growth Studio</title>" in today_html
+    assert "<title>Today | Muse Growth Studio</title>" in today_html
     assert '<link rel="canonical" href="https://meta-smb-gtm.vercel.app/today">' in today_html
     assert '<meta name="robots" content="index, follow">' in today_html
 
@@ -115,7 +115,7 @@ def test_seo_meta_tags_contract() -> None:
     create_resp = client.get("/create")
     assert create_resp.status_code == 200
     create_html = create_resp.text
-    assert "<title>Create Your Next Shop Post | Muse Growth Studio</title>" in create_html
+    assert "<title>Create | Muse Growth Studio</title>" in create_html
     assert '<link rel="canonical" href="https://meta-smb-gtm.vercel.app/create">' in create_html
     assert '<meta name="robots" content="index, follow">' in create_html
 
@@ -123,9 +123,7 @@ def test_seo_meta_tags_contract() -> None:
     digest_resp = client.get("/digest")
     assert digest_resp.status_code == 200
     digest_html = digest_resp.text
-    expected_digest_title = (
-        "<title>Weekly competitor digest for small shops | Muse Growth Studio</title>"
-    )
+    expected_digest_title = "<title>Digest | Muse Growth Studio</title>"
     assert expected_digest_title in digest_html
     assert '<link rel="canonical" href="https://meta-smb-gtm.vercel.app/digest">' in digest_html
 

@@ -1016,40 +1016,25 @@
 
   <link rel="stylesheet" href="/static/pricing-modal.css?v=20261109-ux">
   <link rel="stylesheet" href="/static/account.css?v=20261112-integrated">
-  <link rel="stylesheet" href="/static/muse-shell.css?v=20261112-integrated">
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag1">
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261126-uxgap26">
   <script src="/static/analytics.js?v=20261128-ag4" defer></script>
   <script src="/static/reco-actions.js?v=20261121-uxgap19" defer></script>
   <script src="/static/account.js?v=20261128-ag3" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261128-ag3" defer></script>
+  <script src="/static/muse-shell.js?v=20261129-ag1" defer></script>
   <script src="/static/welcome.js?v=20261129-uxgap30" defer></script>
   <script src="/static/seller-memory.js?v=20261126-uxgap26" defer></script>
 </head>
 <body>
   <!-- Top Bar -->
-  <header class="topbar ms-topbar">
-    <div class="brand">
-      <div class="brand-logo">M</div>
-      <div>
-        <div class="brand-title">Muse Growth Studio</div>
-        <div class="brand-sub">Powered by Meta Muse · Research → Create → Improve</div>
-      </div>
-    </div>
-
-    <div class="topbar-right">
-      <nav class="topbar-nav" aria-label="Main">
-        <a class="topbar-link" href="/digest">Weekly digest</a>
-        <a class="topbar-link" href="/first-ad" data-mode-link="/first-ad" data-track="nav_first_ad" title="Prepare an ad for Meta Ads Manager. Nothing is published for you.">First ad guide</a>
-        <button type="button" class="topbar-link topbar-plans" data-open-pricing data-track="nav_plans">Plans &amp; pricing</button>
-        <button type="button" class="topbar-link" id="openLocalEngineBtn" title="Optional local ComfyUI tools" data-sample-only>Local tools</button>
-      </nav>
-      <button type="button" class="workspace-btn" id="openLoginBtn" title="Switch between your shop and the sample shop">
-        <span class="avatar" id="activeAvatar">SS</span>
-        <span class="workspace-text"><span class="workspace-kicker" id="activeWorkspaceKicker">Sample shop</span><span id="activeWorkspaceLabel">Art of Sarabjit Singh</span></span>
-        <span class="workspace-caret" aria-hidden="true">▾</span>
-      </button>
-    </div>
+  <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="home">
+    <button type="button" class="topbar-link" id="openLocalEngineBtn" title="Optional local ComfyUI tools" data-sample-only>Local tools</button>
+    <button type="button" class="workspace-btn" id="openLoginBtn" title="Switch between your business and the sample shop">
+      <span class="avatar" id="activeAvatar">SS</span>
+      <span class="workspace-text"><span class="workspace-kicker" id="activeWorkspaceKicker">Sample shop</span><span id="activeWorkspaceLabel">Art of Sarabjit Singh</span></span>
+      <span class="workspace-caret" aria-hidden="true">▾</span>
+    </button>
   </header>
 
   <!-- Competitor Monitoring Live Status Bar -->

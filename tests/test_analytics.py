@@ -152,7 +152,9 @@ def test_privacy_page_discloses_posthog() -> None:
 
 def test_portal_makes_plans_and_signup_obvious() -> None:
     html = TestClient(app).get("/portal").text
-    assert 'data-open-pricing data-track="nav_plans">Plans &amp; pricing' in html
+    shell = (STATIC / "muse-shell.js").read_text()
+    assert 'data-shell-header="app"' in html
+    assert "'data-open-pricing'" in shell and "'data-track': 'nav_plans'" in shell
     assert "data-hero-primary" in html and 'data-track="hero_plans">See plans' in html
     assert 'class="hero-path"' in html and "20 runs a month" in html
     # Copy that contradicted paid plans or confused the two kinds of login is gone.
