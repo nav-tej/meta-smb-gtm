@@ -325,6 +325,8 @@ with sync_playwright() as p:
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
         page.goto(BASE + "/today", wait_until="domcontentloaded")
+        page.wait_for_selector("#smStudioContextBar .ms-context-toggle", timeout=20000)
+        page.click("#smStudioContextBar .ms-context-toggle")
         page.wait_for_selector("#smStudioContextBar .sm-badge-goal", timeout=20000)
         goal = page.locator("#smStudioContextBar .sm-badge-goal").inner_text()
         assert goal == "Goal: Share what you do", goal
@@ -358,6 +360,8 @@ with sync_playwright() as p:
     )
     assert page.locator("#activeWorkspaceKicker").inner_text().strip().lower() == "your shop"
     page.goto(BASE + "/today", wait_until="domcontentloaded")
+    page.wait_for_selector("#smStudioContextBar .ms-context-toggle", timeout=20000)
+    page.click("#smStudioContextBar .ms-context-toggle")
     page.wait_for_selector("#smStudioContextBar .sm-badge-goal", timeout=20000)
     goal = page.locator("#smStudioContextBar .sm-badge-goal").inner_text()
     assert goal.startswith("Goal: "), goal

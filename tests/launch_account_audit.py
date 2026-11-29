@@ -239,6 +239,13 @@ class AccountAudit(Audit):
         self.save(page)
         a_cloud = deepcopy(self.workspaces["qa-a"])
         a_local = self.local(page, path)
+        menu_btn = page.locator("header.ms-topbar .ms-menu-btn")
+        if (
+            menu_btn.count()
+            and menu_btn.is_visible()
+            and menu_btn.get_attribute("aria-expanded") != "true"
+        ):
+            menu_btn.click()
         with page.expect_navigation(wait_until="networkidle"):
             page.locator(".ma-signout").click()
         expect(page.locator(self.hook(path))).not_to_have_value(HOOK)
