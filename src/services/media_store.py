@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import logging
 import re
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from src.api.media_delivery import sniff_image_mime
 from src.clients.supabase import SupabaseError, get_supabase_client
@@ -25,7 +26,7 @@ MEDIA_ROUTE = "/api/v1/account/media/"
 MAX_BYTES = 5 * 1024 * 1024
 EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 MIME_BY_EXTENSION = {ext: mime for mime, ext in EXTENSIONS.items()}
-ASSET_RE = re.compile(r"^[0-9a-f]{32}\.(png|jpg|webp)$")
+ASSET_RE = re.compile(r"^(?:[0-9a-f]{32}|[0-9a-f]{64})\.(png|jpg|webp)$")
 _DATA_URL_RE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$")
 
 
@@ -64,12 +65,22 @@ async def store_creatives(creative_set: CreativeSet, user_id: str) -> CreativeSe
             creatives.append(creative)
             continue
         data, mime = decoded
-        asset = f"{uuid4().hex}.{EXTENSIONS[mime]}"
+        asset = f"{hashlib.sha256(data).hexdigest()}.{EXTENSIONS[mime]}"
+        name = f"{folder}/{asset}"
         try:
-            await client.put_object(BUCKET, f"{folder}/{asset}", data, mime)
+            existing = await client.get_object(BUCKET, name)
+            if existing is None:
+                try:
+                    await client.put_object(BUCKET, name, data, mime)
+                except SupabaseError:
+                    # Another request may have created it, or the acknowledgement was lost.
+                    if await client.get_object(BUCKET, name) != data:
+                        raise
+            elif existing != data:
+                raise SupabaseError(503, "Stored media content does not match its hash.")
         except SupabaseError:
             logger.warning("Durable media copy failed; the inline image is still delivered.")
-            creatives.append(creative)
+            creatives.append(creative.model_copy(update={"media_asset_url": None}))
             continue
         creatives.append(creative.model_copy(update={"media_asset_url": MEDIA_ROUTE + asset}))
     return creative_set.model_copy(update={"creatives": creatives})

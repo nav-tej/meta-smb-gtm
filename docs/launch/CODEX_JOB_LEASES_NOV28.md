@@ -46,3 +46,19 @@
 - Final-source full gate passed: `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check`: lint/format clean, **1078 passed in482.53s**, one existing Pillow image-size warning. Session47393 finished0; log /tmp/codex-job-leases-part1-final-gate.log. Required Part1 mutations3/3 caught/restored.
 - All8 offline Node contracts passed (editor_drafts_contract, account_ui_contract, today_studio_contract, muse_shell_resilience, ui_polish_contract, shared_get_contract, creator_journey_smoke, creator_studio_contract with creator.js argument); log /tmp/codex-job-leases-node-contracts.log.
 - Part2 source still untouched. Committing/pushing this Part1 checkpoint now; next executable step is owner/content-hash storage reuse, focused tests and replay mutation, then final gate and both audits. No processes active.
+
+
+## Part 2 implementation checkpoint
+
+- Part1 committed/pushed as4b77be6. New images now use owner/SHA256(bytes).extension; a read verifies identical bytes before reusing the URL. Immutable create (no upsert) plus read-back handles concurrent creators and ambiguous acknowledgements. An existing different object is never overwritten. Storage failures preserve inline delivery and clear any earlier owner's asset reference. Legacy32-hex assets remain readable alongside64-hex hashes; no existing objects are deleted/backfilled. Only the permitted comment in creative.py changed; call/owner scope remains.
+- Offline tests cover same-owner cached replay (zero additional PUTs), separate owner objects, changed bytes/new upload, simultaneous misses (one stored object; two create attempts allowed), lost acknowledgement, content mismatch, failure fallback and legacy reads. Focused media suite22 passed in0.40s; lint clean. Required hash-check mutation caught: skipping the first existence read makes replay test fail; source restored. Log /tmp/codex-job-leases-media-mutation.log.
+- Byte budget remains proposal only; reuse performs an object read, not a new upload, and does not retrofit historical random-name duplicates. No SQL/bucket/env changes or hosted storage calls. Next: final full gate with PGlite, both standalone audits, rerun8contracts, commit/push completed checkpoint.
+
+- Final gate active in session32737, log /tmp/codex-job-leases-final-gate.log;1086 collected, lint/format clean383 files. Final-source Node contracts8/8 passed, log /tmp/codex-job-leases-final-node-contracts.log. Audits will run serially after the full gate to avoid concurrent browser load.
+
+
+## Part 2 verified checkpoint
+
+- Final-source full gate passed: `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite make PY=/Users/nav/meta-smb-gtm/.venv/bin check`: lint/format clean383 files; **1086 passed in488.01s**, one existing Pillow image-size warning; no skipped tests. Session32737 completed0; /tmp/codex-job-leases-final-gate.log.
+- All8 final-source Node contracts passed. All4 required mutations caught and restored (three lease/send/off-state mutations plus media replay mutation). No runtime edits after gate start.
+- Commit/push media checkpoint, then run both audits serially. Commands: `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= /usr/bin/python3 tests/launch_account_audit.py --output /tmp/codex-job-leases-account-nov28` and corresponding `tests/launch_browser_audit.py --output /tmp/codex-job-leases-browser-nov28`. Both use frozen local static files and fixture APIs, not hosted services. No processes active before audit launch.
