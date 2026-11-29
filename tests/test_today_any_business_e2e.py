@@ -9,6 +9,7 @@ they pick one, and no product-listing scan for a services website. The sample sh
 
 from __future__ import annotations
 
+import re
 import shutil
 import socket
 import subprocess
@@ -59,6 +60,26 @@ def test_starter_plan_fits_the_business_type() -> None:
     assert "a piece of my work, shared with you." in sample
     assert "use the original artwork with padding" in sample
     assert "ask me about this piece." in sample
+
+
+def test_own_business_tips_have_no_shop_or_art_words() -> None:
+    from src.services.content_plan import TIPS, _tip
+
+    for business_type in ("services", "products", "both"):
+        for channel in ("instagram", "facebook", "x", "tiktok"):
+            request = ContentPlanRequest.model_validate(
+                {
+                    "product": {"title": "AI growth audit"},
+                    "channels": [channel],
+                    "business_type": business_type,
+                }
+            )
+            tip = _tip(request, channel)  # type: ignore[arg-type]
+            assert not re.search(r"artwork|shop link", tip, re.I), (business_type, channel, tip)
+    sample = ContentPlanRequest.model_validate(
+        {"product": {"title": "Ek Onkar"}, "channels": ["instagram"]}
+    )
+    assert _tip(sample, "instagram") == TIPS["instagram"]  # the sample keeps its wording
 
 
 def test_content_plan_route_takes_business_type() -> None:
@@ -309,6 +330,34 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
                 assert not ART.search(named), ART.search(named)
                 assert not seen["errors"], seen["errors"]
                 ctx.close()
+
+            # A services seller whose device still holds a draft from before the any-business
+            # wording ("Featured Artwork", seen on production Nov 29): the title becomes the
+            # neutral placeholder and the three posts are services posts, with no art words.
+            user = {{"id": "u-svc-legacy", "email": "owner@northstar.example",
+                    "email_verified": True}}
+            onb = onboarding("North Star Advisory", "https://northstar.example/", "services")
+            ctx, page, seen = open_page(browser, 1440, user, onb)
+            legacy = {{"schema": 1, "product": {{"title": "Featured Artwork", "seller": "",
+                                                "description": "", "destination": "website",
+                                                "destination_url": "https://northstar.example/"}},
+                      "original": "", "channel": "instagram", "format": "image",
+                      "goal": "visits", "plans": {{}}, "edits": {{}}}}
+            page.add_init_script(
+                "localStorage.setItem('muse-editor-v1:daily:account:u-svc-legacy', "
+                + json.dumps(json.dumps(legacy)) + ");"
+            )
+            page.goto(BASE + "/today", wait_until="networkidle")
+            page.wait_for_function(
+                "document.getElementById('itemTitle').textContent"
+                " === 'North Star Advisory · choose a service or offer'", timeout=15000)
+            page.wait_for_function(
+                "document.querySelectorAll('#planCards button').length === 3", timeout=8000)
+            legacy_text = page.locator("main").inner_text() + post_texts(page)
+            assert not ART.search(legacy_text), ART.search(legacy_text)
+            assert "Featured Artwork" not in " ".join(hooks(page)), hooks(page)
+            assert not seen["errors"], seen["errors"]
+            ctx.close()
 
             # A products seller with nothing imported: no "Featured piece", no art words.
             user = {{"id": "u-prod-1", "email": "maker@fernandkiln.example",

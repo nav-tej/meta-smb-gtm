@@ -816,7 +816,7 @@
       } finally {
         if (scanBtn) {
           scanBtn.disabled = false;
-          scanBtn.textContent = 'Scan my shop (free · 0 runs)';
+          scanBtn.textContent = 'Scan my website (free · 0 runs)';
         }
       }
     }
@@ -1574,7 +1574,7 @@
 
     // 1. Topbar workspace label & kicker
     const kickerEl = document.getElementById('activeWorkspaceKicker') || document.querySelector('.workspace-kicker');
-    if (kickerEl) kickerEl.textContent = services ? 'Your business' : 'Your shop';
+    if (kickerEl) kickerEl.textContent = services || onboarding?.business_type === 'both' ? 'Your business' : 'Your shop';
     const labelEl = document.getElementById('activeWorkspaceLabel');
     if (labelEl) labelEl.textContent = shopName;
     const avatarEl = document.getElementById('activeAvatar');
@@ -2074,7 +2074,7 @@
     titleDiv.append(nameStrong, subDiv);
     const badge = document.createElement('span');
     badge.className = 'badge green';
-    badge.textContent = setupDone ? (onboarding?.business_type === 'services' ? 'Your business' : 'Your shop') : 'Finish setup';
+    badge.textContent = setupDone ? (['services', 'both'].includes(onboarding?.business_type) ? 'Your business' : 'Your shop') : 'Finish setup';
     ownBtn.append(titleDiv, badge);
 
     ownBtn.addEventListener('click', () => {

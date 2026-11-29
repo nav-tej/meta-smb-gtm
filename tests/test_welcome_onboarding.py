@@ -60,7 +60,7 @@ def test_welcome_route_serves_onboarding_page() -> None:
     client = TestClient(app)
     resp = client.get("/welcome")
     assert resp.status_code == 200
-    assert "Set Up Your Shop" in resp.text
+    assert "Set Up Your Business" in resp.text
     assert 'id="wkStep1"' in resp.text
     assert 'id="wkStep2"' in resp.text
     assert 'id="wkStep3"' in resp.text

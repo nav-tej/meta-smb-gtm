@@ -3,24 +3,24 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Muse Growth Studio | AI marketing help for makers and artists</title>
+  <title>Muse Growth Studio | AI marketing help for small businesses and creators</title>
   <meta name="description" content="See what competing shops charge and post, get a ranked list of next moves, and make ready-to-post ads for your own shop. Free demo, no account needed." />
   <link rel="canonical" href="https://meta-smb-gtm.vercel.app/" />
   <meta name="robots" content="index, follow" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="Muse Growth Studio" />
-  <meta property="og:title" content="Muse Growth Studio | AI marketing help for makers and artists" />
+  <meta property="og:title" content="Muse Growth Studio | AI marketing help for small businesses and creators" />
   <meta property="og:description" content="Competitor research, ranked next moves and ready-to-post ads for small shops. Try the free demo." />
   <meta property="og:url" content="https://meta-smb-gtm.vercel.app/" />
   <meta property="og:image" content="https://meta-smb-gtm.vercel.app/static/og-cover.png" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="Muse Growth Studio | AI marketing help for makers and artists" />
+  <meta name="twitter:title" content="Muse Growth Studio | AI marketing help for small businesses and creators" />
   <meta name="twitter:description" content="Competitor research, ranked next moves and ready-to-post ads for small shops. Try the free demo." />
   <meta name="twitter:image" content="https://meta-smb-gtm.vercel.app/static/og-cover.png" />
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Muse Growth Studio","applicationCategory":"BusinessApplication","operatingSystem":"Web","url":"https://meta-smb-gtm.vercel.app/","description":"Competitor research, ranked next moves and ready-to-post ads for makers and fine artists.","publisher":{"@type":"Organization","name":"n Plus Alpha LLC"},"offers":[{"@type":"Offer","name":"Free demo","price":"0","priceCurrency":"USD"},{"@type":"Offer","name":"Starter, monthly","price":"12","priceCurrency":"USD"},{"@type":"Offer","name":"Starter, annual","price":"108","priceCurrency":"USD"}]}
+  {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Muse Growth Studio","applicationCategory":"BusinessApplication","operatingSystem":"Web","url":"https://meta-smb-gtm.vercel.app/","description":"Competitor research, ranked next moves and ready-to-post ads for small businesses and creators.","publisher":{"@type":"Organization","name":"n Plus Alpha LLC"},"offers":[{"@type":"Offer","name":"Free demo","price":"0","priceCurrency":"USD"},{"@type":"Offer","name":"Starter, monthly","price":"12","priceCurrency":"USD"},{"@type":"Offer","name":"Starter, annual","price":"108","priceCurrency":"USD"}]}
   </script>
   <style>
     /* A seller's own workspace never shows the sample artist's demo blocks (pass 18). */
@@ -1023,7 +1023,7 @@
   <script src="/static/account.js?v=20261128-ag3" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261128-ag3" defer></script>
-  <script src="/static/welcome.js?v=20261128-uxgap28" defer></script>
+  <script src="/static/welcome.js?v=20261129-uxgap30" defer></script>
   <script src="/static/seller-memory.js?v=20261126-uxgap26" defer></script>
 </head>
 <body>
@@ -1077,7 +1077,7 @@
   <!-- Logged-Out Hero Banner with Gradient Mesh -->
   <section class="logged-out-hero" id="loggedOutHero" aria-labelledby="loggedOutHeroTitle">
     <div class="logged-out-hero-inner">
-      <div class="logged-out-eyebrow">✦ AI growth copilot for creators &amp; fine artists</div>
+      <div class="logged-out-eyebrow">✦ AI growth help for small businesses &amp; creators</div>
       <h1 id="loggedOutHeroTitle">See what AI-powered growth looks like.</h1>
       <p class="hero-subtitle" data-hero-subtitle>Prepare a post, see what similar sellers do, and get your next best move. Explore the demo free, then create an account to run Muse on your own products.</p>
       <div class="logged-out-hero-ctas">
@@ -2327,7 +2327,7 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
               <span class="badge green">Your workspace</span>
             </div>
             <div style="font-size:0.83rem;">
-              ${ownSite ? `Website saved: <code>${esc(ownSite)}</code>${ownCount ? ` (${esc(ownCount)} pages scanned during setup)` : ''}.` : 'Add your website in Edit shop setup so Muse can scan your public pages.'}
+              ${ownSite ? `Website saved: <code>${esc(ownSite)}</code>${ownCount ? ` (${esc(ownCount)} pages scanned during setup)` : ''}.` : 'Add your website in Edit setup so Muse can scan your public pages.'}
               Analyze a shop you watch to compare their pages with yours.
             </div>
           </div>
@@ -2671,7 +2671,7 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       else if (offer) parts.push(`Independent business that ${offer}.`);
       const titles = (Array.isArray(crawl.sample_titles) ? crawl.sample_titles : [])
         .map((t) => String(t).trim()).filter(Boolean).slice(0, 6);
-      if (titles.length) parts.push(`${o.business_type === 'services' ? 'Pages include' : 'Products include'}: ${titles.join('; ')}.`);
+      if (titles.length) parts.push(`${o.business_type === 'services' ? 'Pages include' : o.business_type === 'both' ? 'Products and pages include' : 'Products include'}: ${titles.join('; ')}.`);
       if (crawl.price_range) parts.push(`Prices: ${String(crawl.price_range)}.`);
       const focus = String(o.preferences?.research_focus || '').trim();
       if (focus) parts.push(`Seller's focus: ${focus}.`);

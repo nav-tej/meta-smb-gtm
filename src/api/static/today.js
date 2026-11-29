@@ -41,7 +41,19 @@
     };
   };
   // Placeholder titles saved by earlier versions of this page.
-  const legacyPlaceholder = title => title === 'My studio item' || /^Featured piece · /.test(title);
+  const legacyPlaceholder = title => title === 'My studio item' || title === 'Featured Artwork' || /^Featured piece · /.test(title);
+  // Drafts saved before the any-business wording can carry the sample's artwork title into a
+  // seller's own workspace. Turn it back into the neutral "choose an item" placeholder.
+  function retireArtistTitle(shopName = '') {
+    if (isEffectiveSample()) return false;
+    const title = String(state.product?.title || '').trim();
+    if (title !== 'Featured Artwork' && title !== 'Ek Onkar') return false;
+    const neutral = neutralProduct(shopName || (state.product?.seller === 'Art of Sarabjit Singh' ? '' : state.product?.seller || ''));
+    state.product = { ...state.product, title: neutral.title, placeholder: true };
+    if (state.product.seller === 'Art of Sarabjit Singh') state.product.seller = shopName || '';
+    state.plans = {};
+    return true;
+  }
   function readRecommendationHandoff(uid = window.museAccount?.getSnapshot?.()?.user?.id || window.museAccount?.current?.()?.id || null) {
     try {
       const hid = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('sm_handoff') : null;
@@ -505,8 +517,8 @@
       state.original = '';
       state.image = '';
       state.imageMode = 'original';
-      if (state.product.title === 'Ek Onkar') state.product.title = 'Featured Artwork';
       if (state.product.seller === 'Art of Sarabjit Singh') state.product.seller = '';
+      retireArtistTitle(handoff.business_name || '');
     }
     const existingTitle = String(state.product.title || '').trim();
     const isGenericTitle = !existingTitle || existingTitle === 'Ek Onkar' || existingTitle === 'Featured Artwork' || Boolean(state.product.placeholder);
@@ -1585,7 +1597,7 @@
         } else {
           // Account refresh supplies wording, not a new edit or a replacement save status.
           applyingDraft = true;
-          try { applyOfferWording(); }
+          try { retireArtistTitle(shopName); applyOfferWording(); }
           finally { applyingDraft = false; }
         }
       } catch {

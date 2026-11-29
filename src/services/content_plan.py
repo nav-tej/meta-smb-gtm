@@ -137,9 +137,17 @@ NEUTRAL_TIKTOK_TIP = (
 )
 
 
+NEUTRAL_INSTAGRAM_TIP = (
+    "Use your own photo. Put your link in your profile or a Story link sticker. "
+    "Check your professional dashboard for account-specific guidance."
+)
+
+
 def _tip(request: ContentPlanRequest, channel: Channel) -> str:
-    if channel == "tiktok" and request.business_type is not None:
+    if request.business_type is not None and channel == "tiktok":
         return NEUTRAL_TIKTOK_TIP
+    if request.business_type is not None and channel == "instagram":
+        return NEUTRAL_INSTAGRAM_TIP
     return TIPS[channel]
 
 
@@ -353,7 +361,9 @@ class ContentPlanService:
     async def generate(self, request: ContentPlanRequest) -> ContentPlan:
         """Ask Muse for copy after the route authorizes this explicit live request."""
         client = self._client or get_meta_client()
-        trusted_guidance: dict[str, str] = {channel: TIPS[channel] for channel in request.channels}
+        trusted_guidance: dict[str, str] = {
+            channel: _tip(request, channel) for channel in request.channels
+        }
         if request.business_type is not None:
             tone_line = tone_prompt_line(request.tone)
             if tone_line:

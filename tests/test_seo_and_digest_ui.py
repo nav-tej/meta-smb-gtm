@@ -89,7 +89,9 @@ def test_seo_meta_tags_contract() -> None:
     home_resp = client.get("/")
     assert home_resp.status_code == 200
     home_html = home_resp.text
-    expected_title = "<title>Muse Growth Studio | AI marketing help for makers and artists</title>"
+    expected_title = (
+        "<title>Muse Growth Studio | AI marketing help for small businesses and creators</title>"
+    )
     assert expected_title in home_html
     assert 'name="description"' in home_html
     assert 'content="https://meta-smb-gtm.vercel.app/static/og-cover.png"' in home_html

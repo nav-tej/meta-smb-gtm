@@ -57,7 +57,7 @@ def test_both_walkthrough_script_versions() -> None:
         if page != "welcome.html":
             assert "muse-shell.js?v=20261128-ag3" in html, page
 
-    assert "today.js?v=20261128-ag4" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261129-uxgap30" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.js?v=20261128-ag4" in (REPO_ROOT / "src/api/static/creator.html").read_text(
