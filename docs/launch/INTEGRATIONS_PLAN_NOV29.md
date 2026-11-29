@@ -1,5 +1,7 @@
 # Integrations and simplification plan (Nov 29)
 
+Open source projects to study first, and which ones we may copy code from: `OSS_REFERENCES_NOV29.md`.
+
 Claude, for Nav. Built on what Muse already has:
 - **Setup and context:** saved setup and seller memory.
 - **Research:** competitor research and weekly checks (flag off), the Meta Ad Library links, and
