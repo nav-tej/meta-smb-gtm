@@ -1,4 +1,9 @@
-# YouTube channel import — Codex checkpoints
+# YouTube channel import — verification report
+
+Completed November29,2026 (PT). Implementation7e20023 on codex/youtube-channel-nov29.
+Full gate1150 passed; audits27/27 and20/20; Node contracts8/8; required mutations4/4 caught.
+YOUTUBE_API_KEY remains unset; no live API or deployment/setting changes. Nav's activation,
+retention/permission review, exact legal additions and quota math are below.
 
 ## Resume — November 29, 2026 (PT)
 
@@ -56,3 +61,17 @@ terms.html:
 - Full gate completed0 in session92957: **1150 passed,0skipped,1existing Pillow size warning in616.96s**; lint/format clean404 files. /tmp/codex-youtube-channel-gate.log. Exact command above includes BILLING_PGLITE_DIR and empty process YOUTUBE_API_KEY; API tests use fictional credentials and respx. No runtime edits during gate.
 - All4 required source mutations caught/restored, all8 Node contracts passed. Existing pasted-video/sample tests, current legal tests, account-deletion tests and new route release-check mutations passed in the full gate. No new SQL or hosted changes.
 - Committing/pushing implementation now. Next commands: `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= YOUTUBE_API_KEY= /usr/bin/python3 tests/launch_account_audit.py --output /tmp/codex-youtube-channel-account-nov29` and corresponding `tests/launch_browser_audit.py --output /tmp/codex-youtube-channel-browser-nov29`, serially. Both frozen local UI/fixture APIs. Then final report commit/push. No processes active before launch.
+
+- Implementation committed/pushed as7e20023 (local HEAD matched origin/codex/youtube-channel-nov29). Serial audits running in session49760; logs /tmp/codex-youtube-channel-account-audit.log then /tmp/codex-youtube-channel-browser-audit.log. Next: verify both JSON reports, final report commit/push, confirm clean matching branch.
+
+
+## Completed verification — November29 (PT)
+
+- Source7e20023: full gate **1150 passed,0skipped,1existing Pillow warning in616.96s**, lint/format clean404 files. /tmp/codex-youtube-channel-gate.log. All required new/legacy tests including local375/1440 channel import-refresh-remove flow, sample/pasted video regression, legal accuracy, account deletion and release guard passed.
+- Both standalone audits against7e20023 completed0 in session49760: account **27 passed,0failed**; browser **20 passed,0failed**. /tmp/codex-youtube-channel-account-nov29/report.json and /tmp/codex-youtube-channel-browser-nov29/report.json (screenshots/requests alongside). Frozen local UI/fixture APIs only. No active sessions remain.
+- Node contracts **8/8 passed**: editor_drafts_contract.cjs, account_ui_contract.cjs, today_studio_contract.cjs, muse_shell_resilience.cjs, ui_polish_contract.cjs, shared_get_contract.cjs, creator_journey_smoke.cjs, creator_studio_contract.cjs src/api/static/creator.js, all via node tests/. /tmp/codex-youtube-channel-contracts.log.
+- Required mutations **4/4 caught/restored**: prohibited YouTube page host fails API-only request assertion; keeping31day-old data fails next-save purge assertion; logging the fictional test key fails log redaction assertion; skipping hourly limit fails429 assertion. /tmp/codex-youtube-channel-mutations.json plus per-mutation logs. No modified/mutant source remains. All Google API traffic mocked by respx, including errors/timeouts and browser backend calls. Public documentation was consulted separately; no live channel metadata/API was queried.
+- Implemented: local handle/URL/ID parsing; official three-list API pipeline with bounded responses/time,25videos, canonical URLs, field caps and no raw Google errors/key output; workspace CAS attempts and cancellation fencing, protected server save metadata, fresh-only ranking/newest-undismissed and90day-most-viewed move; next-save expiry cleanup; explicit UI consent/Refresh/Remove and missing-key pasted-link fallback. The release checker now tests this route's signed-out401 without running import.
+- Scope: seller_memory.py video sections only; seller-memory.js source panel/state and owned CSS; four pages changed only to bump those asset references; legal pages changed only by the two recorded YouTube additions. Other reserved assets/routes untouched. No new SQL/table; channel deletion remains covered by workspace deletion. Account-deletion branch dependencyf961a27 merged without rebase/force. New env field/example only; no actual env file or hosted configuration changed.
+- Activation review: configure a dedicated restricted server key, approve legal copy and support7day YouTube-data removals, provide idle-workspace30day physical purge/refresh operations (the implemented rule is ignore immediately/drop next save), and close direct workspace table writes as described above. These are explicit deployment prerequisites, not claims of hosted compliance/testing. No automatic channel watching, polling or background refresh is added.
+- Implementation pushed at7e20023; final report checkpoint follows on the same authorized branch. Claude coordinates integration. No hosted Google/Supabase/Vercel/Stripe mutations, real email/model calls, deployment or main/production push occurred.
