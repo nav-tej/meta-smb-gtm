@@ -5,7 +5,6 @@ import binascii
 import hmac
 import json
 import logging
-import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -735,15 +734,13 @@ async def run_scheduled_watchlist_checks(
     Strict CRON_SECRET bearer auth (no user-agent fallback). Logs and returns counts only.
     """
     never_cache(response)
+    cron_secret = get_settings().cron_secret.strip()
+    if not cron_secret:
+        raise HTTPException(404, "Scheduled jobs are off until the cron secret is set.")
     if not watchlist_store.auto_check_enabled():
         raise HTTPException(status_code=404, detail="Automatic watchlist checks are not enabled.")
-
-    cron_secret = (os.environ.get("CRON_SECRET") or "").strip()
-    expected_auth = f"Bearer {cron_secret}"
-    if (
-        not cron_secret
-        or not authorization
-        or not hmac.compare_digest(authorization.strip(), expected_auth)
+    if not authorization or not hmac.compare_digest(
+        authorization.encode(), f"Bearer {cron_secret}".encode()
     ):
         raise HTTPException(status_code=401, detail="Unauthorized.")
 

@@ -31,6 +31,8 @@ CHECKS = {
     "oauth",
     "ad_library",
     "watchlist",
+    "monitor_cron",
+    "digest_cron",
     "saved_competitor",
     "remove_competitor",
 }
@@ -62,6 +64,7 @@ def release_server(
     monkeypatch.setenv("DEMO_KEY", "")
     monkeypatch.setenv("OUTPUT_DIR", str(tmp_path / "outputs"))
     monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ENABLED", "false")
+    monkeypatch.setenv("CRON_SECRET", "")
     from src.api import accounts, intel
     from src.api.main import app
     from src.clients.meta import MetaClient
@@ -100,8 +103,10 @@ def release_server(
         oauth: str = "valid",
         watchlist_status: int | None = None,
         watchlist_on: bool = False,
+        cron_on: bool = False,
     ) -> tuple[str, list[str]]:
         monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ENABLED", str(watchlist_on).lower())
+        monkeypatch.setenv("CRON_SECRET", "local-checker-fixture-secret" if cron_on else "")
         get_settings.cache_clear()
         fixture_app = copy.copy(app)
         fixture_app.router = copy.copy(app.router)
@@ -140,6 +145,15 @@ def release_server(
         async def mutate(request: Request, call_next: Any) -> Response:
             path = request.url.path
             requests.append(f"{request.method} {path}")
+            if path in {"/api/v1/monitor/run", "/api/v1/digest/send", "/api/v1/watchlist/run"}:
+                assert request.method == "GET"
+                assert not request.headers.get("authorization")
+                assert request.headers.get("user-agent") == "Muse-Release-Check/1.0"
+            if mutation.startswith("cron_") and path in {
+                "/api/v1/monitor/run",
+                "/api/v1/digest/send",
+            }:
+                return Response(status_code=int(mutation.removeprefix("cron_")))
             if mutation.startswith("remove_") and path == "/api/v1/competitors/saved/remove":
                 assert request.method == "POST"
                 assert await request.json() == {"urls": ["https://example.com"]}
@@ -199,7 +213,12 @@ def release_server(
 
 
 def run_check(
-    base: str, *, skip_oauth: bool = True, json_output: bool = True, watchlist: str = "off"
+    base: str,
+    *,
+    skip_oauth: bool = True,
+    json_output: bool = True,
+    watchlist: str = "off",
+    cron: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     assert SCRIPT.is_file(), (
         "Parent must finish scripts/release_check.py before running these tests"
@@ -221,6 +240,8 @@ def run_check(
         command.append("--json")
     if skip_oauth:
         command.append("--skip-oauth")
+    if cron is not None:
+        command += ["--cron", cron]
     result = subprocess.run(
         command,
         cwd=ROOT,
@@ -329,8 +350,8 @@ def test_oauth_validates_redirect_and_never_prints_secrets(
 def test_watchlist_wrong_mode_fails(
     release_server: Callable[..., Any], mode: str, status: int
 ) -> None:
-    base, _ = release_server(watchlist_status=status)
-    checks = report(run_check(base, watchlist=mode))
+    base, _ = release_server(watchlist_status=status, cron_on=True)
+    checks = report(run_check(base, watchlist=mode, cron="on"))
     assert checks["watchlist"]["ok"] is False
 
 
@@ -670,3 +691,63 @@ def test_logs_incomplete_pages_fail_closed(
     result = checker["check_logs"]()
     assert result.ok is False
     assert "private" not in result.detail
+
+
+@pytest.mark.parametrize("status", [200, 302, 403, 404, 500, 503])
+def test_scheduled_job_checks_reject_success_redirect_or_server_error(
+    release_server: Callable[..., Any], status: int
+) -> None:
+    base, requests = release_server(f"cron_{status}", cron_on=True)
+    checks = report(run_check(base, cron="on"))
+    assert checks["monitor_cron"]["ok"] is False
+    assert checks["digest_cron"]["ok"] is False
+    assert "GET /api/v1/monitor/run" in requests
+    assert "GET /api/v1/digest/send" in requests
+
+
+def test_vercel_scheduled_probes_clear_credentials_and_set_ordinary_agent(
+    checker: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        assert command[2] in {"/api/v1/monitor/run", "/api/v1/digest/send"}
+        assert "Authorization:" in command
+        assert "User-Agent: Muse-Release-Check/1.0" in command
+        assert all(
+            "vercel-cron" not in part.lower() and "bearer " not in part.lower() for part in command
+        )
+        assert command[command.index("--") + 1] == "--disable"
+        assert command[command.index("--request") + 1] == "GET"
+        assert command[command.index("--max-redirs") + 1] == "0"
+        return subprocess.CompletedProcess(command, 0, b"HTTP/2 401 Unauthorized\r\n\r\n{}")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    transport = checker["Transport"]("https://hosted-fixture.invalid", "vercel")
+    assert transport.request("/api/v1/monitor/run").status == 401
+    assert transport.request("/api/v1/digest/send").status == 401
+
+
+@pytest.mark.parametrize(
+    ("cron", "watchlist"), [("off", "off"), ("off", "on"), ("on", "off"), ("on", "on")]
+)
+def test_cron_and_watchlist_modes_compose_without_enabling_disabled_jobs(
+    release_server: Callable[..., Any],
+    cron: str,
+    watchlist: str,
+) -> None:
+    base, requests = release_server(cron_on=cron == "on", watchlist_on=watchlist == "on")
+    result = run_check(base, cron=cron, watchlist=watchlist)
+    assert result.returncode == 0, result.stdout + result.stderr
+    checks = report(result)
+    assert all(checks[name]["ok"] for name in ("monitor_cron", "digest_cron", "watchlist"))
+    assert "GET /api/v1/monitor/run" in requests and "GET /api/v1/digest/send" in requests
+
+
+@pytest.mark.parametrize("status", [200, 302, 401, 403, 500, 503])
+def test_cron_off_rejects_success_mismatch_and_5xx(
+    release_server: Callable[..., Any],
+    status: int,
+) -> None:
+    base, _ = release_server(f"cron_{status}")
+    checks = report(run_check(base))
+    assert checks["monitor_cron"]["ok"] is False
+    assert checks["digest_cron"]["ok"] is False

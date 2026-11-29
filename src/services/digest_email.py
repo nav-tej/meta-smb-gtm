@@ -47,7 +47,20 @@ class DigestError(Exception):
 
 def available() -> bool:
     """Sign-ups open only when mail can be sent, links can be signed and subscribers stored."""
-    return email.enabled() and bool(get_settings().email_token_secret) and configured()
+    return (
+        postal_address_ready()
+        and email.enabled()
+        and bool(get_settings().email_token_secret)
+        and configured()
+    )
+
+
+def postal_address_ready() -> bool:
+    """Refuse commercial mail without a configured physical postal address."""
+    if get_settings().email_postal_address.strip():
+        return True
+    logger.warning("Digest email disabled: EMAIL_POSTAL_ADDRESS is not set")
+    return False
 
 
 # ---------- input and signed links ----------
@@ -154,6 +167,9 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
 
 
 def _wrap(title: str, body_html: str, footer_html: str) -> str:
+    reply_to = html.escape(get_settings().email_reply_to.strip(), quote=True)
+    if reply_to:
+        footer_html += f' · <a href="mailto:{reply_to}">Reply to {reply_to}</a>'
     return (
         '<!doctype html><html><body style="margin:0;background:#faf8f5;font-family:-apple-system,'
         'Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#22312b">'
@@ -171,7 +187,8 @@ def _company_line() -> str:
     return "Muse Growth Studio · n Plus Alpha LLC" + (f" · {address}" if address else "")
 
 
-async def send_confirmation(to: str, subscriber_id: str, shops: list[str]) -> bool:
+def render_confirmation(subscriber_id: str, shops: list[str]) -> tuple[str, str, str]:
+    """Render confirmation for delivery or an offline preview, without sending anything."""
     link = confirm_url(subscriber_id, shops)
     listed = "".join(f"<li>{html.escape(s)}</li>" for s in shops)
     body = (
@@ -187,12 +204,32 @@ async def send_confirmation(to: str, subscriber_id: str, shops: list[str]) -> bo
         + "\n".join(f"- {s}" for s in shops)
         + f"\n\nConfirm: {link}\n\nIf you did not ask for this, ignore this email."
     )
-    footer = html.escape(_company_line())
-    return await email.send(
-        to,
+    leave = unsubscribe_url(subscriber_id)
+    footer = f'<a href="{html.escape(leave)}">Unsubscribe</a> · {html.escape(_company_line())}'
+    text += (
+        f"\n\nUnsubscribe: {leave}\n{_company_line()}\nReply to: {get_settings().email_reply_to}"
+    )
+    return (
         "Confirm your weekly competitor digest",
         _wrap("One click to confirm", body, footer),
         text,
+    )
+
+
+async def send_confirmation(to: str, subscriber_id: str, shops: list[str]) -> bool:
+    if not postal_address_ready():
+        return False
+    subject, body, text = render_confirmation(subscriber_id, shops)
+    leave = unsubscribe_url(subscriber_id)
+    return await email.send(
+        to,
+        subject,
+        body,
+        text,
+        headers={
+            "List-Unsubscribe": f"<{leave}>",
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
     )
 
 
@@ -380,7 +417,7 @@ def render_paused_email(subscriber_id: str, app_url: str) -> tuple[str, str, str
         "Your digest will resume automatically once your monthly runs reset "
         "or when you upgrade your plan.\n\n"
         f"Unsubscribe: {leave}\n"
-        f"{_company_line()}"
+        f"{_company_line()}\nReply to: {get_settings().email_reply_to}"
     )
     return subject, _wrap("Digest paused", body, footer), text
 
@@ -481,7 +518,14 @@ def render_digest(
         f'<a href="{html.escape(leave)}" style="color:#6b776f">Unsubscribe</a> · '
         f"{html.escape(_company_line())}"
     )
-    text += ["", f"Make a post: {app}/create", "", f"Unsubscribe: {leave}", _company_line()]
+    text += [
+        "",
+        f"Make a post: {app}/create",
+        "",
+        f"Unsubscribe: {leave}",
+        _company_line(),
+        f"Reply to: {get_settings().email_reply_to}",
+    ]
     return subject, _wrap(f"Your shops this week ({week})", "".join(body), footer), "\n".join(text)
 
 

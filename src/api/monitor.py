@@ -67,15 +67,14 @@ async def cron_check(
     authorization: Annotated[str | None, Header()] = None,
 ) -> monitor.MonitorRun:
     """Weekly Vercel Cron entry point (see vercel.json)."""
-    secret = get_settings().cron_secret
-    if secret:
-        expected = f"Bearer {secret}"
-        if not (authorization and hmac.compare_digest(authorization, expected)):
-            raise HTTPException(401, "This scheduled check needs the cron secret.")
-        return await _run_or_cooldown(response, bypass=True, trigger="cron")
-    if not request.headers.get("user-agent", "").startswith("vercel-cron"):
-        raise HTTPException(403, "Use POST /api/v1/monitor to run a check.")
-    return await _run_or_cooldown(response, bypass=False, trigger="cron")
+    secret = get_settings().cron_secret.strip()
+    if not secret:
+        raise HTTPException(404, "Scheduled jobs are off until the cron secret is set.")
+    if not authorization or not hmac.compare_digest(
+        authorization.encode(), f"Bearer {secret}".encode()
+    ):
+        raise HTTPException(401, "This scheduled check needs the cron secret.")
+    return await _run_or_cooldown(response, bypass=True, trigger="cron")
 
 
 @router.get("/weekly-digest", response_model=monitor.WeeklyDigest)
