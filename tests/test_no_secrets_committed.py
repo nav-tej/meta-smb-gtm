@@ -59,7 +59,8 @@ def test_scanner_catches_each_kind_and_skips_placeholders() -> None:
         "Google API key": "AIza" + "B" * 35,
         "Meta access token": "token=EAA" + "Bq7" * 40 + "&",
         "GitHub token": "ghp_" + "K" * 36,
-        "Private key": "-----BEGIN PRIVATE KEY-----",
+        # Built in pieces so this file never contains the header it scans for.
+        "Private key": "-----BEGIN " + "PRIVATE KEY-----",
     }
     for kind, sample in samples.items():
         assert kind in find_secrets(sample), kind
