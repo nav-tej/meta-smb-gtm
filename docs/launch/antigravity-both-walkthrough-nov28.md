@@ -47,6 +47,10 @@ Claude hands you `src/services/seller_memory.py` for this part.
    - The legal pages stay unmeasured.
 2. **Do Not Track:** with Do Not Track on, the footer shows plain text "Analytics off (Do Not
    Track)", not a button that reads "Turn off analytics".
+3. **Keep Claude's opt-out fix** (`c98b0fe`, `analytics.js` at `20261128-uxgap29`): PostHog
+   ignores `opt_out_capturing()` in cookieless mode, so `before_send` returns `null` once the
+   visitor opts out or sends Do Not Track. Merge the integration branch before editing
+   `analytics.js`, keep that line, and bump from `uxgap29` to `20261128-ag4`.
 
 ## Versions
 

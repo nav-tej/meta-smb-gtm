@@ -131,7 +131,9 @@ def test_browser_snippet_is_privacy_safe_and_loaded_on_every_page() -> None:
         "disable_session_recording: true",
         "respect_dnt: true",
         "person_profiles: 'identified_only'",
-        "before_send: scrub",
+        # Scrubs URLs, and drops every event once the visitor opts out (cookieless mode
+        # ignores opt_out_capturing, so before_send is the real switch).
+        "before_send: (event) => (isOptedOut() || isDoNotTrack() ? null : scrub(event))",
         "url.hash = ''",
     ):
         assert setting in script
