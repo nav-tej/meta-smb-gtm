@@ -70,6 +70,9 @@ def rpc(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return reply
 
     monkeypatch.setattr(digest_email, "_rpc", fake_rpc)
+    from tests.lease_fakes import install_template_claims
+
+    install_template_claims(monkeypatch, state)
     return state
 
 
@@ -239,7 +242,7 @@ async def test_weekly_run_baselines_then_reports_changes_once_per_shop(
     assert crawls == [SHOP]  # shared shop crawled once
     assert "We started watching this shop: 2 public pages" in mail[0]["text"]
     assert mail[0]["headers"]["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
-    assert mail[0]["idempotency_key"].startswith(f"digest-{SUB}-2026-W")
+    assert mail[0]["idempotency_key"].startswith(f"digest-{SUB}-")
 
     # A repeat inside 6 days reuses the stored report instead of crawling again.
     await digest_email.run_weekly(fetch_entries=fetch, store=store, now=week1 + timedelta(hours=1))
@@ -257,7 +260,10 @@ async def test_weekly_run_baselines_then_reports_changes_once_per_shop(
     assert "&lt;script&gt;" in message["html"] and "<script>" not in message["html"]
     assert "Removed listings (1)" in message["text"]
     assert "https://muse.test/api/v1/digest/unsubscribe?" in message["html"]
-    assert ("muse_digest_mark_sent", {"p_id": SUB}) in rpc["calls"]
+    assert any(
+        name == "muse_digest_settle" and params["p_id"] == SUB and params["p_outcome"] == "sent"
+        for name, params in rpc["calls"]
+    )
 
 
 @pytest.mark.asyncio

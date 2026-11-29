@@ -229,3 +229,23 @@ The flag gates Python's new public-work RPC, not already-applied SQL wrappers on
 RPCs. Turning it off does not undo a migration or its provider/workspace caps; SQL rollback
 is a separate approved action. Historical instructions saying migration-before-code is
 mandatory are superseded by this default-off rollout.
+
+
+## Digest send claims and monitor lease — not applied
+
+`supabase/migrations/digest_send_lease.sql` is **not applied** by this assignment. It needs
+Nav's explicit approval and the existing digest_subscribers migration. Keep mail keys disabled
+until this migration and the claim-aware code are both in place and old jobs have stopped.
+Apply SQL before Nav adds RESEND_API_KEY/other mail settings; deployment and key activation
+remain separate approvals. `digest_send_lease_rollback.sql` removes only lease state/functions,
+preserves subscriber last_sent_at and the old due/mark RPCs, and reopens legacy overlap risk:
+disable mail and stop jobs before an approved rollback.
+
+Before the migration, incomplete mail settings cause no new RPC calls. Fully configured mail
+with missing claims sends no subscriber email, logs DIGEST_SEND_CLAIMS_UNAVAILABLE, attempts
+one throttled operator alert and answers200 with sent0/skipped=send_claims_unavailable. There
+is no fallback to legacy due/send/mark. Monitor alone retains legacy behavior when its lease
+RPC is missing (or its DB is unconfigured); installed-store outages skip work. Once installed,
+monitor lease300s bounds its job to240s, and digest claim600s is renewed before each20s send.
+Expired/released retries keep a stable provider delivery key; operator/provider verification
+is still a separate live approval. Lease/state tests use local PGlite only.

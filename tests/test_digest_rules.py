@@ -69,6 +69,9 @@ def rpc_mock(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         return state["replies"].get(name, {"allowed": True})
 
     monkeypatch.setattr(digest_email, "_rpc", fake_rpc)
+    from tests.lease_fakes import install_template_claims
+
+    install_template_claims(monkeypatch, state)
     return state
 
 

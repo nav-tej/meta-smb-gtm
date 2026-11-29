@@ -144,7 +144,7 @@ async def generate_ads(
                 "limit_bytes": err.limit_bytes,
             },
         ) from err
-    # Signed-in accounts also get a durable copy (per user, so a shared cache hit is re-stored).
+    # Signed-in accounts reuse the owner's content-hash copy, including shared cache hits.
     owner = usage_meter.current_user_id()
     if owner and isinstance(result, CreativeSet):
         result = await media_store.store_creatives(result, owner)

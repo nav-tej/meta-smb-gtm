@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.api.demo import _client_ip_hash
 from src.config import get_settings
-from src.services import alerts, digest_email, digest_preview, durable_state
+from src.services import alerts, digest_email, digest_preview
 from src.services.accounts import resolve_account, verify_workspace_owner
 
 logger = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ async def unsubscribe_one_click(
 async def weekly_send(
     request: Request,
     authorization: Annotated[str | None, Header()] = None,
-) -> dict[str, int]:
+) -> dict[str, int | str]:
     """Weekly Vercel Cron entry point. Repeating it sends nothing new (6-day rule in SQL)."""
     secret = get_settings().cron_secret.strip()
     if not secret:
@@ -104,7 +104,6 @@ async def weekly_send(
         authorization.encode(), f"Bearer {secret}".encode()
     ):
         raise HTTPException(401, "This scheduled job needs the cron secret.")
-    await durable_state.hydrate_monitor()
     try:
         summary = await digest_email.run_weekly()
     except digest_email.DigestError as err:
