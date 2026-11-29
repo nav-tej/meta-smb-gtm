@@ -149,3 +149,13 @@ forward migrations, both storage buckets and declared owner layouts, and checks 
 inventory/delete handlers. A new table or owner prefix fails until the script policy and actual
 cleanup are reviewed together. The RPC also refuses unknown deployed application tables at run
 time. Tests apply repository migrations to local PGlite and fake all provider operations.
+
+
+## Imported YouTube channel data
+
+Channel metadata is inside the workspace document, so account deletion removes it with that
+document; no new table or storage prefix is introduced. YouTube API data removal requests have
+a shorter deadline: as soon as possible and within7days. Use the channel panel's Remove for a
+YouTube-only request (it does not require cancelling billing), or the approved operator workspace
+procedure if the requester cannot sign in. Do not wait for the full account's30day deadline
+to remove YouTube API data.

@@ -11,7 +11,7 @@ Handles:
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from src.models.seller import (
@@ -24,6 +24,7 @@ from src.models.seller import (
     SuggestedMemoryUpdate,
 )
 from src.models.voice import VoiceProfile
+from src.services import youtube_channels
 
 
 def _extract_profile_parts(
@@ -1217,12 +1218,15 @@ def _js_action_id(text: str) -> str:
 def _select_undismissed_video(
     raw_videos: list[dict[str, Any]] | None,
     signals: list[DismissSignal],
+    *,
+    move_id: str = "move-share-video",
+    preserve_order: bool = False,
 ) -> dict[str, str] | None:
     """Return the newest saved video not dismissed by exact move title, actionId, or video ID."""
     if not raw_videos:
         return None
     for sig in signals:
-        if (sig.id or "").strip().lower() == "move-share-video" and not (sig.title or "").strip():
+        if (sig.id or "").strip().lower() == move_id and not (sig.title or "").strip():
             return None
 
     valid: list[dict[str, str]] = []
@@ -1244,23 +1248,28 @@ def _select_undismissed_video(
     if not valid:
         return None
 
-    valid.sort(key=lambda v: v["added_at"], reverse=True)
+    if not preserve_order:
+        valid.sort(key=lambda v: v["added_at"], reverse=True)
     for video in valid:
         vid_lower = video["video_id"].lower()
-        move_title = f"Share your video “{video['title']}” as a post"
+        move_title = (
+            "Turn your most-watched recent video into a post"
+            if preserve_order
+            else f"Share your video “{video['title']}” as a post"
+        )
         move_title_lower = move_title.lower()
         act_id_lower = _js_action_id(move_title).lower()
         dismissed = False
         for sig in signals:
             sig_id = (sig.id or "").strip().lower()
             sig_title = (sig.title or "").strip().lower()
-            if sig_id in {f"move-share-video:{vid_lower}", act_id_lower}:
+            if sig_id in {f"{move_id}:{vid_lower}", act_id_lower}:
                 dismissed = True
                 break
             if sig_title == move_title_lower:
                 dismissed = True
                 break
-            if sig_id == "move-share-video" and (not sig_title or sig_title == move_title_lower):
+            if sig_id == move_id and (not sig_title or sig_title == move_title_lower):
                 dismissed = True
                 break
         if not dismissed:
@@ -1305,7 +1314,7 @@ def _build_editor_defaults_for_move(
     )
     move_video_title = str(move.get("video_title") or "").strip() if move else ""
     move_dest_url = str(move.get("destination_url") or "").strip() if move else ""
-    is_video_move = bool(move and move.get("id") == "move-share-video")
+    is_video_move = bool(move and move.get("id") in {"move-share-video", "move-most-watched-video"})
     defaults: dict[str, Any] = {
         "recommendation_id": move["id"] if move else None,
         "recommendation_title": move["title"] if move else "",
@@ -1500,6 +1509,21 @@ def rank_seller_recommendations(
             raw_yt = raw_sources.get("youtube")
             if isinstance(raw_yt, dict) and isinstance(raw_yt.get("videos"), list):
                 raw_videos = [v for v in raw_yt["videos"] if isinstance(v, dict)]
+
+    raw_sources = getattr(pref, "content_sources", None)
+    channel_videos = youtube_channels.channel_videos(raw_sources)
+    raw_videos = [*(raw_videos or []), *channel_videos]
+    now = datetime.now(UTC)
+    recent_popular = [
+        video
+        for video in channel_videos
+        if (published := youtube_channels.timestamp(video.get("published_at"))) is not None
+        and timedelta(0) <= now - published <= timedelta(days=90)
+        and isinstance(video.get("view_count"), int)
+    ]
+    recent_popular.sort(
+        key=lambda video: (video["view_count"], video["published_at"]), reverse=True
+    )
 
     # Step 1: Resolve draft_override identity scope & ignored entries BEFORE deriving defaults.
     effective_product = str(override.get("product_name") or product_name or "").strip()
@@ -1851,8 +1875,18 @@ def rank_seller_recommendations(
             )
 
     if business_type is not None and primary_channel is not None:
-        selected_video = _select_undismissed_video(raw_videos, signals)
-        if selected_video is not None:
+        selections = [
+            ("move-share-video", _select_undismissed_video(raw_videos, signals)),
+            (
+                "move-most-watched-video",
+                _select_undismissed_video(
+                    recent_popular, signals, move_id="move-most-watched-video", preserve_order=True
+                ),
+            ),
+        ]
+        for video_move_id, selected_video in selections:
+            if selected_video is None:
+                continue
             v_id = selected_video["video_id"]
             v_title = selected_video["title"]
             v_watch_url = f"https://www.youtube.com/watch?v={v_id}"
@@ -1876,9 +1910,13 @@ def rank_seller_recommendations(
                 )
             candidates.append(
                 {
-                    "id": "move-share-video",
+                    "id": video_move_id,
                     "category": "inspiration",
-                    "title": f"Share your video “{v_title}” as a post",
+                    "title": (
+                        "Turn your most-watched recent video into a post"
+                        if video_move_id == "move-most-watched-video"
+                        else f"Share your video “{v_title}” as a post"
+                    ),
                     "action": v_action,
                     "channel": primary_channel,
                     "goal": "story",
@@ -1909,7 +1947,7 @@ def rank_seller_recommendations(
 
         # 1. Competitor role & rationale boost (or saved video grounding)
         cat = move["category"]
-        if move["id"] == "move-share-video":
+        if move["id"] in {"move-share-video", "move-most-watched-video"}:
             reasons.append(
                 f"Uses your saved video “{move['video_title']}” on {_channel_name(move['channel'])}"
             )
