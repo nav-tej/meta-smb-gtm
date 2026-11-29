@@ -850,9 +850,7 @@
         : 'Downloads use your current edits. Images are social previews, not production print files. Nothing is posted automatically.';
     }
     if (typeof document !== 'undefined' && typeof document.title === 'string') {
-      document.title = (svc || both)
-        ? 'Create Your Next Post | Muse Growth Studio'
-        : 'Create Your Next Shop Post | Muse Growth Studio';
+      document.title = 'Create | Muse Growth Studio';
     }
     if ($('generateButton') && !state.live) {
       $('generateButton').textContent = previewSceneButtonLabel();

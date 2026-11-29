@@ -405,6 +405,8 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
             page_a2.wait_for_function(
                 "() => document.documentElement.dataset.museMode === 'account_own'"
             )
+            if page_a2.locator("#draftMoreSummary").count():
+                page_a2.click("#draftMoreSummary")
             page_a2.wait_for_selector("#loadAccountDraft:not([disabled])")
             page_a2.click("#loadAccountDraft")
             page_a2.wait_for_function(

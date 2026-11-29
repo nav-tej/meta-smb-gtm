@@ -425,9 +425,7 @@
     const isSvc = onboarding.business_type === 'services';
     const isBoth = onboarding.business_type === 'both';
     if (typeof document !== 'undefined') {
-      document.title = (isSvc || isBoth)
-        ? 'Weekly competitor digest | Muse Growth Studio'
-        : 'Weekly competitor digest for small shops | Muse Growth Studio';
+      document.title = 'Digest | Muse Growth Studio';
       const listingCb = document.querySelector('#digestDraftForm input[name="draftTopic"][value="listing_changes"]');
       const listingLabel = listingCb?.parentElement;
       if (listingLabel && listingLabel.lastChild && listingLabel.lastChild.nodeType === 3) {
@@ -736,7 +734,7 @@
 
     // Guest or explicit Sample shop view -> render clearly labeled Sample digest
     if (typeof document !== 'undefined') {
-      document.title = 'Weekly competitor digest for small shops | Muse Growth Studio';
+      document.title = 'Digest | Muse Growth Studio';
       const listingCb = document.querySelector('#digestDraftForm input[name="draftTopic"][value="listing_changes"]');
       const listingLabel = listingCb?.parentElement;
       if (listingLabel && listingLabel.lastChild && listingLabel.lastChild.nodeType === 3) {

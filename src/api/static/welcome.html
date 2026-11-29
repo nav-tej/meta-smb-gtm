@@ -7,26 +7,18 @@
   <meta name="robots" content="noindex" />
   <link rel="stylesheet" href="/static/welcome.css?v=20261118-uxgap12" />
   <link rel="stylesheet" href="/static/account.css?v=20261112-integrated" />
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag1" />
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261126-uxgap26" />
   <script src="/static/analytics.js?v=20261128-ag4" defer></script>
   <script src="/static/account.js?v=20261128-ag3" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
+  <script src="/static/muse-shell.js?v=20261129-ag1" defer></script>
   <script src="/static/welcome.js?v=20261128-uxgap28" defer></script>
   <script src="/static/seller-memory.js?v=20261126-uxgap26" defer></script>
 </head>
 <body class="wk-body">
-  <header class="wk-topbar">
-    <a class="wk-brand" href="/">
-      <span class="wk-brand-logo" aria-hidden="true">M</span>
-      <span>
-        <span class="wk-brand-title">Muse Growth Studio</span><br />
-        <span class="wk-brand-sub">Workspace setup · 4 quick steps</span>
-      </span>
-    </a>
-    <div class="wk-topbar-actions">
-      <span class="wk-runs-pill" id="wkRunsPill" aria-live="polite">Checking runs…</span>
-      <a class="wk-sample-link" href="/?workspace=sample" id="wkViewSampleShopLink">Explore Sample shop instead →</a>
-    </div>
+  <header class="topbar ms-topbar" data-shell-header="setup" data-shell-page="setup">
+    <span class="wk-runs-pill" id="wkRunsPill" aria-live="polite" hidden></span>
   </header>
 
   <main class="wk-main" id="wkMain">
