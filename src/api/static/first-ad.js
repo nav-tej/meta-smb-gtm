@@ -360,6 +360,7 @@
   function syncFirstAdCopy(sample) {
     const svc = !sample && ownBusinessType === 'services';
     const prod = !sample && ownBusinessType === 'products';
+    const both = !sample && ownBusinessType === 'both';
     if ($('faOutcomeInquiriesDesc')) {
       $('faOutcomeInquiriesDesc').textContent = sample
         ? 'Best when you take custom orders or sell via DMs without online checkout.'
@@ -367,7 +368,9 @@
           ? 'Best when you take custom inquiries, book calls, or start client conversations via messages.'
           : prod
             ? 'Best when you take custom orders or sell via messages without online checkout.'
-            : 'Best when you take custom inquiries, book calls, or sell via messages without online checkout.';
+            : both
+              ? 'Best when you take custom orders, class bookings, or inquiries via messages without online checkout.'
+              : 'Best when you take custom inquiries, book calls, or sell via messages without online checkout.';
     }
     if ($('faOutcomeVisitsTitle')) $('faOutcomeVisitsTitle').textContent = (sample || prod) ? 'Bring visitors to your shop' : 'Bring visitors to your website';
     if ($('faOutcomeVisitsDesc')) {
@@ -375,7 +378,9 @@
         ? 'Best when you want people to browse an Etsy, Shopify, or studio listing.'
         : prod
           ? 'Best when you want people to browse your Etsy, Shopify, or website product pages.'
-          : 'Best when people should read a page, see your work, or book a call first.';
+          : both
+            ? 'Best when people should browse your products, classes, or booking pages first.'
+            : 'Best when people should read a page, see your work, or book a call first.';
     }
     if ($('faOutcomeSalesTitle')) $('faOutcomeSalesTitle').textContent = sample ? 'Test a direct product offer' : 'Test a direct offer';
     if ($('faStep2Sub')) {
@@ -391,12 +396,16 @@
           ? 'e.g., Growth audit, advisory retainer, or consultation'
           : prod
             ? 'e.g., Soy candle gift set, bestselling mug, or featured product'
-            : 'e.g., AI growth audit, consultation, or featured product';
+            : both
+              ? 'e.g., Featured product, weekend class, or custom order'
+              : 'e.g., AI growth audit, consultation, or featured product';
     }
     if ($('faCta')) {
       $('faCta').placeholder = (sample || prod)
         ? 'e.g., Shop now, Send message, Learn more'
-        : 'e.g., Learn more, Send message, Book a call';
+        : both
+          ? 'e.g., Shop now, Book a spot, Send message'
+          : 'e.g., Learn more, Send message, Book a call';
     }
     if ($('faDestWebsiteOpt')) $('faDestWebsiteOpt').textContent = sample ? 'Studio website / product page' : 'Your website';
     if ($('faDestEtsyOpt')) $('faDestEtsyOpt').textContent = sample ? 'Etsy shop / listing' : 'Etsy shop or listing';
@@ -411,7 +420,9 @@
           ? 'e.g., Founders and small business owners looking for marketing help'
           : prod
             ? 'e.g., People looking for handmade gifts, home goods, or seasonal favorites'
-            : 'e.g., Small business owners looking for marketing help or local buyers';
+            : both
+              ? 'e.g., Local shoppers looking for handmade goods, classes, or gifts'
+              : 'e.g., Small business owners looking for marketing help or local buyers';
     }
   }
 

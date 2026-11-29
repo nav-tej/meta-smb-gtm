@@ -7,6 +7,10 @@
 (() => {
   if (window.museTrack) return;
   const OPTOUT_KEY = 'muse.analytics.optout.v1';
+  const switchOnly = Boolean(
+    document.currentScript?.getAttribute('data-analytics') === 'switch-only' ||
+    document.querySelector?.('script[data-analytics="switch-only"]')
+  );
   const EUROPE_EXTRA_ZONES = new Set([
     'Atlantic/Canary',
     'Atlantic/Madeira',
@@ -101,7 +105,7 @@
   }
 
   function startAnalytics() {
-    if (started || isOptedOut() || isDoNotTrack()) {
+    if (switchOnly || started || isOptedOut() || isDoNotTrack()) {
       enabled = false;
       queue.length = 0;
       return;
@@ -123,8 +127,15 @@
   function mountFooterToggle() {
     const footers = document.querySelectorAll('footer.site-footer');
     footers.forEach((footer) => {
-      if (footer.querySelector('[data-analytics-toggle]')) return;
+      if (footer.querySelector('[data-analytics-toggle], [data-analytics-dnt]')) return;
       const sep = document.createTextNode(' · ');
+      if (isDoNotTrack()) {
+        const note = document.createElement('span');
+        note.setAttribute('data-analytics-dnt', '1');
+        note.textContent = 'Analytics off (Do Not Track)';
+        footer.append(sep, note);
+        return;
+      }
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute('data-analytics-toggle', '1');
@@ -137,6 +148,7 @@
         if (isOptedOut()) {
           setOptOut(false);
           syncLabel();
+          if (switchOnly) return;
           if (window.posthog && typeof window.posthog.opt_in_capturing === 'function') {
             try { window.posthog.opt_in_capturing(); } catch {}
             enabled = true;

@@ -241,7 +241,8 @@
   const isSampleArtist = () => !state.custom && state.workspace === 'sarabjit_singh';
   const useSampleDestinations = () => !state.custom && (state.workspace === 'sarabjit_singh' || isEffectiveSample());
   const isServices = () => !useSampleDestinations() && ownBusinessType === 'services';
-  const previewSceneButtonLabel = () => (isServices() ? 'Preview an AI background' : (!useSampleDestinations() && ownBusinessType ? 'Preview a product scene' : 'Preview a room scene'));
+  const isBoth = () => !useSampleDestinations() && ownBusinessType === 'both';
+  const previewSceneButtonLabel = () => (isServices() ? 'Preview an AI background' : isBoth() ? 'Preview a scene' : (!useSampleDestinations() && ownBusinessType ? 'Preview a product scene' : 'Preview a room scene'));
   const activeDestinations = () => (useSampleDestinations() ? SAMPLE_DESTINATIONS : OWN_DESTINATIONS);
   function destinationLabel(key) {
     const map = activeDestinations();
@@ -782,6 +783,7 @@
   }
   function syncWorkspaceCopy(isOwn) {
     const svc = isOwn && isServices();
+    const both = isOwn && isBoth();
     syncDestinationOptions();
     if ($('artistChannels')) $('artistChannels').hidden = isOwn || !isSampleArtist();
     const collectionList = $('collectionSuggestions');
@@ -807,7 +809,7 @@
     if ($('productNameLabel')) $('productNameLabel').textContent = isOwn ? 'What are you promoting?' : 'Product name';
     if ($('productName')) $('productName').placeholder = isOwn ? 'A product, service or offer' : 'Name of the product you’re promoting';
     if ($('creatorPhotoEyebrow')) $('creatorPhotoEyebrow').textContent = isOwn ? 'YOUR PHOTO' : 'THE WORK COMES FIRST';
-    if ($('importProducts')) $('importProducts').textContent = svc ? 'Scan website' : 'Find products';
+    if ($('importProducts')) $('importProducts').textContent = svc ? 'Scan website' : both ? 'Find items & pages' : 'Find products';
     if ($('importHint') && !autoImportRunning) {
       $('importHint').textContent = isOwn
         ? (svc
@@ -836,48 +838,54 @@
       $('productCollection').placeholder = isOwn ? 'Leave blank, or add a collection' : 'Leave blank, or add your series';
     }
     if ($('saveWebsiteOnlyBtn')) {
-      $('saveWebsiteOnlyBtn').textContent = isOwn ? (svc ? 'Save website' : 'Save website to my shop') : 'Save website to my studio';
+      $('saveWebsiteOnlyBtn').textContent = isOwn ? ((svc || both) ? 'Save website' : 'Save website to my shop') : 'Save website to my studio';
     }
-    if ($('sellerName')) $('sellerName').placeholder = svc ? 'Your business name' : 'Your shop';
+    if ($('sellerName')) $('sellerName').placeholder = svc ? 'Your business name' : both ? 'Your business or shop' : 'Your shop';
     const sellerLabel = document.querySelector?.('label[for="sellerName"]');
-    if (sellerLabel) sellerLabel.textContent = svc ? 'Your business name' : 'Your shop or name';
-    if ($('shopUrl')) $('shopUrl').placeholder = svc ? 'https://your-website.com' : 'https://your-shop.com';
+    if (sellerLabel) sellerLabel.textContent = svc ? 'Your business name' : both ? 'Your business or shop name' : 'Your shop or name';
+    if ($('shopUrl')) $('shopUrl').placeholder = (svc || both) ? 'https://your-website.com' : 'https://your-shop.com';
     if ($('exportFilesNote')) {
       $('exportFilesNote').textContent = isOwn
         ? 'Downloads use your current edits. Nothing is posted automatically.'
         : 'Downloads use your current edits. Images are social previews, not production print files. Nothing is posted automatically.';
     }
     if (typeof document !== 'undefined' && typeof document.title === 'string') {
-      document.title = svc
+      document.title = (svc || both)
         ? 'Create Your Next Post | Muse Growth Studio'
         : 'Create Your Next Shop Post | Muse Growth Studio';
     }
     if ($('generateButton') && !state.live) {
       $('generateButton').textContent = previewSceneButtonLabel();
     }
-    if ($('productLink')) $('productLink').placeholder = svc ? 'https://your-website.com/book' : 'https://your-shop.com/product';
+    if ($('productLink')) $('productLink').placeholder = svc ? 'https://your-website.com/book' : both ? 'https://your-website.com/offer' : 'https://your-shop.com/product';
     if ($('productDescription')) {
       $('productDescription').placeholder = svc
         ? 'What this service or offer includes, who it helps, and how to get started.'
-        : 'What it is, how it’s made, or what it means to you.';
+        : both
+          ? 'What this product or service is, how it’s made or offered, and who it’s for.'
+          : 'What it is, how it’s made, or what it means to you.';
     }
     if ($('reviewedLabelText')) {
       $('reviewedLabelText').textContent = svc
         ? 'I’ve compared the image with the original and checked the selected destination, details and wording.'
-        : 'I’ve compared the image with the original and checked the selected shop, price and wording.';
+        : both
+          ? 'I’ve compared the image with the original and checked the selected destination, price and wording.'
+          : 'I’ve compared the image with the original and checked the selected shop, price and wording.';
     }
     if ($('postingPlanNote')) {
       $('postingPlanNote').textContent = isOwn
         ? (svc
           ? 'You can finish with one post. Details are not synced automatically with your website; inquiries and reach are not measured here.'
-          : 'You can finish with one post. Prices and inventory are not synced between shops; sales and reach are not measured here.')
+          : both
+            ? 'You can finish with one post. Prices and availability are not synced automatically; sales, bookings and reach are not measured here.'
+            : 'You can finish with one post. Prices and inventory are not synced between shops; sales and reach are not measured here.')
         : 'You can finish with one post. Other artwork can stay outside a series. Prices and inventory are not synced between shops; sales and reach are not measured here.';
     }
     const step0Btn = document.querySelector?.('[data-step="0"]');
     if (step0Btn && typeof step0Btn.replaceChildren === 'function' && typeof document.createElement === 'function' && typeof document.createTextNode === 'function') {
       const badge = document.createElement('span');
       badge.textContent = '1';
-      step0Btn.replaceChildren(badge, document.createTextNode(svc ? ' Your offer' : ' Your product'));
+      step0Btn.replaceChildren(badge, document.createTextNode((svc || both) ? ' Your offer' : ' Your product'));
     }
     const giftGoalBtn = document.querySelector?.('[data-goal="gift"]');
     if (giftGoalBtn?.querySelector) {
@@ -890,8 +898,8 @@
     if (visitGoalBtn?.querySelector) {
       const strongEl = visitGoalBtn.querySelector('strong');
       const pEl = visitGoalBtn.querySelector('p');
-      if (strongEl) strongEl.textContent = svc ? 'Bring people to my website' : 'Bring people to my shop';
-      if (pEl) pEl.textContent = svc ? 'Show the service or offer and give people a clear next step.' : 'Show the product and give people a clear next step.';
+      if (strongEl) strongEl.textContent = (svc || both) ? 'Bring people to my website' : 'Bring people to my shop';
+      if (pEl) pEl.textContent = svc ? 'Show the service or offer and give people a clear next step.' : both ? 'Show your product or service and give people a clear next step.' : 'Show the product and give people a clear next step.';
     }
     const shareMissingSpan = $('shareMissingPhoto')?.querySelector?.('span');
     if (shareMissingSpan) {

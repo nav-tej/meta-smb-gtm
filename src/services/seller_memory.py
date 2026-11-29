@@ -1626,8 +1626,16 @@ def rank_seller_recommendations(
     insp_comp = comp_by_role.get("inspiration")
     any_comp = active_comps[0] if active_comps else None
 
+    non_artist_shop = business_type in {"products", "both"}
+    both = business_type == "both"
     subject_label = effective_product or (
-        f"{business_name}'s main service" if services else f"{business_name} featured work"
+        f"{business_name}'s main service"
+        if services
+        else (
+            f"{business_name}'s best seller"
+            if non_artist_shop
+            else f"{business_name} featured work"
+        )
     )
 
     # Build role-differentiated candidate moves only when at least one allowed channel remains.
@@ -1649,10 +1657,15 @@ def rank_seller_recommendations(
 
         # Move A: Price positioning / Entry offer (rises when competitor role == "price_reference")
         comp_a = price_comp or any_comp
-        comp_a_name = _competitor_display(comp_a) if comp_a else "watched shops"
+        comp_a_name = (
+            _competitor_display(comp_a)
+            if comp_a
+            else ("watched businesses" if both else "watched shops")
+        )
         comp_a_why = (comp_a.rationale or comp_a.reason).strip() if comp_a else ""
+        entry_word = "entry offer" if non_artist_shop else "entry work"
         price_lead_headline = (
-            f"Lead with your {short_price} entry work against {comp_a_name}"
+            f"Lead with your {short_price} {entry_word} against {comp_a_name}"
             if short_price
             else f"Clarify your entry price tier against {comp_a_name}"
         )
@@ -1663,7 +1676,8 @@ def rank_seller_recommendations(
                 "title": price_lead_headline,
                 "action": (
                     f"Publish one {channel_title} post pairing {subject_label} with "
-                    f"{short_price or 'a clear starting price'} and link straight to your listing."
+                    f"{short_price or 'a clear starting price'} and link straight to your "
+                    f"{'product or booking page' if both else 'listing'}."
                 ),
                 "channel": primary_channel,
                 "goal": "visits",
@@ -1673,7 +1687,11 @@ def rank_seller_recommendations(
                 "competitor_role": comp_a.role if comp_a else None,
                 "competitor_rationale": comp_a_why,
                 "price_claim": short_price,
-                "cta": f"Shop {short_price}" if short_price else "See listing",
+                "cta": (
+                    f"Shop {short_price}"
+                    if short_price
+                    else ("See options" if both else "See listing")
+                ),
             }
         )
 
@@ -1685,10 +1703,21 @@ def rank_seller_recommendations(
             {
                 "id": "move-similar-audience",
                 "category": "similar_audience",
-                "title": f"Reach {business_name}'s buyer audience with a ready-to-gift angle",
+                "title": (
+                    f"Reach {business_name}'s audience with a gift or class angle"
+                    if both
+                    else f"Reach {business_name}'s buyer audience with a ready-to-gift angle"
+                ),
                 "action": (
-                    f"Share {subject_label} on {channel_title} showing how buyers place or "
-                    f"gift it in a real home setting."
+                    (
+                        f"Share {subject_label} on {channel_title} showing how people buy, gift, "
+                        "or book it."
+                    )
+                    if both
+                    else (
+                        f"Share {subject_label} on {channel_title} showing how buyers place or "
+                        "gift it in a real home setting."
+                    )
                 ),
                 "channel": primary_channel,
                 "goal": "gift",
@@ -1698,19 +1727,31 @@ def rank_seller_recommendations(
                 "competitor_role": comp_b.role if comp_b else None,
                 "competitor_rationale": comp_b_why,
                 "price_claim": short_price,
-                "cta": "Explore gift option",
+                "cta": "Explore gift or booking option" if both else "Explore gift option",
             }
         )
 
         # Move C: Creative / Process Inspiration (rises on inspiration or story goal)
         comp_c = insp_comp or any_comp
-        comp_c_name = _competitor_display(comp_c) if comp_c else "inspiring studios"
+        comp_c_name = (
+            _competitor_display(comp_c)
+            if comp_c
+            else (
+                "similar businesses"
+                if both
+                else ("similar shops" if non_artist_shop else "inspiring studios")
+            )
+        )
         comp_c_why = (comp_c.rationale or comp_c.reason).strip() if comp_c else ""
         candidates.append(
             {
                 "id": "move-inspiration-story",
                 "category": "inspiration",
-                "title": f"Share your studio story behind {subject_label}",
+                "title": (
+                    f"Share the story behind {subject_label}"
+                    if non_artist_shop
+                    else f"Share your studio story behind {subject_label}"
+                ),
                 "action": (
                     f"Post your original photo of {subject_label} with 2–3 sentences about your "
                     f"process and materials (adapted in style from {comp_c_name}, "
@@ -1724,7 +1765,7 @@ def rank_seller_recommendations(
                 "competitor_role": comp_c.role if comp_c else None,
                 "competitor_rationale": comp_c_why,
                 "price_claim": "",
-                "cta": "Read studio story",
+                "cta": "Read the story" if non_artist_shop else "Read studio story",
             }
         )
 
@@ -1733,10 +1774,32 @@ def rank_seller_recommendations(
             {
                 "id": "move-commission-invite",
                 "category": "commission",
-                "title": f"Invite custom commissions for {business_name}",
+                "title": (
+                    f"Invite bookings or custom orders for {business_name}"
+                    if both
+                    else (
+                        f"Invite custom orders for {business_name}"
+                        if non_artist_shop
+                        else f"Invite custom commissions for {business_name}"
+                    )
+                ),
                 "action": (
-                    f"Show {subject_label} on {channel_title} and invite buyers to message "
-                    "for custom sizes without quoting an upfront commission price."
+                    (
+                        f"Show {subject_label} on {channel_title} and invite people to message "
+                        "about bookings, services, or custom orders."
+                    )
+                    if both
+                    else (
+                        (
+                            f"Show {subject_label} on {channel_title} and invite buyers to message "
+                            "for custom options without quoting an upfront custom price."
+                        )
+                        if non_artist_shop
+                        else (
+                            f"Show {subject_label} on {channel_title} and invite buyers to message "
+                            "for custom sizes without quoting an upfront commission price."
+                        )
+                    )
                 ),
                 "channel": primary_channel,
                 "goal": "story",
@@ -1748,7 +1811,15 @@ def rank_seller_recommendations(
                     (any_comp.rationale or any_comp.reason).strip() if any_comp else ""
                 ),
                 "price_claim": "",
-                "cta": "Message for a custom piece",
+                "cta": (
+                    "Ask about bookings or custom orders"
+                    if both
+                    else (
+                        "Message for a custom order"
+                        if non_artist_shop
+                        else "Message for a custom piece"
+                    )
+                ),
             }
         )
 
@@ -1910,7 +1981,7 @@ def rank_seller_recommendations(
         combined_intent = f"{goal_lower} {note_lower}"
         draft_goal_raw = str(override.get("goal") or "").strip()
         override_goal_changed = bool(draft_goal_raw) and draft_goal_raw != (pref.goal or "").strip()
-        if services and any(w in combined_intent for w in _SERVICES_INQUIRY_WORDS):
+        if (services or both) and any(w in combined_intent for w in _SERVICES_INQUIRY_WORDS):
             intent_cat: str | None = "commission"
         elif "commission" in combined_intent:
             intent_cat = "commission"
@@ -1929,7 +2000,15 @@ def rank_seller_recommendations(
                 reasons.append(
                     "Matches your goal of more inquiries"
                     if services
-                    else "Matches your commission goal"
+                    else (
+                        "Matches your goal of more bookings or inquiries"
+                        if both
+                        else (
+                            "Matches your custom order goal"
+                            if non_artist_shop
+                            else "Matches your commission goal"
+                        )
+                    )
                 )
             elif cat == "similar_audience":
                 score += 115.0 if override_goal_changed else 32.0
@@ -1938,7 +2017,7 @@ def rank_seller_recommendations(
                 score += 115.0 if override_goal_changed else 30.0
                 reasons.append(
                     "Matches your storytelling focus"
-                    if services
+                    if (services or non_artist_shop)
                     else "Matches your studio storytelling focus"
                 )
             elif cat == "price_reference":
@@ -1987,7 +2066,15 @@ def rank_seller_recommendations(
             missing_facts.append(
                 "Service not named: choose the service or offer to promote."
                 if services
-                else "Product not specified. Choose a product or artwork."
+                else (
+                    "Offer not specified. Choose a product or service."
+                    if both
+                    else (
+                        "Product not specified. Choose an item to feature."
+                        if non_artist_shop
+                        else "Product not specified. Choose a product or artwork."
+                    )
+                )
             )
         if any(tok in combined_intent for tok in ("sale", "sales", "buy", "checkout", "order")):
             if not effective_destination:
