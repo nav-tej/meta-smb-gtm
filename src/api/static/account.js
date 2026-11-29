@@ -29,6 +29,9 @@
   let refreshButton;
   let accountSignoutButton;
   let setupLink;
+  let manageSubButton;
+  let signupTerms;
+  let legalLinks;
   let resend;
   let accountButton;
   let signupButton;
@@ -158,6 +161,21 @@
     else if (snapshot.usage && snapshot.usage.plan === 'unlimited' && snapshot.live_available) quotaLabel.textContent = 'Unlimited runs';
     else if (snapshot.usage && Number.isFinite(snapshot.usage.remaining)) quotaLabel.textContent = `${Math.max(0, snapshot.usage.remaining)} of ${snapshot.usage.limit} runs left`;
     else quotaLabel.textContent = snapshot.live_available ? 'Muse generation available' : 'Live generation unavailable';
+    syncManageSubscriptionButton();
+  }
+  function inSampleShopMode() {
+    if (window.museModes?.isSampleMode?.()) return true;
+    try {
+      return typeof location !== 'undefined' && new URLSearchParams(location.search).get('workspace') === 'sample';
+    } catch { return false; }
+  }
+  function canManageSubscription() {
+    const plan = snapshot.usage?.plan;
+    return Boolean(snapshot.user && plan && plan !== 'trial' && !inSampleShopMode());
+  }
+  function syncManageSubscriptionButton() {
+    if (!manageSubButton) return;
+    manageSubButton.hidden = !(mode === 'account' && canManageSubscription());
   }
   function setBusy(value) {
     busy = value;
@@ -209,6 +227,9 @@
     resend.hidden = mode !== 'signin';
     if (accountSignoutButton) accountSignoutButton.hidden = !signedIn;
     if (setupLink) setupLink.hidden = !signedIn;
+    if (signupTerms) signupTerms.hidden = mode !== 'signup';
+    if (legalLinks) legalLinks.hidden = mode === 'signup';
+    syncManageSubscriptionButton();
     say(text || (signedIn ? quotaLabel.textContent : 'Saved examples remain available without an account.'), isError);
   }
   const track = (name, props) => { try { window.museTrack?.(name, props); } catch {} };
@@ -342,6 +363,41 @@
       say(error.message, true);
     } finally { setBusy(false); }
   }
+  async function openBillingPortal() {
+    if (busy || !canManageSubscription()) return;
+    setBusy(true);
+    say('Opening subscription settings…');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const response = await fetch('/api/v1/billing/portal', {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        signal: controller.signal,
+      });
+      let data = {};
+      try { data = await response.json(); } catch {}
+      if (response.status === 409) {
+        say('This account has no subscription yet.', true);
+        return;
+      }
+      if (!response.ok || !data?.url) {
+        const detail = typeof data.detail === 'string' ? data.detail : data.detail?.message;
+        say(detail || 'Billing portal is unavailable. Try again shortly.', true);
+        return;
+      }
+      if (typeof window.location?.assign === 'function') window.location.assign(data.url);
+      else if (window.location) window.location.href = data.url;
+    } catch {
+      say('Billing portal is unavailable. Try again shortly.', true);
+    } finally {
+      clearTimeout(timer);
+      setBusy(false);
+    }
+  }
   async function signout() {
     if (busy) return;
     setBusy(true);
@@ -465,16 +521,26 @@
     form.append(emailLabel, email, passwordLabel, password, submit); form.addEventListener('submit', onSubmit);
     // Settings for the business itself: what Muse knows about it, editable any time (free).
     setupLink = node('a', { href: '/welcome?edit=1', class: 'ma-primary ma-setup-link', style: 'box-sizing:border-box;text-align:center;text-decoration:none', 'data-track': 'account_edit_setup', hidden: '' }, 'Edit setup');
+    manageSubButton = node('button', { type: 'button', class: 'ma-secondary ma-manage-sub', 'data-track': 'account_manage_subscription', hidden: '' }, 'Manage subscription');
+    manageSubButton.addEventListener('click', openBillingPortal);
     accountSignoutButton = node('button', { type: 'button', class: 'ma-secondary ma-dialog-signout', hidden: '' }, 'Sign out');
     accountSignoutButton.addEventListener('click', signout);
     refreshButton = node('button', { type: 'button', class: 'ma-refresh' }, 'Refresh account');
     refreshButton.addEventListener('click', async () => { if (busy) return; setBusy(true); try { await refresh(); setMode(snapshot.user ? 'account' : 'signin', 'Account refreshed.'); } catch (error) { say(error.message, true); } finally { setBusy(false); } });
-    const legalLinks = node('p', { class: 'ma-legal', style: 'margin:12px 0 0;font-size:12.5px;color:#536259;text-align:center;' });
+    signupTerms = node('p', { class: 'ma-signup-terms', style: 'margin:10px 0 0;font-size:12.5px;line-height:1.5;color:#536259;', hidden: '' });
+    signupTerms.append(
+      node('span', {}, 'By creating an account or continuing with Google, you agree to the '),
+      node('a', { href: '/static/legal/terms.html', target: '_blank', rel: 'noopener noreferrer' }, 'Terms of Service'),
+      node('span', {}, ' and '),
+      node('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy Policy'),
+      node('span', {}, ", and confirm you're at least 16.")
+    );
+    legalLinks = node('p', { class: 'ma-legal', style: 'margin:12px 0 0;font-size:12.5px;color:#536259;text-align:center;' });
     const termsLink = node('a', { href: '/static/legal/terms.html', target: '_blank', rel: 'noopener noreferrer' }, 'Terms');
     const legalSep = node('span', {}, ' · ');
     const privacyLink = node('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy');
     legalLinks.append(termsLink, legalSep, privacyLink);
-    dialog.append(close, title, description, tabs, googleButton, divider, form, recover, resend, message, setupLink, accountSignoutButton, refreshButton, legalLinks);
+    dialog.append(close, title, description, tabs, googleButton, divider, form, signupTerms, recover, resend, message, setupLink, manageSubButton, accountSignoutButton, refreshButton, legalLinks);
     dialog.addEventListener('keydown', event => {
       if (event.key !== 'Tab') return;
       const focusables = [...dialog.querySelectorAll('button:not([hidden]):not([disabled]), input:not([hidden]):not([disabled]), [tabindex]:not([tabindex="-1"])')].filter(el => !el.closest('[hidden]'));
