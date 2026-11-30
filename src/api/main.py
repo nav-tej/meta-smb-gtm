@@ -32,6 +32,7 @@ from src.api import (
     research_targets,
     seller_memory,
     voice,
+    youtube_purge,
 )
 from src.api.cache_policy import cache_for_everyone
 from src.clients.comfyui import ComfyUIError
@@ -363,6 +364,7 @@ app.include_router(preferences.router, prefix=API_PREFIX)
 app.include_router(outcomes.router, prefix=API_PREFIX)
 app.include_router(seller_memory.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
+app.include_router(youtube_purge.router, prefix=API_PREFIX)
 app.include_router(
     ad_accounts.router,
     prefix=API_PREFIX,

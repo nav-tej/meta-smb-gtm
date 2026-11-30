@@ -67,3 +67,9 @@ Each step is your action or approval. After each one, Claude redeploys (with you
   - the reminder on Dec 21 is to downgrade to Hobby;
   - Vercel's Hobby terms exclude commercial use, and Muse now takes payments;
   - check before downgrading.
+
+## YouTube channel data
+
+Before enabling imports: (1) approve and apply `youtube_channel_purge.sql` after its `digest_send_lease.sql` prerequisite; (2) release the purge code; (3) set `CRON_SECRET` as in step 3; (4) create a restricted YouTube Data API key; (5) set `YOUTUBE_API_KEY`; (6) have the release coordinator run `release_check.py --logs`. Codex has not applied SQL, configured keys, or run hosted checks. Nav must review the privacy sentence before release.
+
+The fourth cron runs daily at 12:00 UTC (Hobby may invoke within the hour). Snapshot reads expire at 29 days. Each run deletes at most 10,000 expired snapshots in 500-row batches, with a 240-second timeout and 300-second lease. Missing RPCs fail closed. Monitor daily completion/counts; a failed or saturated job must be rerun by the operator before the 30-day retention deadline. The schedule alone cannot guarantee deletion during an outage or backlog.

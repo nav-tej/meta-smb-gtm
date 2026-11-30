@@ -33,6 +33,7 @@ CHECKS = {
     "watchlist",
     "monitor_cron",
     "digest_cron",
+    "youtube_purge_cron",
     "saved_competitor",
     "remove_competitor",
     "youtube_channel",
@@ -146,13 +147,19 @@ def release_server(
         async def mutate(request: Request, call_next: Any) -> Response:
             path = request.url.path
             requests.append(f"{request.method} {path}")
-            if path in {"/api/v1/monitor/run", "/api/v1/digest/send", "/api/v1/watchlist/run"}:
+            if path in {
+                "/api/v1/monitor/run",
+                "/api/v1/digest/send",
+                "/api/v1/watchlist/run",
+                "/api/v1/youtube/purge",
+            }:
                 assert request.method == "GET"
                 assert not request.headers.get("authorization")
                 assert request.headers.get("user-agent") == "Muse-Release-Check/1.0"
             if mutation.startswith("cron_") and path in {
                 "/api/v1/monitor/run",
                 "/api/v1/digest/send",
+                "/api/v1/youtube/purge",
             }:
                 return Response(status_code=int(mutation.removeprefix("cron_")))
             if (
@@ -710,6 +717,7 @@ def test_scheduled_job_checks_reject_success_redirect_or_server_error(
     checks = report(run_check(base, cron="on"))
     assert checks["monitor_cron"]["ok"] is False
     assert checks["digest_cron"]["ok"] is False
+    assert checks["youtube_purge_cron"]["ok"] is False
     assert "GET /api/v1/monitor/run" in requests
     assert "GET /api/v1/digest/send" in requests
 
@@ -747,7 +755,10 @@ def test_cron_and_watchlist_modes_compose_without_enabling_disabled_jobs(
     result = run_check(base, cron=cron, watchlist=watchlist)
     assert result.returncode == 0, result.stdout + result.stderr
     checks = report(result)
-    assert all(checks[name]["ok"] for name in ("monitor_cron", "digest_cron", "watchlist"))
+    assert all(
+        checks[name]["ok"]
+        for name in ("monitor_cron", "digest_cron", "youtube_purge_cron", "watchlist")
+    )
     assert "GET /api/v1/monitor/run" in requests and "GET /api/v1/digest/send" in requests
 
 
@@ -760,3 +771,4 @@ def test_cron_off_rejects_success_mismatch_and_5xx(
     checks = report(run_check(base))
     assert checks["monitor_cron"]["ok"] is False
     assert checks["digest_cron"]["ok"] is False
+    assert checks["youtube_purge_cron"]["ok"] is False
