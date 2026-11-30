@@ -88,6 +88,15 @@
     seller-memory tests updated (the old card is attached but hidden; click whichever "See all
     moves" is visible).
 
+- **Guest home (`8dc9502`):**
+  - The headline is "Your week's marketing, drafted for you."
+  - Two actions: Create free account and Explore the free demo. See plans sits on the Starter step.
+  - The 20-second tour button and the gold See plans button are gone.
+  - The sample's watchlist bar is tagged "Sample shop" (hidden on the own home).
+  - Two mutations caught.
+- **Checks on `8dc9502`:** gate 1159 passed (none failed); audits 27/27 and 20/20; Node contracts 8/8;
+  preview `meta-smb-q77iwijkq` `release_check.py` 12/12. Waiting for Nav's release approval.
+
 ## Claude's queue (original)
 
 1. **"What do you make?"** Setup step 1 offers four kinds:
