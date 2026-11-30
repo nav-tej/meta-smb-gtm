@@ -23,6 +23,19 @@
       `/Users/nav/muse-worktrees/youtube-purge`, reran the targeted tests (114 passed) and three
       mutations (all caught), and committed it.
     - Codex's own report: `docs/launch/CODEX_YOUTUBE_PURGE_NOV30.md`.
+- **Gate fix (`e3ebc28`):** the first gate on the merge (`2c81dbd`) failed one test once.
+  - In `test_over_budget_handoff_e2e`, `/create` opened without the move.
+  - The failure didn't reproduce in 16 parallel and throttled reruns. The fix closes the one race
+    found in the code: "Custom post with more options" now falls back to the page's own
+    `sm_handoff`, and the click no longer rebuilds the link.
+- **Mutations:** all four in the one-editor brief were caught (Today nav item, Change item open,
+  moves to `/create`, no "Heads up"), plus three on the purge.
+- **Checks on `6c60627`:**
+  - gate 1174 passed (none failed);
+  - audits 27/27 and 20/20; Node contracts 8/8;
+  - preview `meta-smb-qqurj3ter`: `release_check.py` 13/13, including the new
+    `youtube_purge_cron` (404 while `CRON_SECRET` is unset).
+  - This is the release candidate; Nav reads the new YouTube privacy sentence first.
 - **Not started:**
   - Antigravity's accessibility brief;
   - Codex's Monday plan email (waits for Codex's usage to return);
