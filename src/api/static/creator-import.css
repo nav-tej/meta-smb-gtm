@@ -43,23 +43,30 @@
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.import-row input:focus {
+.import-row input:focus-visible {
   border-color: var(--green);
-  outline: none;
-  box-shadow: 0 0 0 3px rgba(35, 75, 62, 0.12);
+  outline: 2px solid #1b6e44;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px rgba(35, 75, 62, 0.18);
+}
+
+.import-row input:focus:not(:focus-visible) {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(35, 75, 62, 0.14);
 }
 
 .import-row button {
   white-space: nowrap;
+  min-height: 44px;
   padding: 11px 18px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
   border-radius: 8px;
   background: var(--white);
   border: 1.5px solid #bdc7b5;
   color: var(--green);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .import-row button:hover {
@@ -69,7 +76,7 @@
 
 .import-box > p {
   margin: 9px 0 0;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -93,15 +100,16 @@
   justify-content: space-between;
   align-items: center;
   gap: 14px;
+  min-height: 44px;
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--white);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 14px;
   text-align: left;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
   box-shadow: 0 1px 3px rgba(38, 61, 53, 0.04);
 }
 
@@ -110,6 +118,15 @@
   background: #f7faf3;
   transform: translateY(-1px);
   box-shadow: 0 3px 8px rgba(35, 75, 62, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-row input,
+  .import-row button,
+  .import-item {
+    transition: none;
+    transform: none;
+  }
 }
 
 .import-item span {

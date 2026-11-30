@@ -424,14 +424,18 @@ header.ms-topbar > a:last-child {
 .ms-bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #1b6e44, #2f9a62); transition-property: width; transition-timing-function: ease-in-out; }
 .ms-progress small { display: block; margin-top: 6px; color: #8a867c; font-size: 11px; }
 
+html {
+  scroll-padding-top: 84px;
+}
+
 .ms-dialog [hidden] { display: none !important; }
-.ms-dialog { background: rgba(255, 255, 255, 0.97); opacity: 1; max-height: calc(100vh - 32px); overflow: auto; border: 1px solid rgba(255, 255, 255, 0.8); border-radius: 24px; padding: 30px 28px 24px; width: min(480px, calc(100vw - 32px)); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(24, 24, 22, 0.08); color: #22221f; font-family: inherit; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
-.ms-dialog::backdrop { background: rgba(18, 18, 16, 0.65); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.ms-dialog { background: rgba(255, 255, 255, 0.97); opacity: 1; max-height: calc(100vh - 32px); overflow: auto; overscroll-behavior: contain; border: 1px solid rgba(255, 255, 255, 0.8); border-radius: 24px; padding: 30px 28px 24px; width: min(480px, calc(100vw - 32px)); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(24, 24, 22, 0.08); color: #22221f; font-family: inherit; backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+.ms-dialog::backdrop { background: rgba(18, 18, 16, 0.65); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); overflow: hidden; overscroll-behavior: contain; }
 .ms-dialog[open] { animation: ms-pop 0.22s ease; }
 @keyframes ms-pop { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
 .ms-dialog h2 { margin: 4px 0 8px; font-family: var(--ms-font-display); font-size: 24px; line-height: 1.2; }
 .ms-eyebrow { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; color: #536259; }
-.ms-close { position: absolute; top: 12px; right: 14px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: #f4f1ea; font-size: 20px; cursor: pointer; transition: background 0.15s ease; }
+.ms-close { position: absolute; top: 10px; right: 12px; min-width: 44px; min-height: 44px; width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 0; background: #f4f1ea; color: #22221f; font-size: 20px; cursor: pointer; transition: background 0.15s ease; }
 .ms-close:hover { background: #e8e2d4; }
 .ms-price { margin: 0 0 8px; font-size: 30px; font-weight: 800; color: #1b6e44; }
 .ms-gift ul { margin: 0 0 12px; padding-left: 20px; font-size: 14px; line-height: 1.6; }
@@ -847,6 +851,12 @@ header.ms-topbar > a:last-child {
   .ms-myactions > summary::after { order: 2; }
   .ms-myactions-hint { order: 3; flex-basis: 100%; }
   .ms-close { min-width: 44px; min-height: 44px; }
+  .ms-topbar .ms-brand { min-height: 44px; }
+  .ms-primary, .ms-secondary, .ms-primary.ms-small, .ms-secondary.ms-small, .ms-link.ms-small, .ms-brief-toggle, .ms-context-toggle { min-height: 44px; display: inline-flex; align-items: center; }
+  .ms-brief-toggle { min-width: 44px; justify-content: center; }
+  .muse-image-sources > button, .muse-image-sources > label, .muse-image-card button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+  footer.site-footer { font-size: 14px !important; }
+  footer.site-footer a, footer.site-footer button { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 4px; }
   /* Watchlist alert toggle: larger switch with a 44px hit area. */
   .toggle-switch { width: 44px; height: 26px; margin: 9px 0; }
   .toggle-switch::before { content: ""; position: absolute; inset: -9px -4px; }
@@ -936,7 +946,7 @@ select:focus-visible,
 textarea:focus-visible,
 summary:focus-visible,
 [role="tab"]:focus-visible {
-  outline: 2px solid #c59341;
+  outline: 2px solid #1b6e44;
   outline-offset: 2px;
 }
 
@@ -950,6 +960,15 @@ summary:focus-visible,
   [data-panel]:not([hidden]),
   #workspaceDetail[style*="block"] {
     animation: none;
+  }
+  .ms-primary,
+  .ms-secondary,
+  .ms-quiet,
+  .ms-tour-art,
+  .ms-dots span,
+  .ms-staged .jr-loop li a.active {
+    transition: none;
+    transform: none;
   }
 }
 

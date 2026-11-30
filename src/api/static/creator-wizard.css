@@ -1,4 +1,6 @@
 /* One-screen wizard layout for /create. Loaded last so it wins over earlier sheets. */
+html { scroll-padding-top: 88px; scroll-padding-bottom: 120px; }
+input, textarea, select, button, a, summary { scroll-margin-top: 88px; scroll-margin-bottom: 120px; }
 
 /* Compact header so the current step starts above the fold. */
 .topbar:not(.ms-topbar) { padding-top: 14px; padding-bottom: 14px; }
@@ -30,12 +32,15 @@
 
 /* Secondary fields live in a collapsed section. */
 .more-details { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 10px; }
-.more-details > summary { cursor: pointer; font-size: 13px; font-weight: 650; color: var(--green); padding: 6px 0; list-style-position: inside; }
+.more-details > summary { cursor: pointer; font-size: 14px; font-weight: 650; color: var(--green); padding: 10px 0; min-height: 44px; list-style-position: inside; }
 .more-details > summary span { font-weight: 400; color: var(--muted); }
 .more-details[open] > summary { margin-bottom: 4px; }
 
 /* Primary action always visible: pinned footer with a large button. */
-.flow-footer { position: sticky; bottom: 0; z-index: 5; background: var(--paper); margin-top: 18px; padding: 12px 0; box-shadow: 0 -6px 18px rgba(38, 61, 53, 0.08); }
+.flow-footer { position: sticky; bottom: 0; z-index: 5; background: var(--paper); margin-top: 24px; padding: 12px 0; box-shadow: 0 -6px 18px rgba(38, 61, 53, 0.08); }
+main:has(input:focus, textarea:focus, select:focus) .flow-footer { position: static; box-shadow: none; }
+main { padding-bottom: 24px; }
+.form-card { margin-bottom: 16px; }
 #nextButton { font-size: 16px; padding: 14px 30px; border-radius: 10px; box-shadow: 0 6px 16px rgba(35, 75, 62, 0.25); }
 #nextButton:hover:not(:disabled) { filter: brightness(1.12); }
 
@@ -71,8 +76,8 @@
 .try-next ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .try-next li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: 10px; background: var(--paper); border: 1px solid var(--line); }
 .try-next li strong { font-size: 14px; }
-.try-next li > span:not(.try-impact) { font-size: 12px; color: var(--muted); }
-.try-next li a { margin-top: auto; padding-top: 4px; font-size: 13px; font-weight: 700; }
+.try-next li > span:not(.try-impact) { font-size: 14px; color: var(--muted); }
+.try-next li a { margin-top: auto; padding-top: 4px; font-size: 14px; font-weight: 700; min-height: 44px; display: inline-flex; align-items: center; }
 .try-impact { align-self: flex-start; font-size: 10px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; }
 .try-impact.high { background: #dff1e5; color: #14592f; }
 .try-impact.medium { background: #fbf1df; color: #8a5a12; }

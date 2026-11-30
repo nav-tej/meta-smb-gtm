@@ -7,11 +7,11 @@
   --paper: #f6f3eb;
   --white: #fffefa;
   --ink: #253d34;
-  --muted: #687167;
+  --muted: #535d53;
   --line: #deded2;
   --green: #275344;
   --soft: #eaf0e4;
-  --accent: #b44e35;
+  --accent: #9a3e28;
 }
 
 * {
@@ -358,10 +358,16 @@ input, textarea, select {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-input:focus, textarea:focus, select:focus {
-  outline: none;
+input:focus-visible, textarea:focus-visible, select:focus-visible {
+  outline: 2px solid #1b6e44;
+  outline-offset: 2px;
   border-color: var(--green);
-  box-shadow: 0 0 0 3px rgba(39, 83, 68, 0.12);
+  box-shadow: 0 0 0 3px rgba(39, 83, 68, 0.18);
+}
+
+input:focus:not(:focus-visible), textarea:focus:not(:focus-visible), select:focus:not(:focus-visible) {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px rgba(39, 83, 68, 0.14);
 }
 
 #postHook {
@@ -376,8 +382,8 @@ input:focus, textarea:focus, select:focus {
 }
 
 .tip {
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.5;
   border-left: 3px solid #adc1a3;
   background: #f5f8f2;
   padding: 10px 14px;
@@ -529,7 +535,7 @@ input:focus, textarea:focus, select:focus {
 
 .draft-storage #draftStatus {
   margin: 0 0 4px;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -613,7 +619,7 @@ input:focus, textarea:focus, select:focus {
 }
 
 .results p {
-  font-size: 13.5px;
+  font-size: 14px;
   margin: 6px 0;
   color: var(--muted);
 }
@@ -841,6 +847,61 @@ footer {
   #importStatus.busy::before,
   #researchStatus.busy::before {
     animation: none;
+  }
+  .primary,
+  .secondary,
+  .quiet,
+  .plan-card,
+  input,
+  textarea,
+  select {
+    transition: none;
+    transform: none;
+  }
+}
+
+dialog {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+#closeSetup {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#visualDirection,
+#sceneNote,
+.check {
+  font-size: 14px;
+}
+@media (max-width: 760px) {
+  .primary,
+  .secondary,
+  .quiet,
+  .segmented button,
+  .channels button,
+  .today-next-link,
+  .destination a,
+  #researchSavedLink,
+  .ms-brief .ms-move a {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .segmented button,
+  .channels button {
+    padding: 10px 8px;
+    font-size: 13px;
+  }
+  dialog select,
+  dialog input {
+    min-height: 44px;
   }
 }
 .today-website-bar {

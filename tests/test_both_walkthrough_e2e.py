@@ -52,9 +52,9 @@ def test_both_walkthrough_script_versions() -> None:
         "progress.html",
     ):
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
-        assert "analytics.js?v=20261128-ag4" in html, page
-        assert "account.js?v=20261128-ag3" in html, page
-        assert "muse-shell.js?v=20261129-ag1" in html, page
+        assert "analytics.js?v=20261129-ag2" in html, page
+        assert "account.js?v=20261129-ag2" in html, page
+        assert "muse-shell.js?v=20261129-ag2" in html, page
 
     assert "today.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
@@ -71,7 +71,7 @@ def test_both_walkthrough_script_versions() -> None:
 
     for legal in ("privacy.html", "terms.html", "refunds.html"):
         html = (REPO_ROOT / f"src/api/static/legal/{legal}").read_text(encoding="utf-8")
-        assert 'src="/static/analytics.js?v=20261128-ag4" data-analytics="switch-only"' in html, (
+        assert 'src="/static/analytics.js?v=20261129-ag2" data-analytics="switch-only"' in html, (
             legal
         )
 
