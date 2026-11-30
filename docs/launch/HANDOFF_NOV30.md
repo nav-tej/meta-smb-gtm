@@ -13,6 +13,7 @@
 |---|---|---|---|
 | Codex | `docs/launch/codex-youtube-purge-nov30.md` | `codex/youtube-purge-nov30` | the new SQL, the purge job, one privacy sentence, NAV_GO_LIVE |
 | Antigravity | `docs/launch/antigravity-claude-files-a11y-nov30.md` | `gemini/claude-files-a11y-nov30` | seller-memory dialogs and CSS, `portal-journey.css`, `reco-actions.css` |
+| Antigravity, next | `docs/launch/antigravity-one-editor-nov30.md` (Nav approved, Nov 30) | `gemini/one-editor-nov30` | `/today` is the one editor ("Create"), opening on the post; `/create` becomes "Custom post"; move handoffs land on `/today` |
 | Hermes | push its notes (below) | `hermes/architecture-notes-nov29` | `docs/research/` only |
 | Claude | "What do you make?" setup, then pass 19b (simpler own home) | `claude/ux-gap-ad-loop-nov17` | `welcome.*`, `index.html`, onboarding |
 
@@ -31,6 +32,14 @@
 > docs/launch/antigravity-claude-files-a11y-nov30.md on a new branch gemini/claude-files-a11y-nov30
 > from origin/claude/ux-gap-ad-loop-nov17. Edit only the files that brief hands you. Local browser
 > tests only. Push your branch after each checkpoint and tell Nav "done" with the final SHA.
+
+**Antigravity, after the accessibility brief (or now, if that one is done):**
+
+> Read AGENTS.md, docs/launch/HANDOFF_NOV30.md and docs/launch/DESIGN_CRITIQUE_NOV30.md, then do
+> docs/launch/antigravity-one-editor-nov30.md on a new branch gemini/one-editor-nov30 from
+> origin/claude/ux-gap-ad-loop-nov17 (merge your finished gemini/claude-files-a11y-nov30 into it first if
+> Claude has not merged it yet). Local browser tests only. Push after each checkpoint and tell Nav
+> "done" with the final SHA.
 
 **Hermes:**
 
@@ -67,6 +76,17 @@
   - Then the editors open on the draft (Antigravity), one primary colour and plain words, the
     guest home, and the author walkthrough.
   - Merging `/today` into `/create` needs Nav's decision.
+
+- **Pass 20, "This week's plan" (`421f992`):** the own home's top card, with four rows.
+  - **Changed:** saved competitor checks, with "Check for changes" (free) and the 1-run analysis.
+  - **Move:** the top move, from the `muse:moves-ready` event.
+  - **Post:** the only filled button, "Make this post".
+  - **Result:** the newest logged result, with "Log a result".
+  - It replaces Start here and hides the separate Top next move card.
+  - The watchlist bar drops its zero count and the sample link. Move titles use "Prints'".
+  - **Tests:** `tests/test_first_move_card_e2e.py`, with 3 mutations caught. Home and
+    seller-memory tests updated (the old card is attached but hidden; click whichever "See all
+    moves" is visible).
 
 ## Claude's queue (original)
 
