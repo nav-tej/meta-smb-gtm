@@ -569,7 +569,10 @@
       if (state.idea_id) parts.push(`idea=${encodeURIComponent(state.idea_id)}`);
     } else {
       if (draftOwner) parts.push('workspace=own');
-      if (state.handoffId) parts.push(`sm_handoff=${encodeURIComponent(state.handoffId)}`);
+      // A workspace refresh briefly resets the draft before it puts the handoff back; the
+      // page's own sm_handoff keeps the move attached through that window.
+      const handoffId = state.handoffId || requestedHandoffId();
+      if (handoffId) parts.push(`sm_handoff=${encodeURIComponent(handoffId)}`);
       else parts.push('from=today');
     }
     const href = `/create${parts.length ? `?${parts.join('&')}` : ''}`;
@@ -1477,10 +1480,8 @@
     setChangeItemOpen(nextOpen, { manual: true });
     if (nextOpen) $('quickShopUrl')?.focus();
   });
-  $('customPostLink')?.addEventListener('click', () => {
-    carryToCustomPost();
-    syncCustomPostLink();
-  });
+  // render() keeps the href current; rebuilding it here could catch the draft mid-refresh.
+  $('customPostLink')?.addEventListener('click', carryToCustomPost);
   $('closeSetup').addEventListener('click', cancelSetup);
   $('setup').addEventListener('cancel', event => { event.preventDefault(); cancelSetup(); });
   $('itemForm').addEventListener('submit', applyItem); $('destination').addEventListener('change', draftDestination);
