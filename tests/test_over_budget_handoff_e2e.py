@@ -172,8 +172,14 @@ def test_over_budget_move_says_heads_up_on_home_and_in_create_e2e(budget_server)
                 ctx.add_cookies([{{"name": "muse_e2e_user", "value": user, "url": BASE}}])
                 page = ctx.new_page()
                 page.goto(f"{{BASE}}/", wait_until="domcontentloaded")
-                page.wait_for_selector("#smShowImproveTabBtn", state="visible", timeout=15000)
-                page.click("#smShowImproveTabBtn")
+                # "See all moves" sits in "This week's plan" on the own home (pass 20).
+                page.wait_for_selector(
+                    "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
+                    timeout=15000,
+                )
+                page.locator(
+                    "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+                ).first.click()
                 card = page.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
                 card.wait_for(state="visible", timeout=15000)
                 text = card.inner_text()

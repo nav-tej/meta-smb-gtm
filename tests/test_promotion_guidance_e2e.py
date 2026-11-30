@@ -307,8 +307,14 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
 
             # 2. Desktop own-account (user-a): no photo -> import -> select -> handoff -> PNG
             page.goto(f"{{BASE}}/", wait_until="domcontentloaded")
-            page.wait_for_selector("#smShowImproveTabBtn", state="visible", timeout=15000)
-            page.click("#smShowImproveTabBtn")
+            # "See all moves" sits in "This week's plan" on the own home (pass 20).
+            page.wait_for_selector(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
+                timeout=15000,
+            )
+            page.locator(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            ).first.click()
             page.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
             first_card = page.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
             card_text = first_card.inner_text()
@@ -458,8 +464,14 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
             }}])
             page_b = ctx_b.new_page()
             page_b.goto(f"{{BASE}}/", wait_until="domcontentloaded")
-            page_b.wait_for_selector("#smShowImproveTabBtn", state="visible", timeout=15000)
-            page_b.click("#smShowImproveTabBtn")
+            # "See all moves" sits in "This week's plan" on the own home (pass 20).
+            page_b.wait_for_selector(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
+                timeout=15000,
+            )
+            page_b.locator(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            ).first.click()
             page_b.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
             card_b = page_b.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
             assert "Suggested starting approach" in card_b.inner_text()
