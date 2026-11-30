@@ -668,4 +668,32 @@
   font-weight: 600;
 }
 
+@media (max-width: 760px) {
+  button.jr-chip-btn {
+    min-height: 44px;
+    padding: 10px 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jr-moves-bar span,
+  .jr-reco-thumb,
+  .jr-placement-btn,
+  button.jr-placement-btn:not(:disabled),
+  .jr-post-media,
+  .jr-chip-btn,
+  button.jr-chip-btn:not(:disabled),
+  .jr-voice-thumb,
+  .jr-voice-chip,
+  button.jr-voice-chip:not(:disabled) {
+    transition: none;
+  }
+  .jr-reco-thumb:hover {
+    transform: none;
+  }
+}
+
 
