@@ -16,6 +16,7 @@
 | Codex | `docs/launch/codex-youtube-purge-nov30.md` | `codex/youtube-purge-nov30` | the new SQL, the purge job, one privacy sentence, NAV_GO_LIVE |
 | Antigravity | `docs/launch/antigravity-claude-files-a11y-nov30.md` | `gemini/claude-files-a11y-nov30` | seller-memory dialogs and CSS, `portal-journey.css`, `reco-actions.css` |
 | Antigravity, next | `docs/launch/antigravity-one-editor-nov30.md` (Nav approved, Nov 30) | `gemini/one-editor-nov30` | `/today` is the one editor ("Create"), opening on the post; `/create` becomes "Custom post"; move handoffs land on `/today` |
+| Codex, next | `docs/launch/codex-monday-plan-email-nov30.md` | `codex/monday-plan-email-nov30` | the Monday plan email for account holders, off by default, dry-run only |
 | Hermes | push its notes (below) | `hermes/architecture-notes-nov29` | `docs/research/` only |
 | Claude | "What do you make?" setup, then pass 19b (simpler own home) | `claude/ux-gap-ad-loop-nov17` | `welcome.*`, `index.html`, onboarding |
 
@@ -27,6 +28,17 @@
 > on a new branch codex/youtube-purge-nov30 from origin/claude/ux-gap-ad-loop-nov17. No hosted
 > calls, no SQL applied, no env or Vercel changes. Push your branch after each checkpoint and tell
 > Nav "done" with the final SHA.
+
+**Order (Nov 30, after `77d7da2`):**
+- **Antigravity:** one-editor first (the biggest UX win, plus the activation events), then the
+  accessibility brief.
+- **Codex:** the YouTube purge, then the Monday plan email.
+
+**Codex, after the purge:**
+
+> Read AGENTS.md and docs/launch/HANDOFF_NOV30.md, then do docs/launch/codex-monday-plan-email-nov30.md
+> on a new branch codex/monday-plan-email-nov30 from origin/claude/ux-gap-ad-loop-nov17. No real email,
+> no SQL applied, no env or Vercel changes. Push after each checkpoint and tell Nav "done" with the final SHA.
 
 **Antigravity:**
 
