@@ -97,6 +97,12 @@
 - **Checks on `8dc9502`:** gate 1159 passed (none failed); audits 27/27 and 20/20; Node contracts 8/8;
   preview `meta-smb-q77iwijkq` `release_check.py` 12/12. Waiting for Nav's release approval.
 
+- **Setup wording (`aef0321`):** "Step 1 of 4 · Free" (no crawl or runs). The four kinds are equal
+  boxes with examples. **Checks on `aef0321`:** gate 1159 passed; audits 27/27 and 20/20; contracts 8/8.
+- **Activation events:** none existed for copy, download, posted or result logged. They were added
+  to Antigravity's one-editor brief (item 5, allowlisted props, no post text). Nav approves the
+  PostHog funnel.
+
 ## Claude's queue (original)
 
 1. **"What do you make?"** Setup step 1 offers four kinds:

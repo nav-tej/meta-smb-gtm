@@ -85,6 +85,27 @@ this branch first with a merge commit, so `seller-memory.js` carries both.
      to `/today`. The "Heads up" wording must survive.
    - **"Custom post with more options"** passes the same handoff on to `/create`.
 
+5. **Activation events (Nov 30 critique item 6).**
+   - **Why:** the activation metric is "first post copied or downloaded within 7 days of
+     sign-up". No page sends an event for it today; only autocapture clicks reach PostHog.
+   - **How:** send through `window.museTrack(name, props)` (`analytics.js`). It respects the
+     opt-out, Do Not Track and the scrubber.
+   - **Events:**
+     - `post_copied`, `post_downloaded` and `post_marked_posted`, from `/today` and `/create`;
+     - `result_logged`, from `/progress`.
+   - **Props are allowlisted:**
+     - `page`: `today` | `create` | `progress`;
+     - `workspace`: `own` | `sample`;
+     - `platform` (instagram, facebook...);
+     - `from_move` (boolean: did a move handoff open this post?);
+     - for `result_logged`: `channel` and `has_orders`.
+   - **Never send** post text, names, links, prices or amounts.
+   - **Tests:** one per event that fires (mock `window.museTrack`), plus one asserting that no
+     prop carries the post text.
+   - Claude adds `this_week_post_opened` and `this_week_result_opened` on the home card. Nav
+     approves the PostHog funnel itself: sign-up, setup done, first draft, first copy or
+     download, first result logged.
+
 ## Rules that still hold (AGENTS.md section 12)
 
 - **Calls per page:** `tests/test_api_calls_per_page_e2e.py` ceilings do not go up.
