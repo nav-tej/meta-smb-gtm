@@ -204,14 +204,31 @@ body.wk-body {
 }
 
 .wk-offer-options {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
+.wk-offer-option input {
+  margin-top: 3px;
+  flex: none;
+}
+
+.wk-offer-option > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wk-offer-option small {
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--wk-muted);
+}
+
 .wk-offer-option {
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  align-items: flex-start;
   gap: 8px;
   min-height: 44px;
   padding: 8px 14px;

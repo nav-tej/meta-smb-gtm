@@ -314,7 +314,7 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                     assert page.locator("#wkPrefMinutes").input_value() == "60"
                     finish = page.locator("#wkStep4FinishBtn")
                     label = finish.inner_text()
-                    assert label == "Save changes (free · 0 runs)", label
+                    assert label == "Save changes (free)", label
                     finish.click()
                     page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
                     assert page.locator("#wkDoneTitle").inner_text() == (

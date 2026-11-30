@@ -655,8 +655,8 @@
         discDetail.textContent =
           `This uses 0 runs. All ${runsRemaining} ${runsRemaining === 1 ? 'run' : 'runs'} are kept for your ad generations and live research.`;
       }
-      if (finishBtn) finishBtn.textContent = editing ? 'Save changes (free · 0 runs)' : 'Build my workspace (free · 0 runs)';
-      if (skipBtn) skipBtn.textContent = editing ? 'Keep these answers & save →' : 'Skip & build workspace (0 runs) →';
+      if (finishBtn) finishBtn.textContent = editing ? 'Save changes (free)' : 'Build my workspace (free)';
+      if (skipBtn) skipBtn.textContent = editing ? 'Keep these answers & save →' : 'Skip and build my workspace →';
     };
     updateRunsUI();
 
@@ -842,7 +842,7 @@
       } finally {
         if (scanBtn) {
           scanBtn.disabled = false;
-          scanBtn.textContent = 'Scan my website (free · 0 runs)';
+          scanBtn.textContent = 'Scan my website (free)';
         }
       }
     }
