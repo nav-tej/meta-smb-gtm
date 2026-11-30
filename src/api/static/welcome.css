@@ -228,7 +228,7 @@ body.wk-body {
 
 .wk-hint {
   display: block;
-  font-size: 0.78rem;
+  font-size: 0.875rem;
   color: var(--wk-muted);
   margin-top: 4px;
 }

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.api.demo import credit_holder, valid_demo_key
 from src.services import credits
@@ -33,6 +33,14 @@ router = APIRouter(prefix="/onboarding", tags=["onboarding"])
 _AD_PAGE_ID_RE = re.compile(r"[0-9]{5,20}")
 
 
+KIND_TO_BUSINESS_TYPE: dict[str, Literal["products", "services", "both"]] = {
+    "art": "products",
+    "books": "products",
+    "services": "services",
+    "mix": "both",
+}
+
+
 class OnboardingBuildRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     business_name: str | None = None
@@ -44,10 +52,18 @@ class OnboardingBuildRequest(BaseModel):
     skipped: list[int] = Field(default_factory=list)
     crawl_summary: dict[str, Any] | None = None
     business_type: Literal["products", "services", "both"] | None = None
+    # What the seller makes (setup step 1). It decides business_type, which every page reads.
+    creator_kind: Literal["art", "books", "services", "mix"] | None = None
     # A seller who already finished setup can come back and change it. Only an explicit edit
     # rewrites a completed setup, so a retried or stale first build stays a no-op.
     edit: bool = False
     step: int = 5
+
+    @model_validator(mode="after")
+    def _kind_sets_business_type(self) -> OnboardingBuildRequest:
+        if self.creator_kind:
+            self.business_type = KIND_TO_BUSINESS_TYPE[self.creator_kind]
+        return self
 
 
 def _merged_preferences(
@@ -110,6 +126,7 @@ def _onboarding_record(
         "skipped": body.skipped,
         "crawl_summary": body.crawl_summary,
         "business_type": body.business_type,
+        "creator_kind": body.creator_kind,
         "completed": True,
         "completed_at": completed_at,
         "used_run": used_run,

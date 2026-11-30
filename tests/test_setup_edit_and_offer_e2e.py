@@ -1,7 +1,8 @@
 """A seller can change their setup later, and Muse knows whether they sell products or services.
 
 Nav set up nplusalpha.com, a consulting business, and found three gaps:
-- Setup assumed a product shop. Step 1 now asks "What do you offer?" and guesses from the scan.
+- Setup assumed a product shop. Step 1 now asks "What do you make?" (art and handmade, books and
+  writing, services and expertise, or a mix; Nov 30, creators first) and guesses from the scan.
 - Once setup was finished it could not be changed: the server ignored a second submit, and step 4
   reopened with default answers. "Edit setup" in the account dialog opens setup with the saved
   answers, and "Save changes" stores them (free).
@@ -138,6 +139,23 @@ def test_editing_a_finished_setup_saves_and_keeps_the_completion(
     )
     assert bad.status_code == 422
 
+    # "What do you make?": the kind is saved and decides the business type, so the two can
+    # never disagree (an author is a products business with book wording to come).
+    for kind, expected in (("books", "products"), ("art", "products"), ("mix", "both")):
+        made = client.post(
+            "/api/v1/onboarding/build",
+            json={**body, "creator_kind": kind, "business_type": "services", "edit": True},
+            headers=headers,
+        )
+        assert made.status_code == 200, made.text
+        onboarding = store["document"]["onboarding"]
+        assert onboarding["creator_kind"] == kind
+        assert onboarding["business_type"] == expected
+    unknown = client.post(
+        "/api/v1/onboarding/build", json={**body, "creator_kind": "restaurant"}, headers=headers
+    )
+    assert unknown.status_code == 422
+
 
 @pytest.fixture(scope="module")
 def live_server_url() -> Iterator[str]:
@@ -230,6 +248,17 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                     return reply(route, {{"success": True, "charged": False, "used_run": False,
                                          "updated": True, "runs_remaining": 3,
                                          "completed_at": "2026-11-17T18:00:00Z"}})
+                if url.endswith("/api/v1/ingest-storefront") and "author.example" in (
+                        req.post_data or ""):
+                    return reply(route, {{"business_name": "Ink and Ember",
+                        "total_pages_crawled": 4, "detected_price_hints": ["$18"],
+                        "discovered_catalog_items": [
+                            {{"url": "https://author.example/books/the-river-novel",
+                              "title": "The River, a novel", "bucket": "products"}},
+                            {{"url": "https://author.example/books/salt-poetry",
+                              "title": "Salt: poetry", "bucket": "products"}},
+                            {{"url": "https://author.example/events/book-signing",
+                              "title": "Book signing in Portland", "bucket": "pages"}}]}})
                 if url.endswith("/api/v1/ingest-storefront"):
                     return reply(route, {{"business_name": "Quiet Advisory",
                         "total_pages_crawled": 4, "detected_price_hints": [],
@@ -267,11 +296,13 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                 assert "—" not in banner
                 assert page.locator("#wkStep1").is_visible()
                 assert page.locator("#wkBusinessName").input_value() == "n Plus Alpha Ventures"
-                assert page.locator('input[name="wkOffer"][value="services"]').is_checked()
+                # A setup saved before "What do you make?" (business_type only) loads its kind.
+                assert page.locator('input[name="wkKind"][value="services"]').is_checked()
+                assert page.locator("#wkOfferField legend").inner_text() == "What do you make?"
                 no_overflow(page, "edit step 1 " + str(width))
                 if width == 1440:
                     page.fill("#wkBusinessName", "n Plus Alpha")
-                    page.check('input[name="wkOffer"][value="both"]')
+                    page.check('input[name="wkKind"][value="mix"]')
                     page.click("#wkStep1NextBtn")
                     page.wait_for_selector("#wkStep2:not([hidden])", timeout=10000)
                     page.click("#wkStep2NextBtn")
@@ -291,6 +322,7 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                     build = s["builds"][-1]
                     assert build["edit"] is True, build
                     assert build["business_type"] == "both", build
+                    assert build["creator_kind"] == "mix", build
                     assert build["business_name"] == "n Plus Alpha", build
                     assert build["preferences"]["research_focus"] == (
                         "Leads from Clutch and Toptal"), build
@@ -302,15 +334,46 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
             page.goto(BASE + "/welcome", wait_until="networkidle")
             page.wait_for_selector("#wkStep1:not([hidden])", timeout=15000)
             assert page.locator("#wkEditBanner").count() == 0
-            assert page.locator('input[name="wkOffer"][value="products"]').is_checked()
+            assert page.locator('input[name="wkKind"][value="art"]').is_checked()
             page.fill("#wkShopUrl", "quiet.example")
             page.click("#wkScanShopBtn")
             page.wait_for_selector("#wkShopProof:not([hidden])", timeout=10000)
-            assert page.locator('input[name="wkOffer"][value="services"]').is_checked()
+            assert page.locator('input[name="wkKind"][value="services"]').is_checked()
             hint = page.locator("#wkOfferHint").inner_text()
-            assert "Muse guessed “Services” from your website" in hint, hint
+            assert "Muse guessed “Services and expertise” from your website" in hint, hint
             assert not errors, errors
             ctx.close()
+
+            # 2b. An independent author: the scan suggests "Books and writing", and the build
+            #     carries the kind with a products business type.
+            for width in (375, 1440):
+                ctx, page, s, errors = open_page(browser, width, {{}})
+                page.goto(BASE + "/welcome", wait_until="networkidle")
+                page.wait_for_selector("#wkStep1:not([hidden])", timeout=15000)
+                page.fill("#wkShopUrl", "author.example")
+                page.click("#wkScanShopBtn")
+                page.wait_for_selector("#wkShopProof:not([hidden])", timeout=10000)
+                assert page.locator('input[name="wkKind"][value="books"]').is_checked()
+                hint = page.locator("#wkOfferHint").inner_text()
+                assert "Muse guessed “Books and writing” from your website" in hint, hint
+                no_overflow(page, "author step 1 " + str(width))
+                for kind in ("art", "books", "services", "mix"):
+                    box = page.locator(f'label:has(input[name="wkKind"][value="{{kind}}"])')
+                    assert box.bounding_box()["height"] >= 44, (kind, width)
+                if width == 1440:
+                    page.click("#wkStep1NextBtn")
+                    page.wait_for_selector("#wkStep2:not([hidden])", timeout=10000)
+                    page.click("#wkStep2NextBtn")
+                    page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
+                    page.click("#wkStep3NextBtn")
+                    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
+                    page.click("#wkStep4FinishBtn")
+                    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
+                    build = s["builds"][-1]
+                    assert build["creator_kind"] == "books", build
+                    assert build["business_type"] == "products", build
+                assert not errors, errors
+                ctx.close()
 
             # 3. Settings: the account dialog links to setup for a signed-in seller. (On a phone
             #    the account button sits in the header menu, so the dialog is opened directly.)

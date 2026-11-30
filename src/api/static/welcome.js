@@ -317,7 +317,28 @@
 
   // What the business offers, guessed from the scanned pages. The seller confirms or changes it
   // in step 1, and their own choice always wins over a later scan.
-  const OFFER_LABELS = { products: 'Products', services: 'Services', both: 'Both' };
+  // Step 1 asks what the seller makes. Each kind also sets business_type, which every other page
+  // already reads; creator_kind keeps the finer answer (an author is not an art shop).
+  const KIND_LABELS = {
+    art: 'Art and handmade',
+    books: 'Books and writing',
+    services: 'Services and expertise',
+    mix: 'A mix',
+  };
+  const KIND_TO_TYPE = { art: 'products', books: 'products', services: 'services', mix: 'both' };
+  const TYPE_TO_KIND = { products: 'art', services: 'services', both: 'mix' };
+  function kindFor(saved) {
+    if (KIND_LABELS[saved?.creator_kind]) return saved.creator_kind;
+    return TYPE_TO_KIND[saved?.business_type] || null;
+  }
+  function guessCreatorKind(items, priceRange) {
+    const list = Array.isArray(items) ? items : [];
+    const bookWords = /\b(books?|novels?|authors?|paperbacks?|hardcovers?|e-?books?|kindle|isbn|memoirs?|poetry|audiobooks?|book[-\s]signings?)\b/;
+    const bookPages = list.filter((i) => bookWords.test(`${i?.url || ''} ${i?.title || ''}`.toLowerCase())).length;
+    const type = guessBusinessType(items, priceRange);
+    if (bookPages >= 2) return type === 'services' || type === 'both' ? 'mix' : 'books';
+    return TYPE_TO_KIND[type] || null;
+  }
   function guessBusinessType(items, priceRange) {
     const list = Array.isArray(items) ? items : [];
     const productPages = list.filter((i) => ['products', 'listings'].includes(i?.bucket)).length;
@@ -334,6 +355,7 @@
       step: 1,
       business_name: '',
       business_type: null,
+      creator_kind: null,
       shop_urls: [],
       crawl_summary: null,
       socials: [],
@@ -671,25 +693,30 @@
       bizNameInput.value = state.business_name;
     }
 
-    const offerInputs = Array.from(document.querySelectorAll('input[name="wkOffer"]'));
+    const kindInputs = Array.from(document.querySelectorAll('input[name="wkKind"]'));
     const offerHint = document.getElementById('wkOfferHint');
     const offerHintDefault = offerHint ? offerHint.textContent : '';
-    let offerChosen = Boolean(state.business_type);
-    const setOffer = (value) => { offerInputs.forEach((i) => { i.checked = i.value === value; }); };
-    const selectedOffer = () => offerInputs.find((i) => i.checked)?.value || 'products';
-    if (state.business_type) setOffer(state.business_type);
-    offerInputs.forEach((input) => input.addEventListener('change', () => {
+    const savedKind = kindFor(state);
+    let offerChosen = Boolean(savedKind);
+    const setKind = (kind) => {
+      kindInputs.forEach((i) => { i.checked = i.value === kind; });
+      state.creator_kind = kind;
+      state.business_type = KIND_TO_TYPE[kind];
+    };
+    const selectedKind = () => kindInputs.find((i) => i.checked)?.value || 'art';
+    if (savedKind) setKind(savedKind);
+    kindInputs.forEach((input) => input.addEventListener('change', () => {
       if (!input.checked) return;
       offerChosen = true;
-      state.business_type = input.value;
+      setKind(input.value);
       if (offerHint) offerHint.textContent = offerHintDefault;
       writeLocalOnboarding(state, currentUser);
     }));
-    // Step 1 also records the name the seller typed and what they offer, scanned again or not.
+    // Step 1 also records the name the seller typed and what they make, scanned again or not.
     const keepStep1Answers = () => {
       const typedName = String(bizNameInput?.value || '').trim();
       if (typedName) state.business_name = typedName.slice(0, 140);
-      if (offerInputs.length) state.business_type = selectedOffer();
+      if (kindInputs.length) setKind(selectedKind());
     };
 
     const renderCrawlProof = (summary) => {
@@ -780,11 +807,10 @@
         state.shop_urls = [primaryUrl, ...extraUrls];
         state.crawl_summary = summary;
         if (!offerChosen) {
-          const guess = guessBusinessType(items, priceRange);
+          const guess = guessCreatorKind(items, priceRange);
           if (guess) {
-            setOffer(guess);
-            state.business_type = guess;
-            if (offerHint) offerHint.textContent = `Muse guessed “${OFFER_LABELS[guess]}” from your website. Change it if that is not right.`;
+            setKind(guess);
+            if (offerHint) offerHint.textContent = `Muse guessed “${KIND_LABELS[guess]}” from your website. Change it if that is not right.`;
           }
         }
 
@@ -1296,6 +1322,7 @@
         const payload = {
           business_name: state.business_name,
           business_type: state.business_type || null,
+          creator_kind: KIND_LABELS[state.creator_kind] ? state.creator_kind : null,
           shop_urls: state.shop_urls,
           socials: state.socials,
           competitors: state.competitors,
