@@ -1,10 +1,11 @@
 """A seller who just finished setup is told what to do first, and the first analysis is real.
 
 Right after setup the dashboard offered about fifteen controls at equal weight and no next step.
-It opened with a "Start here" card; since Nov 30 (pass 20, DESIGN_CRITIQUE_NOV30.md) that card is
-"This week's plan": Changed (free competitor checks, plus analyzing a competitor for 1 run, free to
-view once saved), Move (the top ranked move), Post (the only filled button, free) and Result (the
-newest logged result). It replaces the separate "Top next move" card. The seller-memory panel shows one line until Muse remembers something.
+It opened with a "Start here" card; since Nov 30 (pass 20, DESIGN_CRITIQUE_NOV30.md) that card
+is "This week's plan": Changed (free competitor checks, plus analyzing a competitor for 1 run,
+free to view once saved), Move (the top ranked move), Post (the only filled button, free) and
+Result (the newest logged result). It replaces the separate "Top next move" card. The
+seller-memory panel shows one line until Muse remembers something.
 Also covered: "Analyze seller" in the seller's own workspace used to send the row's first link,
 the Meta Ad Library search, as the shop to analyze.
 """
@@ -150,7 +151,8 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
                 # Seller memory ranks the moves after the card is drawn; the card redraws.
                 page.wait_for_function(
-                    "(() => {{ const m = document.querySelector('#firstMoveCard [data-row=move] strong');"
+                    "(() => {{ const m = document.querySelector("
+                    "'#firstMoveCard [data-row=move] strong');"
                     " return m && !/picking/.test(m.textContent); }})()", timeout=15000)
                 text = card_text(page)
                 assert "This week's plan" in text, text

@@ -328,7 +328,9 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             comp_role.select_option("price_reference")
 
             page.wait_for_selector('#smWhatChangedBanner:not([hidden])')
-            page.wait_for_selector('#smTopMovePreview[data-sm-top-id="move-price-positioning"]', state=\"attached\")
+            page.wait_for_selector(
+                '#smTopMovePreview[data-sm-top-id="move-price-positioning"]', state="attached"
+            )
             new_why = page.text_content("#smTopMovePreview .sm-why-line") or ""
             assert "Price reference" in new_why, new_why
             assert "Benchmark $40 entry prints" in new_why, new_why
@@ -338,7 +340,9 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             page.fill("#smCtxMinutes", "15")
             page.click("#smApplyDraftBtn")
             page.wait_for_selector('#smContextPanel:has-text("Draft override active")')
-            page.wait_for_selector('#smTopMovePreview[data-sm-top-id="move-inspiration-story"]', state=\"attached\")
+            page.wait_for_selector(
+                '#smTopMovePreview[data-sm-top-id="move-inspiration-story"]', state="attached"
+            )
             page.click("#smClearDraftBtn")
             page.wait_for_timeout(200)
 
@@ -419,7 +423,9 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             page.click("#smCloseMemoryModalBtn")
 
             # Open Improve stage -> dismiss two recommendations with 'too_much_time'
-            page.locator("#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible").first.click()
+            page.locator(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            ).first.click()
             page.wait_for_selector("#loop-improve:not([hidden]) ol.jr-recos li:not([hidden])")
             recos_dismiss = "#loop-improve ol.jr-recos li:not([hidden]) .ms-triage-dismiss"
             for _ in range(2):
@@ -709,7 +715,9 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             assert def_d1["price_claim"] == "EUR 45", def_d1
 
             # Click real 'Ignore for draft' button for 'Weekly time budget'
-            page.locator("#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible").first.click()
+            page.locator(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            ).first.click()
             ign_sel = (
                 '#loop-improve ol.jr-recos .sm-used-chip '
                 'button[aria-label*="Weekly time budget"]'
@@ -850,7 +858,9 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             page_create.close()
 
             # Pick NON-TOP recommendation (index 1, NOT rec[0]) from /
-            page.locator("#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible").first.click()
+            page.locator(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            ).first.click()
             page.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
             recos = page.evaluate(
                 "window.museSellerMemory.getState().recommendResult.recommendations"
@@ -937,8 +947,12 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             page_m.wait_for_function("() => Boolean(document.getElementById('postCanvas')?.width)")
 
             page_m.goto(f"{{base_url}}/", wait_until="domcontentloaded")
-            page_m.wait_for_selector("#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible")
-            page_m.locator("#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible").first.click()
+            page_m.wait_for_selector(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            )
+            page_m.locator(
+                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
+            ).first.click()
             page_m.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
             m_recos = page_m.evaluate(
                 "window.museSellerMemory.getState().recommendResult.recommendations"
