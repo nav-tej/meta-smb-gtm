@@ -316,6 +316,8 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
                 assert seen["plans"] == [], seen["plans"]
 
                 # Naming the service: the plan fits a service and the request says so.
+                if page.locator("#todayWebsiteBar").is_hidden():
+                    page.click("#changeItemToggle")
                 page.click("#todayManualBtn")
                 assert page.locator("#productName").input_value() == ""
                 assert page.get_attribute("#productName", "placeholder") == (

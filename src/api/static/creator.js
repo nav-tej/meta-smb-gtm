@@ -1976,11 +1976,12 @@
       }
       if (data.hook) { state.headline = String(data.hook).slice(0, 120); if ($('headline')) $('headline').value = state.headline; state.copyEdited = true; }
       if (data.caption) { state.caption = String(data.caption).slice(0, 600); if ($('caption')) $('caption').value = state.caption; state.copyEdited = true; }
-      if (data.original && (validInline(data.original) || samplePath(data.original) || mediaAssetPath(data.original))) {
+      const okImage = (value) => Boolean(validInline(value) || samplePath(value) || mediaAssetPath(value));
+      if (okImage(data.original)) {
         state.original = data.original;
-        state.image = data.image || data.original;
+        state.image = okImage(data.image) ? data.image : data.original;
         state.imageKind = 'original';
-        if (data.imageMeta) state.imageMeta = data.imageMeta;
+        if (data.imageMeta && typeof data.imageMeta === 'object' && !Array.isArray(data.imageMeta)) state.imageMeta = data.imageMeta;
       }
       refreshPreview();
       persistDraft();

@@ -754,17 +754,14 @@
     applyOfferWording();
     const plan = currentPlan(); const post = currentPost(); const copy = formatCopy(post);
     const sellerLabel = String(state.product.seller || '').trim();
-    let displayTitle = String(state.product.title || '');
-    if (sellerLabel && displayTitle.startsWith(`${sellerLabel} · `)) {
-      displayTitle = displayTitle.slice(sellerLabel.length + 3);
-    }
+    const titleText = String(state.product.title || '');
     if ($('itemBusiness')) {
-      const showBiz = Boolean(sellerLabel && !displayTitle.toLowerCase().includes(sellerLabel.toLowerCase()));
+      const showBiz = Boolean(sellerLabel && !titleText.toLowerCase().includes(sellerLabel.toLowerCase()));
       $('itemBusiness').textContent = showBiz ? sellerLabel : '';
       $('itemBusiness').hidden = !showBiz;
       if ($('itemBusinessSep')) $('itemBusinessSep').hidden = !showBiz;
     }
-    $('itemTitle').textContent = displayTitle || state.product.title;
+    $('itemTitle').textContent = titleText;
     $('itemSource').textContent = state.source;
     const banner = $('todayMoveBanner');
     if (banner) {

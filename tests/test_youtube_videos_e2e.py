@@ -258,12 +258,18 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
                         "() => document.documentElement.scrollWidth > window.innerWidth"
                     ), f"/today horizontal overflow at {{width}}px"
 
-                    # Click the video move's Create link -> /create?workspace=own
+                    # Click the video move's link -> /today?workspace=own&sm_handoff=* -> /create
                     video_link = page.locator(
                         "#msBrief .ms-action:has-text('Share your video') a, "
                         "#msBrief .ms-move:has-text('Share your video') a"
                     ).first
                     video_link.click()
+                    page.wait_for_url("**/today?workspace=own&sm_handoff=*")
+                    page.wait_for_selector("#todayMoveBanner:not([hidden])")
+                    assert page.locator("#destinationLink").get_attribute("href") == (
+                        f"https://www.youtube.com/watch?v={{VID_1}}"
+                    )
+                    page.locator("#customPostLink").click()
                     page.wait_for_url("**/create**")
                     page.wait_for_function(
                         "() => (document.getElementById('productLink')?.value || '')"
