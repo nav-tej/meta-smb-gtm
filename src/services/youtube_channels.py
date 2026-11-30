@@ -75,7 +75,7 @@ def current_channel(raw: Any, *, now: datetime | None = None) -> YouTubeChannel 
         channel = YouTubeChannel.model_validate(raw)
         fetched = timestamp(channel.fetched_at)
         age = (now or utc_now()) - fetched if fetched else None
-        if age is None or age < timedelta(0) or age >= timedelta(days=30):
+        if age is None or age < timedelta(0) or age >= timedelta(days=29):
             return None
         if any(timestamp(video.published_at) is None for video in channel.videos):
             return None

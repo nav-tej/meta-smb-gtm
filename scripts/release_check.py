@@ -264,6 +264,7 @@ def check_api(
         "watchlist",
         "monitor_cron",
         "digest_cron",
+        "youtube_purge_cron",
         "saved_competitor",
         "remove_competitor",
         "youtube_channel",
@@ -312,8 +313,12 @@ def check_api(
                     status == expected,
                     f"HTTP {status}; expected {expected} (cron {cron}, watchlist {watchlist})",
                 )
-            elif name in {"monitor_cron", "digest_cron"}:
-                path = "/api/v1/monitor/run" if name == "monitor_cron" else "/api/v1/digest/send"
+            elif name in {"monitor_cron", "digest_cron", "youtube_purge_cron"}:
+                path = {
+                    "monitor_cron": "/api/v1/monitor/run",
+                    "digest_cron": "/api/v1/digest/send",
+                    "youtube_purge_cron": "/api/v1/youtube/purge",
+                }[name]
                 reply = transport.request(path)
                 expected = 401 if cron == "on" else 404
                 check = Check(

@@ -316,6 +316,18 @@ async def test_generic_save_preserves_server_claim_and_prunes_expiry(route: Any)
     assert channels.CHANNEL_KEY not in route.ws.doc["preferences"]["content_sources"]
 
 
+@pytest.mark.asyncio
+async def test_stale_workspace_save_cannot_restore_purged_channel(route: Any) -> None:
+    assert route.post().status_code == 200
+    stale = copy.deepcopy(route.ws.doc)
+    version = route.ws.version
+    # The scheduled purge removes only API data without changing workspace version.
+    del route.ws.doc["preferences"]["content_sources"][channels.CHANNEL_KEY]
+    await accounts.save_workspace(route.account, stale, version, OWNER)
+    assert channels.CHANNEL_KEY not in route.ws.doc["preferences"]["content_sources"]
+    assert channels.REFRESH_KEY in route.ws.doc["preferences"]["content_sources"]
+
+
 def test_expired_data_never_ranks_and_sample_is_unchanged() -> None:
     def rank(raw: dict[str, Any], sample: bool = False) -> dict[str, Any]:
         return rank_seller_recommendations(
