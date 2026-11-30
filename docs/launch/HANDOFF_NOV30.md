@@ -60,6 +60,14 @@
   - Not done: the duplicate "Top next move right now" in seller memory while "Start here" shows.
   - Test: `test_own_home_starts_with_the_next_step_not_zero_stats_e2e`. Two mutations caught.
 
+- **Checks on `69de7a2`:** gate 1158 passed (none failed); audits 27/27 and 20/20; Node contracts 8/8;
+  preview `meta-smb-dn1w8nedz` `release_check.py` 12/12. Waiting for Nav's release approval.
+- **Design critique, Nov 30:** `docs/launch/DESIGN_CRITIQUE_NOV30.md`.
+  - Next: a "This week" card on the own home (Claude).
+  - Then the editors open on the draft (Antigravity), one primary colour and plain words, the
+    guest home, and the author walkthrough.
+  - Merging `/today` into `/create` needs Nav's decision.
+
 ## Claude's queue (original)
 
 1. **"What do you make?"** Setup step 1 offers four kinds:
