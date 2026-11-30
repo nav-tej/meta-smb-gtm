@@ -304,7 +304,7 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
 
             # 5. Step 4: Discloses free 0-run cost on completion and finishes
             disclosure_text = page.text_content("#wkRunDisclosureBox") or ""
-            assert "free (0 runs used)" in disclosure_text
+            assert "is free." in disclosure_text and "0 runs" not in disclosure_text
 
             page.select_option("#wkPrefExperience", "new")
             page.fill("#wkPrefFocus", "Highlight stoneware gift sets under $60")
@@ -320,7 +320,7 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
             assert "$24 to $180" in done_text
             assert "What a run is" in done_text
             assert "2 runs left" in done_text or "runs remaining" in done_text.lower()
-            assert "What is cached" in done_text
+            assert "What is saved" in done_text and "crawl" not in done_text
             assert "@mountainpottery" in done_text
 
             # Verify PostHog events

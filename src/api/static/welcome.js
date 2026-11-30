@@ -22,6 +22,33 @@
     if (window.museAdLibrary?.url) return window.museAdLibrary.url(query);
     return `https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=ALL&q=${encodeURIComponent(query)}&search_type=keyword_unordered&media_type=all`;
   }
+  // Google's Ads Transparency Center lists every advertiser whose ads link to a website: a link
+  // only, never fetched. A marketplace or social site is shared by many sellers, so a domain
+  // search there would show the platform's own ads, not this competitor's: no link for those.
+  const SHARED_AD_HOSTS = /(^|\.)(etsy|amazon|ebay|fineartamerica|pixels|saatchiart|redbubble|society6|goodreads|bookshop|barnesandnoble|substack|medium|gumroad|patreon|ko-fi|facebook|instagram|youtube|tiktok|linkedin|pinterest|x|twitter|threads|myshopify|wixsite|squarespace|wordpress|blogspot|upwork|fiverr|clutch|toptal)\.[a-z.]+$/i;
+  function googleAdsHost(url) {
+    try {
+      const u = new URL(String(url || '').trim());
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+      const host = u.hostname.toLowerCase().replace(/^www\./, '');
+      return host.includes('.') && !SHARED_AD_HOSTS.test(host) ? host : '';
+    } catch {
+      return '';
+    }
+  }
+  function googleAdsLink(url) {
+    const host = googleAdsHost(url);
+    if (!host) return null;
+    const a = document.createElement('a');
+    a.className = 'jr-google-ad-link';
+    a.href = `https://adstransparency.google.com/?region=anywhere&domain=${encodeURIComponent(host)}`;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = `Google Ads Transparency Center: ads that link to ${host}`;
+    a.textContent = 'See their Google ads ↗';
+    return a;
+  }
+  window.museGoogleAds = { link: googleAdsLink };
   // Older accounts saved the n+α example competitors (directories, not rivals) during setup.
   const OLD_EXAMPLE_HOSTS = ['clutch.co', 'upwork.com', 'toptal.com'];
   const AD_PAGE_ID_RE = /^[0-9]{5,20}$/;
@@ -96,7 +123,8 @@
     });
     if (AD_PAGE_ID_RE.test(String(comp.ad_library_page_id || ''))) setLinked(String(comp.ad_library_page_id));
     else setSearch();
-    box.append(link, toggle, form);
+    const google = googleAdsLink(comp.url || rowUrl);
+    box.append(link, ...(google ? [google] : []), toggle, form);
     return box;
   }
   // Setup keeps its own copy of the answers from the last time it was saved. The home and seller
@@ -650,10 +678,10 @@
       const finishBtn = document.getElementById('wkStep4FinishBtn');
       const skipBtn = document.getElementById('wkStep4SkipBtn');
 
-      if (discTitle) discTitle.textContent = editing ? 'Saving your changes is free (0 runs used).' : 'Building your workspace is free (0 runs used).';
+      if (discTitle) discTitle.textContent = editing ? 'Saving your changes is free.' : 'Building your workspace is free.';
       if (discDetail) {
         discDetail.textContent =
-          `This uses 0 runs. All ${runsRemaining} ${runsRemaining === 1 ? 'run' : 'runs'} are kept for your ad generations and live research.`;
+          `Your ${runsRemaining} ${runsRemaining === 1 ? 'run stays' : 'runs stay'} for ad images and live research.`;
       }
       if (finishBtn) finishBtn.textContent = editing ? 'Save changes (free)' : 'Build my workspace (free)';
       if (skipBtn) skipBtn.textContent = editing ? 'Keep these answers & save →' : 'Skip and build my workspace →';
@@ -727,7 +755,7 @@
       const count = summary.products_count || summary.pages_crawled || 0;
       const priceText = summary.price_range
         ? `, prices ${summary.price_range}`
-        : ' (no public prices listed on crawled pages)';
+        : ' (no public prices listed on your website)';
       strong.textContent = `✓ Found ${count} ${count === 1 ? 'product/page' : 'products/pages'} on ${summary.business_name}${priceText}`;
       proofBox.appendChild(strong);
       if (Array.isArray(summary.sample_titles) && summary.sample_titles.length > 0) {
@@ -1393,8 +1421,8 @@
       const doneSub = document.getElementById('wkDoneSubtitle');
       if (doneSub) {
         doneSub.textContent = editing
-          ? 'Muse uses your updated setup from now on (0 runs used):'
-          : 'Your workspace is set up with what Muse found on your website and the shops you watch (0 runs used):';
+          ? 'Muse uses your updated setup from now on. It was free:'
+          : 'Your workspace is set up with what Muse found on your website and the shops you watch. It was free:';
       }
       if (editing) document.getElementById('wkEditBanner')?.remove();
 
@@ -1410,10 +1438,10 @@
         const extraMem = typeof window.museSellerMemory?.getOnboardingMemoryEntries === 'function'
           ? window.museSellerMemory.getOnboardingMemoryEntries()
           : [];
-        const foundItem = `What it found: ${priceLabel ? `Detected price range ${priceLabel}` : 'No public prices detected yet'} and saved your shop crawl (${pagesCount} pages), ${selectedCompetitors.length} competitors, and ${extraMem.length} profile item(s). Zero runs spent.`;
-        const runDefItem = 'What a run is: A run is one full Muse AI research, competitor crawl, or ad generation cycle.';
+        const foundItem = `What it found: ${priceLabel ? `Detected price range ${priceLabel}` : 'No public prices detected yet'} and saved your website scan (${pagesCount} pages), ${selectedCompetitors.length} competitors, and ${extraMem.length} profile item(s). Zero runs spent.`;
+        const runDefItem = 'What a run is: one live Muse research, competitor analysis or ad image.';
         const runsLeftItem = `Runs remaining: You have ${runsRemaining} ${runsRemaining === 1 ? 'run' : 'runs'} left this month for your ad generations and live research.`;
-        const cachedItem = 'What is cached: Your shop crawl, competitor watchlist, and setup results are cached so reopening your workspace costs 0 runs.';
+        const cachedItem = 'What is saved: your website scan, competitor watchlist and setup results, so reopening your workspace is free.';
         const socialsItem = `Confirmed socials: ${confirmedSocials.length ? confirmedSocials.map((s) => `${s.platform} (${s.handle})`).join(', ') : 'None added yet'}`;
 
         [readItem, foundItem, runDefItem, runsLeftItem, cachedItem, socialsItem].forEach((txt) => {
@@ -1887,7 +1915,7 @@
         p.textContent = `Your price range: ${priceRange}`;
         const sub = document.createElement('p');
         sub.className = 'jr-note';
-        sub.textContent = `Extracted from ${pagesCrawled} crawled pages on ${shopName}. Run a live analysis on a watched competitor to plot their price bar beside yours.`;
+        sub.textContent = `Found on ${pagesCrawled} pages of your website. Run a live analysis on a watched competitor to plot their price bar beside yours.`;
         priceCard.append(p, sub);
       } else {
         const p = document.createElement('p');

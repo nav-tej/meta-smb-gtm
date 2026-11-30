@@ -572,6 +572,134 @@ print("OWN_HOME_19B_OK")
     )
 
 
+FILLED_BUTTONS_JS = """() => Array.from(document.querySelectorAll(
+    'button, a[class*="btn"], a[class*="primary"], .first-move-btn'))
+  .filter((b) => !b.closest('header'))
+  .filter((b) => { const r = b.getBoundingClientRect(); const s = getComputedStyle(b);
+    return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; })
+  .filter((b) => { const bg = getComputedStyle(b).backgroundColor;
+    const m = (bg.match(/[0-9.]+/g) || []).map(Number);
+    const [r, g, bl, a = 1] = m; return a > 0 && !(r > 235 && g > 235 && bl > 235); })
+  .map((b) => b.id || b.textContent.trim().slice(0, 40))"""
+
+VISIBLE_ROWS_JS = """() => Array.from(document.querySelectorAll('#sellerList > li'))
+  .filter((li) => li.getBoundingClientRect().height > 0).length"""
+
+
+def test_one_filled_button_google_ads_links_and_a_shorter_guest_page_e2e(
+    any_business_server: str,
+) -> None:
+    """Pass 21 (Nov 30 critique): the home filled green, orange and blue buttons side by side.
+    Only the view's primary is filled now ("Make this post" on the own home); every other action
+    is outlined, 14 px and 44 px tall. Each competitor's own website gets a "See their Google
+    ads" link to the Ads Transparency Center, never for a marketplace or social site. On a phone
+    the guest page is shorter: the sample formats swipe sideways and the sample watchlist shows
+    two shops until "Show 2 more shops"."""
+    python_bin = _find_playwright_python()
+    if not python_bin:
+        pytest.skip("Playwright runtime not installed")
+    script = f"""
+from urllib.parse import parse_qs, urlparse
+from playwright.sync_api import sync_playwright
+
+BASE = {any_business_server!r}
+FILLED = {FILLED_BUTTONS_JS!r}
+ROWS = {VISIBLE_ROWS_JS!r}
+GOOGLE = "https://adstransparency.google.com/?region=anywhere&domain="
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for width in (375, 1440):
+        ctx = browser.new_context(viewport={{"width": width, "height": 812}})
+        ctx.add_cookies([{{"name": "muse_e2e_user", "value": "svc", "url": BASE}}])
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"),
+                   lambda r: r.abort())
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_function(
+            "document.documentElement.dataset.museMode === 'account_own'"
+            " && document.querySelector('#sellerList .jr-google-ad-link')",
+            timeout=20000,
+        )
+        page.wait_for_timeout(500)
+        filled = page.evaluate(FILLED)
+        assert set(filled) <= {{"thisWeekPostBtn"}}, (width, filled)
+        for box in page.locator(".jr-mini:visible").all():
+            assert box.bounding_box()["height"] >= 44, (width, box.inner_text())
+            size = float(box.evaluate("(b) => getComputedStyle(b).fontSize").rstrip("px"))
+            assert size >= 14, (width, box.inner_text(), size)
+        links = page.locator("#sellerList .jr-google-ad-link")
+        domains = set()
+        for i in range(links.count()):
+            a = links.nth(i)
+            href = a.get_attribute("href") or ""
+            assert href.startswith(GOOGLE), href
+            assert a.inner_text() == "See their Google ads ↗"
+            assert a.get_attribute("target") == "_blank" and "noopener" in a.get_attribute("rel")
+            domains.add(parse_qs(urlparse(href).query)["domain"][0])
+        assert "brightpath.test" in domains, domains
+        assert domains <= {{"brightpath.test", "summitgrowth.test"}}, domains
+        # Marketplaces and social sites are shared by many sellers: no domain search there.
+        for shared in ("https://www.etsy.com/shop/KilnAndWheel", "https://clutch.co/",
+                       "https://www.instagram.com/brightpath", "https://shop.myshopify.com/"):
+            assert page.evaluate("(u) => window.museGoogleAds.link(u)", shared) is None, shared
+        assert page.evaluate(
+            "() => window.museGoogleAds.link('https://www.kilnandwheel.test/shop').href"
+        ) == GOOGLE + "kilnandwheel.test"
+        assert not page.locator("#sellerListMore").is_visible()
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        assert not errors, errors
+        ctx.close()
+
+    # Guest, phone: about 7.6 screens instead of 9.1.
+    ctx = browser.new_context(viewport={{"width": 375, "height": 812}})
+    page = ctx.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    more = page.locator("#sellerListMore")
+    more.wait_for(state="visible", timeout=20000)
+    page.wait_for_timeout(500)
+    assert page.evaluate(ROWS) == 2
+    assert more.inner_text() == "Show 2 more shops"
+    grid = page.locator("#sampleFormatsGrid")
+    assert grid.get_attribute("tabindex") == "0"
+    assert grid.evaluate("(g) => g.scrollWidth > g.clientWidth + 100")
+    card_width = grid.evaluate("(g) => g.firstElementChild.getBoundingClientRect().width")
+    assert card_width >= 250, card_width
+    screens = page.evaluate("document.documentElement.scrollHeight / window.innerHeight")
+    assert screens <= 8.0, screens
+    filled = page.evaluate(FILLED)
+    for name in ("journeyLoadBrief", "addCompetitorBtn", "jrSteerSubmitBtn", "smExpandContextBtn"):
+        assert name not in filled, (name, filled)
+    assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+    more.click()
+    assert page.evaluate(ROWS) == 4
+    assert not more.is_visible()
+    assert page.evaluate(
+        "document.activeElement && document.activeElement.closest('#sellerList > li:nth-child(3)')"
+        " !== null")
+    # Guest, desktop: every shop shows and the formats sit side by side.
+    page.set_viewport_size({{"width": 1440, "height": 900}})
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector("#sellerList > li:nth-child(4)", state="visible", timeout=20000)
+    assert page.evaluate(ROWS) == 4
+    assert not page.locator("#sellerListMore").is_visible()
+    assert page.locator("#sampleFormatsGrid").evaluate("(g) => g.scrollWidth <= g.clientWidth + 1")
+    assert not errors, errors
+    browser.close()
+print("PASS_21_OK")
+"""
+    proc = subprocess.run(
+        [python_bin, "-c", script], capture_output=True, text=True, timeout=240, check=False
+    )
+    assert proc.returncode == 0 and "PASS_21_OK" in proc.stdout, (
+        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+
 def test_malformed_setup_fields_still_render_the_own_home_e2e(any_business_server: str) -> None:
     """One malformed field used to stop welcome.js mid-render and leave the sample shop showing."""
     python_bin = _find_playwright_python()

@@ -1033,6 +1033,26 @@
   .tw-row[data-row="post"] + .tw-row { border-top: 0; }
   @media (max-width: 640px) { .tw-row { grid-template-columns: 1fr; } .tw-actions { justify-content: flex-start; } }
   html[data-this-week] #smTopMovePreview { display: none; }
+  /* Pass 21 (Nov 30 critique): one filled button per view. The home's primary is "Make this post"
+     (own) or "Create free account" (guest); every other action is outlined, 14 px, 44 px tall. */
+  html .jr-mini { font-size: 0.875rem; min-height: 44px; padding: 0.5rem 0.85rem; }
+  html .jr-mini.primary { background: transparent; color: #2f5fb3; border-color: #2f5fb3; }
+  html .jr-mini.primary:hover:not(:disabled) { background: #e7eefb; filter: none; }
+  #smExpandContextBtn.sm-btn-primary { background: transparent; color: #9a480f; border-color: #9a480f; }
+  #smExpandContextBtn.sm-btn-primary:hover { background: #fbefe4; }
+  .jr-ad-links { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+  .jr-google-ad-link { display: inline-block; margin-top: 4px; font-size: 0.76rem; font-weight: 600; color: #9a480f; text-decoration: none; }
+  .jr-google-ad-link:hover, .jr-google-ad-link:focus-visible { text-decoration: underline; }
+  /* A shorter guest page on phones: the three sample formats swipe sideways, and the sample
+     watchlist shows two shops until "Show more" (rows stay in the DOM; seller memory counts them). */
+  .seller-list-more, #sellerListMore[hidden] { display: none !important; }
+  @media (max-width: 760px) {
+    html .sample-formats-grid { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 86%; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 6px; }
+    html .sample-formats-grid > * { scroll-snap-align: start; min-width: 0; }
+    .sample-formats-grid:focus-visible { outline: 2px solid #2f5fb3; outline-offset: 2px; }
+    html:not([data-muse-mode="account_own"]) #sellerList.is-collapsed > li:nth-child(n+3):not(.added) { display: none; }
+    html:not([data-muse-mode="account_own"]) #sellerListMore.seller-list-more:not([hidden]) { display: inline-flex !important; }
+  }
   .first-move-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
   .first-move-option { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px; border: 1px solid #d9e4dc; border-radius: 10px; background: #fff; }
   .first-move-option span { font-size: .9rem; color: #4a5a52; overflow-wrap: anywhere; }
@@ -1052,7 +1072,7 @@
   <script src="/static/account.js?v=20261129-ag2" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261130-ag1" defer></script>
-  <script src="/static/welcome.js?v=20261130-uxgap34" defer></script>
+  <script src="/static/welcome.js?v=20261130-uxgap35" defer></script>
   <script src="/static/seller-memory.js?v=20261130-ag1" defer></script>
 </head>
 <body>
@@ -1119,7 +1139,7 @@
         <a class="hero-btn-ghost" href="#journey">Keep exploring the sample</a>
       </div>
       <ol class="hero-path">
-        <li><span class="hero-path-step">Now</span><strong>Finish setup</strong><span>4 steps, 0 runs</span></li>
+        <li><span class="hero-path-step">Now</span><strong>Finish setup</strong><span>4 steps, free</span></li>
         <li><span class="hero-path-step">Next</span><strong>Make today's post</strong><span>From your own listings</span></li>
         <li><span class="hero-path-step">When you're ready</span><strong>Try a live Muse run</strong><span id="setupHeroRuns">Research and ad drafts on your products</span></li>
       </ol>
@@ -1137,7 +1157,7 @@
         </div>
         <a class="sample-format-btn" style="flex:0 0 auto" href="/create?workspace=sample">Open sample studio →</a>
       </div>
-      <div class="sample-formats-grid" id="sampleFormatsGrid">
+      <div class="sample-formats-grid" id="sampleFormatsGrid" tabindex="0" role="region" aria-label="Sample ad formats (swipe for more)">
         <article class="sample-format-card" data-placement="instagram_feed" data-artwork="ek_onkar">
           <div>
             <div class="sample-format-media">
@@ -1272,7 +1292,7 @@
           <article class="jr-card c2">
             <header><h3>Competitor watchlist</h3></header>
             <p class="jr-watch"><span class="jr-dot" aria-hidden="true"></span>4 competitors (6 catalog &amp; shop pages tracked) · last checked Nov 3 <button type="button" class="jr-mini" id="recheckBtn" disabled title="Re-checking needs a live server">Re-check now</button></p>
-            <ul class="jr-sellers" id="sellerList">
+            <ul class="jr-sellers is-collapsed" id="sellerList">
               <li class="jr-seller has-brief">
                 <div>
                   <strong>SikhiArt.com</strong><span>Sikh history paintings &amp; prints · 300 pages</span><span class="jr-new">New: 2 listings in the 30 days before Nov 3</span>
@@ -1302,10 +1322,33 @@
                 <button type="button" class="jr-mini js-live-brief" disabled title="Live analysis is off in this demo">Request analysis →</button>
               </li>
             </ul>
+            <button type="button" class="jr-mini seller-list-more" id="sellerListMore" data-sample-only aria-controls="sellerList">Show 2 more shops</button>
+            <script>
+              (() => {
+                const list = document.getElementById('sellerList');
+                const more = document.getElementById('sellerListMore');
+                if (!list || !more) return;
+                // Rows the phone layout hides: third and later, except shops the visitor added.
+                const hiddenRows = () => Array.from(list.children).filter((li, i) => i >= 2 && !li.classList.contains('added'));
+                const sync = () => {
+                  const n = hiddenRows().length;
+                  more.hidden = !list.classList.contains('is-collapsed') || n === 0;
+                  more.textContent = `Show ${n} more ${n === 1 ? 'shop' : 'shops'}`;
+                };
+                more.addEventListener('click', () => {
+                  const first = hiddenRows()[0];
+                  list.classList.remove('is-collapsed');
+                  sync();
+                  first?.querySelector('a, button')?.focus();
+                });
+                new MutationObserver(sync).observe(list, { childList: true });
+                sync();
+              })();
+            </script>
             <form class="jr-add" id="addCompetitorForm" novalidate>
               <label for="addCompetitorInput">Add another competitor to analyze</label>
               <div><input id="addCompetitorInput" type="url" inputmode="url" placeholder="https://their-website.com" maxlength="300" aria-describedby="addCompetitorCost"><button type="submit" class="jr-mini primary" id="addCompetitorBtn">Add · 🪙 1 run (live) / 0 in demo</button></div>
-              <p class="jr-add-cost" id="addCompetitorCost">Live crawl uses 1 run. In this saved demo the shop is added to your list and no run is used.</p>
+              <p class="jr-add-cost" id="addCompetitorCost">Analyzing a shop uses 1 run. In this saved demo the shop is added to your list and no run is used.</p>
             </form>
             <p class="jr-note" id="competitorSnapshotsNote">Saved public snapshots from Nov 3, 2026. Only SikhiArt.com has a saved analysis; new analyses need a live server.</p>
           </article>
@@ -2588,7 +2631,7 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       // A shop the seller added keeps its own address; its only link is the Meta Ad Library one.
       if (li?.dataset?.url) return li.dataset.url;
       // Never the Meta Ad Library link: it is a search page, not the seller's site.
-      const link = li?.querySelector('a:not(.jr-meta-ad-link)');
+      const link = li?.querySelector('a:not(.jr-meta-ad-link):not(.jr-google-ad-link)');
       const raw = (link?.href || li?.querySelector('strong')?.textContent || '').trim();
       return raw.includes('://') ? raw : `https://${raw}`;
     };
@@ -2639,7 +2682,7 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       const snapNote = document.getElementById('competitorSnapshotsNote');
       if (!serverOn) {
         if (addBtn) addBtn.textContent = 'Add · 🪙 1 run (live) / 0 in demo';
-        if (addCost) addCost.textContent = 'Live crawl uses 1 run. In this saved demo the shop is added to your list and no run is used.';
+        if (addCost) addCost.textContent = 'Analyzing a shop uses 1 run. In this saved demo the shop is added to your list and no run is used.';
         if (snapNote) snapNote.textContent = 'Saved public snapshots from Nov 3, 2026. Only SikhiArt.com has a saved analysis; new analyses need a live server.';
         return;
       }
@@ -3022,6 +3065,8 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       adLink.href = adLibrarySearchUrl(adQuery);
       adLink.textContent = `Search Meta ads for “${adQuery}” ↗`;
       info.appendChild(adLink);
+      const googleLink = window.museGoogleAds?.link?.(url.href);
+      if (googleLink) info.appendChild(googleLink);
       const btn = document.createElement('button');
       btn.type = 'button'; btn.className = 'jr-mini js-live-brief'; btn.disabled = true;
       btn.title = 'Live analysis is off in this demo'; btn.textContent = 'Request analysis →';
