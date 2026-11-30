@@ -38,7 +38,12 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `2243b19`, deployment `dpl_3X9AANwVyaWVHtNFqhotuR5UexMx` (`meta-smb-dse3tv8kc`), released Nov 30 (midday PT) by Claude with Nav's explicit approval ("release 2243b19") as PR #5, fast-forwarding `main`.
+- Production (`meta-smb-gtm.vercel.app`) runs `7536c26`, deployment `dpl_RQ2LjT69DpNZzYSXCczetfemqjw5` (`meta-smb-cof45l2o8`), auto-released Nov 30 (afternoon PT) by Claude as PR #6 under the shipping rules above.
+  - **Before:** gate 1175, both audits, 8/8 contracts, 5/5 mutations, `release_check.py` 13/13 on its preview.
+  - **After:** `release_check.py --logs` 14/14.
+  - **Contents:** pass 21 (one filled button per view, plain words, "See their Google ads" links, a shorter guest page).
+  - **Rollback:** `vercel rollback meta-smb-dse3tv8kc-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects` (back to `2243b19`).
+- Previous: `2243b19`, deployment `dpl_3X9AANwVyaWVHtNFqhotuR5UexMx` (`meta-smb-dse3tv8kc`), released Nov 30 (midday PT) by Claude with Nav's explicit approval ("release 2243b19") as PR #5, fast-forwarding `main`.
   - **Before:** on `6c60627` (`2243b19` adds only a document): gate 1174, both audits, 8/8 contracts, mutations 4/4 (one editor) and 3/3 (purge); `release_check.py` 13/13 on its preview.
   - **After:** `release_check.py --logs` 14/14.
   - **Contents:** Antigravity's one editor and the activation events, Codex's YouTube data purge (SQL not applied, route 404 until `CRON_SECRET`), and Claude's handoff race fix.

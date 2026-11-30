@@ -48,6 +48,31 @@
   - Codex's Monday plan email (waits for Codex's usage to return);
   - Hermes's push.
 
+## Nov 30 afternoon, Claude
+
+- **gstack:** installed. **Credential pre-push check and destructive-command guard:** on (Nav's
+  OK). Details are in AGENTS.md's Shipping rules; `.gstack-redact-allowlist` holds the one
+  reviewed test URL.
+- **Pass 21 (`7536c26`):**
+  - **One filled button per view:** only "Make this post" is filled on the own home; the guest
+    demo's buttons are outlined, and `.jr-mini` is 14 px and 44 px tall.
+  - **Plain words:** no "crawl" or "(0 runs used)" in setup or on the home.
+  - **"See their Google ads ↗":** each competitor's own website gets this link, to Google's Ads
+    Transparency Center. Never for marketplaces or social sites, and never fetched.
+  - **Guest home at 375 px:** 9.1 → 7.6 screens. The formats swipe sideways and the watchlist
+    shows two shops until "Show 2 more shops".
+  - **Tests:** `test_one_filled_button_google_ads_links_and_a_shorter_guest_page_e2e`, with 5
+    mutations caught.
+  - **Preview** `meta-smb-93h9vf30c`: 13/13.
+  - **Auto-released** as PR #6: gate 1175, audits, contracts. Production `dpl_RQ2LjT69DpNZzYSXCczetfemqjw5`,
+    check 14/14.
+- **Setup:** "Scan my website (free)" and "Suggest similar shops (1 run)" are outlined, so green
+  Continue is the only filled button on each step. Ships with the next release.
+- **Left for Antigravity's files:**
+  - the digest's "(all advertisers)" wording, and a Google ads link on digest cards;
+  - the header's filled "Plans" button at 1440 px (`muse-shell.js`);
+  - `.jr-meta-ad-link` at 12 px (`portal-journey.css`; the home's Google link matches it for now).
+
 ## Assignments
 
 | Agent | Brief | Branch | Files |
