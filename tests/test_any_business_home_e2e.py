@@ -535,6 +535,8 @@ with sync_playwright() as p:
         loop_height = page.locator(".jr-loop").bounding_box()["height"]
         assert loop_height <= (120 if width == 375 else 60), (width, loop_height)
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        # The watchlist bar is the seller's own: no "Sample shop" tag (Nov 30 guest home).
+        assert not page.locator(".monitoring-sample").is_visible()
         assert not errors, errors
         ctx.close()
 
@@ -546,6 +548,19 @@ with sync_playwright() as p:
     assert len(page.evaluate(VISIBLE_STATS)) == 4
     assert page.locator(".jr-loop li em").first.is_visible()
     assert page.get_attribute("#jrSteerInput", "aria-label") == "Ask Muse what to do next"
+    # Guest hero (Nov 30 critique): one promise, two actions, and the sample's watchlist bar
+    # says it is the sample shop. Plans open from the Starter step.
+    for width in (375, 1440):
+        page.set_viewport_size({{"width": width, "height": 900}})
+        assert page.locator("#loggedOutHeroTitle").inner_text() == (
+            "Your week’s marketing, drafted for you.")
+        ctas = page.locator("#loggedOutHero .logged-out-hero-ctas > :is(a, button)")
+        assert ctas.count() == 2, ctas.all_inner_texts()
+        assert page.locator(".monitoring-sample").is_visible(), width
+        plans = page.locator(".hero-path [data-open-pricing]")
+        assert plans.inner_text() == "See plans"
+        assert plans.bounding_box()["height"] >= 44, width
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
     browser.close()
 print("OWN_HOME_19B_OK")
 """

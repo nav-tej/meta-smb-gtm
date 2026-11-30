@@ -999,6 +999,11 @@
   .jr-steer-move strong { display: block; margin: 2px 0; }
   .jr-steer-move-why { display: block; font-size: 0.9rem; color: #4a5a52; overflow-wrap: anywhere; }
   .jr-steer-move-cta { display: inline-block; margin-top: 6px; font-weight: 700; color: #1b6e44; }
+  /* Guest home (Nov 30 critique): the bar is the sample shop's watchlist, and plans sit on the
+     Starter step instead of a second gold button. */
+  .monitoring-tag.monitoring-sample { color: #2b2112; background: #f5d58f; border-color: #f5d58f; margin-left: 6px; }
+  .hero-path-plans { justify-self: start; margin-top: 6px; min-height: 44px; padding: 8px 14px; border: 1px solid #f5d58f; border-radius: 8px; background: transparent; color: #f5d58f; font: inherit; font-size: .875rem; font-weight: 700; cursor: pointer; }
+  .hero-path-plans:hover, .hero-path-plans:focus-visible { background: rgba(245, 213, 143, 0.15); }
   /* Own home, pass 19b: no empty stats, "Start here" right under the title, slim steps. */
   html[data-muse-mode="account_own"] .jr-stats > div[data-empty] { display: none; }
   html[data-muse-mode="account_own"] .jr-stats:not(:has(> div:not([data-empty]))) { display: none; }
@@ -1070,6 +1075,7 @@
           <span class="monitoring-pulse-core"></span>
         </span>
         <span class="monitoring-tag">WATCHLIST</span>
+        <span class="monitoring-tag monitoring-sample" data-sample-only>Sample shop</span>
         <span class="monitoring-title">
           <strong>Watching 4 competitors (6 catalog &amp; shop pages tracked)</strong>
           <span class="monitoring-details">· SikhiArt.com, Fine Art America, Pixels, Saatchi Art</span>
@@ -1087,18 +1093,17 @@
   <section class="logged-out-hero" id="loggedOutHero" aria-labelledby="loggedOutHeroTitle">
     <div class="logged-out-hero-inner">
       <div class="logged-out-eyebrow">✦ AI growth help for small businesses &amp; creators</div>
-      <h1 id="loggedOutHeroTitle">See what AI-powered growth looks like.</h1>
-      <p class="hero-subtitle" data-hero-subtitle>Prepare a post, see what similar sellers do, and get your next best move. Explore the demo free, then create an account to run Muse on your own products.</p>
+      <h1 id="loggedOutHeroTitle">Your week’s marketing, drafted for you.</h1>
+      <p class="hero-subtitle" data-hero-subtitle>Muse checks what similar sellers changed, picks one move that fits your time, and drafts the post. You review it and post it yourself.</p>
+      <!-- Nov 30 critique: one primary and one secondary action; plans sit on the Starter step and in the nav. -->
       <div class="logged-out-hero-ctas">
         <a href="/today" class="hero-btn-primary" id="heroStartFreeBtn" data-hero-primary data-track="hero_primary">Make today’s post →</a>
-        <button type="button" class="hero-btn-gold" data-open-pricing data-track="hero_plans">See plans · from $9/mo</button>
         <a class="hero-btn-ghost" href="#journey">Explore the free demo ↓</a>
-        <button type="button" class="hero-btn-ghost" data-open-tour>▶ 20-second tour</button>
       </div>
       <ol class="hero-path" aria-label="How it works">
         <li><span class="hero-path-step">Free</span><strong>Explore the demo</strong><span>No account needed</span></li>
         <li data-hero-account><span class="hero-path-step">Free account</span><strong>3 live Muse runs</strong><span>On your own products</span></li>
-        <li class="is-plan"><span class="hero-path-step">Starter</span><strong>20 runs a month</strong><span>$9/mo billed yearly or $12 monthly · cancel anytime</span></li>
+        <li class="is-plan"><span class="hero-path-step">Starter</span><strong>20 runs a month</strong><span>$9/mo billed yearly or $12 monthly · cancel anytime</span><button type="button" class="hero-path-plans" data-open-pricing data-track="hero_plans">See plans</button></li>
       </ol>
     </div>
   </section>
