@@ -30,6 +30,7 @@ CODE_PROCESSORS: dict[str, tuple[str, str]] = {
     "Supabase": ("src/clients/supabase.py", "supabase"),
     "Stripe": ("src/api/billing.py", "stripe"),
     "Google": ("src/services/accounts.py", "accounts.google.com"),
+    "YouTube": ("src/clients/youtube.py", "www.googleapis.com/youtube/v3"),
     "PostHog": ("src/clients/posthog.py", "posthog"),
     "Resend": ("src/clients/email.py", "api.resend.com"),
     "Vercel": ("src/config.py", "VERCEL"),

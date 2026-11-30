@@ -513,3 +513,12 @@
     box-sizing: border-box;
   }
 }
+
+/* Public channel source controls stay within the memory panel on narrow screens. */
+.sm-youtube-channel { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border, #e5e1d8); min-width: 0; overflow-wrap: anywhere; }
+.sm-youtube-channel h4 { margin: 0 0 6px; font-size: .9rem; }
+.sm-youtube-channel > input { display: block; width: 100%; max-width: 100%; box-sizing: border-box; }
+.sm-youtube-agreement { display: block; margin: 8px 0; font-size: .8rem; line-height: 1.5; }
+.sm-youtube-agreement input { margin-right: 6px; vertical-align: middle; }
+.sm-youtube-channel-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.sm-youtube-channel-actions button { max-width: 100%; white-space: normal; }

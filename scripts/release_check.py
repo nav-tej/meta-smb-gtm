@@ -266,6 +266,7 @@ def check_api(
         "digest_cron",
         "saved_competitor",
         "remove_competitor",
+        "youtube_channel",
     ):
         try:
             if name == "account":
@@ -327,6 +328,18 @@ def check_api(
                     {
                         "competitor_url": "https://example.com",
                         "name": "Example",
+                    },
+                ).status
+                check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "youtube_channel":
+                status = transport.request(
+                    "/api/v1/seller-memory/sources/youtube-channel",
+                    "POST",
+                    {
+                        "channel": "@releasecheck",
+                        "expected_owner": "release-check-signed-out",
+                        "expected_version": 0,
+                        "consent": False,
                     },
                 ).status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")

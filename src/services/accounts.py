@@ -21,8 +21,10 @@ from fastapi import HTTPException, Request, Response
 
 from src.clients.supabase import SupabaseError, configured, get_supabase_client
 from src.config import get_settings
+from src.services import youtube_channels
 
 SAFE_NEXT_PATHS = {"/", "/account", "/today", "/create", "/digest", "/portal", "/welcome"}
+
 logger = logging.getLogger(__name__)
 
 # Signup, resend and reset all reach Supabase from this server's IP, so Supabase's own
@@ -404,7 +406,13 @@ async def load_workspace(account: AccountSession) -> dict[str, Any]:
     """Retrieve only the server-verified creator's saved document."""
     rows = await get_supabase_client().workspace(account.user_id)
     row = rows[0] if rows else {"document": None, "version": 0}
-    return {**row, "owner_id": account.user_id}
+    return {
+        **row,
+        "document": youtube_channels.prune_workspace(row["document"])
+        if isinstance(row.get("document"), dict)
+        else row.get("document"),
+        "owner_id": account.user_id,
+    }
 
 
 async def save_workspace(
@@ -412,10 +420,22 @@ async def save_workspace(
     document: dict[str, Any],
     expected_version: int | None,
     expected_owner: str | None = None,
+    *,
+    youtube_channel_update: bool = False,
 ) -> dict[str, Any]:
     """Persist a bounded document with an atomic version and owner comparison."""
     if expected_owner is not None:
         verify_workspace_owner(account, body_owner=expected_owner)
+    protected = youtube_channels.sources(document)
+    if not youtube_channel_update and (
+        getattr(get_settings(), "youtube_api_key", "")
+        or any(
+            key in protected for key in (youtube_channels.CHANNEL_KEY, youtube_channels.REFRESH_KEY)
+        )
+    ):
+        existing = await load_workspace(account)
+        document = youtube_channels.preserve_channel(document, existing.get("document") or {})
+    document = youtube_channels.prune_workspace(document)
     if len(json.dumps(document, ensure_ascii=False, allow_nan=False).encode()) > 3 * 1024 * 1024:
         raise HTTPException(413, "Save a smaller workspace.")
     result = await get_supabase_client().rpc(

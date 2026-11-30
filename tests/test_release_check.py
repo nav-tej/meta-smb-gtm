@@ -35,6 +35,7 @@ CHECKS = {
     "digest_cron",
     "saved_competitor",
     "remove_competitor",
+    "youtube_channel",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -154,6 +155,12 @@ def release_server(
                 "/api/v1/digest/send",
             }:
                 return Response(status_code=int(mutation.removeprefix("cron_")))
+            if (
+                mutation.startswith("youtube_")
+                and path == "/api/v1/seller-memory/sources/youtube-channel"
+            ):
+                assert request.method == "POST"
+                return Response(status_code=int(mutation.removeprefix("youtube_")))
             if mutation.startswith("remove_") and path == "/api/v1/competitors/saved/remove":
                 assert request.method == "POST"
                 assert await request.json() == {"urls": ["https://example.com"]}
@@ -303,6 +310,8 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("saved_500", "saved_competitor"),
         ("remove_200", "remove_competitor"),
         ("remove_500", "remove_competitor"),
+        ("youtube_200", "youtube_channel"),
+        ("youtube_500", "youtube_channel"),
     ],
 )
 def test_release_mutations_fail_correct_check(

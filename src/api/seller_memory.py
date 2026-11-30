@@ -6,9 +6,10 @@ import base64
 import binascii
 import contextlib
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import urlparse
+from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -18,6 +19,8 @@ from src.api import demo as demo_api
 from src.api.demo import demo_unavailable
 from src.api.intel import reserve_scan_crawls, scan_url
 from src.clients.meta import MetaAPIError, get_meta_client
+from src.clients.youtube import MISSING_KEY, YouTubeChannelError
+from src.config import get_settings
 from src.models.seller import (
     AccessPreferences,
     CompetitorEntry,
@@ -27,7 +30,7 @@ from src.models.seller import (
     TastePreferences,
 )
 from src.models.voice import VoiceProfile
-from src.services import scan_guard
+from src.services import scan_guard, youtube_channels
 from src.services.accounts import (
     AccountSession,
     load_workspace,
@@ -265,6 +268,7 @@ async def get_seller_memory(
         "dismiss_signals": [s.model_dump(mode="json") for s in signals],
         "content_sources": content_sources,
         "youtube_handle": youtube_handle,
+        "youtube_channel_configured": bool(get_settings().youtube_api_key.strip()),
     }
 
 
@@ -924,4 +928,104 @@ async def save_youtube_videos(
         "version": int(saved.get("version") or ws_version + 1),
         "content_sources": content_sources,
         "youtube": youtube_payload,
+    }
+
+
+class YouTubeChannelRequest(BaseModel):
+    channel: str = Field(default="", max_length=500)
+    remove: bool = False
+    consent: bool = False
+    expected_owner: str = Field(min_length=1, max_length=100)
+    expected_version: int = Field(ge=0)
+
+
+@router.post("/sources/youtube-channel")
+async def save_youtube_channel(
+    body: YouTubeChannelRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Explicit public API import/refresh or removal; workspace CAS owns the hourly claim."""
+    response.headers["Cache-Control"] = "no-store"
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)
+    ws = await load_workspace(account)
+    version = int(ws.get("version") or 0)
+    if body.expected_version != version:
+        raise HTTPException(409, "Your workspace changed. Reload and try again.")
+    doc = youtube_channels.prune_workspace(dict(ws.get("document") or {}))
+    prefs = dict(doc.get("preferences") or {})
+    sources = dict(prefs.get("content_sources") or {})
+    previous = sources.get(youtube_channels.REFRESH_KEY)
+    previous = previous if isinstance(previous, dict) else {}
+    now = youtube_channels.utc_now()
+    attempted = youtube_channels.timestamp(previous.get("attempted_at"))
+    token = str(uuid4())
+    if body.remove:
+        sources.pop(youtube_channels.CHANNEL_KEY, None)
+        # Fence any in-flight import, retaining its hourly allowance.
+        sources[youtube_channels.REFRESH_KEY] = {**previous, "request_id": token}
+    else:
+        if not get_settings().youtube_api_key.strip():
+            raise HTTPException(503, MISSING_KEY)
+        if not body.consent:
+            raise HTTPException(
+                400, "Agree to the Privacy Policy and YouTube Terms before importing a channel."
+            )
+        try:
+            youtube_channels.parse_channel(body.channel)
+        except YouTubeChannelError as err:
+            raise HTTPException(err.status_code, err.user_message) from None
+        if attempted and now - attempted < timedelta(hours=1):
+            raise HTTPException(
+                429,
+                "You can refresh a channel once an hour. Try again later.",
+                headers={"Retry-After": "3600"},
+            )
+        sources[youtube_channels.REFRESH_KEY] = {
+            "attempted_at": now.isoformat(),
+            "request_id": token,
+        }
+    prefs["content_sources"] = sources
+    doc["preferences"] = prefs
+    claimed = await save_workspace(
+        account,
+        doc,
+        expected_version=version,
+        expected_owner=account.user_id,
+        youtube_channel_update=True,
+    )
+    if not body.remove:
+        try:
+            channel = await youtube_channels.import_channel(body.channel)
+        except YouTubeChannelError as err:
+            raise HTTPException(err.status_code, err.user_message) from None
+        latest = await load_workspace(account)
+        latest_doc = dict(latest.get("document") or {})
+        latest_sources = youtube_channels.sources(latest_doc)
+        marker = latest_sources.get(youtube_channels.REFRESH_KEY)
+        if not isinstance(marker, dict) or marker.get("request_id") != token:
+            raise HTTPException(409, "The channel changed during import. Reload and try again.")
+        latest_prefs = dict(latest_doc.get("preferences") or {})
+        latest_prefs["content_sources"] = {
+            **latest_sources,
+            youtube_channels.CHANNEL_KEY: channel.model_dump(mode="json"),
+        }
+        latest_doc["preferences"] = latest_prefs
+        claimed = await save_workspace(
+            account,
+            latest_doc,
+            expected_version=int(latest.get("version") or 0),
+            expected_owner=account.user_id,
+            youtube_channel_update=True,
+        )
+        doc = latest_doc
+    return {
+        "success": True,
+        "owner_id": account.user_id,
+        "version": claimed["version"],
+        "content_sources": youtube_channels.sources(doc),
+        "runs_used": 0,
     }

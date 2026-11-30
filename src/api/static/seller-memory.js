@@ -45,6 +45,7 @@
     dismissSignals: [],
     contentSources: {},
     youtubeHandle: '',
+    youtubeChannelConfigured: false,
     draftOverride: null,
     scope: 'draft', // 'draft' | 'shop_default'
     draftId: 'default',
@@ -230,6 +231,7 @@
     state.dismissSignals = [];
     state.contentSources = {};
     state.youtubeHandle = '';
+    state.youtubeChannelConfigured = false;
     state.draftOverride = null;
     state.recommendResult = null;
     state.previousTopId = null;
@@ -418,6 +420,7 @@
       state.contentSources = (res.data.content_sources && typeof res.data.content_sources === 'object')
         ? res.data.content_sources
         : {};
+      state.youtubeChannelConfigured = res.data.youtube_channel_configured === true;
       state.youtubeHandle = typeof res.data.youtube_handle === 'string'
         ? res.data.youtube_handle
         : '';
@@ -2212,6 +2215,82 @@
     return `https://www.youtube.com/watch?v=${vid}`;
   }
 
+  function renderYouTubeChannelBlock(parent) {
+    const raw = state.contentSources?.youtube_channel;
+    const fetched = raw && Date.parse(raw.fetched_at);
+    const age = Date.now() - fetched;
+    const channel = raw && /^UC[A-Za-z0-9_-]{22}$/.test(raw.channel_id || '')
+      && Number.isFinite(fetched) && age >= 0 && age < 30 * 86400000 ? raw : null;
+    const wrap = el('div', { class: 'sm-youtube-channel', id: 'smYouTubeChannelBlock' });
+    wrap.appendChild(el('h4', {}, 'Import a YouTube channel'));
+    if (channel) {
+      wrap.appendChild(el('div', { id: 'smYouTubeChannelName' }, String(channel.title || 'Your channel')));
+      wrap.appendChild(el('p', { class: 'sm-sub', id: 'smYouTubeChannelSummary' },
+        `${Array.isArray(channel.videos) ? channel.videos.length : 0} videos · Last updated ${new Date(fetched).toLocaleDateString()}`));
+    }
+    wrap.appendChild(el('p', { class: 'sm-sub' }, state.youtubeChannelConfigured
+      ? 'Import up to 25 recent uploads. Refresh when you want new titles and view counts (once an hour, 0 runs). Channel data older than 30 days is not used.'
+      : 'Channel import is not set up yet. Paste video links instead.'));
+    const input = el('input', { type: 'text', id: 'smYouTubeChannelInput', class: 'sm-memory-input',
+      placeholder: '@yourchannel or https://www.youtube.com/@yourchannel', 'aria-label': 'YouTube channel handle or URL' });
+    input.value = channel?.handle || state.youtubeHandle || '';
+    input.disabled = !state.youtubeChannelConfigured;
+    const consent = el('input', { type: 'checkbox', id: 'smYouTubeChannelConsent' });
+    const agreement = el('label', { class: 'sm-youtube-agreement', for: 'smYouTubeChannelConsent' });
+    agreement.append(consent, document.createTextNode('I agree to Muse’s '),
+      el('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy Policy'),
+      document.createTextNode(' and the '),
+      el('a', { href: 'https://www.youtube.com/t/terms', target: '_blank', rel: 'noopener noreferrer' }, 'YouTube Terms of Service'),
+      document.createTextNode(' for channel import.'));
+    consent.disabled = !state.youtubeChannelConfigured;
+    const buttons = el('div', { class: 'sm-youtube-channel-actions' });
+    const add = el('button', { type: 'button', id: 'smYouTubeChannelAddBtn', class: 'sm-btn' }, 'Import channel (free)');
+    add.disabled = !state.youtubeChannelConfigured;
+    const refresh = channel ? el('button', { type: 'button', id: 'smYouTubeChannelRefreshBtn', class: 'sm-btn' }, 'Refresh (free)') : null;
+    if (refresh) refresh.disabled = !state.youtubeChannelConfigured;
+    const remove = channel ? el('button', { type: 'button', id: 'smYouTubeChannelRemoveBtn', class: 'sm-btn' }, 'Remove') : null;
+    const status = el('div', { id: 'smYouTubeChannelStatus', class: 'sm-sub', role: 'status', 'aria-live': 'polite' });
+    const controls = [input, consent, add, refresh, remove].filter(Boolean);
+    async function act(payload) {
+      if (!payload.remove && !consent.checked) {
+        status.textContent = 'Agree to the Privacy Policy and YouTube Terms before importing a channel.';
+        return;
+      }
+      const gen = state.activeGeneration, owner = currentOwnerId(), sample = isSampleMode();
+      const typed = input.value;
+      controls.forEach(c => { c.disabled = true; });
+      status.textContent = payload.remove ? 'Removing channel…' : 'Reading public channel details…';
+      try {
+        const res = await apiJson('/api/v1/seller-memory/sources/youtube-channel', {
+          method: 'POST', body: JSON.stringify({ ...payload, consent: consent.checked,
+            expected_owner: owner, expected_version: state.version }),
+        });
+        if (!isCurrentRequestContext(gen, owner, sample)) return;
+        await loadServerMemory(true);
+        if (currentOwnerId() !== owner || isSampleMode() !== sample) return;
+        renderMemoryModalBody();
+        if (!res.ok) {
+          const message = document.getElementById('smYouTubeChannelStatus');
+          if (message) message.textContent = String(res.data?.detail || 'Could not import this channel. Try again later.');
+          const freshInput = document.getElementById('smYouTubeChannelInput');
+          if (freshInput) freshInput.value = typed;
+        }
+      } catch (_error) {
+        if (!isCurrentRequestContext(gen, owner, sample)) return;
+        status.textContent = 'Could not reach Muse right now. Try again later.';
+        controls.forEach(c => { c.disabled = false; });
+      }
+    }
+    add.addEventListener('click', () => act({ channel: input.value.trim() }));
+    if (refresh) refresh.addEventListener('click', () => act({ channel: `https://www.youtube.com/channel/${channel.channel_id}` }));
+    if (remove) remove.addEventListener('click', () => act({ remove: true }));
+    buttons.appendChild(add);
+    if (refresh) buttons.appendChild(refresh);
+    if (remove) buttons.appendChild(remove);
+    wrap.append(input, agreement, buttons, status);
+    parent.appendChild(wrap);
+  }
+
   function renderYouTubeSourceBlock(parent) {
     if (isSampleMode() || !state.authenticated) return;
     const savedYoutube = state.contentSources && typeof state.contentSources.youtube === 'object'
@@ -2345,6 +2424,7 @@
     }
 
     wrap.append(label, textarea, actions, statusEl);
+    renderYouTubeChannelBlock(wrap);
     parent.appendChild(wrap);
   }
 

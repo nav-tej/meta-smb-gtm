@@ -72,6 +72,8 @@ class Settings(BaseModel):
     supabase_url: str = ""
     supabase_publishable_key: str = ""
     supabase_secret_key: str = ""
+    youtube_api_key: str = ""
+
     google_client_id: str = ""
     google_client_secret: str = ""
     app_url: str = "https://meta-smb-gtm.vercel.app"
