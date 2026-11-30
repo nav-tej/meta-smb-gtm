@@ -1644,17 +1644,15 @@
     }
     const monRight = document.querySelector('.monitoring-right');
     if (monRight) {
+      // Only real facts here (pass 20): no zero count, and the sample shop stays in the account
+      // menu's workspace switch instead of sitting above the seller's own week.
       monRight.textContent = '';
-      const pill1 = document.createElement('span');
-      pill1.className = 'monitoring-pill';
-      pill1.textContent = `${pagesCrawled} website ${pagesCrawled === 1 ? 'page' : 'pages'} scanned`;
-      const pill2 = document.createElement('a');
-      pill2.className = 'monitoring-pill';
-      pill2.href = '/?workspace=sample';
-      pill2.style.color = '#fff';
-      pill2.style.textDecoration = 'underline';
-      pill2.textContent = 'Switch to Sample shop';
-      monRight.append(pill1, pill2);
+      if (pagesCrawled > 0) {
+        const pill1 = document.createElement('span');
+        pill1.className = 'monitoring-pill';
+        pill1.textContent = `${pagesCrawled} website ${pagesCrawled === 1 ? 'page' : 'pages'} scanned`;
+        monRight.append(pill1);
+      }
     }
 
     // 3. Growth loop hero stats — honest counts from user's workspace only
@@ -2139,86 +2137,158 @@
   // where it belongs (guests and the sample view).
   const competitorUrl = (url) => (/^https?:\/\//i.test(url || '') ? url : `https://${url}`);
 
-  // A seller who just finished setup gets one card that says what to do first: analyze a
-  // competitor (their first personal result, 1 run) or make today's post (free).
+  // The own home's "This week" card (pass 20, Nov 30, DESIGN_CRITIQUE_NOV30.md): the weekly loop in
+  // four rows, from data the page already has (no extra requests):
+  //   Changed  saved competitor checks (preferences.competitor_checks) and the 1-run analysis;
+  //   Move     seller memory's top ranked move (museSellerMemory, 'muse:moves-ready');
+  //   Post     the one filled button: make the post (free);
+  //   Result   the newest logged result (document.outcomes) and a link to log one.
+  // It replaces "Start here" and the separate "Top next move" card.
+  let thisWeekArgs = null;
   function syncFirstMoveCard(show, onboarding, user, doc) {
     const card = document.getElementById('firstMoveCard');
     if (!card) return;
-    const hideKey = user?.id ? `muse.firstmove.hidden.v1:${user.id}` : '';
-    let hiddenByUser = false;
-    try { hiddenByUser = Boolean(hideKey && localStorage.getItem(hideKey)); } catch (_) {}
-    if (!show || hiddenByUser) {
+    if (!show) {
       // Clear it too: a hidden card must not keep another account's shop names in the page.
+      thisWeekArgs = null;
       card.textContent = '';
       card.hidden = true;
+      delete document.documentElement.dataset.thisWeek;
       return;
     }
-    const first = (Array.isArray(onboarding?.competitors) ? onboarding.competitors : []).find((c) => c && c.url && c.selected !== false) || null;
-    const firstUrl = first ? competitorUrl(first.url) : '';
-    const name = first ? (first.name || first.url) : '';
-    const analyzed = Boolean(first && (doc?.briefs || {})[firstUrl]);
-    const usage = window.museAccount?.getSnapshot?.()?.usage;
-    const runsLeft = usage && Number.isFinite(usage.remaining) ? Math.max(0, usage.remaining) : null;
+    thisWeekArgs = { onboarding, user, doc };
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
       if (text) node.textContent = text;
       return node;
     };
-    card.textContent = '';
-    const hide = make('button', 'first-move-hide', 'Hide');
-    hide.type = 'button';
-    hide.addEventListener('click', () => {
-      try { if (hideKey) localStorage.setItem(hideKey, '1'); } catch (_) {}
-      card.textContent = '';
-      card.hidden = true;
-    });
-    const title = make('h2', '', 'Your workspace is set up. Get your first result.');
-    title.id = 'firstMoveTitle';
-    const actions = make('div', 'first-move-actions');
+    const own = (path) => (window.museModes?.ownHref ? window.museModes.ownHref(path) : path);
+    const shortDate = (value) => {
+      const d = new Date(value || '');
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    };
+    const watched = (Array.isArray(onboarding?.competitors) ? onboarding.competitors : []).filter((c) => c && c.url && c.selected !== false);
+    const first = watched[0] || null;
+    const firstUrl = first ? competitorUrl(first.url) : '';
+    const name = first ? (first.name || first.url) : '';
+    const analyzed = Boolean(first && (doc?.briefs || {})[firstUrl]);
+    const usage = window.museAccount?.getSnapshot?.()?.usage;
+    const runsLeft = usage && Number.isFinite(usage.remaining) ? Math.max(0, usage.remaining) : null;
+    const prefs = doc?.preferences && typeof doc.preferences === 'object' ? doc.preferences : {};
+    const checks = prefs.competitor_checks && typeof prefs.competitor_checks === 'object'
+      ? Object.values(prefs.competitor_checks).filter((c) => c && typeof c === 'object')
+      : [];
+    const outcomes = (Array.isArray(doc?.outcomes) ? doc.outcomes : []).filter((o) => o && typeof o === 'object' && o.title);
 
-    const compOption = make('div', 'first-move-option');
-    const compBtn = make('button', 'first-move-btn primary');
+    card.textContent = '';
+    const title = make('h2', '', "This week's plan");
+    title.id = 'firstMoveTitle';
+    const rows = make('ol', 'tw-rows');
+    const row = (key, label, text, ...actions) => {
+      const li = make('li', 'tw-row');
+      li.dataset.row = key;
+      const body = make('div', 'tw-body');
+      body.append(make('span', 'tw-label', label));
+      text.forEach((t, i) => body.append(make(i ? 'span' : 'strong', i ? 'tw-note' : '', t)));
+      const acts = make('div', 'tw-actions');
+      actions.filter(Boolean).forEach((a) => acts.append(a));
+      li.append(body, acts);
+      rows.append(li);
+      return li;
+    };
+    const link = (text, href, cls = 'first-move-btn') => {
+      const a = make('a', cls, text);
+      a.href = href;
+      return a;
+    };
+
+    // 1. Changed: what competitors did since the last free check, plus the paid analysis.
+    const compBtn = make('button', 'first-move-btn');
     compBtn.type = 'button';
     compBtn.id = 'firstMoveCompetitorBtn';
+    let changedText;
+    let changedAction = null;
     if (!first) {
-      compOption.append(make('strong', '', 'Add a competitor to compare with'),
-        make('span', '', 'Muse compares what they offer and charge with yours.'));
+      changedText = ['Add a competitor so Muse can watch what changes.'];
       compBtn.textContent = 'Add a competitor';
       compBtn.addEventListener('click', () => {
         const input = document.getElementById('addCompetitorInput');
         input?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         input?.focus?.();
       });
-    } else if (analyzed) {
-      compOption.append(make('strong', '', `See what Muse found about ${name}`),
-        make('span', '', 'Your analysis is saved. Viewing it is free.'));
-      compBtn.textContent = 'View analysis';
     } else {
-      compOption.append(make('strong', '', `Analyze ${name}`),
-        make('span', '', `Muse compares what they offer and charge with yours. Uses 1 run${runsLeft === null ? '' : ` (you have ${runsLeft} left)`}.`));
-      compBtn.textContent = `Analyze ${name} · 1 run`;
-    }
-    if (first) {
+      const done = checks.filter((c) => ['first_check', 'changed', 'unchanged'].includes(c.status));
+      const latest = done.map((c) => c.checked_at).filter(Boolean).sort().pop();
+      const changed = done.filter((c) => c.status === 'changed').map((c) => c.name || c.url);
+      if (!done.length) {
+        changedText = [`${watched.length === 1 ? name : `${watched.length} competitors`}: not checked yet.`, 'Checking is free.'];
+        changedAction = link('Check for changes', own('/digest'));
+      } else if (changed.length) {
+        changedText = [`New or updated pages at ${changed.slice(0, 2).join(' and ')}${changed.length > 2 ? ' and others' : ''}.`, latest ? `Checked ${shortDate(latest)}.` : ''];
+        changedAction = link('See what changed', own('/digest'));
+      } else {
+        changedText = [`No changes at ${watched.length === 1 ? name : `your ${watched.length} competitors`}.`, latest ? `Checked ${shortDate(latest)}.` : ''];
+        changedAction = link('Check again', own('/digest'));
+      }
+      if (analyzed) {
+        changedText.push(`Your analysis of ${name} is saved. Viewing it is free.`);
+        compBtn.textContent = 'View analysis';
+      } else {
+        changedText.push(`Analyzing ${name} compares what they offer and charge with yours. Uses 1 run${runsLeft === null ? '' : ` (you have ${runsLeft} left)`}.`);
+        compBtn.textContent = `Analyze ${name} · 1 run`;
+      }
       compBtn.addEventListener('click', () => {
-        const row = Array.from(document.querySelectorAll('#sellerList li.jr-seller')).find((li) => li.dataset.url === firstUrl);
-        const rowBtn = row?.querySelector('.js-live-brief');
-        row?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        const li = Array.from(document.querySelectorAll('#sellerList li.jr-seller')).find((el) => el.dataset.url === firstUrl);
+        const rowBtn = li?.querySelector('.js-live-brief');
+        li?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
         if (rowBtn && !rowBtn.disabled) rowBtn.click();
       });
     }
-    compOption.append(compBtn);
+    row('changed', 'Changed', changedText.filter(Boolean), changedAction, compBtn);
 
-    const postOption = make('div', 'first-move-option');
-    const postLink = make('a', 'first-move-btn', "Open today's studio");
-    postLink.href = window.museModes?.ownHref ? window.museModes.ownHref('/today') : '/today';
-    postOption.append(make('strong', '', "Make today's post"),
-      make('span', '', 'Muse drafts a post from your website. Free.'), postLink);
+    // 2. Move and 3. Post: the top ranked move, and the one filled button.
+    const memory = window.museSellerMemory?.getState?.() || null;
+    const top = memory?.recommendResult?.recommendations?.[0] || null;
+    const moveText = top
+      ? [top.title || 'Your next move', top.action || '', `About ${top.estimated_minutes || 15} minutes.${top.over_budget ? ' Heads up: more than your weekly time.' : ''}`].filter(Boolean)
+      : ['Muse is picking this week’s move.', 'It ranks moves by your goal and your time.'];
+    const allMoves = make('button', 'first-move-btn tw-quiet', 'See all moves');
+    allMoves.type = 'button';
+    allMoves.addEventListener('click', () => {
+      if (typeof window.museShell?.showStage === 'function') window.museShell.showStage('loop-improve', true);
+      else location.hash = '#loop-improve';
+    });
+    row('move', 'Move', moveText, allMoves);
 
-    actions.append(compOption, postOption);
-    card.append(make('p', 'first-move-eyebrow', 'Start here'), title, actions, hide);
+    const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
+    const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
+    post.id = 'thisWeekPostBtn';
+    row('post', 'Post', [top ? 'Muse drafts it from this move and your website.' : 'Muse drafts it from your website.', 'Free. You review it and post it yourself.'], post);
+
+    // 4. Result: the newest logged result, or a nudge to log one.
+    const newest = outcomes.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop();
+    let resultText;
+    if (newest) {
+      const bits = [];
+      if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);
+      if (Number(newest.clicks) > 0) bits.push(`${newest.clicks} ${Number(newest.clicks) === 1 ? 'click' : 'clicks'}`);
+      resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
+    } else {
+      resultText = ['No results logged yet.', 'Posted something? Logging how it did takes 30 seconds.'];
+    }
+    row('result', 'Result', resultText.filter(Boolean), link('Log a result', own('/progress')));
+
+    card.append(title, rows);
     card.hidden = false;
+    document.documentElement.dataset.thisWeek = '1';
   }
+  // Seller memory finishes ranking after the card is drawn: redraw with the move (no network).
+  document.addEventListener('muse:moves-ready', () => {
+    if (!thisWeekArgs) return;
+    const { onboarding, user, doc } = thisWeekArgs;
+    syncFirstMoveCard(true, onboarding, user, doc);
+  });
 
   let setupHeroHidLoggedOut = [];
   function syncSetupHero(show, restoreLoggedOut) {

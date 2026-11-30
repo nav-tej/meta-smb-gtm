@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -918,3 +919,13 @@ def test_context_truth_currency_product_destination_ignore_and_all_channels_excl
     assert rec_no_ch["recommendations"] == []
     assert rec_no_ch["editor_defaults"]["channel"] is None
     assert "excluded" in rec_no_ch["missing_info_prompt"].lower()
+
+
+def test_business_names_ending_in_s_take_an_apostrophe_only() -> None:
+    """Nov 30 critique: moves read "Reach Wild Meadow Prints's buyer audience"."""
+    from src.services.seller_memory import _possessive
+
+    assert _possessive("Wild Meadow Prints") == "Wild Meadow Prints'"
+    assert _possessive("Kiln Row") == "Kiln Row's"
+    source = Path("src/services/seller_memory.py").read_text(encoding="utf-8")
+    assert "{business_name}'s" not in source

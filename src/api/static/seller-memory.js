@@ -237,6 +237,7 @@
     state.previousTopId = null;
     state.conflictPending = null;
     state.serverBaseline = null;
+    document.dispatchEvent(new CustomEvent('muse:moves-ready'));
   }
 
   function clearPrivateMemoryUI() {
@@ -758,6 +759,8 @@
       state.recommendResult = res.data;
       const top = res.data.recommendations?.[0];
       if (top?.id) state.previousTopId = top.id;
+      // Home's "This week" card (welcome.js) reads the top move from getState(); no network.
+      document.dispatchEvent(new CustomEvent('muse:moves-ready'));
       if (showSpinner) {
         renderHomeRecommendations();
         renderStudioBar();
@@ -3016,6 +3019,16 @@
       (state.onboardingEntries || []).filter((e) => e.status !== 'dismissed'),
     openMemoryModal,
     createStudioHandoff,
+    // The editor link for the top ranked move, built exactly like the ranked list's links.
+    topMoveHref: () => {
+      const rec = state.recommendResult?.recommendations?.[0];
+      if (!rec) return '';
+      const qs = new URLSearchParams();
+      qs.set('sm_handoff', createStudioHandoff(rec, state.recommendResult.editor_defaults || {}));
+      qs.set('draft', currentDraftId());
+      if (isSampleMode()) qs.set('workspace', 'sample');
+      return `/create?${qs.toString()}`;
+    },
   });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

@@ -27,6 +27,11 @@ from src.models.voice import VoiceProfile
 from src.services import youtube_channels
 
 
+def _possessive(name: str) -> str:
+    """ "Wild Meadow Prints'" and "Kiln Row's": a name ending in s takes an apostrophe only."""
+    return f"{name}'" if name.rstrip().lower().endswith("s") else f"{name}'s"
+
+
 def _extract_profile_parts(
     doc: dict[str, Any],
 ) -> tuple[SellerPreferences, VoiceProfile, list[CompetitorEntry], list[DismissSignal]]:
@@ -1653,10 +1658,10 @@ def rank_seller_recommendations(
     non_artist_shop = business_type in {"products", "both"}
     both = business_type == "both"
     subject_label = effective_product or (
-        f"{business_name}'s main service"
+        f"{_possessive(business_name)} main service"
         if services
         else (
-            f"{business_name}'s best seller"
+            f"{_possessive(business_name)} best seller"
             if non_artist_shop
             else f"{business_name} featured work"
         )
@@ -1728,9 +1733,10 @@ def rank_seller_recommendations(
                 "id": "move-similar-audience",
                 "category": "similar_audience",
                 "title": (
-                    f"Reach {business_name}'s audience with a gift or class angle"
+                    f"Reach {_possessive(business_name)} audience with a gift or class angle"
                     if both
-                    else f"Reach {business_name}'s buyer audience with a ready-to-gift angle"
+                    else f"Reach {_possessive(business_name)} buyer audience"
+                    " with a ready-to-gift angle"
                 ),
                 "action": (
                     (
@@ -2088,10 +2094,10 @@ def rank_seller_recommendations(
             "; ".join(reasons)
             if reasons
             else (
-                f"Uses {business_name}'s {_channel_name(move['channel'])} channel. "
+                f"Uses {_possessive(business_name)} {_channel_name(move['channel'])} channel. "
                 "Based on your setup, not new research."
                 if move.get("channel")
-                else f"Based on {business_name}'s saved setup, not new research."
+                else f"Based on {_possessive(business_name)} saved setup, not new research."
             )
         )
         # Explicit missing-fact prompts (never fabricate price, audience, or checkout readiness)

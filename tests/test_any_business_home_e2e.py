@@ -287,7 +287,9 @@ with sync_playwright() as p:
         page.wait_for_function(
             "document.querySelector('#smHomeContextPanel .sm-sub, .sm-card .sm-sub')"
             " && document.body.innerText.includes('your 30 minutes a week')"
-            " && document.body.innerText.includes('Top next move')",
+            # The top move now lives in "This week's plan" (pass 20), not a separate card.
+            " && /^(?!Muse is picking)/.test(document.querySelector("
+            "'#firstMoveCard [data-row=move] strong')?.textContent || 'Muse is picking')",
             timeout=20000,
         )
         # The sample shop's "Ask Muse" card is not part of an own workspace.
@@ -307,7 +309,9 @@ with sync_playwright() as p:
                       "Your shop is set up", "shop pages scanned", "[live]"):
             assert wrong not in body, (wrong, width)
         assert "LinkedIn" in body
-        assert "Your workspace is set up. Get your first result." in body
+        assert "This week's plan" in body
+        assert "North Star Advisory: not checked yet." not in body  # two competitors watched
+        assert "2 competitors: not checked yet." in body, body
         kicker = page.locator("#activeWorkspaceKicker").inner_text().strip().lower()
         assert kicker == "your business", kicker
         assert "Many service businesses quote on request" in body

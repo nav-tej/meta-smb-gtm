@@ -1013,7 +1013,21 @@
   .first-move-card { position: relative; margin: 16px 0; padding: 18px 20px; border: 1px solid #b9d3c3; border-radius: 14px; background: #f3faf5; }
   .first-move-card[hidden] { display: none; }
   .first-move-eyebrow { margin: 0 0 4px; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #2f6f4f; }
-  .first-move-card h2 { margin: 0 64px 12px 0; font-size: 1.2rem; }
+  .first-move-card h2 { margin: 0 0 6px; font-size: 1.2rem; }
+  /* "This week" rows (welcome.js, pass 20): label, what's true, one action each; Post is the only fill. */
+  .tw-rows { list-style: none; margin: 0; padding: 0; }
+  .tw-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 12px 0; border-top: 1px solid #d9e4dc; }
+  .tw-row:first-child { border-top: 0; }
+  .tw-body { display: grid; gap: 2px; min-width: 0; }
+  .tw-label { font-size: .875rem; font-weight: 700; color: #2f6f4f; }
+  .tw-body strong { font-size: 1rem; overflow-wrap: anywhere; }
+  .tw-note { font-size: .875rem; color: #4a5a52; overflow-wrap: anywhere; }
+  .tw-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  .tw-actions .first-move-btn { margin-top: 0; min-height: 44px; display: inline-flex; align-items: center; }
+  .tw-row[data-row="post"] { margin: 4px -12px; padding: 12px; border: 1px solid #b9d3c3; border-radius: 10px; background: #fff; }
+  .tw-row[data-row="post"] + .tw-row { border-top: 0; }
+  @media (max-width: 640px) { .tw-row { grid-template-columns: 1fr; } .tw-actions { justify-content: flex-start; } }
+  html[data-this-week] #smTopMovePreview { display: none; }
   .first-move-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
   .first-move-option { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 14px; border: 1px solid #d9e4dc; border-radius: 10px; background: #fff; }
   .first-move-option span { font-size: .9rem; color: #4a5a52; overflow-wrap: anywhere; }
@@ -1033,8 +1047,8 @@
   <script src="/static/account.js?v=20261129-ag2" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261129-ag2" defer></script>
-  <script src="/static/welcome.js?v=20261130-uxgap31" defer></script>
-  <script src="/static/seller-memory.js?v=20261129-channel1" defer></script>
+  <script src="/static/welcome.js?v=20261130-uxgap32" defer></script>
+  <script src="/static/seller-memory.js?v=20261130-uxgap32" defer></script>
 </head>
 <body>
   <!-- Top Bar -->

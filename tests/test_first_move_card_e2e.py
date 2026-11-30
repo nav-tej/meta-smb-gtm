@@ -1,8 +1,10 @@
 """A seller who just finished setup is told what to do first, and the first analysis is real.
 
 Right after setup the dashboard offered about fifteen controls at equal weight and no next step.
-It now opens with a "Start here" card: analyze a competitor (1 run; free to view once saved) or
-make today's post (free). The seller-memory panel shows one line until Muse remembers something.
+It opened with a "Start here" card; since Nov 30 (pass 20, DESIGN_CRITIQUE_NOV30.md) that card is
+"This week's plan": Changed (free competitor checks, plus analyzing a competitor for 1 run, free to
+view once saved), Move (the top ranked move), Post (the only filled button, free) and Result (the
+newest logged result). It replaces the separate "Top next move" card. The seller-memory panel shows one line until Muse remembers something.
 Also covered: "Analyze seller" in the seller's own workspace used to send the row's first link,
 the Meta Ad Library search, as the shop to analyze.
 """
@@ -62,7 +64,9 @@ def _find_playwright_python() -> str | None:
 def test_first_move_wiring_and_copy() -> None:
     home = (STATIC_DIR / "welcome.js").read_text(encoding="utf-8")
     fn = home[home.index("function syncFirstMoveCard(") : home.index("let setupHeroHidLoggedOut")]
-    assert "Your workspace is set up. Get your first result." in fn
+    assert "This week's plan" in fn
+    for label in ("'Changed'", "'Move'", "'Post'", "'Result'"):
+        assert label in fn, label
     assert "Viewing it is free." in fn and "Uses 1 run" in fn
     assert "—" not in fn
     assert "li.dataset.url = competitorUrl(comp.url);" in home
@@ -144,12 +148,35 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 ctx, page, s, errors = open_page(browser, width, {{"onboarding": setup([COMP])}})
                 page.goto(BASE + "/", wait_until="networkidle")
                 page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
+                # Seller memory ranks the moves after the card is drawn; the card redraws.
+                page.wait_for_function(
+                    "(() => {{ const m = document.querySelector('#firstMoveCard [data-row=move] strong');"
+                    " return m && !/picking/.test(m.textContent); }})()", timeout=15000)
                 text = card_text(page)
-                assert "Your workspace is set up. Get your first result." in text, text
+                assert "This week's plan" in text, text
                 assert "(you have 3 left)" in text, text
+                labels = page.locator("#firstMoveCard .tw-label").all_inner_texts()
+                assert labels == ["Changed", "Move", "Post", "Result"], labels
+                assert "Kiln Row Ceramics: not checked yet." in text, text
+                assert "No results logged yet." in text, text
                 btn = page.locator("#firstMoveCompetitorBtn")
                 assert btn.inner_text() == "Analyze Kiln Row Ceramics · 1 run", btn.inner_text()
-                assert page.locator("#firstMoveCard a").get_attribute("href") == "/today"
+                # One filled button: the post, opening the top move in the editor.
+                assert page.locator("#firstMoveCard .first-move-btn.primary").count() == 1
+                post = page.locator("#thisWeekPostBtn")
+                assert post.inner_text() == "Make this post", post.inner_text()
+                assert post.get_attribute("href").startswith("/create?sm_handoff="), (
+                    post.get_attribute("href"))
+                top = page.evaluate(
+                    "window.museSellerMemory.getState().recommendResult.recommendations[0].title")
+                assert top in text, (top, text)
+                assert not page.locator("#smTopMovePreview").is_visible()
+                hrefs = page.evaluate(
+                    "Array.from(document.querySelectorAll('#firstMoveCard a'))"
+                    ".map((a) => a.getAttribute('href'))")
+                assert "/digest" in hrefs and "/progress" in hrefs, hrefs
+                for box in page.locator("#firstMoveCard .tw-actions > *").all():
+                    assert box.bounding_box()["height"] >= 44, (width, box.inner_text())
                 assert not page.evaluate(
                     "document.documentElement.scrollWidth > document.documentElement.clientWidth"
                 ), width
@@ -214,19 +241,41 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
             assert not errors, errors
             ctx.close()
 
-            # 3. No competitor yet: the card points to adding one. Hiding it sticks.
+            # 3. No competitor yet: the card points to adding one. It is the week's plan, so it
+            #    has no Hide.
             ctx, page, s, errors = open_page(browser, 1440, {{"onboarding": setup([])}})
             page.goto(BASE + "/", wait_until="networkidle")
             page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
+            assert page.locator("#firstMoveCard .first-move-hide").count() == 0
             page.click("#firstMoveCompetitorBtn")
             page.wait_for_function(
                 "document.activeElement && document.activeElement.id === 'addCompetitorInput'",
                 timeout=5000)
-            page.click("#firstMoveCard .first-move-hide")
-            assert page.locator("#firstMoveCard").is_hidden()
-            page.reload(wait_until="networkidle")
-            page.wait_for_timeout(1500)
-            assert page.locator("#firstMoveCard").is_hidden()
+            assert not errors, errors
+            ctx.close()
+
+            # 3b. A checked watchlist and a logged result: the card says what changed and what
+            #     the last post did, from the saved workspace only.
+            doc = {{"onboarding": setup([COMP]),
+                   "preferences": {{"competitor_checks": {{"https://kilnrow.example": {{
+                       "name": "Kiln Row Ceramics", "url": "https://kilnrow.example",
+                       "status": "changed", "checked_at": "2026-11-24T15:00:00Z",
+                       "summary": "3 new pages"}}}}}},
+                   "outcomes": [
+                       {{"title": "Older post", "date": "2026-11-10", "orders": 0}},
+                       {{"title": "Mug giveaway post", "date": "2026-11-21", "orders": 2,
+                         "clicks": 1}}]}}
+            ctx, page, s, errors = open_page(browser, 375, doc)
+            page.goto(BASE + "/", wait_until="networkidle")
+            page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
+            text = card_text(page)
+            assert "New or updated pages at Kiln Row Ceramics." in text, text
+            assert "Checked Nov 24." in text, text
+            assert "Last logged: Mug giveaway post (2 orders, 1 click)." in text, text
+            assert page.get_by_role("link", name="See what changed").get_attribute("href") == (
+                "/digest")
+            assert not page.evaluate(
+                "document.documentElement.scrollWidth > document.documentElement.clientWidth")
             assert not errors, errors
             ctx.close()
 
