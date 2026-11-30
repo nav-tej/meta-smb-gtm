@@ -217,13 +217,15 @@ def test_today_brief_and_draft_row_fit_each_state_e2e(live_server_url: str) -> N
                 assert row["status"] == ("Your draft is kept on this device as you edit."
                                          " Save to account to open it on another device."), row
                 assert row["shown"] == ACCOUNT_BUTTONS, row
+                if page.locator("#todayWebsiteBar").is_hidden():
+                    page.locator("#changeItemToggle").click()
                 assert page.locator("label:has(#saveShopWebsite)").inner_text().strip() == (
                     "Remember this as my website when I find items")
                 assert page.locator("#saveWebsiteOnlyBtn").inner_text() == "Save website only"
                 assert not BAD_WORDS.search(page.locator("#msBrief").inner_text())
                 go = page.locator("#msBrief .ms-move-links a").first
                 assert go.inner_text() == "Make this post →"
-                assert go.get_attribute("href") == "/create?workspace=own"
+                assert go.get_attribute("href") == "/today?workspace=own"
                 assert not errors, errors
                 ctx.close()
 

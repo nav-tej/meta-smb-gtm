@@ -484,6 +484,8 @@ def test_first_visit_brings_in_the_sellers_listings_e2e(live_server_url: str) ->
             # 4. Pressing "Find products" still leaves three posts planned for the imported item.
             page.goto(BASE + "/today", wait_until="networkidle")
             assert page.locator("#planCards button").count() == 3
+            if page.locator("#todayWebsiteBar").is_hidden():
+                page.click("#changeItemToggle")
             page.click("#quickFindItems")
             page.wait_for_function(
                 "document.getElementById('itemTitle').textContent === 'Speckled Stoneware Mug'",
@@ -546,7 +548,7 @@ def test_first_visit_brings_in_the_sellers_listings_e2e(live_server_url: str) ->
             # The page stays usable while the scan runs.
             assert not page.evaluate("document.getElementById('quickFindItems').disabled")
             page.evaluate("window.museModes.enterSampleMode({{ artwork: 'naam_japo' }})")
-            page.wait_for_selector("#todayImgSrcSampleBtn:not([hidden])")
+            page.wait_for_selector("#todayImgSrcSampleBtn:not([hidden])", state="attached")
             held[0].fulfill(
                 status=200, content_type="application/json", body=json.dumps(LISTINGS)
             )

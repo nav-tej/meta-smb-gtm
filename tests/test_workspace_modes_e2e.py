@@ -547,6 +547,9 @@ def test_signed_in_workspace_modes_isolation_import_and_auth_safety_e2e(
             )
             assert "Sarabjit" not in page.locator("body").inner_text()
             assert "Ek Onkar" not in page.locator("body").inner_text()
+            if page.locator("#creatorImportPanel").is_hidden():
+                assert page.locator("#creatorSavedWebsiteBar").is_visible()
+                page.locator("#creatorChangeWebsiteBtn").click()
             assert page.locator("#shopUrl").is_visible()
             assert page.locator("#directPhotoUpload").is_visible()
             assert page.locator("#accountLiveBox").is_visible()
@@ -595,8 +598,11 @@ def test_signed_in_workspace_modes_isolation_import_and_auth_safety_e2e(
             assert "https://monsoonwatercolors.example/" in saved_onb["shop_urls"][0]
             assert saved_onb["business_name"] == "Elena Vance Watercolor Studio"
 
-            # 2. Switch to Sample shop via button -> isolated :sample + persistent Back button
-            page.locator("#artistExample").click()
+            # 2. Switch to Sample shop via header workspace switch -> isolated :sample + Back btn
+            assert page.locator("#workspaceChoices").is_hidden()
+            if width <= 1020:
+                page.locator("header.ms-topbar .ms-menu-btn").click()
+            page.locator("header.ms-topbar .ms-ws-switch").click()
             page.locator("#museModeBanner").wait_for(state="visible", timeout=5000)
             assert page.evaluate("document.documentElement.dataset.museMode") == "account_sample"
             assert "Ek Onkar" in page.locator("#productName").input_value()
@@ -638,6 +644,8 @@ def test_signed_in_workspace_modes_isolation_import_and_auth_safety_e2e(
             # 3. /today website bar, /digest, /progress stay clean in account_own
             page.goto(f"{base}/today", wait_until="networkidle")
             assert page.evaluate("document.documentElement.dataset.museMode") == "account_own"
+            assert page.locator("#todayWebsiteBar").is_hidden()
+            page.locator("#changeItemToggle").click()
             assert page.locator("#todayWebsiteBar").is_visible()
             assert "Sarabjit" not in page.locator("body").inner_text()
             assert "Ek Onkar" not in page.locator("body").inner_text()

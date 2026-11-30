@@ -54,12 +54,12 @@ def test_both_walkthrough_script_versions() -> None:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261129-ag2" in html, page
         assert "account.js?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261129-ag2" in html, page
+        assert "muse-shell.js?v=20261130-ag1" in html, page
 
-    assert "today.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261130-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.js?v=20261128-ag4" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
@@ -380,12 +380,15 @@ with sync_playwright() as p:
             # /today
             page.goto(BASE + '/today', wait_until='networkidle', timeout=20000)
             page.wait_for_function(
-                "() => (document.body.innerText || '').includes('Kiln & Wheel Pottery')"
+                "() => document.documentElement.dataset.museMode === 'account_own'"
+                " && (document.body.innerText || '').includes('Kiln & Wheel Pottery')"
             )
             today_text = page.locator('body').inner_text()
             assert 'SikhiArt' not in today_text
             assert 'studio story' not in today_text.lower()
             assert 'featured work' not in today_text.lower()
+            if page.locator('#todayWebsiteBar').is_hidden():
+                page.locator('#changeItemToggle').click()
             assert page.locator('#quickFindItems').inner_text().strip() == 'Find items or pages'
             assert page.locator('#quickShopUrl').get_attribute('placeholder') == (
                 'https://your-website.com'
@@ -405,6 +408,8 @@ with sync_playwright() as p:
             assert '12 link clicks' in insight
             assert '3 sales or bookings' in insight
             # Open item settings dialog and check both-aware fields
+            if page.locator('#todayWebsiteBar').is_hidden():
+                page.locator('#changeItemToggle').click()
             page.locator('#todayManualBtn').click()
             page.wait_for_function("() => document.getElementById('setup')?.open === true")
             modal_text = page.locator('#setup').inner_text()
@@ -422,8 +427,10 @@ with sync_playwright() as p:
             # /create
             page.goto(BASE + '/create', wait_until='networkidle', timeout=20000)
             page.wait_for_function(
-                "() => document.title === 'Create | Muse Growth Studio'"
+                "() => document.title === 'Custom post | Muse Growth Studio'"
             )
+            if page.locator('#creatorImportPanel').is_hidden():
+                page.locator('#creatorChangeWebsiteBtn').click()
             assert (page.locator('#importProducts').text_content() or '').strip() == (
                 'Find items & pages'
             )

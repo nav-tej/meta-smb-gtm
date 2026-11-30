@@ -54,9 +54,16 @@
     state.plans = {};
     return true;
   }
+  function requestedHandoffId() {
+    try {
+      return typeof location !== 'undefined' ? new URLSearchParams(location.search).get('sm_handoff') : null;
+    } catch (_) {
+      return null;
+    }
+  }
   function readRecommendationHandoff(uid = window.museAccount?.getSnapshot?.()?.user?.id || window.museAccount?.current?.()?.id || null) {
     try {
-      const hid = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('sm_handoff') : null;
+      const hid = requestedHandoffId();
       if (!hid) return null;
       const ns = uid ? String(uid) : 'guest';
       const mode = isSampleMode() ? 'sample' : 'own';
@@ -78,6 +85,7 @@
     imageFrame: { fit: 'contain', x: 0, y: 0 },
     source: bootAsSample ? 'Suggested from the artist example' : 'Suggested from my workspace',
     shopWebsiteUrl: '', cta: '', why_this: '', idea_id: null,
+    handoffId: null, handoff: null,
     channel: 'instagram',
     format: 'image',
     goal: 'visits',
@@ -96,13 +104,14 @@
   };
 
   const draftNamespace = 'daily';
-  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'offers', 'cta', 'why_this', 'idea_id'].map(key => [key, state[key]])) }; }
+  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff'].map(key => [key, state[key]])) }; }
   const isDraftObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
   function applyDocument(data) {
     if (!data || (data.schema !== undefined && data.schema !== 1) || typeof data.product?.title !== 'string' || (data.original !== '' && !imageSource(data.original))) throw new Error('Unsupported daily draft.');
     for (const key of ['plans', 'edits', 'posted', 'offers']) if (data[key] !== undefined && !isDraftObject(data[key])) throw new Error('Invalid daily draft fields.');
-    state.plans = {}; state.edits = {}; state.posted = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
-      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'offers', 'cta', 'why_this', 'idea_id']) if (data[key] !== undefined) state[key] = data[key];
+    state.plans = {}; state.edits = {}; state.posted = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
+      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff']) if (data[key] !== undefined) state[key] = data[key];
+      if (!isDraftObject(state.handoff)) state.handoff = null;
       if (!isDraftObject(state.imageFrame)) state.imageFrame = { fit: 'contain', x: 0, y: 0 };
       state.channel = Object.hasOwn(names, data.channel) ? data.channel : 'instagram';
       state.format = ['image', 'video', 'text'].includes(data.format) ? data.format : 'image';
@@ -511,6 +520,103 @@
     render();
     persist();
   }
+  let changeItemManual = null;
+  function hasSavedWebsiteOrItem() {
+    if (isEffectiveSample()) return true;
+    const hasSite = Boolean(safeURL(state.shopWebsiteUrl));
+    const hasItem = Boolean(
+      state.product &&
+      !state.product.placeholder &&
+      !legacyPlaceholder(state.product.title || '') &&
+      String(state.product.title || '').trim()
+    );
+    return hasSite || hasItem;
+  }
+  function setChangeItemOpen(open, { manual = false } = {}) {
+    if (manual) changeItemManual = Boolean(open);
+    const panel = $('todayWebsiteBar');
+    const toggle = $('changeItemToggle');
+    if (panel) panel.hidden = !open;
+    if (toggle) toggle.setAttribute('aria-expanded', String(Boolean(open)));
+  }
+  function syncChangeItemDisclosure() {
+    if (changeItemManual !== null) {
+      setChangeItemOpen(changeItemManual);
+      return;
+    }
+    setChangeItemOpen(!hasSavedWebsiteOrItem());
+  }
+  function setImportNote(message = '') {
+    const note = $('todayImportNote');
+    if (!note) return;
+    note.textContent = message;
+    note.hidden = !message;
+  }
+  function trackActivation(eventName) {
+    window.museTrack?.(eventName, {
+      page: 'today',
+      workspace: isEffectiveSample() ? 'sample' : 'own',
+      platform: state.channel || 'instagram',
+      from_move: Boolean(state.handoffId || state.handoff || state.idea_id),
+    });
+  }
+  function syncCustomPostLink() {
+    const link = $('customPostLink');
+    if (!link) return;
+    const parts = [];
+    if (isEffectiveSample()) {
+      parts.push('workspace=sample');
+      if (state.idea_id) parts.push(`idea=${encodeURIComponent(state.idea_id)}`);
+    } else {
+      if (draftOwner) parts.push('workspace=own');
+      if (state.handoffId) parts.push(`sm_handoff=${encodeURIComponent(state.handoffId)}`);
+      else parts.push('from=today');
+    }
+    const href = `/create${parts.length ? `?${parts.join('&')}` : ''}`;
+    link.href = href;
+    link.setAttribute('data-mode-link', href);
+  }
+  function carryToCustomPost() {
+    const ns = draftOwner ? String(draftOwner) : 'guest';
+    const mode = isEffectiveSample() ? 'sample' : 'own';
+    try {
+      const copy = currentCopy();
+      const carryKey = `muse.today.carry.${encodeURIComponent(ns)}.${mode}`;
+      sessionStorage.setItem(carryKey, JSON.stringify({
+        owner_id: ns,
+        workspace_mode: mode,
+        title: state.product.placeholder ? '' : (state.product.title || ''),
+        seller: state.product.seller || '',
+        description: state.product.description || '',
+        price: state.product.price || '',
+        destination: state.product.destination || 'other',
+        destination_url: safeURL(state.product.destination_url) || '',
+        collection: state.product.collection || '',
+        hook: copy.hook || '',
+        caption: copy.caption || '',
+        channel: state.channel || 'instagram',
+        original: state.original || '',
+        image: state.image || '',
+        imageMeta: state.imageMeta || null,
+      }));
+    } catch (_) {}
+    if (state.handoffId && !isEffectiveSample()) {
+      try {
+        const key = `muse.sm.handoff.${encodeURIComponent(ns)}.${encodeURIComponent(state.handoffId)}`;
+        const raw = localStorage.getItem(key);
+        const payload = raw ? JSON.parse(raw) : null;
+        if (payload && payload.owner_id === ns && payload.workspace_mode === mode) {
+          if (!state.product.placeholder && state.product.title) payload.product_name = state.product.title;
+          if (state.product.destination) payload.destination = state.product.destination;
+          const destUrl = safeURL(state.product.destination_url);
+          if (destUrl) { payload.destination_url = destUrl; payload.product_link = destUrl; }
+          if (state.product.price) payload.price_claim = state.product.price;
+          localStorage.setItem(key, JSON.stringify(payload));
+        }
+      } catch (_) {}
+    }
+  }
+
   function applyRecommendationHandoff(handoff) {
     if (!handoff) return;
     if (!isSampleMode() && (state.original === originalSample || state.product.title === 'Ek Onkar')) {
@@ -533,6 +639,10 @@
     if (handoff.destination) {
       state.product.destination = normalizeDestination(handoff.destination);
     }
+    const handoffUrl = safeURL(handoff.destination_url || handoff.product_link || '');
+    if (handoffUrl) {
+      state.product.destination_url = handoffUrl;
+    }
     if (handoff.channel && Object.hasOwn(names, String(handoff.channel).toLowerCase())) {
       state.channel = String(handoff.channel).toLowerCase();
       state.format = state.channel === 'tiktok' ? 'video' : (state.channel === 'x' ? 'text' : 'image');
@@ -540,6 +650,16 @@
     state.goal = handoff.goal === 'gift' || offersServices() ? 'inquiries' : 'visits';
     state.selected = 0;
     state.idea_id = handoff.recommendation_id || handoff.id || null;
+    state.handoffId = handoff.id || requestedHandoffId() || null;
+    state.handoff = {
+      id: state.handoffId,
+      recommendation_id: handoff.recommendation_id || handoff.id || null,
+      title: handoff.title || '',
+      why_this_fits: handoff.why_this_fits || '',
+      over_budget: Boolean(handoff.over_budget),
+      action: handoff.action || '',
+      channel: handoff.channel || '',
+    };
     state.why_this = handoff.why_this_fits || '';
     state.cta = handoff.cta || '';
     state.source = 'Selected recommendation';
@@ -633,7 +753,29 @@
   function render() {
     applyOfferWording();
     const plan = currentPlan(); const post = currentPost(); const copy = formatCopy(post);
-    $('itemTitle').textContent = state.product.title; $('itemSource').textContent = state.source;
+    const sellerLabel = String(state.product.seller || '').trim();
+    const titleText = String(state.product.title || '');
+    if ($('itemBusiness')) {
+      const showBiz = Boolean(sellerLabel && !titleText.toLowerCase().includes(sellerLabel.toLowerCase()));
+      $('itemBusiness').textContent = showBiz ? sellerLabel : '';
+      $('itemBusiness').hidden = !showBiz;
+      if ($('itemBusinessSep')) $('itemBusinessSep').hidden = !showBiz;
+    }
+    $('itemTitle').textContent = titleText;
+    $('itemSource').textContent = state.source;
+    const banner = $('todayMoveBanner');
+    if (banner) {
+      const activeHandoff = state.handoff && state.handoff.title ? state.handoff : null;
+      banner.hidden = !activeHandoff;
+      if (activeHandoff) {
+        banner.classList?.toggle?.('is-over-budget', Boolean(activeHandoff.over_budget));
+        if ($('todayMoveTitle')) $('todayMoveTitle').textContent = activeHandoff.title;
+        if ($('todayMoveReason')) {
+          const prefix = activeHandoff.over_budget ? 'Heads up' : 'Why this fits';
+          $('todayMoveReason').textContent = activeHandoff.why_this_fits ? `${prefix}: ${activeHandoff.why_this_fits}` : '';
+        }
+      }
+    }
     $('dailyReason').textContent = state.why_this || `Start with ${state.product.title || 'your item'} on ${names[state.channel]}. Review, take it with you, done.`;
     $('postHook').value = copy.hook || ''; $('postCaption').value = copy.caption || ''; $('copyCount').textContent = `${(copy.caption || '').length} characters`;
     $('format').value = state.format;
@@ -657,7 +799,10 @@
     $('deliveryNote').textContent = state.format === 'video' ? `Makes a silent 6-second ${sampleWords ? 'artwork clip' : 'clip from your image'}. Add voice or audio in your app. You post it yourself.` : state.format === 'text' ? 'Copies your post. Instagram and TikTok need a visual; use this text with your image or video.' : 'Downloads the image and copies your text. You post from your account.';
     $('postedStatus').textContent = state.posted[postIdentity()] ? 'Marked posted on this device' : '';
     $('noPhoto').hidden = !!state.image || state.format === 'text';
+    if ($('visualFooter')) $('visualFooter').hidden = !state.image;
     if ($('uploadPhotoText')) $('uploadPhotoText').textContent = state.image ? 'Change photo' : 'Add photo';
+    syncCustomPostLink();
+    syncChangeItemDisclosure();
     $('planCards').replaceChildren();
     const postsList = plan?.posts || [];
     for (const [i, item] of postsList.entries()) {
@@ -758,11 +903,11 @@
   async function getPost() {
     if (state.busy || !reviewed()) return; lock(true, 'getPost');
     try {
-      if (state.format === 'text') { await copyText(); notice('Text ready. Paste it into your post.'); return; }
+      if (state.format === 'text') { await copyText(); trackActivation('post_copied'); notice('Text ready. Paste it into your post.'); return; }
       notice(state.format === 'video' ? 'Preparing your six-second clip… Keep this tab open.' : 'Preparing your post…', false, true);
       const blob = state.format === 'video' ? await makeClip() : await new Promise(async (resolve, reject) => { try { (await layout(1350)).toBlob(value => value ? resolve(value) : reject(new Error('Could not export the image.')), 'image/png'); } catch (error) { reject(error); } });
       saveBlob(blob, state.format === 'video' ? `clip.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}` : 'feed.png'); const copied = await copyText();
-      window.museTrack?.('post_downloaded', { placement: state.format || 'feed', page: '/today' });
+      trackActivation('post_downloaded');
       markIdeaExported();
       notice(`${state.format === 'video' ? 'Clip' : 'Image'} downloaded. ${copied ? 'Caption copied' : 'Caption downloaded'}. Open ${names[state.channel]} and add your post.`);
     } catch (error) { notice(error.message, true); } finally { lock(false); }
@@ -1120,16 +1265,19 @@
       const choices = listingChoices(data);
       if (!choices.length) {
         tried = true;
+        const missingMsg = `We could not find listings on ${host} automatically. Paste a product link below, or choose “Enter details manually”.`;
         status('No listings found automatically. Paste a product link or enter your item below.');
-        notice(`We could not find listings on ${host} automatically. Paste a product link above, or choose “Enter details manually”.`);
+        setImportNote(missingMsg);
+        setChangeItemOpen(true);
         return;
       }
+      setImportNote('');
       renderListingChoices(choices);
       if (state.busy || !placeholderDraft(shopName)) {
         // The seller started on something while the scan ran: offer the listings, change nothing.
         tried = true;
         status(`Found ${count(choices.length)} on ${host}. Choose one to use it.`);
-        notice(`Found ${count(choices.length)} on ${host}. Choose “Change” to pick one. Your draft is unchanged.`);
+        notice(`Found ${count(choices.length)} on ${host}. Choose “Change item” to pick one. Your draft is unchanged.`);
         return;
       }
       let opened = true;
@@ -1141,7 +1289,8 @@
       if (!opened) {
         tried = true;
         status(`Found ${count(choices.length)} on ${host}. Choose one to use it.`);
-        notice(`Found ${count(choices.length)} on ${host}, but could not open the first one. Choose “Change” to pick a listing.`);
+        setImportNote(`Found ${count(choices.length)} on ${host}, but could not open the first one. Paste a link below or choose “Enter details manually”.`);
+        setChangeItemOpen(true);
         return;
       }
       // A workspace refresh can cancel the listing read; try again on the next visit.
@@ -1153,8 +1302,9 @@
       await planAfterImport();
       if (!current()) return;
       persist();
+      setChangeItemOpen(true);
       status(`Listings loaded from ${host}. Choose an image in “Choose an image” or select another listing.`);
-      notice(`Started with “${state.product.title}” from ${host}. Choose an image below, or choose “Change” to pick another listing.`);
+      notice(`Started with “${state.product.title}” from ${host}. Choose an image below, or choose “Change item” to pick another listing.`);
     } catch (error) {
       if (!current()) return;
       // Too many scans from this connection: Muse did not try, so the next visit tries again.
@@ -1165,7 +1315,8 @@
       }
       tried = true;
       status(`We could not read ${host} automatically. ${error?.message || ''}`.trim());
-      notice(`We could not read ${host} automatically. Choose “Find products” to try again, or enter your item manually.`);
+      setImportNote(`We could not read ${host} automatically. Choose “Find products” below to try again, or enter your item manually.`);
+      setChangeItemOpen(true);
     } finally {
       autoImportRunning = false;
       if (tried) modes.finishAutoImport?.(owner, 'today');
@@ -1319,7 +1470,17 @@
       state.image = chosenImage; state.imageMode = 'live'; invalidate(); render(); persist(); notice(isEffectiveSample() ? 'Muse scene ready. Compare the artwork with your original before using it.' : 'Muse scene ready. Compare the image with your original before using it.');
     } catch (error) { notice(error.message, true); } finally { lock(false); }
   }
-  for (const id of ['openSetup', 'changeItem']) $(id).addEventListener('click', openSetup);
+  $('openSetup')?.addEventListener('click', openSetup);
+  $('changeItemToggle')?.addEventListener('click', () => {
+    const panel = $('todayWebsiteBar');
+    const nextOpen = panel ? panel.hidden : true;
+    setChangeItemOpen(nextOpen, { manual: true });
+    if (nextOpen) $('quickShopUrl')?.focus();
+  });
+  $('customPostLink')?.addEventListener('click', () => {
+    carryToCustomPost();
+    syncCustomPostLink();
+  });
   $('closeSetup').addEventListener('click', cancelSetup);
   $('setup').addEventListener('cancel', event => { event.preventDefault(); cancelSetup(); });
   $('itemForm').addEventListener('submit', applyItem); $('destination').addEventListener('change', draftDestination);
@@ -1349,8 +1510,8 @@
   });
   $('format').addEventListener('change', () => { state.format = $('format').value; invalidate(); render(); persist(); });
   $('getPost').addEventListener('click', getPost);
-  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
-  $('markPosted').addEventListener('click', () => { if (state.busy || !reviewed()) return; state.posted[postIdentity()] = new Date().toISOString(); persist(); render(); markIdeaExported(); notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: '/progress', text: 'Log result →' }); });
+  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); trackActivation('post_copied'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
+  $('markPosted').addEventListener('click', () => { if (state.busy || !reviewed()) return; state.posted[postIdentity()] = new Date().toISOString(); persist(); render(); trackActivation('post_marked_posted'); markIdeaExported(); notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: '/progress', text: 'Log result →' }); });
   $('downloadPlan').addEventListener('click', () => { const plan = currentPlan(); if (!plan || state.busy) return; const rows = plan.posts.map((post, i) => { const edited = state.edits[`${state.channel}:${i}:${post.format}`]; return `${post.day_offset === 0 ? 'Today' : `In ${post.day_offset} days`} · ${names[post.channel]} · ${post.format}\n${edited?.hook || post.hook}\n${edited?.caption || post.caption}\n${post.visual_direction}\n${post.posting_tip}`; }); saveBlob(new Blob([`${state.product.title}\n${plan.mode === 'muse' ? 'Muse Spark plan' : 'Starter plan'} · manual posting\n\n${rows.join('\n\n')}\n\nDestination: ${safeURL(state.product.destination_url)}\nSuggested days, not scheduled posts. Add only offers you can fulfill.`], { type: 'text/plain' }), 'posting-plan.txt'); });
   $('resultsForm').addEventListener('submit', async event => { event.preventDefault(); if (state.busy) return; const values = {}; for (const key of ['views', 'clicks', 'inquiries', 'sales']) values[key] = Number($(key).value) || 0; if (Object.values(values).some(value => !Number.isSafeInteger(value) || value < 0)) { notice('Use whole, non-negative counts.', true); return; } state.performance = values; state.plans = {}; invalidate(); await buildPlan(false, true); persist(); $('resultsDetails').open = false; });
   $('clearResults').addEventListener('click', async () => { if (state.busy) return; state.performance = null; for (const key of ['views', 'clicks', 'inquiries', 'sales']) $(key).value = ''; state.plans = {}; invalidate(); await buildPlan(false, true); persist(); $('resultsDetails').open = false; });
@@ -1456,14 +1617,14 @@
     state.imageMode = 'original';
     state.source = shopName ? `My workspace · ${shopName}` : 'Suggested from my workspace';
     state.why_this = services
-      ? 'Name one service or offer with “Enter details manually”, or start with the posts below.'
+      ? 'Name one service or offer under Change item, or start with the posts below.'
       : ownBusinessType === 'both'
         ? (shopName
-          ? `Start with one product or service from ${shopName}, or bring in pages from your website above.`
-          : 'Add your website above, choose a product or service, or enter details manually.')
+          ? `Start with one product or service from ${shopName}, or use Change item to bring in pages from your website.`
+          : 'Add your website below, choose a product or service, or enter details manually.')
         : shopName
-          ? `Start with one item from ${shopName}, or bring in items from your website above.`
-          : 'Add your website above, choose an item, or enter details manually.';
+          ? `Start with one item from ${shopName}, or use Change item to bring in items from your website.`
+          : 'Add your website below, choose an item, or enter details manually.';
     // People who sell a service usually want a conversation, not a shop visit.
     if (services && state.goal === 'visits') state.goal = 'inquiries';
     state.offers = {};
@@ -1496,7 +1657,11 @@
       persistDraft();
     }
     // Listings found for one workspace must not stay on offer in the other.
-    if (activeSampleMode !== !!s.isSample) $('importItems')?.replaceChildren?.();
+    if (activeSampleMode !== !!s.isSample) {
+      $('importItems')?.replaceChildren?.();
+      changeItemManual = null;
+      setImportNote('');
+    }
     activeSampleMode = !!s.isSample;
     draftOwner = nextOwner;
     draftOwnerBound = true;
@@ -1525,6 +1690,8 @@
         state.imageMode = 'original';
         state.source = 'Suggested from the artist example';
         state.why_this = '';
+        state.handoffId = null;
+        state.handoff = null;
         state.offers = {};
         state.plans = {};
         state.edits = {};
@@ -1546,6 +1713,7 @@
       draftReady = true;
       syncTodayFrameControls();
       renderTodayImagePicker();
+      syncChangeItemDisclosure();
       buildPlan();
       return;
     }
@@ -1597,7 +1765,7 @@
         } else {
           // Account refresh supplies wording, not a new edit or a replacement save status.
           applyingDraft = true;
-          try { retireArtistTitle(shopName); applyOfferWording(); }
+          try { retireArtistTitle(shopName); applyOfferWording(); syncChangeItemDisclosure(); }
           finally { applyingDraft = false; }
         }
       } catch {
@@ -1605,10 +1773,20 @@
         if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = 'Add a shop website above to import your products.';
       }
     }
+    const hid = requestedHandoffId();
     const handoff = readRecommendationHandoff(s.ownerId);
-    if (handoff) applyRecommendationHandoff(handoff);
+    if (hid && state.handoffId === hid && state.handoff) {
+      render();
+    } else if (handoff) {
+      applyRecommendationHandoff(handoff);
+    } else if (hid) {
+      state.handoffId = null;
+      state.handoff = null;
+      render();
+    }
     syncTodayFrameControls();
     renderTodayImagePicker();
+    syncChangeItemDisclosure();
     buildPlan();
     // Only after this account's workspace loaded, and never over a recommendation handoff.
     if (savedShop && !handoff) autoImportSavedShop(s.ownerId, savedShop.name, savedShop.workspace);

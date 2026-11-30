@@ -936,7 +936,7 @@
     { stage: 'loop-research', kicker: 'Step 1 · Research', title: 'See who sells similar art', body: 'Four competitors are on your watchlist, with what they charge next to your $14–$22 Pixels prints, and what is new at each shop.', art: '1' },
     { stage: 'loop-create', kicker: 'Step 2 · Create', title: 'Start from ads Muse already made', body: 'Muse Image staged your paintings in collector rooms. Open one, then make your own ready-to-post image and caption.', art: '2' },
     { stage: 'loop-improve', kicker: 'Step 3 · Improve', title: 'Pick the next move', body: 'Muse Spark ranks five ideas by impact, like featuring your Empowering Women series, which competitors don’t have.', art: '3' },
-    { stage: 'loop-iterate', kicker: 'Step 4 · Iterate', title: 'Learn, then go again', body: 'Log how a post did in Today, try the next idea and re-check competitors. Each run uses 1 credit.', art: '4' },
+    { stage: 'loop-iterate', kicker: 'Step 4 · Iterate', title: 'Learn, then go again', body: 'Log how a post did in Create, try the next idea and re-check competitors. Each run uses 1 credit.', art: '4' },
   ];
   let tourDialog;
   let tourIndex = 0;
@@ -970,7 +970,7 @@
       const nav = el('div', { class: 'ms-tour-nav' });
       const back = el('button', { type: 'button', class: 'ms-secondary ms-back' }, '← Back');
       const next = el('button', { type: 'button', class: 'ms-primary ms-next' }, 'Next →');
-      const finish = el('a', { class: 'ms-primary ms-finish', href: '/create' }, 'Create your next post →');
+      const finish = el('a', { class: 'ms-primary ms-finish', href: '/today' }, 'Make this week’s post →');
       const explore = el('button', { type: 'button', class: 'ms-secondary ms-explore' }, 'Explore the plan');
       back.addEventListener('click', () => { tourIndex = Math.max(0, tourIndex - 1); renderTour(); });
       next.addEventListener('click', () => { tourIndex = Math.min(TOUR.length - 1, tourIndex + 1); renderTour(); });
@@ -1076,12 +1076,14 @@
         event.preventDefault();
         window.museModes.enterSampleMode({ sample: 'sarabjit_singh' });
       } else if (action === 'editor') {
-        const target = document.getElementById('todayWebsiteBar') || document.querySelector('.desk');
+        const target = document.querySelector('.desk') || document.getElementById('todayWebsiteBar');
         if (!target) return;
         event.preventDefault();
         const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
         target.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' });
-        document.getElementById('quickShopUrl')?.focus({ preventScroll: true });
+        const bar = document.getElementById('todayWebsiteBar');
+        const focusEl = (bar && !bar.hidden ? document.getElementById('quickShopUrl') : document.getElementById('postHook')) || document.getElementById('postHook');
+        focusEl?.focus({ preventScroll: true });
       }
     };
     go.addEventListener('click', onMoveLink);
@@ -1111,7 +1113,7 @@
       }
       return href;
     };
-    const goLabel = (href) => (href.startsWith('/create') ? 'Make this post →' : 'Open →');
+    const goLabel = (href) => ((href.startsWith('/today') || href.startsWith('/create')) ? 'Make this post →' : 'Open →');
     const columns = el('div', { class: 'ms-brief-columns' });
     const overnightBox = el('section', { class: 'ms-brief-card', 'aria-label': 'Overnight competitor changes' });
     const actionsBox = el('section', { class: 'ms-brief-card', 'aria-label': 'Top 3 actions' });
@@ -1125,7 +1127,7 @@
       if (note) box.appendChild(el('p', { class: 'ms-muted ms-card-note' }, note));
     };
     const ownMoveLink = (link, item) => {
-      link.href = '/create?workspace=own';
+      link.href = '/today?workspace=own';
       link.onclick = (event) => {
         if (isSampleShopMode() || !window.museModes?.current?.().isAuthenticated) {
           event.preventDefault();
@@ -1142,7 +1144,7 @@
           toast('Your context is still loading. Try this move again.', 'warn');
           return;
         }
-        link.href = `/create?workspace=own&sm_handoff=${encodeURIComponent(id)}`;
+        link.href = `/today?workspace=own&sm_handoff=${encodeURIComponent(id)}`;
       };
     };
     const renderBrief = (brief, own = false) => {
@@ -1160,7 +1162,7 @@
         moveChip.textContent = `Focus of the day · ${focus.impact || 'high'} impact`;
         moveTitle.textContent = String(focus.title);
         moveReason.textContent = reason(focus);
-        const href = own ? '/create?workspace=own' : safeHref(focus.href, true);
+        const href = own ? '/today?workspace=own' : safeHref(focus.href, true);
         linkTo(go, href, goLabel(href));
         go.onclick = null;
         if (own) {
@@ -1172,7 +1174,7 @@
       const actions = Array.isArray(brief.action_items) ? brief.action_items.slice(0, 3) : [];
       card(actionsBox, 'Top 3 actions', actions.map((item, index) => {
         const li = el('li', { class: `ms-action ${item.impact || ''}` });
-        const link = el('a', { href: own ? '/create?workspace=own' : safeHref(item.href, true) }, `${index + 1}. ${String(item.title || '')}`);
+        const link = el('a', { href: own ? '/today?workspace=own' : safeHref(item.href, true) }, `${index + 1}. ${String(item.title || '')}`);
         if (own) ownMoveLink(link, item);
         li.append(link, el('span', { class: 'ms-note' }, reason(item)));
         if (item.source) li.appendChild(el('span', { class: 'ms-where' }, String(item.source)));
@@ -1329,7 +1331,7 @@
         moveChip.textContent = 'Checking account';
         moveTitle.textContent = 'Loading your workspace brief…';
         moveReason.textContent = 'Verifying your account before showing workspace or sample data.';
-        linkTo(go, '/create', 'Open studio →');
+        linkTo(go, '/today', 'Create →');
         sourceNote.textContent = '';
         recheck.disabled = true;
         setLoading(true, 'Checking your account…');
@@ -1346,7 +1348,7 @@
         moveChip.textContent = s.isExpired ? 'Session expired' : 'Account check needed';
         moveTitle.textContent = s.isExpired ? 'Sign in again to view your brief' : 'Could not verify your account right now';
         moveReason.textContent = s.authError || 'Sample data stays separate. Retry or sign in above.';
-        linkTo(go, '/create', 'Open studio →');
+        linkTo(go, '/today', 'Create →');
         sourceNote.textContent = 'Sample brief stays separate when your account status is uncertain.';
         recheck.disabled = true;
         setLoading(false, '');
@@ -1626,8 +1628,7 @@
   // ---------- Shared Header (one shell across every page) ----------
   const SHELL_NAV_ITEMS = [
     { page: 'home', label: 'Home', href: '/' },
-    { page: 'today', label: 'Today', href: '/today' },
-    { page: 'create', label: 'Create', href: '/create' },
+    { page: 'create', label: 'Create', href: '/today', matches: ['today', 'create'] },
     { page: 'digest', label: 'Digest', href: '/digest' },
     { page: 'progress', label: 'Progress', href: '/progress' },
     { page: 'first-ad', label: 'First ad', href: '/first-ad', secondary: true, track: 'nav_first_ad' },
@@ -1699,7 +1700,8 @@
         'data-nav-page': item.page,
       };
       if (item.track) attrs['data-track'] = item.track;
-      if (item.page === currentPage) attrs['aria-current'] = 'page';
+      const isCurrent = item.matches ? item.matches.includes(currentPage) : item.page === currentPage;
+      if (isCurrent) attrs['aria-current'] = 'page';
       nav.appendChild(el('a', attrs, item.label));
     }
     header.appendChild(nav);

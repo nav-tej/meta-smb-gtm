@@ -238,7 +238,8 @@ class Audit:
     def setup(self, page: Page, path: str) -> None:
         self.goto(page, path)
         if path == "/create":
-            page.locator("#customProduct").click()
+            if page.locator("#customProduct").is_visible():
+                page.locator("#customProduct").click()
             if page.locator("#moreDetails").get_attribute("open") is None:
                 page.locator("#moreDetails summary").click()
             page.locator("#promotionDestination").select_option("other")

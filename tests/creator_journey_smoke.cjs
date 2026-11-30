@@ -366,7 +366,7 @@ async function trigger(id, eventName = 'click') {
 
   console.log('--- TEST 3: Saved Examples vs Live Generation Safeguards ---');
   // Verify default mode badge
-  assert.equal(getNode('modeBadge').textContent, 'Draft & manual mode · 0 runs used');
+  assert.equal(getNode('modeBadge').textContent, 'Free draft');
   assert.equal(getNode('generateButton').textContent, 'Preview a room scene');
   assert.equal(getNode('unlockKey').handlers.input, undefined, 'Presenter #unlockKey must not be wired');
 

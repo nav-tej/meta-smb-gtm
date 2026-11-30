@@ -393,6 +393,16 @@ def test_shop_image_suggestions_sample_own_fallback_isolation_and_export_e2e(
             pd = ctx_d.new_page()
             pd.on("pageerror", lambda e: errors.append(str(e)))
             pd.goto(f"{{base_url}}/create", wait_until="domcontentloaded")
+            pd.wait_for_function(
+                "() => document.documentElement.dataset.museMode === 'account_own'"
+            )
+            pd.wait_for_function(
+                "() => Boolean(document.getElementById('creatorSavedWebsiteBar') && "
+                "(!document.getElementById('creatorSavedWebsiteBar').hidden || "
+                "!document.getElementById('creatorImportPanel').hidden))"
+            )
+            if pd.locator("#creatorImportPanel").is_hidden():
+                pd.click("#creatorChangeWebsiteBtn")
             pd.wait_for_selector("#shopUrl")
             assert pd.evaluate("document.getElementById('imgSrcSampleBtn')?.hidden === true")
             assert_no_overflow(pd, "own /create 1440px")
@@ -435,6 +445,8 @@ def test_shop_image_suggestions_sample_own_fallback_isolation_and_export_e2e(
             assert pd.get_attribute("#productImage", "src") == img_2
 
             # 3. Repeated scan & blocked page fallback preserve existing photo & edits
+            if pd.locator("#creatorImportPanel").is_hidden():
+                pd.click("#creatorChangeWebsiteBtn")
             pd.click("#importProducts")
             pd.wait_for_selector('#importResults button.import-item')
             # Click blocked listing -> fallback copy while keeping img_2 & edited headline
@@ -455,6 +467,9 @@ def test_shop_image_suggestions_sample_own_fallback_isolation_and_export_e2e(
             pt = ctx_tm.new_page()
             pt.on("pageerror", lambda e: errors.append(str(e)))
             pt.goto(f"{{base_url}}/today", wait_until="domcontentloaded")
+            pt.wait_for_selector("#changeItemToggle")
+            if pt.locator("#todayWebsiteBar").is_hidden():
+                pt.click("#changeItemToggle")
             pt.wait_for_selector("#quickShopUrl")
             assert pt.evaluate("document.getElementById('todayImgSrcSampleBtn')?.hidden === true")
             assert_no_overflow(pt, "own /today 375px")
@@ -499,12 +514,14 @@ def test_shop_image_suggestions_sample_own_fallback_isolation_and_export_e2e(
                 else:
                     route.continue_()
             pt.route("**/api/v1/product-reference", hold_today_mode_ref)
+            if pt.locator("#todayWebsiteBar").is_hidden():
+                pt.click("#changeItemToggle")
             pt.fill("#quickShopUrl", "https://wildmeadow.test")
             pt.click("#quickFindItems")
             pt.wait_for_timeout(250)
             assert len(held_today_mode) == 1
             pt.evaluate("window.museModes.enterSampleMode({{ artwork: 'naam_japo' }})")
-            pt.wait_for_selector("#todayImgSrcSampleBtn:not([hidden])")
+            pt.wait_for_selector("#todayImgSrcSampleBtn:not([hidden])", state="attached")
             try:
                 held_today_mode[0].fulfill(
                     status=200,
@@ -529,6 +546,12 @@ def test_shop_image_suggestions_sample_own_fallback_isolation_and_export_e2e(
             pc = ctx_cr.new_page()
             pc.on("pageerror", lambda e: errors.append(str(e)))
             pc.goto(f"{{base_url}}/create", wait_until="domcontentloaded")
+            pc.wait_for_function(
+                "() => document.documentElement.dataset.museMode === 'account_own'"
+            )
+            pc.wait_for_timeout(150)
+            if pc.locator("#creatorImportPanel").is_hidden():
+                pc.click("#creatorChangeWebsiteBtn")
             pc.wait_for_selector("#shopUrl")
             pc.fill("#shopUrl", "https://wildmeadow.test")
             pc.click("#importProducts")
@@ -564,6 +587,9 @@ def test_shop_image_suggestions_sample_own_fallback_isolation_and_export_e2e(
 
             # Own -> Sample on /create while website candidate response is in-flight
             pc.evaluate("window.museModes.goToOwnWorkspace()")
+            pc.wait_for_timeout(150)
+            if pc.locator("#creatorImportPanel").is_hidden():
+                pc.click("#creatorChangeWebsiteBtn")
             pc.wait_for_selector("#shopUrl")
             pc.fill("#shopUrl", "https://wildmeadow.test")
             pc.click("#importProducts")
