@@ -9,16 +9,43 @@
 - **Integration:** `claude/ux-gap-ad-loop-nov17`. Agents branch from its tip and never push to it.
 - **Don't release:** no pushes to `main` without Nav's explicit "release <sha>".
 
+## Status, Nov 30 afternoon
+
+- **Merged into integration:**
+  - **Antigravity's one editor** (`gemini/one-editor-nov30`, `6ccde3b`).
+    - Antigravity left four small test fixes uncommitted when it reported done. Claude committed
+      them in `8544b76` and added one check: the image carried from `/today` to `/create` must
+      pass the same validation as the original.
+    - Antigravity wrote no report file; its screenshots are in
+      `docs/launch/screenshots/one-editor-nov30/`.
+  - **Codex's YouTube purge** (`codex/youtube-purge-nov30`, `18502d8`).
+    - Codex ran out of usage before committing. Claude reviewed the uncommitted work in
+      `/Users/nav/muse-worktrees/youtube-purge`, reran the targeted tests (114 passed) and three
+      mutations (all caught), and committed it.
+    - Codex's own report: `docs/launch/CODEX_YOUTUBE_PURGE_NOV30.md`.
+- **Not started:**
+  - Antigravity's accessibility brief;
+  - Codex's Monday plan email (waits for Codex's usage to return);
+  - Hermes's push.
+
 ## Assignments
 
 | Agent | Brief | Branch | Files |
 |---|---|---|---|
-| Codex | `docs/launch/codex-youtube-purge-nov30.md` | `codex/youtube-purge-nov30` | the new SQL, the purge job, one privacy sentence, NAV_GO_LIVE |
-| Antigravity | `docs/launch/antigravity-claude-files-a11y-nov30.md` | `gemini/claude-files-a11y-nov30` | seller-memory dialogs and CSS, `portal-journey.css`, `reco-actions.css` |
-| Antigravity, next | `docs/launch/antigravity-one-editor-nov30.md` (Nav approved, Nov 30) | `gemini/one-editor-nov30` | `/today` is the one editor ("Create"), opening on the post; `/create` becomes "Custom post"; move handoffs land on `/today` |
-| Codex, next | `docs/launch/codex-monday-plan-email-nov30.md` | `codex/monday-plan-email-nov30` | the Monday plan email for account holders, off by default, dry-run only |
+| Codex | `docs/launch/codex-youtube-purge-nov30.md` (**merged**) | `codex/youtube-purge-nov30` | the new SQL, the purge job, one privacy sentence, NAV_GO_LIVE |
+| Antigravity, now | `docs/launch/antigravity-claude-files-a11y-nov30.md` | `gemini/claude-files-a11y-nov30` | seller-memory dialogs and CSS, `portal-journey.css`, `reco-actions.css` |
+| Antigravity | `docs/launch/antigravity-one-editor-nov30.md` (**merged**) | `gemini/one-editor-nov30` | `/today` is the one editor ("Create"), opening on the post; `/create` becomes "Custom post"; move handoffs land on `/today` |
+| Antigravity, next | `docs/launch/antigravity-author-walkthrough-nov30.md` | `gemini/author-walkthrough-nov30` | book pages count as listings; book wording, moves and starter hooks for `creator_kind: "books"` |
+| Codex, when usage returns | `docs/launch/codex-monday-plan-email-nov30.md` | `codex/monday-plan-email-nov30` | the Monday plan email for account holders, off by default, dry-run only |
 | Hermes | push its notes (below) | `hermes/architecture-notes-nov29` | `docs/research/` only |
-| Claude | "What do you make?" setup, then pass 19b (simpler own home) | `claude/ux-gap-ad-loop-nov17` | `welcome.*`, `index.html`, onboarding |
+| Claude | merges and checks; then one primary colour and plain words on the home, a shorter guest page, a Google Ads Transparency link per competitor | `claude/ux-gap-ad-loop-nov17` | `welcome.*`, `index.html`, onboarding |
+
+**Antigravity, after the accessibility brief:**
+
+> Read AGENTS.md and docs/launch/HANDOFF_NOV30.md, then do
+> docs/launch/antigravity-author-walkthrough-nov30.md on a new branch gemini/author-walkthrough-nov30
+> from origin/claude/ux-gap-ad-loop-nov17. Local browser tests only. Commit and push after each
+> checkpoint, leave nothing uncommitted, and tell Nav "done" with the final SHA.
 
 ## Paste-ready prompts
 
