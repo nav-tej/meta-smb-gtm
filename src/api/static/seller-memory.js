@@ -240,6 +240,21 @@
     document.dispatchEvent(new CustomEvent('muse:moves-ready'));
   }
 
+  function openModalDialog(dialog) {
+    if (!dialog) return;
+    dialog.hidden = false;
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') dialog.showModal();
+      else dialog.setAttribute('open', '');
+    }
+  }
+
+  function closeModalDialog(dialog) {
+    if (!dialog) return;
+    if (dialog.open && typeof dialog.close === 'function') dialog.close();
+    dialog.hidden = true;
+  }
+
   function clearPrivateMemoryUI() {
     resetInMemoryState();
     state.onboardingEntries = [];
@@ -249,13 +264,13 @@
     state.onboardingScanDate = '';
     const memBackdrop = document.getElementById('smMemoryModalBackdrop');
     if (memBackdrop) {
-      memBackdrop.hidden = true;
+      closeModalDialog(memBackdrop);
       const body = document.getElementById('smMemoryModalBody');
       if (body) body.textContent = '';
     }
     const conflictBackdrop = document.getElementById('smConflictModalBackdrop');
     if (conflictBackdrop) {
-      conflictBackdrop.hidden = true;
+      closeModalDialog(conflictBackdrop);
       conflictBackdrop.textContent = '';
     }
     [
@@ -2179,11 +2194,9 @@
   function ensureMemoryModal() {
     let backdrop = document.getElementById('smMemoryModalBackdrop');
     if (backdrop) return backdrop;
-    backdrop = el('div', {
+    backdrop = el('dialog', {
       id: 'smMemoryModalBackdrop',
-      class: 'sm-modal-backdrop',
-      role: 'dialog',
-      'aria-modal': 'true',
+      class: 'sm-modal-dialog',
       'aria-labelledby': 'smMemoryModalTitle',
       hidden: true,
     });
@@ -2197,11 +2210,14 @@
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);
 
-    backdrop.querySelector('#smCloseMemoryModalBtn')?.addEventListener('click', () => {
+    backdrop.addEventListener('close', () => {
       backdrop.hidden = true;
     });
+    backdrop.querySelector('#smCloseMemoryModalBtn')?.addEventListener('click', () => {
+      closeModalDialog(backdrop);
+    });
     backdrop.addEventListener('click', (ev) => {
-      if (ev.target === backdrop) backdrop.hidden = true;
+      if (ev.target === backdrop) closeModalDialog(backdrop);
     });
     return backdrop;
   }
@@ -2604,7 +2620,7 @@
     renderMemoryModalBody();
     const sampleVoiceBtn = document.getElementById('smUseVoiceFixtureBtn');
     if (sampleVoiceBtn) sampleVoiceBtn.style.display = isSampleMode() ? '' : 'none';
-    backdrop.hidden = false;
+    openModalDialog(backdrop);
   }
 
   // --- 409 Conflict Resolution Modal ---
@@ -2613,12 +2629,14 @@
     if (!c) return;
     let backdrop = document.getElementById('smConflictModalBackdrop');
     if (!backdrop) {
-      backdrop = el('div', {
+      backdrop = el('dialog', {
         id: 'smConflictModalBackdrop',
-        class: 'sm-modal-backdrop',
-        role: 'dialog',
-        'aria-modal': 'true',
+        class: 'sm-modal-dialog',
+        'aria-labelledby': 'smConflictModalTitle',
         hidden: true,
+      });
+      backdrop.addEventListener('close', () => {
+        backdrop.hidden = true;
       });
       document.body.appendChild(backdrop);
     }
@@ -2635,7 +2653,7 @@
     keepBtn.addEventListener('click', async () => {
       if (!isCurrentRequestContext(c.gen, c.ownerId, false)) {
         state.conflictPending = null;
-        backdrop.hidden = true;
+        closeModalDialog(backdrop);
         return;
       }
       const ok = await persistToServer({
@@ -2648,7 +2666,7 @@
       if (!isCurrentRequestContext(c.gen, c.ownerId, false)) return;
       if (ok.ok) {
         state.conflictPending = null;
-        backdrop.hidden = true;
+        closeModalDialog(backdrop);
         await fetchRecommendations(true, { gen: c.gen, expectedOwner: c.ownerId, expectedSample: false });
         if (!isCurrentRequestContext(c.gen, c.ownerId, false)) return;
         renderHomeUI();
@@ -2659,7 +2677,7 @@
     useSrvBtn.addEventListener('click', async () => {
       if (!isCurrentRequestContext(c.gen, c.ownerId, false)) {
         state.conflictPending = null;
-        backdrop.hidden = true;
+        closeModalDialog(backdrop);
         return;
       }
       state.version = c.server.version;
@@ -2674,7 +2692,7 @@
         competitorEntries: state.competitorEntries,
       });
       state.conflictPending = null;
-      backdrop.hidden = true;
+      closeModalDialog(backdrop);
       await fetchRecommendations(true, { gen: c.gen, expectedOwner: c.ownerId, expectedSample: false });
       if (!isCurrentRequestContext(c.gen, c.ownerId, false)) return;
       renderHomeUI();
@@ -2684,7 +2702,7 @@
     mergeBtn.addEventListener('click', async () => {
       if (!isCurrentRequestContext(c.gen, c.ownerId, false)) {
         state.conflictPending = null;
-        backdrop.hidden = true;
+        closeModalDialog(backdrop);
         return;
       }
       const base = c.base || {};
@@ -2742,7 +2760,7 @@
       if (!isCurrentRequestContext(c.gen, c.ownerId, false)) return;
       if (ok.ok) {
         state.conflictPending = null;
-        backdrop.hidden = true;
+        closeModalDialog(backdrop);
         await fetchRecommendations(true, { gen: c.gen, expectedOwner: c.ownerId, expectedSample: false });
         if (!isCurrentRequestContext(c.gen, c.ownerId, false)) return;
         renderHomeUI();
@@ -2751,7 +2769,7 @@
     });
 
     const modal = el('div', { class: 'sm-modal' },
-      el('h2', { class: 'sm-card-title' }, 'Your profile changed in another browser or tab'),
+      el('h2', { id: 'smConflictModalTitle', class: 'sm-card-title' }, 'Your profile changed in another browser or tab'),
       el('p', { class: 'sm-sub' }, 'Neither edit was overwritten. Choose how to combine them:'),
       el('div', { class: 'sm-conflict-grid' },
         el('div', { class: 'sm-conflict-col' },
@@ -2770,7 +2788,7 @@
       el('div', { class: 'sm-btn-row' }, keepBtn, useSrvBtn, mergeBtn)
     );
     backdrop.appendChild(modal);
-    backdrop.hidden = false;
+    openModalDialog(backdrop);
   }
 
   // --- /today & /create Studio Integration ---
