@@ -1,6 +1,8 @@
 # Handoff, Nov 30
 
-- **Production:** `7d72c09` (released Nov 29 evening with Nav's "release 7d72c09").
+- **Production:** `77d7da2`, released Nov 30 early morning with Nav's "release 77d7da2" (production
+  check 13/13). It includes everything under Claude's progress below.
+- **Before that:** `7d72c09` (released Nov 29 evening with Nav's "release 7d72c09").
   - Contents: account deletion, one shared header, the phone and keyboard pass, and the YouTube
     channel import (off without `YOUTUBE_API_KEY`).
   - Rollback is in AGENTS.md.
