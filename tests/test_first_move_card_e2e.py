@@ -218,6 +218,18 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                     page.wait_for_timeout(300)
                     assert "facebook.com" not in s["analyzed"][-1]["competitor_url"], (
                         s["analyzed"])
+                # Activation funnel: the card reports which row was used, never names or text.
+                page.evaluate(
+                    "window.__events = [];"
+                    " window.museTrack = (n, p) => window.__events.push([n, p]);"
+                    " document.addEventListener('click', (e) => e.preventDefault(), true);")
+                page.click("#thisWeekPostBtn")
+                page.get_by_role("link", name="Log a result").click()
+                page.get_by_role("link", name="Check for changes").click()
+                events = page.evaluate("window.__events")
+                assert events == [["this_week_post_opened", {{"from_move": True}}],
+                                  ["this_week_result_opened", {{"from_move": True}}],
+                                  ["this_week_changes_opened", {{"from_move": True}}]], events
                 assert not errors, errors
                 ctx.close()
 

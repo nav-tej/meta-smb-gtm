@@ -2279,6 +2279,14 @@
     }
     row('result', 'Result', resultText.filter(Boolean), link('Log a result', own('/progress')));
 
+    // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
+    const tracked = { changed: 'this_week_changes_opened', post: 'this_week_post_opened', result: 'this_week_result_opened' };
+    rows.querySelectorAll('li.tw-row').forEach((li) => {
+      const event = tracked[li.dataset.row];
+      li.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
+        trackEvent(event, { from_move: Boolean(top) });
+      }));
+    });
     card.append(title, rows);
     card.hidden = false;
     document.documentElement.dataset.thisWeek = '1';
