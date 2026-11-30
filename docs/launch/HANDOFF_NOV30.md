@@ -103,6 +103,11 @@
   to Antigravity's one-editor brief (item 5, allowlisted props, no post text). Nav approves the
   PostHog funnel.
 
+- **"This week" events (`2153a9e`):** `this_week_changes_opened`, `this_week_post_opened` and
+  `this_week_result_opened`, with `from_move` only. One mutation caught.
+  **Checks on `2153a9e`:** gate 1159 passed; audits 27/27 and 20/20; contracts 8/8; preview
+  `meta-smb-qbr134qf3` `release_check.py` 12/12. This is the release candidate.
+
 ## Claude's queue (original)
 
 1. **"What do you make?"** Setup step 1 offers four kinds:
