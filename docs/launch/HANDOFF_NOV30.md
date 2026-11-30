@@ -68,6 +68,16 @@
     check 14/14.
 - **Setup:** "Scan my website (free)" and "Suggest similar shops (1 run)" are outlined, so green
   Continue is the only filled button on each step. Ships with the next release.
+- **Antigravity's accessibility pass, merged (`91541c8`):**
+  - Branch `gemini/claude-files-a11y-nov30`, report `ANTIGRAVITY_CLAUDE_FILES_A11Y_NOV30.md`;
+    committed and clean.
+  - Version-line conflicts only; every page now loads `seller-memory.*` and the journey CSS at
+    `20261130-a11y1`.
+  - The brief's four mutations were caught.
+  - **Antigravity next:** the author walkthrough (prompt above). Branch from the integration tip,
+    which now has the one editor, the accessibility pass and pass 21.
+  - **Auto-released** as PR #7 (`91541c8`, with the outlined setup buttons): gate 1177, audits,
+    contracts, preview 13/13. Production `dpl_EVRXthcoBYjG1ypPvJTzFKbCRxC6`, check 14/14.
 - **Left for Antigravity's files:**
   - the digest's "(all advertisers)" wording, and a Google ads link on digest cards;
   - the header's filled "Plans" button at 1440 px (`muse-shell.js`);
