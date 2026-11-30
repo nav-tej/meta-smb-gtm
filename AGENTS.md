@@ -29,6 +29,15 @@
     - Not `/gstack-ship` or `/land-and-deploy` as is: they write VERSION/CHANGELOG files and land with squash or merge commits.
     - Not `/canary` or `/browse` against `*.vercel.app` (the local-only browser rule).
     - Never `/setup-browser-cookies` or `/scrape`, which use real signed-in sessions.
+  - **Credential pre-push check (Nav approved, Nov 30):** `/Users/nav/meta-smb-gtm/.git/hooks/pre-push` runs gstack's `gstack-redact-prepush` on every push from this Mac, from any worktree and any agent.
+    - It scans only the lines a push adds. It blocks HIGH findings (live-looking keys, tokens, passwords in URLs) and only warns on MEDIUM ones (emails, phone-shaped numbers).
+    - It runs on Bun. If a push fails with "bun: command not found", run `export PATH="$HOME/.bun/bin:$PATH"` and push again.
+    - **On a block:**
+      - If it's a real secret, remove it and tell Nav so the key is rotated.
+      - If it's a reviewed test value, add its exact matched text to `.gstack-redact-allowlist` in the same commit.
+      - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
+    - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
+  - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
 - Production (`meta-smb-gtm.vercel.app`) runs `2243b19`, deployment `dpl_3X9AANwVyaWVHtNFqhotuR5UexMx` (`meta-smb-dse3tv8kc`), released Nov 30 (midday PT) by Claude with Nav's explicit approval ("release 2243b19") as PR #5, fast-forwarding `main`.
   - **Before:** on `6c60627` (`2243b19` adds only a document): gate 1174, both audits, 8/8 contracts, mutations 4/4 (one editor) and 3/3 (purge); `release_check.py` 13/13 on its preview.
   - **After:** `release_check.py --logs` 14/14.
