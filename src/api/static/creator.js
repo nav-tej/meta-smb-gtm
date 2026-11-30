@@ -850,7 +850,7 @@
         : 'Downloads use your current edits. Images are social previews, not production print files. Nothing is posted automatically.';
     }
     if (typeof document !== 'undefined' && typeof document.title === 'string') {
-      document.title = 'Create | Muse Growth Studio';
+      document.title = 'Custom post | Muse Growth Studio';
     }
     if ($('generateButton') && !state.live) {
       $('generateButton').textContent = previewSceneButtonLabel();
@@ -1200,6 +1200,11 @@
       }); box.append(button);
     }
     box.hidden = false; $('importHint').textContent = 'Choose a listing to fill its title, price hint, and link, then pick an image in “Choose an image”.';
+    if ($('creatorImportPanel')) {
+      creatorImportManualOpen = true;
+      $('creatorImportPanel').hidden = false;
+      $('creatorChangeWebsiteBtn')?.setAttribute('aria-expanded', 'true');
+    }
   }
   async function importProducts() {
     const ownerEpoch = draftEpoch;
@@ -1557,6 +1562,16 @@
     } catch (error) { try { window.museAccount?.refresh?.().catch(() => {}); } catch {} notify(error.message, 'error'); } finally { setBusy(false); }
   }
   function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${(state.product.name || 'promotion').replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}-${suffix}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  function trackActivation(eventName) {
+    const pl = activePlacement();
+    const platform = pl.startsWith('facebook') ? 'facebook' : 'instagram';
+    window.museTrack?.(eventName, {
+      page: 'create',
+      workspace: isEffectiveSample() ? 'sample' : 'own',
+      platform,
+      from_move: Boolean(state.handoffActive || state.handoffId || state.idea_id),
+    });
+  }
   async function download(height) {
     if (state.busy || !validateProduct()) return;
     if (!$('reviewed').checked) { notify('Review your image and wording before downloading.', 'error'); go(2); return; }
@@ -1569,7 +1584,7 @@
       if (!blob) throw new Error('Could not create the download.');
       const suffix = targetHeight === 1350 ? 'feed.png' : targetHeight === 1080 ? 'facebook-feed.png' : 'story.png';
       saveBlob(blob, suffix);
-      window.museTrack?.('post_downloaded', { placement: activePlacement(), height: targetHeight, page: '/create' });
+      trackActivation('post_downloaded');
       notify('Image downloaded using your current headline. Copy the matching caption before posting.');
       markIdeaExported();
     } catch (e) {
@@ -1680,6 +1695,7 @@
     const text = `${state.headline}\n\n${state.caption}${ctaLine}${safeLink(state.product.link) ? '\n\n' + safeLink(state.product.link) : ''}`;
     try {
       await navigator.clipboard.writeText(text);
+      trackActivation('post_copied');
       notify('Your current caption and link are copied.');
       return;
     } catch {}
@@ -1694,11 +1710,20 @@
       const ok = document.execCommand('copy');
       ta.remove();
       if (ok) {
+        trackActivation('post_copied');
         notify('Your current caption and link are copied.');
         return;
       }
     } catch {}
     notify('Clipboard access is unavailable. Select and copy your caption from the edit screen.', 'error', { text: 'Open edit screen', onClick: () => go(2) });
+  });
+  $('markPostedCreate')?.addEventListener('click', () => {
+    if (state.busy) return;
+    if (!$('reviewed').checked) { notify('Review your image and wording before marking posted.', 'error'); go(2); return; }
+    trackActivation('post_marked_posted');
+    markIdeaExported();
+    if ($('postedStatusCreate')) $('postedStatusCreate').textContent = 'Marked posted on this device';
+    notify('Marked posted on this device. Add results when you have them.');
   });
   $('liveMode').addEventListener('change', () => {
     if ($('liveMode').checked && state.readiness && !state.readiness.provider_key_configured) {
@@ -1747,7 +1772,7 @@
     updateMode();
   }
   if (typeof window.addEventListener === 'function') window.addEventListener('account-change', (event) => syncAccountLive(event.detail));
-  function updateMode() { const live = state.live; $('modeBadge').textContent = live ? 'Live Muse AI · 1 run per generation' : 'Draft & manual mode · 0 runs used'; $('modeBadge').classList.toggle('live', live); $('generateButton').textContent = live ? 'Create my image (1 run)' : previewSceneButtonLabel(); $('draftHint').textContent = live ? 'A live draft uses 1 run with your details. Check every claim before sharing.' : 'Starter & manual editing cost 0 runs. Enable live Muse AI below (1 run) for custom AI writing.'; }
+  function updateMode() { const live = state.live; $('modeBadge').textContent = live ? 'Live Muse AI · 1 run per generation' : 'Free draft'; $('modeBadge').classList.toggle('live', live); $('generateButton').textContent = live ? 'Create my image (1 run)' : previewSceneButtonLabel(); $('draftHint').textContent = live ? 'A live draft uses 1 run with your details. Check every claim before sharing.' : 'Starter & manual editing cost 0 runs. Enable live Muse AI below (1 run) for custom AI writing.'; }
 
   const SAMPLE_ARTWORK_FALLBACKS = {
     ek_onkar: { id: 'ek_onkar', title: 'Ek Onkar · 12×12-inch print', original_image: '/samples/ek_onkar_original.jpg', staged_image: '/samples/ek_onkar_collector_room_live.webp', series: 'Sikh Sacred Word' },
@@ -1866,6 +1891,7 @@
       if (!guard.isCurrent()) return false;
       state.shopWebsiteUrl = clean;
       if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = isServices() ? `Saved website: ${clean}` : `Saved shop website: ${clean}`;
+      syncOwnStep1Chrome(true);
       notify(`Saved ${clean} as your shop website in My workspace.`);
       return true;
     } catch (err) {
@@ -1878,6 +1904,90 @@
     $('saveWebsiteOnlyBtn').addEventListener('click', () => {
       persistShopWebsiteUrl($('shopUrl')?.value?.trim() || '');
     });
+  }
+
+  let creatorImportManualOpen = false;
+  let creatorIsOwnAccount = false;
+  function syncOwnStep1Chrome(isOwnAccount = creatorIsOwnAccount) {
+    creatorIsOwnAccount = Boolean(isOwnAccount);
+    const choices = $('workspaceChoices');
+    if (choices) choices.hidden = creatorIsOwnAccount;
+    const savedBar = $('creatorSavedWebsiteBar');
+    const importPanel = $('creatorImportPanel');
+    const hostEl = $('creatorSavedWebsiteHost');
+    const changeBtn = $('creatorChangeWebsiteBtn');
+    const savedUrl = safeLink(state.shopWebsiteUrl);
+    if (creatorIsOwnAccount && savedUrl && savedBar && importPanel) {
+      let hostLabel = savedUrl;
+      try { hostLabel = new URL(savedUrl).hostname.replace(/^www\./, ''); } catch {}
+      if (hostEl) hostEl.textContent = hostLabel;
+      savedBar.hidden = false;
+      importPanel.hidden = !creatorImportManualOpen;
+      if (changeBtn) {
+        changeBtn.textContent = creatorImportManualOpen ? 'Done' : 'Change';
+        changeBtn.setAttribute('aria-expanded', String(creatorImportManualOpen));
+      }
+    } else {
+      if (savedBar) savedBar.hidden = true;
+      if (importPanel) importPanel.hidden = false;
+    }
+  }
+  $('creatorChangeWebsiteBtn')?.addEventListener('click', () => {
+    creatorImportManualOpen = !creatorImportManualOpen;
+    syncOwnStep1Chrome();
+    if (creatorImportManualOpen) $('shopUrl')?.focus();
+  });
+  function applyTodayCarryOver(ownerId, isSample) {
+    try {
+      const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
+      if (params?.get('from') !== 'today') return false;
+      const ns = ownerId ? String(ownerId) : 'guest';
+      const mode = isSample ? 'sample' : 'own';
+      const key = `muse.today.carry.${encodeURIComponent(ns)}.${mode}`;
+      const raw = sessionStorage.getItem(key);
+      if (!raw) return false;
+      sessionStorage.removeItem(key);
+      const data = JSON.parse(raw);
+      if (!data || data.owner_id !== ns || data.workspace_mode !== mode) return false;
+      if (data.title) {
+        state.product.name = String(data.title).slice(0, 180);
+        if ($('productName')) $('productName').value = state.product.name;
+      }
+      if (data.seller) {
+        state.product.seller = String(data.seller).slice(0, 120);
+        if ($('sellerName')) $('sellerName').value = state.product.seller;
+      }
+      if (data.description) {
+        state.product.description = String(data.description).slice(0, 1500);
+        if ($('productDescription')) $('productDescription').value = state.product.description;
+      }
+      if (data.price) {
+        state.product.price = String(data.price).slice(0, 40);
+        if ($('productPrice')) $('productPrice').value = state.product.price;
+      }
+      if (data.destination) {
+        state.product.destination = normalizeDestination(data.destination);
+        if ($('promotionDestination')) $('promotionDestination').value = state.product.destination;
+      }
+      const carryUrl = safeLink(data.destination_url);
+      if (carryUrl) {
+        state.product.link = carryUrl;
+        if ($('productLink')) $('productLink').value = carryUrl;
+      }
+      if (data.hook) { state.headline = String(data.hook).slice(0, 120); if ($('headline')) $('headline').value = state.headline; state.copyEdited = true; }
+      if (data.caption) { state.caption = String(data.caption).slice(0, 600); if ($('caption')) $('caption').value = state.caption; state.copyEdited = true; }
+      if (data.original && (validInline(data.original) || samplePath(data.original) || mediaAssetPath(data.original))) {
+        state.original = data.original;
+        state.image = data.image || data.original;
+        state.imageKind = 'original';
+        if (data.imageMeta) state.imageMeta = data.imageMeta;
+      }
+      refreshPreview();
+      persistDraft();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   let creatorModeSeq = 0;
@@ -1900,6 +2010,7 @@
     }
     // Listings found for one workspace must not stay on offer in the other.
     if (activeSampleMode !== !!s.isSample && $('importResults')) { $('importResults').replaceChildren?.(); $('importResults').hidden = true; }
+    if (activeSampleMode !== !!s.isSample) creatorImportManualOpen = false;
     activeSampleMode = !!s.isSample;
     draftOwner = nextOwner;
     draftOwnerBound = true;
@@ -1910,6 +2021,7 @@
 
     const saveRow = $('shopWebsiteSaveRow');
     if (saveRow) saveRow.hidden = s.state !== 'account_own';
+    syncOwnStep1Chrome(s.state === 'account_own');
     if ($('artistExample')) {
       $('artistExample').hidden = false;
       if ($('artistExample').style) $('artistExample').style.display = '';
@@ -2008,6 +2120,7 @@
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) {
           $('shopUrl').value = state.shopWebsiteUrl;
         }
+        syncOwnStep1Chrome(true);
         if (!recovered && (shopName || ownBusinessType)) {
           const defaultSeller = shopName || (ownBusinessType === 'services' ? 'Your business' : 'Your shop');
           const defaultItem = ownBusinessType === 'services'
@@ -2048,8 +2161,10 @@
       renderHandoffGuidance();
       notify('That recommendation link is expired, invalid, or belongs to a different account/mode. Your current draft was kept safe.', 'error');
     } else {
+      applyTodayCarryOver(s.ownerId, false);
       renderHandoffGuidance();
     }
+    syncOwnStep1Chrome(s.state === 'account_own');
   }
 
   const standaloneVm = typeof window.museModes === 'undefined' && typeof window.museAccount === 'undefined';

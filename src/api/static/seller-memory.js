@@ -2114,29 +2114,23 @@
         usedChips
       );
 
-      const makeAdLink = el('a', {
-        href: `/create?${qs.toString()}`,
+      const makePostLink = el('a', {
+        href: `/today?${qs.toString()}`,
         class: 'sm-btn sm-btn-primary',
         style: 'text-decoration:none;',
-      }, 'Make ad');
-      const draftPostLink = el('a', {
-        href: `/today?${qs.toString()}`,
-        class: 'sm-btn',
-        style: 'text-decoration:none;',
-      }, 'Draft daily post');
+      }, 'Make this post');
       const refreshHandoffHref = () => {
         const freshId = createStudioHandoff(rec, def);
-        const nextQs = new URLSearchParams({ sm_handoff: freshId, draft: currentDraftId() }).toString();
-        makeAdLink.href = `/create?${nextQs}`;
-        draftPostLink.href = `/today?${nextQs}`;
+        const nextParams = new URLSearchParams({ sm_handoff: freshId, draft: currentDraftId() });
+        if (isSampleMode()) nextParams.set('workspace', 'sample');
+        makePostLink.href = `/today?${nextParams.toString()}`;
       };
-      makeAdLink.addEventListener('click', refreshHandoffHref);
-      draftPostLink.addEventListener('click', refreshHandoffHref);
+      makePostLink.addEventListener('click', refreshHandoffHref);
 
       const li = el('li', { 'data-sm-reco-id': rec.id },
         el('div', { style: 'font-weight:700;' }, `${rec.title} · about ${rec.estimated_minutes || 15} minutes`),
         el('div', { style: 'margin-top:4px;font-size:0.9rem;' }, rec.action || ''),
-        el('div', { class: 'sm-btn-row', style: 'margin-top:6px;' }, makeAdLink, draftPostLink),
+        el('div', { class: 'sm-btn-row', style: 'margin-top:6px;' }, makePostLink),
         metaBox
       );
       listEl.appendChild(li);
@@ -3027,7 +3021,7 @@
       qs.set('sm_handoff', createStudioHandoff(rec, state.recommendResult.editor_defaults || {}));
       qs.set('draft', currentDraftId());
       if (isSampleMode()) qs.set('workspace', 'sample');
-      return `/create?${qs.toString()}`;
+      return `/today?${qs.toString()}`;
     },
   });
 

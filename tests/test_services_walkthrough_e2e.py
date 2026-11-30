@@ -348,7 +348,7 @@ with sync_playwright() as p:
                 "() => document.getElementById('sellerName')?.value === 'n Plus Alpha Ventures'",
                 timeout=15000,
             )
-            assert page.title() == "Create | Muse Growth Studio", page.title()
+            assert page.title() == "Custom post | Muse Growth Studio", page.title()
             page.evaluate("document.getElementById('moreDetails').open = true")
             assert page.locator("label[for='sellerName']").inner_text() == "Your business name"
             assert page.locator("#shopUrl").get_attribute("placeholder") == (

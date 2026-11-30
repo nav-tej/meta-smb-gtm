@@ -874,14 +874,20 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             second_li = page.locator(
                 f'#loop-improve ol.jr-recos li[data-sm-reco-id="{{non_top_rec["id"]}}"]'
             )
-            make_ad_href = second_li.locator("a", has_text="Make ad").get_attribute("href")
-            assert make_ad_href and "sm_handoff=" in make_ad_href
-            assert "idea=" not in make_ad_href
-            assert "Wild Meadow Press" not in make_ad_href
+            make_post_href = second_li.locator("a", has_text="Make this post").get_attribute(
+                "href"
+            )
+            assert make_post_href and make_post_href.startswith("/today?")
+            assert "sm_handoff=" in make_post_href
+            assert "idea=" not in make_post_href
+            assert "Wild Meadow Press" not in make_post_href
 
-            # Click non-top Make ad link
-            second_li.locator("a", has_text="Make ad").click()
-            page.wait_for_url("**/create?sm_handoff=*")
+            # Click non-top Make this post -> /today, then Custom post with more options -> /create
+            second_li.locator("a", has_text="Make this post").click()
+            page.wait_for_url("**/today?sm_handoff=*")
+            page.wait_for_selector("#todayMoveBanner:not([hidden])")
+            page.locator("#customPostLink").click()
+            page.wait_for_url("**/create*sm_handoff=*")
             page.wait_for_selector("#smStudioContextBar")
             page.wait_for_function(
                 "expectedId => document.documentElement.dataset.museMode === 'account_own' && "
@@ -962,9 +968,9 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             m_li = page_m.locator(
                 f'#loop-improve ol.jr-recos li[data-sm-reco-id="{{m_non_top["id"]}}"]'
             )
-            draft_href = m_li.locator("a", has_text="Draft daily post").get_attribute("href")
+            draft_href = m_li.locator("a", has_text="Make this post").get_attribute("href")
             assert draft_href and "sm_handoff=" in draft_href and "idea=" not in draft_href
-            m_li.locator("a", has_text="Draft daily post").click()
+            m_li.locator("a", has_text="Make this post").click()
             page_m.wait_for_url("**/today?sm_handoff=*")
             page_m.wait_for_selector("#smStudioContextBar")
             page_m.wait_for_function(

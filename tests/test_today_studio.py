@@ -24,7 +24,7 @@ def test_today_entry_assets_and_starter_plan_never_call_provider(
     client = TestClient(app)
     response = client.get("/today")
     assert response.status_code == 200
-    assert "One good post today." in response.text
+    assert "Make this week’s post" in response.text
     assets = re.findall(r'(?:src|href)="(/static/today\.[^"]+)"', response.text)
     assert len(assets) == 2
     for asset in assets:

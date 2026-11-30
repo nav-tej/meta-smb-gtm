@@ -214,6 +214,8 @@ def promotion_guidance_server(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("DEMO_KEY", "")
     monkeypatch.setattr("src.api.accounts.resolve_account", fake_resolve)
     monkeypatch.setattr("src.services.accounts.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.api.daily_brief.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.services.daily_brief.load_workspace", fake_load)
     monkeypatch.setattr("src.api.accounts.snapshot", fake_snapshot)
     monkeypatch.setattr("src.api.onboarding.snapshot", fake_snapshot)
     monkeypatch.setattr("src.api.accounts.load_workspace", fake_load)
@@ -323,10 +325,13 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
             assert "Missing facts:" in card_text, card_text
             page.screenshot(path=str(OUT / "pg-home-1440.png"), full_page=False)
 
-            # Click 1: Make ad -> /create?sm_handoff=...
+            # Click 1: Make this post -> /today?sm_handoff=... -> Custom post -> /create
             clicks = 0
-            first_card.locator("a", has_text="Make ad").click()
+            first_card.locator("a", has_text="Make this post").click()
             clicks += 1
+            page.wait_for_url("**/today**")
+            page.wait_for_selector("#todayMoveBanner:not([hidden])")
+            page.locator("#customPostLink").click()
             page.wait_for_url("**/create**")
             page.wait_for_function(
                 "() => document.getElementById('nextButton')?.textContent?.trim()"
@@ -334,6 +339,8 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
             )
 
             # Click 2: Import shop products to open/populate image candidates
+            if page.locator("#creatorImportPanel").is_hidden():
+                page.click("#creatorChangeWebsiteBtn")
             page.fill("#shopUrl", "https://wildmeadow.test")
             page.click("#importProducts")
             clicks += 1
@@ -480,13 +487,18 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
             ), "375px home overflow"
             page_b.screenshot(path=str(OUT / "pg-home-375.png"), full_page=False)
 
-            card_b.locator("a", has_text="Make ad").click()
+            card_b.locator("a", has_text="Make this post").click()
+            page_b.wait_for_url("**/today**")
+            page_b.wait_for_selector("#todayMoveBanner:not([hidden])")
+            page_b.locator("#customPostLink").click()
             page_b.wait_for_url("**/create**")
             page_b.wait_for_function(
                 "() => document.getElementById('nextButton')?.textContent?.trim()"
                 " === 'Make it yours →'"
             )
             assert page_b.locator("#headline").input_value() != "Botanical Linocut Studio Proof"
+            if page_b.locator("#creatorImportPanel").is_hidden():
+                page_b.click("#creatorChangeWebsiteBtn")
             page_b.fill("#shopUrl", "https://cedarkiln.test")
             page_b.click("#importProducts")
             page_b.wait_for_selector('#imageCandidatesGrid [data-use-image-id="web-1"]')

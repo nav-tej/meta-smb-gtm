@@ -426,7 +426,7 @@ with sync_playwright() as p:
             links = page.locator("#msBrief .ms-action a")
             assert links.count() == len(brief["action_items"])
             for href in links.evaluate_all('(nodes) => nodes.map(n => n.getAttribute("href"))'):
-                assert href == "/create?workspace=own", href
+                assert href == "/today?workspace=own", href
             assert not page.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth"
             )
@@ -463,12 +463,10 @@ with sync_playwright() as p:
                             "Selected move:"
                         )
                     page.locator(selector).click()
-                    page.wait_for_url("**/create?workspace=own&sm_handoff=*")
+                    page.wait_for_url("**/today?workspace=own&sm_handoff=*")
                     page.wait_for_function(
                         "() => document.documentElement.dataset.museMode === 'account_own'"
-                        " && document.getElementById('nextButton')?.textContent?.trim()"
-                        " === 'Make it yours →'"
-                        " && !document.getElementById('handoffGuidanceBox')?.hidden"
+                        " && !document.getElementById('todayMoveBanner')?.hidden"
                     )
                     hid = parse_qs(urlparse(page.url).query)["sm_handoff"][0]
                     payload = page.evaluate(
@@ -491,6 +489,19 @@ with sync_playwright() as p:
                         "cta",
                     ):
                         assert payload[key] == defaults[key], (key, payload, defaults)
+                    today_why = page.locator("#todayMoveReason").inner_text()
+                    label = "Heads up:" if rec["over_budget"] else "Why this fits:"
+                    assert today_why.startswith(label) and rec["why_this_fits"] in today_why, (
+                        today_why
+                    )
+                    page.locator("#customPostLink").click()
+                    page.wait_for_url("**/create*sm_handoff=*")
+                    page.wait_for_function(
+                        "() => document.documentElement.dataset.museMode === 'account_own'"
+                        " && document.getElementById('nextButton')?.textContent?.trim()"
+                        " === 'Make it yours →'"
+                        " && !document.getElementById('handoffGuidanceBox')?.hidden"
+                    )
                     if not page.input_value("#productName").strip():
                         page.fill("#productName", "Meadow offer")
                     page.locator("#productPhoto").set_input_files(PHOTO)
@@ -500,7 +511,6 @@ with sync_playwright() as p:
                     page.locator("#nextButton").click()
                     expect(page.locator("#handoffGuidanceBox")).to_be_visible()
                     why = page.locator("#handoffWhyFits").inner_text()
-                    label = "Heads up:" if rec["over_budget"] else "Why this fits:"
                     assert why.startswith(label) and rec["why_this_fits"] in why, why
         assert not errors, errors
     finally:

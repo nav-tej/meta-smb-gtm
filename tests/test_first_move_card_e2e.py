@@ -167,7 +167,7 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 assert page.locator("#firstMoveCard .first-move-btn.primary").count() == 1
                 post = page.locator("#thisWeekPostBtn")
                 assert post.inner_text() == "Make this post", post.inner_text()
-                assert post.get_attribute("href").startswith("/create?sm_handoff="), (
+                assert post.get_attribute("href").startswith("/today?sm_handoff="), (
                     post.get_attribute("href"))
                 top = page.evaluate(
                     "window.museSellerMemory.getState().recommendResult.recommendations[0].title")

@@ -46,19 +46,19 @@ def test_one_shell_versions_and_page_names() -> None:
     for page in app_pages:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "muse-shell.css?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261129-ag2" in html, page
+        assert "muse-shell.js?v=20261130-ag1" in html, page
         assert "data-shell-header=" in html, page
 
-    assert "today.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.css?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "today.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261130-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "digest.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/digest.html").read_text(
@@ -72,8 +72,8 @@ def test_one_shell_versions_and_page_names() -> None:
     )
 
     expected_titles = {
-        "today.html": "<title>Today | Muse Growth Studio</title>",
-        "creator.html": "<title>Create | Muse Growth Studio</title>",
+        "today.html": "<title>Create | Muse Growth Studio</title>",
+        "creator.html": "<title>Custom post | Muse Growth Studio</title>",
         "digest.html": "<title>Digest | Muse Growth Studio</title>",
         "first-ad.html": "<title>First ad | Muse Growth Studio</title>",
         "progress.html": "<title>Progress | Muse Growth Studio</title>",
@@ -259,10 +259,10 @@ def test_one_shell_navigation_and_editors_e2e(monkeypatch: pytest.MonkeyPatch) -
 from playwright.sync_api import sync_playwright
 
 BASE = {base!r}
-EXPECTED_NAV = ['Home', 'Today', 'Create', 'Digest', 'Progress', 'First ad']
+EXPECTED_NAV = ['Home', 'Create', 'Digest', 'Progress', 'First ad']
 APP_PAGES = [
     ('/', 'Home'),
-    ('/today', 'Today'),
+    ('/today', 'Create'),
     ('/create', 'Create'),
     ('/digest', 'Digest'),
     ('/progress', 'Progress'),
@@ -365,8 +365,7 @@ with sync_playwright() as p:
             check_shared_header(spage, 'Home', width, 'sample')
             check_no_overflow(spage, 'sample /', width)
             for nav_label, expected_path in (
-                ('Today', '/today'),
-                ('Create', '/create'),
+                ('Create', '/today'),
                 ('Digest', '/digest'),
                 ('Progress', '/progress'),
                 ('First ad', '/first-ad'),
@@ -397,7 +396,8 @@ with sync_playwright() as p:
             octx.add_cookies([{{'name': 'muse_e2e_user', 'value': 'shell-potter', 'url': BASE}}])
             opage = octx.new_page()
             opage.add_init_script(
-                "try {{ localStorage.setItem('muse.autoimport.tried.v1:shell-potter', '1'); }}"
+                "try {{ localStorage.setItem("
+                "'muse.autoimport.tried.v1:shell-potter', 'today,create'); }}"
                 " catch (_) {{}}"
             )
             oerrors = []
@@ -409,7 +409,7 @@ with sync_playwright() as p:
                 "() => (document.getElementById('smStudioContextBar')?.textContent || '')"
                 ".includes('Using:')"
             )
-            check_shared_header(opage, 'Today', width, 'own')
+            check_shared_header(opage, 'Create', width, 'own')
             check_no_overflow(opage, 'own /today', width)
             today_geo = opage.evaluate('''() => {{
                 const h1 = document.querySelector('main .intro h1')?.getBoundingClientRect();
@@ -417,7 +417,7 @@ with sync_playwright() as p:
                 const desk = document.querySelector('main > section.desk')?.getBoundingClientRect();
                 const brief = document.getElementById('msBrief')?.getBoundingClientRect();
                 const firstField = (
-                    document.getElementById('quickShopUrl') || document.getElementById('postHook')
+                    document.getElementById('postHook')
                 )?.getBoundingClientRect();
                 return {{
                     h1Top: h1?.top ?? 9999,
@@ -458,7 +458,7 @@ with sync_playwright() as p:
                 const ctx = document.getElementById('smStudioContextBar')?.getBoundingClientRect();
                 const draft = document.querySelector('.draft-status-bar')?.getBoundingClientRect();
                 const firstField = (
-                    document.getElementById('shopUrl') || document.getElementById('productName')
+                    document.getElementById('productName')
                 )?.getBoundingClientRect();
                 return {{
                     h1Top: h1?.top ?? 9999,

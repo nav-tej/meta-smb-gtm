@@ -49,9 +49,9 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         assert "account.js?v=20261129-ag2" in html, page
         assert "analytics.js?v=20261129-ag2" in html, page
         assert "muse-shell.css?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261129-ag2" in html, page
+        assert "muse-shell.js?v=20261130-ag1" in html, page
 
-    assert "today.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.css?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     creator_html = (REPO_ROOT / "src/api/static/creator.html").read_text(encoding="utf-8")
@@ -59,7 +59,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         "creator.css?v=20261129-ag2",
         "creator-import.css?v=20261129-ag2",
         "creator-feedback.css?v=20261129-ag2",
-        "creator-wizard.css?v=20261129-ag2",
+        "creator-wizard.css?v=20261130-ag1",
     ):
         assert sheet in creator_html, sheet
 
@@ -523,7 +523,7 @@ def test_mobile_keyboard_accessibility_e2e() -> None:
             verify_dialog_cycle(page, "signin_1440", ".ma-account-button", expect_link_in_tab=True)
             verify_dialog_cycle(page, "signup_1440", ".ma-signup-button", expect_link_in_tab=True)
             verify_dialog_cycle(page, "plans_1440", "[data-open-pricing]", expect_link_in_tab=True)
-            verify_dialog_cycle(page, "today_setup_1440", "#changeItem")
+            verify_dialog_cycle(page, "today_setup_1440", "#openSetup")
 
             toggle = page.locator('footer.site-footer button[data-analytics-toggle="1"]').first
             toggle.scroll_into_view_if_needed()
