@@ -1,7 +1,14 @@
 # Handoff, Nov 30
 
-- **Production:** `77d7da2`, released Nov 30 early morning with Nav's "release 77d7da2" (production
-  check 13/13). It includes everything under Claude's progress below.
+- **Production:** `2243b19`, released Nov 30 midday with Nav's "release 2243b19", as PR #5 (production
+  check 14/14). It includes the one editor, the YouTube purge and everything below.
+- **Auto-release from now on (Nav, Nov 30):** Claude ships each checked merge without asking; the
+  rules and what still needs Nav are under "Shipping rules" at the top of AGENTS.md.
+- **Agents finishing a brief:** open a PR into `claude/ux-gap-ad-loop-nov17`
+  (`gh pr create --base claude/ux-gap-ad-loop-nov17`) and leave nothing uncommitted. Never target
+  `main`.
+- **Previous production:** `77d7da2`, released Nov 30 early morning with Nav's "release 77d7da2"
+  (production check 13/13).
 - **Before that:** `7d72c09` (released Nov 29 evening with Nav's "release 7d72c09").
   - Contents: account deletion, one shared header, the phone and keyboard pass, and the YouTube
     channel import (off without `YOUTUBE_API_KEY`).
