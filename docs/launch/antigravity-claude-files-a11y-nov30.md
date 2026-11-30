@@ -44,6 +44,11 @@ Claude hands these files over to you for this pass. Claude keeps `index.html` an
    - All of these live in `portal-journey.css`. Reach at least 4.5:1 and keep the hue family.
 4. **Small text:**
    - `p.jr-loop-caption` (13.1 px) and `p.sm-sub` (13.4 px) to 14 px.
+   - `.sample-format-meta` and `.sample-format-disclaimer` (12.8 px, `portal-journey.css`) to 14 px.
+   - Claude already did the `index.html` items: the `#jrSteerInput` label, the 44 px steer button,
+     and `p.eyebrow` contrast. Claude also styles the own home's step strip in `index.html`'s
+     `<style>` (pass 19b), so leave `.jr-loop` layout alone and only fix the caption and
+     badge colours.
 5. **Reduced motion:** add a `prefers-reduced-motion: reduce` block to `reco-actions.css` (five
    transitions or animations today).
 

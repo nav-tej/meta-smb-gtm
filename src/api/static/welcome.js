@@ -1663,6 +1663,13 @@
     const journeyTitle = document.getElementById('journeyTitle');
     if (journeyTitle) journeyTitle.textContent = `Your week at ${shopName}`;
     const statsBoxes = document.querySelectorAll('.jr-stats > div');
+    // Own home shows a stat only when it has a value (pass 19b): a row of zeros above
+    // "Start here" read as failure. index.html hides [data-empty] boxes in the own workspace.
+    const statValues = [pagesCrawled, competitors.length, socials.length, priceRange];
+    statsBoxes.forEach((box, i) => {
+      if (i < statValues.length && !statValues[i]) box.setAttribute('data-empty', '');
+      else box.removeAttribute('data-empty');
+    });
     if (statsBoxes.length >= 4) {
       statsBoxes[0].innerHTML = '';
       const s0Strong = document.createElement('strong');

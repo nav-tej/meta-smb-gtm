@@ -43,7 +43,24 @@
 > If you can't push (no GitHub access on that machine), say so and paste the four files' paths
 > and line counts; Claude will arrange a transfer.
 
-## Claude's queue
+## Claude's progress
+
+- **"What do you make?" is done** (`301efb2`). Pending a release.
+  - Step 1 offers art and handmade, books and writing, services and expertise, or a mix.
+  - The answer is saved as `onboarding.creator_kind` and sets `business_type` on the server.
+  - Older setups load their kind from `business_type`. The scan guesses books from book pages.
+  - Tests: `tests/test_setup_edit_and_offer_e2e.py`. Three mutations caught.
+  - **Next:** an author walkthrough (book wording on `/today`, `/create` and `/digest` for
+    `creator_kind: "books"`), like the earlier products and services walkthroughs.
+- **Pass 19b is done.** Pending a release.
+  - The own home hides empty stats, and the stats hide while "Start here" shows.
+  - The steps are one slim row, with no captions or loop arrow.
+  - `index.html` accessibility: the steer input label, the 44 px steer button, eyebrow
+    contrast, and 14 px setup hints.
+  - Not done: the duplicate "Top next move right now" in seller memory while "Start here" shows.
+  - Test: `test_own_home_starts_with_the_next_step_not_zero_stats_e2e`. Two mutations caught.
+
+## Claude's queue (original)
 
 1. **"What do you make?"** Setup step 1 offers four kinds:
    - Art and handmade;

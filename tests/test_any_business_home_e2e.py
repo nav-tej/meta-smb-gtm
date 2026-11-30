@@ -479,6 +479,80 @@ print("OWN_NO_SAMPLE_OK")
     )
 
 
+def test_own_home_starts_with_the_next_step_not_zero_stats_e2e(any_business_server: str) -> None:
+    """Pass 19b (Nov 30, DESIGN_CRITIQUE_NOV29.md): the own home opened with "0 pages scanned",
+    "0 confirmed social channels" and "— price range" above "Start here", and four large step
+    tiles with a caption pushed the work further down. Empty stats now hide, "Start here" comes
+    right under the title, and the steps are one slim row. The sample shop is unchanged.
+    """
+    python_bin = _find_playwright_python()
+    if not python_bin:
+        pytest.skip("Playwright runtime not installed")
+    script = f"""
+from playwright.sync_api import sync_playwright
+
+BASE = {any_business_server!r}
+VISIBLE_STATS = (
+    "Array.from(document.querySelectorAll('.jr-stats > div')).filter((d) => d.offsetParent)"
+    ".map((d) => d.innerText.replace(/\\\\s+/g, ' ').trim())"
+)
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for width in (375, 1440):
+        ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+        ctx.add_cookies([{{"name": "muse_e2e_user", "value": "svc", "url": BASE}}])
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_function(
+            "document.documentElement.dataset.museMode === 'account_own'"
+            " && /North Star Advisory/.test(document.getElementById('journeyTitle').textContent)",
+            timeout=20000,
+        )
+        stats = page.evaluate(VISIBLE_STATS)
+        for text in stats:
+            assert not text.startswith(("0 ", "—")), (width, stats)
+        start_visible = page.locator("#firstMoveCard").is_visible()
+        if start_visible:
+            assert stats == [], (width, stats)
+            card_top = page.locator("#firstMoveCard").bounding_box()["y"]
+            loop_top = page.locator(".jr-loop").bounding_box()["y"]
+            assert card_top < loop_top, (width, card_top, loop_top)
+        else:
+            assert stats == ["2 competitors on your watchlist"], (width, stats)
+        assert not page.locator(".jr-loop-caption").is_visible()
+        assert not page.locator(".jr-loop-return").is_visible()
+        links = page.locator(".jr-loop li a")
+        assert links.count() == 4
+        for i in range(4):
+            assert links.nth(i).bounding_box()["height"] >= 44, (width, i)
+        loop_height = page.locator(".jr-loop").bounding_box()["height"]
+        assert loop_height <= (120 if width == 375 else 60), (width, loop_height)
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        assert not errors, errors
+        ctx.close()
+
+    # The sample shop keeps its four stats, step captions and the loop arrow.
+    ctx = browser.new_context(viewport={{"width": 1440, "height": 900}})
+    page = ctx.new_page()
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.wait_for_selector(".jr-loop-caption", state="visible", timeout=20000)
+    assert len(page.evaluate(VISIBLE_STATS)) == 4
+    assert page.locator(".jr-loop li em").first.is_visible()
+    assert page.get_attribute("#jrSteerInput", "aria-label") == "Ask Muse what to do next"
+    browser.close()
+print("OWN_HOME_19B_OK")
+"""
+    proc = subprocess.run(
+        [python_bin, "-c", script], capture_output=True, text=True, timeout=240, check=False
+    )
+    assert proc.returncode == 0 and "OWN_HOME_19B_OK" in proc.stdout, (
+        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+
 def test_malformed_setup_fields_still_render_the_own_home_e2e(any_business_server: str) -> None:
     """One malformed field used to stop welcome.js mid-render and leave the sample shop showing."""
     python_bin = _find_playwright_python()

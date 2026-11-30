@@ -230,7 +230,7 @@
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      color: var(--accent);
+      color: #9a480f;
       background: var(--accent-soft);
       padding: 0.25rem 0.65rem;
       border-radius: 999px;
@@ -999,6 +999,16 @@
   .jr-steer-move strong { display: block; margin: 2px 0; }
   .jr-steer-move-why { display: block; font-size: 0.9rem; color: #4a5a52; overflow-wrap: anywhere; }
   .jr-steer-move-cta { display: inline-block; margin-top: 6px; font-weight: 700; color: #1b6e44; }
+  /* Own home, pass 19b: no empty stats, "Start here" right under the title, slim steps. */
+  html[data-muse-mode="account_own"] .jr-stats > div[data-empty] { display: none; }
+  html[data-muse-mode="account_own"] .jr-stats:not(:has(> div:not([data-empty]))) { display: none; }
+  html[data-muse-mode="account_own"] .jr-hero:has(+ #firstMoveCard:not([hidden])) .jr-stats { display: none; }
+  html[data-muse-mode="account_own"] .jr-loop { margin: 0.25rem 0 1rem; }
+  html[data-muse-mode="account_own"] .jr-loop li a { min-height: 44px; padding: 0.4rem 0.7rem; box-shadow: none; grid-template-columns: 28px minmax(0, 1fr); align-items: center; }
+  html[data-muse-mode="account_own"] .jr-loop li span { width: 28px; height: 28px; font-size: 0.85rem; grid-row: auto; }
+  html[data-muse-mode="account_own"] .jr-loop li em,
+  html[data-muse-mode="account_own"] .jr-loop-return,
+  html[data-muse-mode="account_own"] .jr-loop-caption { display: none; }
   /* "Start here" for a seller who just finished setup (welcome.js, syncFirstMoveCard). */
   .first-move-card { position: relative; margin: 16px 0; padding: 18px 20px; border: 1px solid #b9d3c3; border-radius: 14px; background: #f3faf5; }
   .first-move-card[hidden] { display: none; }
@@ -1310,8 +1320,8 @@
             
             <form id="jrSteerForm" class="jr-steer-form" novalidate style="display:grid;gap:0.6rem;">
               <div style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;min-width:0;">
-                <input id="jrSteerInput" type="text" placeholder="e.g. Look at why SikhiArt dropped prints to $45 or find gift ideas under $50" maxlength="300" style="flex:1 1 200px;min-width:0;max-width:100%;min-height:42px;padding:0.5rem 0.8rem;border:1px solid #d5cfc2;border-radius:10px;font:inherit;">
-                <button type="submit" class="jr-mini primary" id="jrSteerSubmitBtn" style="min-height:42px;padding:0.5rem 1rem;">Ask →</button>
+                <input id="jrSteerInput" type="text" aria-label="Ask Muse what to do next" placeholder="e.g. Look at why SikhiArt dropped prints to $45 or find gift ideas under $50" maxlength="300" style="flex:1 1 200px;min-width:0;max-width:100%;min-height:44px;padding:0.5rem 0.8rem;border:1px solid #d5cfc2;border-radius:10px;font:inherit;">
+                <button type="submit" class="jr-mini primary" id="jrSteerSubmitBtn" style="min-height:44px;padding:0.5rem 1rem;">Ask →</button>
               </div>
               
               <div class="jr-steer-chips" id="jrSteerChips" style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center;">
