@@ -73,3 +73,24 @@ Wait for Claude's review of the notes. Don't start new work.
 - Targeted seven-file command above: **14 passed in 107.03s** (`/tmp/coordinator-nov29-shell-targeted.log`). All three required mutations caught and restored: remove Today navigation; restore Daily desk title; move context above title. `/tmp/coordinator-nov29-shell-mutations.json` records exit 1 for each. The first single-line insertion mutation was a no-op because the placement guard skipped it; mutating the guard and insertion together produced the actual bad layout and failed the geometry assertion (`ctxTop=96`, `h1Top=210.67`). No test was weakened.
 - Ruff lint and format passed (402 files); `git diff --check` passed. Original shell and creator files restored against the staged merge. Next: commit/push merge2, then merge the requested Hermes branch when available.
 - Rechecked origin with fetch and direct `git ls-remote --heads origin '*hermes*' '*architecture*'` after Nav's request to check again: only `research/architecture-notes` at fd362bd exists. Main checkout is on that branch, whose four tracked notes still concern Muse's existing systems rather than the four projects requested by the Nov29 brief. Preserved its dirty files. No `hermes/architecture-notes-nov29` ref or correct notes found; no substitute merge authorized. Full integrated gate/audits/contracts/tip preview remain pending the third merge, as ordered in this handoff.
+
+### Claude back, Nov 29 evening (PT)
+
+- **Merged by Claude, on top of Codex's two merges:**
+  - `gemini/mobile-keyboard-nov29` (`9951e54`) → `24fbf2d`. Targeted test 2/2. Claude's own mutation (restore the old Tab trap that skipped links) was caught: "Tab skipped links".
+  - `codex/youtube-channel-nov29` (`2c88d4c`) → `29b5bee`. Conflicts were version strings only (kept the integration side, took `seller-memory` `20261129-channel1`). Targeted 107 passed. Claude's own mutation (skip the consent check) was caught by `test_route_owner_version_and_consent_guards`.
+- **Full checks on `29b5bee`:** gate 1156 passed, 1 failed under load (`test_seller_memory_e2e.py::test_batch1_...`, a 10 s `wait_for_function` timeout at load average 5). It passed twice alone and the whole file passed again (2/2). Audits 27/27 and 20/20; Node contracts 8/8.
+- **Preview `meta-smb-4qy9316c7`:** `release_check.py --transport vercel` 12/12 (new `youtube_channel` signed-out 401 check).
+- **Not merged:** Hermes notes. `hermes/architecture-notes-nov29` was never pushed; `research/architecture-notes` is older, unrelated work.
+- **YouTube stays off** until `YOUTUBE_API_KEY` is set. Before that, Nav needs:
+  - a dedicated restricted key;
+  - a legal copy review;
+  - a 30-day purge for idle workspaces (today expired data is ignored, and deleted only on the next save);
+  - `abuse_controls.sql` (it closes direct workspace table writes).
+- **Claude's-file findings from Antigravity's report (section 2), still to fix:**
+  - `#jrSteerInput` label;
+  - the seller-memory `<div>` dialogs;
+  - home contrast (eyebrows, loop caption, badge 4);
+  - 42 px and 36 px tap targets;
+  - text under 14 px;
+  - `reco-actions.css` reduced motion.
