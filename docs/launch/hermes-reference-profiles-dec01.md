@@ -36,6 +36,27 @@ judge it, we need what a careful human would write for Nav's three reference sel
   - one idea worth borrowing.
 - **No copying:** don't copy their text or images; describe them.
 
+## 3. First playbook research (`docs/research/playbooks-dec01/`)
+
+See `docs/launch/PLAYBOOK_LEARNING_DEC01.md`, step P1.
+
+- **One document per channel × goal.** Start with:
+  - Instagram feed and reels: sales and audience;
+  - LinkedIn: leads;
+  - email newsletter: subscribers and readers;
+  - Pinterest: sales;
+  - Google Business Profile: local;
+  - YouTube Shorts: audience.
+- **For each one, write:**
+  - the strategy in one or two plain sentences;
+  - the call-to-action options and when each fits, including link rules;
+  - length ranges;
+  - two or three named structures to mirror;
+  - style rules and things to avoid;
+  - two original example skeletons you write yourself.
+- **Cite every line** to public platform guidance or published research, with the URL. Copy no
+  posts or text from brands or creators.
+
 ## Rules
 
 - Documents only.
