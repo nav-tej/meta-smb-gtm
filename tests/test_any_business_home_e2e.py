@@ -537,6 +537,8 @@ with sync_playwright() as p:
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
         # The watchlist bar is the seller's own: no "Sample shop" tag (Nov 30 guest home).
         assert not page.locator(".monitoring-sample").is_visible()
+        # The heading names the business; no eyebrow repeating it (design review, Dec 1).
+        assert not page.locator(".jr-eyebrow").is_visible()
         assert not errors, errors
         ctx.close()
 
@@ -556,7 +558,11 @@ with sync_playwright() as p:
             "Your week’s marketing, drafted for you.")
         ctas = page.locator("#loggedOutHero .logged-out-hero-ctas > :is(a, button)")
         assert ctas.count() == 2, ctas.all_inner_texts()
-        assert page.locator(".monitoring-sample").is_visible(), width
+        # Design review, Dec 1: the guest meets the promise first; the sample's watchlist strip
+        # no longer sits above it, and the hosted subtitle survives the account check.
+        assert not page.locator(".monitoring-bar").is_visible(), width
+        assert page.locator("[data-hero-subtitle]").inner_text().startswith(
+            "Muse checks what similar sellers changed"), width
         plans = page.locator(".hero-path [data-open-pricing]")
         assert plans.inner_text() == "See plans"
         assert plans.bounding_box()["height"] >= 44, width
@@ -696,6 +702,44 @@ print("PASS_21_OK")
         [python_bin, "-c", script], capture_output=True, text=True, timeout=240, check=False
     )
     assert proc.returncode == 0 and "PASS_21_OK" in proc.stdout, (
+        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+
+def test_guest_subtitle_survives_a_slow_account_check_e2e(any_business_server: str) -> None:
+    """Design review, Dec 1: updateHeroCtas ran before the account check answered, took the
+    deployment for the static demo and replaced the hosted subtitle for good. Hold the account
+    check back so the page draws first; the hosted subtitle must still be there after it answers."""
+    python_bin = _find_playwright_python()
+    if not python_bin:
+        pytest.skip("Playwright runtime not installed")
+    script = f"""
+import time
+from playwright.sync_api import sync_playwright
+
+BASE = {any_business_server!r}
+
+def slow(route):
+    time.sleep(1.5)
+    route.continue_()
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    page = browser.new_page(viewport={{"width": 375, "height": 812}})
+    page.route("**/api/v1/account/me*", slow)
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.wait_for_function(
+        "document.documentElement.dataset.museMode === 'guest_entry'", timeout=20000)
+    page.wait_for_timeout(800)
+    text = page.locator("[data-hero-subtitle]").inner_text()
+    assert text.startswith("Muse checks what similar sellers changed"), text
+    browser.close()
+print("SUBTITLE_OK")
+"""
+    proc = subprocess.run(
+        [python_bin, "-c", script], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert proc.returncode == 0 and "SUBTITLE_OK" in proc.stdout, (
         f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     )
 

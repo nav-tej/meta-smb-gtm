@@ -1601,15 +1601,24 @@
       primary.setAttribute('href', '#create-account');
       primary.dataset.action = 'signup';
     } else {
-      primary.textContent = 'Make today’s post →';
+      primary.textContent = 'Make this week’s post →';
       primary.setAttribute('href', '/today');
       delete primary.dataset.action;
     }
+    // Until the account check answers, keep the page's own wording: a static-demo answer that
+    // arrives first must not replace the hosted copy for good (design review, Dec 1).
+    const snapNow = serverSnapshot();
+    const known = Boolean(snapNow) && snapNow.auth_status !== 'loading';
     const subtitle = document.querySelector('[data-hero-subtitle]');
-    if (subtitle && !serverMode()) subtitle.textContent = 'Prepare a post, see what similar sellers do, and get your next best move. Everything here runs on saved Muse results, free.';
+    if (subtitle) {
+      if (subtitle.dataset.hostedCopy === undefined) subtitle.dataset.hostedCopy = subtitle.textContent;
+      subtitle.textContent = known && !serverMode()
+        ? 'Prepare a post, see what similar sellers do, and get your next best move. Everything here runs on saved Muse results, free.'
+        : subtitle.dataset.hostedCopy;
+    }
     if (accountStep) {
       const [, strong, detail] = accountStep.children;
-      if (!serverMode()) { strong.textContent = 'Try a demo profile'; detail.textContent = 'Saved results, in this browser'; }
+      if (known && !serverMode()) { strong.textContent = 'Try a demo profile'; detail.textContent = 'Saved results, in this browser'; }
       else if (snap?.user && snap.usage && Number.isFinite(snap.usage.remaining)) { strong.textContent = `${Math.max(0, snap.usage.remaining)} of ${snap.usage.limit} runs left`; detail.textContent = 'Your account'; }
       else { strong.textContent = '3 live Muse runs'; detail.textContent = 'On your own products'; }
     }

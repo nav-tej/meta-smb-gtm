@@ -1046,6 +1046,10 @@
   /* A shorter guest page on phones: the three sample formats swipe sideways, and the sample
      watchlist shows two shops until "Show more" (rows stay in the DOM; seller memory counts them). */
   .seller-list-more, #sellerListMore[hidden] { display: none !important; }
+  /* Design review, Dec 1: a guest meets the promise first, not another shop's watchlist (the demo
+     below shows it, labelled); the own home's heading already names the business. */
+  html[data-muse-mode="guest_entry"] .monitoring-bar { display: none; }
+  html[data-muse-mode="account_own"] .jr-eyebrow { display: none; }
   @media (max-width: 760px) {
     html .sample-formats-grid { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 86%; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; padding-bottom: 6px; }
     html .sample-formats-grid > * { scroll-snap-align: start; min-width: 0; }
@@ -1071,7 +1075,7 @@
   <script src="/static/reco-actions.js?v=20261121-uxgap19" defer></script>
   <script src="/static/account.js?v=20261129-ag2" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261130-ag1" defer></script>
+  <script src="/static/muse-shell.js?v=20261201-dr1" defer></script>
   <script src="/static/welcome.js?v=20261130-uxgap35" defer></script>
   <script src="/static/seller-memory.js?v=20261130-a11y1" defer></script>
 </head>
