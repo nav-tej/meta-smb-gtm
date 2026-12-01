@@ -38,7 +38,12 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `91541c8`, deployment `dpl_EVRXthcoBYjG1ypPvJTzFKbCRxC6` (`meta-smb-qlsqf5qo1`), auto-released Nov 30 (afternoon PT) by Claude as PR #7.
+- Production (`meta-smb-gtm.vercel.app`) runs `7846e58`, deployment `dpl_5LoKKcYPUmkJxPPHWtU426CpNLsR` (`meta-smb-hgkmhaod3`), auto-released Dec 1 (morning PT) by Claude as PR #8.
+  - **Before:** on `47b29b1`: gate 1178, both audits, 8/8 contracts, the subtitle-race and guest-strip mutations caught, preview 13/13.
+  - **After:** `release_check.py --logs` 14/14.
+  - **Contents:** the design review's quick wins (the guest subtitle race in `muse-shell.js` 20261201-dr1, the guest strip, the own eyebrow, setup wording) and the Dec 1 docs.
+  - **Rollback:** `vercel rollback meta-smb-qlsqf5qo1-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects` (back to `91541c8`).
+- Previous: `91541c8`, deployment `dpl_EVRXthcoBYjG1ypPvJTzFKbCRxC6` (`meta-smb-qlsqf5qo1`), auto-released Nov 30 (afternoon PT) by Claude as PR #7.
   - **Before:** gate 1177, both audits, 8/8 contracts, the a11y brief's 4/4 mutations, `release_check.py` 13/13 on its preview.
   - **After:** `release_check.py --logs` 14/14.
   - **Contents:** Antigravity's accessibility pass (native seller-memory dialogs, 44 px targets, contrast, 14 px text, reduced motion) and outlined setup buttons.
