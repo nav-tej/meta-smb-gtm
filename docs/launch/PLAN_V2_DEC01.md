@@ -173,23 +173,38 @@ the interaction we want to cap the onboarding cost to <25 cents a user".**
 
   This replaces "D1: one summary call". The gating still applies: verified email, and a separate
   daily trial pool kept apart from paying customers' `credit_pool`.
-- **A hard cap: under $0.25 per user, total.** It's enforced in the ledger per account, not just
-  by design.
-  - **Input:** the extracted evidence is trimmed to about 6K tokens (titles, prices, an About
-    excerpt, link list, competitor facts), never raw pages.
-  - **Output caps:** about 1,200 tokens for the pre-analysis, about 600 for the interview call.
-    Both use structured JSON output.
-  - **Reservation:** today `src/clients/meta.py` reserves $0.25 per 4K-token output block, which
-    alone would put two calls at $0.50 reserved. **Onboarding calls reserve by their capped token
-    estimate** and settle to the actual usage the API reports.
-  - **When the cap would be exceeded:** a call that would push the account over $0.25 is skipped;
-    the interview falls back to the deterministic guesses, and the seller still finishes.
-- **Verify the price.** Codex confirms Muse Spark's real per-token price from the provider before
-  setting the estimates. The $0.25 per 4K block is the app's reservation constant, not a measured
-  price.
-- **Measure it.** Log actual cost per onboarding (from the usage fields) and report the median and
-  95th percentile in the test. The test fails the cost bar if the 95th percentile reaches $0.25 or
-  more.
+- **A target of $0.25 per new user** (Nav: "that's the ideal token or spend budget goal or target
+  per new user onboarding"), with a separate **safety ceiling of $0.50 per account** in the ledger
+  that is never exceeded.
+- **The price, checked Dec 1 (secondary sources; confirm on Meta's own rate card,
+  developer.meta.com/ai/products/meta-model-api):** Muse Spark 1.1 to 1.3 standard is about **$1.25
+  per million input tokens and $4.25 per million output tokens**, with cached input about $0.15 per
+  million. Sources: eesel.ai's Muse Spark 1.3 pricing write-up; AI Weekly ("$1.25/$4.25 per M
+  tokens"); InfoWorld on the 1.1 launch.
+- **What the two calls cost at those rates:**
+
+  | Call | Input | Output | Cost |
+  |---|---|---|---|
+  | Pre-analysis | about 6K tokens | about 1.2K tokens | about $0.013 |
+  | Interview call | about 3K tokens | about 0.6K tokens | about $0.006 |
+  | **Total** | | | **about $0.02 per user**, about a tenth of the target |
+
+  Even ten times the tokens stays under $0.25.
+- **What that leaves room for, within the target:**
+  - **a richer pre-analysis:** more evidence, plus the competitors' facts, still under about $0.05;
+  - **one Muse Image visual** for the first post, if its price fits the rest (check Muse Image
+    pricing first).
+- **Fix the reservation constant.** `src/clients/meta.py` reserves `SPARK_RESERVATION_MICROS = 250_000`
+  ($0.25) per call, about ten times the real cost of a full 4K-token answer (about $0.02 plus
+  input). That over-reserves the shared $100 pool for everyone.
+  - Make the rates configurable: `SPARK_INPUT_USD_PER_M` and `SPARK_OUTPUT_USD_PER_M`.
+  - Reserve from the capped token estimate; settle to the usage the API reports.
+- **Still the same rules:**
+  - token caps on every call, and structured JSON;
+  - a call that would cross the ceiling is skipped, and the interview falls back to deterministic
+    guesses;
+  - log the actual cost per onboarding, and report the median and 95th percentile in the test.
+    The target is a 95th percentile under $0.25.
 
 ## Deferred until at least 50 paying sellers come back in week 2
 
