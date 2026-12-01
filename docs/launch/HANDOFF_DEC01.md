@@ -17,6 +17,8 @@
 | Hermes | push `hermes/architecture-notes-nov29`, then `hermes-reference-profiles-dec01.md` | |
 | Claude | Phase C: home post-first, a profile card, the teaching loop hidden for own sellers, a DESIGN.md and type pass; merges and auto-releases | Phase A if Codex stays out |
 
+**Auto-research (Nav, Dec 1):** `AUTO_RESEARCH_DEC01.md`. The loop: observe → hypothesise → candidates → offline evals (checks, judge, log replay) → guarded online tests → decide → release. Every output is self-checked before a seller sees it; there's an experiment registry and a kill switch; text changes still need a human.
+
 **Network effects (Nav, Dec 1):** `CONTEXT_NETWORK_DEC01.md`. Global, segment and local context, versioned like code. Releases are canaried and roll back; local copies rebase on new releases while keeping the seller's overrides; usage flows up as cohort-gated aggregates; competitive research is shared; benchmarks come from N similar sellers.
 
 **Shared playbook (Nav, Dec 1):** `PLAYBOOK_LEARNING_DEC01.md`. It holds channel × goal × kind strategy, calls to action, length and structures. Curated text changes by PR; only the weights learn from aggregate, text-free outcomes. Hermes researches v1, Claude builds the loader, Codex the outcomes, Antigravity "why this post".
