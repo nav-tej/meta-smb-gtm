@@ -162,6 +162,35 @@ overrides the Dec 1 plan docs where they differ.** Claude verified Gemini's code
     is a secondary link inside This week. This proposes replacing D3's four items, pending Nav's
     OK.
 
+## Onboarding cost cap (Nav, Dec 1)
+
+**Nav: "we will use a first muse call for onboarding to assess this and can use another as a part of
+the interaction we want to cap the onboarding cost to <25 cents a user".**
+
+- **Two Muse Spark calls at most per new account:**
+  1. **The pre-analysis:** guesses with evidence for every interview question, plus the summary.
+  2. **One during the interview:** extracting the free text and an optional follow-up.
+
+  This replaces "D1: one summary call". The gating still applies: verified email, and a separate
+  daily trial pool kept apart from paying customers' `credit_pool`.
+- **A hard cap: under $0.25 per user, total.** It's enforced in the ledger per account, not just
+  by design.
+  - **Input:** the extracted evidence is trimmed to about 6K tokens (titles, prices, an About
+    excerpt, link list, competitor facts), never raw pages.
+  - **Output caps:** about 1,200 tokens for the pre-analysis, about 600 for the interview call.
+    Both use structured JSON output.
+  - **Reservation:** today `src/clients/meta.py` reserves $0.25 per 4K-token output block, which
+    alone would put two calls at $0.50 reserved. **Onboarding calls reserve by their capped token
+    estimate** and settle to the actual usage the API reports.
+  - **When the cap would be exceeded:** a call that would push the account over $0.25 is skipped;
+    the interview falls back to the deterministic guesses, and the seller still finishes.
+- **Verify the price.** Codex confirms Muse Spark's real per-token price from the provider before
+  setting the estimates. The $0.25 per 4K block is the app's reservation constant, not a measured
+  price.
+- **Measure it.** Log actual cost per onboarding (from the usage fields) and report the median and
+  95th percentile in the test. The test fails the cost bar if the 95th percentile reaches $0.25 or
+  more.
+
 ## Deferred until at least 50 paying sellers come back in week 2
 
 These are designed (the docs stay as the later plan), not built:
@@ -216,7 +245,6 @@ These are designed (the docs stay as the later plan), not built:
 - **Adopt the deferrals:** recommended yes.
 - **Three-tab nav** instead of D3's four: recommended yes.
 - **Real AI by default on the first 3 free posts,** after Step 0: recommended yes.
-- **D1 gating and a daily trial budget for summaries:** an amount, recommended small, for example
-  $5 a day.
+- **The daily trial pool size:** for example $5 a day, which is about 20 or more onboardings at under $0.25 each.
 - **Wedge on visual makers first:** recommended yes.
 - **Run the 10-creator test:** who to invite.
