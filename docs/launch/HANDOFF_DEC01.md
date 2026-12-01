@@ -17,6 +17,14 @@
 | Hermes | push `hermes/architecture-notes-nov29`, then `hermes-reference-profiles-dec01.md` | |
 | Claude | Phase C: home post-first, a profile card, the teaching loop hidden for own sellers, a DESIGN.md and type pass; merges and auto-releases | Phase A if Codex stays out |
 
+## If Claude is out of usage
+
+- **Agents:** keep working from these briefs. Open a PR into `claude/ux-gap-ad-loop-nov17` when done
+  and leave nothing uncommitted. Merges and releases wait for Claude.
+- **Phase A is the dependency** for setup v2. If Codex has not started it when Antigravity finishes
+  the author walkthrough, Antigravity does `codex-memory-profile-dec01.md` first (on
+  `gemini/memory-profile-dec01`), then setup v2.
+
 ## Paste-ready prompts
 
 **Antigravity** (if the author walkthrough hasn't started, start it; then this one):
