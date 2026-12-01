@@ -9,7 +9,7 @@ home to a first post at 15/100 goodwill.
 
 ## 1. Three promises (everything else supports these)
 
-1. **"Muse learns your business from what you already have."** Your website, shop page, book
+1. **"We learn your business from what you already have."** Your website, shop page, book
    pages, YouTube or Instagram become your profile. You check it; you don't fill it in.
 2. **"Every week, one post ready to copy, in your words."** It uses your item, your photo, your
    sentences and your link.
@@ -37,7 +37,7 @@ home to a first post at 15/100 goodwill.
   - "Digest" folds into Home's "What changed".
   - "First ad" becomes "Turn this post into an ad" inside Create.
 - **Create (`/today`):** opens on the post built from the profile. A failed import is one line
-  ("Muse couldn't read your shop. Add an item yourself"), never a panel of six controls.
+  ("We couldn't read your shop. Add an item yourself"), never a panel of six controls.
 
 ## 3. The new setup (ingestion with recommendations)
 
@@ -56,7 +56,7 @@ home to a first post at 15/100 goodwill.
 
    Never a spinner alone. If a site blocks reading, say so in one line and offer "Add my items
    myself".
-3. **"Here's what Muse learned."** The profile, as up to six short cards. Each card shows where
+3. **"Here's what we learned."** The profile, as up to six short cards. Each card shows where
    it came from (a link) and three actions: **Looks right / Edit / Remove**.
    - **What you sell:** the top items with photo, price and link (books for authors, services
      for consultants).
@@ -92,7 +92,7 @@ per user over time."
   - a site that blocks reading;
   - no link at all.
 
-  Then step 3 opens with **"Help Muse fill in the gaps"** before the profile cards.
+  Then step 3 opens with **"Help us fill in the gaps"** before the profile cards.
 - **Every gap comes pre-filled, so the seller taps rather than types.** The defaults come from
   "What do you make?", the link's host and whatever the scan did find. Each gap can be confirmed,
   adjusted or added to:

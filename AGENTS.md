@@ -68,6 +68,7 @@
 - First vertical (Nav, Nov 29): creators, not restaurants. The three reference sellers are an artist's shop (Nav's mom's art shop), an expert's services (Nav's consulting, nplusalpha.com) and an independent book author. Wording, moves and integrations are judged against those three.
 - Positioning (Nav, Nov 29): "AI marketing help for small businesses and creators" (home title, social titles, JSON-LD, hero eyebrow). Integrations and simplification plan: `docs/launch/INTEGRATIONS_PLAN_NOV29.md` (Tier 1 needs no outside approval; Tier 2 OAuth needs Nav's app registrations; never send to a seller's customers from Muse or write to ad accounts). YouTube channels: only through the YouTube Data API v3 with `YOUTUBE_API_KEY` (`docs/launch/codex-youtube-channel-nov29.md`); never fetch youtube.com channel pages or feeds.
 - **Dec 1 assignments and direction: `docs/launch/HANDOFF_DEC01.md`.**
+  - **Naming (Nav):** the product is a growth studio *powered by* Muse. New seller-facing copy says "we" or "your profile", never "Muse"; "Powered by Muse" goes only in the footer, About and Privacy, and beside generated outputs. Plan: `docs/launch/PLATFORM_DIRECTION_DEC01.md` (BYOK, business kinds registry).
   - **Design review:** `docs/launch/DESIGN_REVIEW_DEC01.md` (gstack).
   - **Plan:** `docs/launch/MEMORY_PROFILE_PLAN_DEC01.md` (one link in, a profile out, posts and ads from it).
   - **Nav's decisions (Dec 1):**

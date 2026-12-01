@@ -34,12 +34,12 @@ branch when done, with nothing uncommitted.
    - **Screen 2: progress lines while it reads.** "Found 14 prints with prices", "Found your About
      page", "Found Instagram @…". Never a spinner alone. A blocked site gets one line and "Add my
      items myself".
-   - **Screen 3: "Here's what Muse learned."** Up to six cards from `GET /api/v1/profile`.
+   - **Screen 3: "Here's what we learned."** Up to six cards from `GET /api/v1/profile`.
      - Each shows its source link and **Looks right / Edit / Remove**
        (`POST /api/v1/profile/entries/<id>`).
      - "What people say" is hidden when empty.
      - "Who it's for" says it's a guess.
-   - **Screen 3a: "Help Muse fill in the gaps"** when `completeness.sparse` is true (Nav's D2).
+   - **Screen 3a: "Help us fill in the gaps"** when `completeness.sparse` is true (Nav's D2).
      - It comes before the cards, and the seller taps instead of typing.
      - Each gap shows its pre-filled suggestions as chips: confirm, adjust, or add your own.
      - Gaps include one more link (Instagram, Etsy, Amazon author, YouTube) and an optional
@@ -59,7 +59,7 @@ branch when done, with nothing uncommitted.
    - The item is the top accepted `offer.*` / `books.*` / `services.*` entry. A proposed one may
      fill the draft, labelled "from your pages".
    - The opening line and words use the accepted voice traits and samples.
-   - A failed import is one line ("Muse couldn't read your shop. Add an item yourself"), not the
+   - A failed import is one line ("We couldn't read your shop. Add an item yourself"), not the
      panel.
    - One edit control at the top, not three ("Edit details", "Edit", "Change item").
 3. **Words.**
@@ -88,7 +88,7 @@ branch when done, with nothing uncommitted.
   - the 3 recommendations show, and "Make this post" opens Create on that item;
   - Create's opening line field is in the first 900 px on a phone;
   - a blocked site shows one line and "Add my items myself";
-  - a sparse site shows "Help Muse fill in the gaps" with chips already chosen, and answering
+  - a sparse site shows "Help us fill in the gaps" with chips already chosen, and answering
     fills the cards;
   - none of the banned words appear on the setup screens.
 - **Update, never weaken:**
