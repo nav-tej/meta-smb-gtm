@@ -9,6 +9,32 @@
 **Rule:** we borrow principles, never a brand's look. Muse must not resemble Airbnb, Notion or any
 other brand, and we copy no template text.
 
+## Decision (Nav, Dec 1): direction C, "Clear"
+
+Nav compared four directions on the same seller's week
+(https://claude.ai/artifact/Q8CBawQshnSM1QW1HJi5h1, private to Nav) and chose **C, "Clear"**: "C
+also feels better and simpler".
+
+- **Feel:** big plain sentences, big buttons, and tap-to-answer chips, one question at a time.
+- **Type:** Figtree (SIL OFL, self-hosted WOFF2), weights 400 / 600 / 800. The heavy weight is only
+  for the one line that matters on each screen.
+- **Colour tokens to start from:**
+  - ink `#0f2a1d`;
+  - primary forest `#0f4d2e` (white text on it passes AA with room);
+  - surface white;
+  - soft surface mint `#eef7ea`;
+  - selected `#c9efb6`.
+
+  Semantic success, warning and error colours are separate from these.
+- **Shape:**
+  - pill buttons;
+  - 16 px radius on the few cards that are the thing you act on;
+  - 1.5 px outlined chips.
+- **Keep from A:** the seller's own photo stays prominent inside the post card, so it doesn't read
+  as a bank app. A distinctive mark comes with the final name.
+- **Next:** DESIGN.md is written from this direction first, and setup v2, the home and the weekly
+  pack build on it.
+
 ## Where Muse sits today
 
 The review found the "first AI look":

@@ -68,6 +68,10 @@ branch when done, with nothing uncommitted.
    - **Costs:** "Free", or "Uses 1 of your 3 analyses".
    - **For authors:** keep your walkthrough's book wording.
 
+## Style
+
+Use direction C, "Clear" (`DESIGN_DIRECTION_DEC01.md`, Nav's choice): Figtree, forest primary, mint surfaces, pill buttons, tap-to-answer chips and one question at a time on a phone. Build from DESIGN.md's tokens once it lands; until then, use those values as CSS custom properties in one place.
+
 ## Rules
 
 - **Calls per page:** `tests/test_api_calls_per_page_e2e.py` ceilings do not go up.

@@ -21,6 +21,8 @@
 
 **Value loop (after the profile phases):** `VALUE_LOOP_DEC01.md` (one weekly pack, where to share it, where to spend).
 
+**Style chosen (Nav, Dec 1): C, "Clear"** (see `DESIGN_DIRECTION_DEC01.md`).
+
 **Design direction:** `DESIGN_DIRECTION_DEC01.md` (borrow principles from real design systems, never a brand's look; a DESIGN.md comes first, then the home, setup v2 and the guest story).
 
 ## If Claude is out of usage
