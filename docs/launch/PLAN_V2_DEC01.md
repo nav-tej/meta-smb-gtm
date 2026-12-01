@@ -44,6 +44,37 @@ overrides the Dec 1 plan docs where they differ.** Claude verified Gemini's code
      screen → "Looks right" → "Make my first post" → Copy. About **4 taps** to a post that's grounded
      in curated context.
    - **Gaps:** at most 3 chip questions, only when a fact the post needs is missing.
+
+   **The insight screen is delivered as a short AI interview (Nav, Dec 1).** Nav: "it can be an ai
+   chat user interview similar to the known app user onboarding flow if we need to build a profile
+   in that way ideally over 5-10 minutes max interview style".
+   - **Shape:**
+     - one question at a time, in a chat, with quick-reply chips and free text (style C);
+     - a progress line ("about 6 minutes left");
+     - skip any question; stop and resume later;
+     - 5 to 10 minutes and roughly 8 to 15 turns, never more.
+   - **Grounded, so it confirms rather than interrogates.** It opens with what we already read:
+     "I read your site: 14 prints, $40 to $120, mostly landscapes. Right?" It walks through each
+     fact and each competitor as a message, with **Right / Fix / Not me** chips.
+   - **It asks only what the pages can't tell us:**
+     - who buys;
+     - which shops they see as competition;
+     - where they post now;
+     - what worked before;
+     - their weekly time and ad budget;
+     - one or two sentences in their own words, which become real voice samples.
+   - **Output:** the curated profile entries (`source: interview`, accepted), the confirmed goal, the
+     verified competitors and the channels. It ends on the summary ("Your context" and "Your
+     competitive picture"), then "Make my first post from this".
+   - **Cost and safety:**
+     - **A scripted, adaptive question plan:** branching by kind and goal from rules, so most turns
+       need no model call.
+     - **At most 2 model calls:** one to pull structured facts from the free text, one optional
+       follow-up. They come from the gated trial budget (D1 rules: verified email, a daily cap).
+     - **Data kept:** the transcript isn't stored; only the extracted facts the seller approves
+       are, plus the voice samples they mark as theirs. The voice-note option keeps the existing
+       rule: raw audio is never saved.
+   - **The fallback for sellers with no website** is this same interview with one photo.
 2. **Honest inputs.**
    - **Screen 1 says:** "Paste your website, Shopify or Bookshop link".
    - **A first-class "I sell on Etsy, Amazon or Instagram (no website)" path:** one photo plus a
@@ -112,22 +143,23 @@ These are designed (the docs stay as the later plan), not built:
 - **Static playbook v1:** about 6 cells (artists and craftsmen, authors, solo services × their two
   main channels) in `data/playbooks/`, curated, with Hermes's research as the source.
 
-## The riskiest assumption, tested this week (Nav and Claude)
+## The riskiest assumption, tested this week (asynchronously, through the interview)
 
-- **The assumption:** solo creators will trust a generated post, publish it themselves, come back
-  in week 2, and pay $12/month.
-- **The test:** 10 real creators (5 artists or craftsmen, 3 consultants, 2 authors; start from
-  Nav's network).
-  - **Day 1:** a 15-minute phone session to watch them paste their real link.
-    - Ask: "Is this right about you? Is the competitive picture useful?"
-    - Then they get one real post.
-  - **Day 3:** a one-tap check-in.
+- **The assumption:** solo creators will trust the context we build, publish a post made from it,
+  come back in week 2, and pay $12/month.
+- **The test:** 10 real creators (5 artists or craftsmen, 3 consultants, 2 authors; Nav sends the
+  invites). **No phone calls.** Each one:
+  - **Day 0:** pastes their link and does the AI interview, then gets their context, competitive
+    picture and first post. The interview ends with 2 consented research questions: "Is this right
+    about you?" and "Would you post this as-is?"
+  - **Day 3:** a one-tap email check-in (Posted / Edited and posted / Skipped, and why).
   - **Day 7 or 8:** the week-2 pack by email, with a checkout link.
 - **Pass:**
-  - at least 6 of 10 publish week 1 without rewriting more than half;
-  - at least 4 of 10 engage in week 2;
-  - at least 2 of 10 click checkout.
-- **Fail:** stop building machinery and interview them.
+  - at least 7 of 10 finish the interview in 10 minutes or less;
+  - at least 6 publish week 1 without rewriting more than half;
+  - at least 4 engage in week 2;
+  - at least 2 click checkout.
+- **Fail:** stop building machinery, and read the interview answers for why.
 
 ## The order now
 
@@ -135,11 +167,11 @@ These are designed (the docs stay as the later plan), not built:
 |---|---|---|
 | 0 | Nav | Production safety (item 3); decide the Vercel plan |
 | 0.5 | Claude, or Antigravity if Claude is out | `DESIGN.md` (item 10) |
-| A | Codex, or Antigravity if Codex is still out | The profile, with item 5's fixes, lineage tags and the gated D1, **plus the setup competitor snapshot**: verified suggestions, progressive free checks, and the channel-insight line from rules over the checks |
-| B | Antigravity | Setup v2, **insight first** (items 1, 2, 11), after the author walkthrough |
+| A | Codex, or Antigravity if Codex is still out | The profile, with item 5's fixes, lineage tags and the gated D1, **plus the setup competitor snapshot and the interview API** (question plan, answers → entries, at most 2 gated model calls): verified suggestions, progressive free checks, and the channel-insight line from rules over the checks |
+| B | Antigravity | Setup v2, **insight first as a 5 to 10 minute AI interview** (chat, quick replies, progress, resume), then the summary and the first post |
 | E | Codex | The Monday email with the post inline and 1-tap links, plus Day-1 and Day-3 (item 9) |
 | P | Hermes, then Claude | Playbook v1, about 6 cells |
-| T | Nav and Claude | The 10-creator week test |
+| T | Nav (invites) and Claude | The 10-creator test, run asynchronously through the interview |
 
 ## Nav decides
 
