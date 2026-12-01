@@ -38,7 +38,12 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `7846e58`, deployment `dpl_5LoKKcYPUmkJxPPHWtU426CpNLsR` (`meta-smb-hgkmhaod3`), auto-released Dec 1 (morning PT) by Claude as PR #8.
+- Production (`meta-smb-gtm.vercel.app`) runs `3e6c82d`, deployment `dpl_9tavVGWcHH4xihhLzckvWKzfRU47` (`meta-smb-7fe57m6id`), auto-released Dec 1 (afternoon PT) as PR #12.
+  - **Before:** gate 1178, both audits, 8/8 contracts, preview 13/13.
+  - **After:** `release_check.py --logs` 14/14.
+  - **Contents:** Muse Spark reservations priced from each request (`src/clients/meta.py`) instead of a flat $0.25 per 4K block, plus the plan v2 docs.
+  - **Rollback:** `vercel rollback meta-smb-hgkmhaod3-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `7846e58`, deployment `dpl_5LoKKcYPUmkJxPPHWtU426CpNLsR` (`meta-smb-hgkmhaod3`), auto-released Dec 1 (morning PT) by Claude as PR #8.
   - **Before:** on `47b29b1`: gate 1178, both audits, 8/8 contracts, the subtitle-race and guest-strip mutations caught, preview 13/13.
   - **After:** `release_check.py --logs` 14/14.
   - **Contents:** the design review's quick wins (the guest subtitle race in `muse-shell.js` 20261201-dr1, the guest strip, the own eyebrow, setup wording) and the Dec 1 docs.
