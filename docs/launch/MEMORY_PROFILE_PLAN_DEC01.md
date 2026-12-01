@@ -78,6 +78,44 @@ home to a first post at 15/100 goodwill.
      "Watch 2 similar sellers".
 5. **Done:** the home, with the post ready.
 
+### When the pages are too sparse (Nav, Dec 1, decision D2)
+
+Nav: "in case the website or shop page is too sparse we may need a fallback to make this a relevant
+onboarding step and be able to prefill or recommend to make it faster and simpler where possible
+and just have the user confirm, adjust or add and modify from settings later as context adapts
+per user over time."
+
+- **When it shows:** a scan counts as sparse when it finds any of:
+  - fewer than 3 items, books or services;
+  - no About or story text;
+  - no prices for a products seller;
+  - a site that blocks reading;
+  - no link at all.
+
+  Then step 3 opens with **"Help Muse fill in the gaps"** before the profile cards.
+- **Every gap comes pre-filled, so the seller taps rather than types.** The defaults come from
+  "What do you make?", the link's host and whatever the scan did find. Each gap can be confirmed,
+  adjusted or added to:
+  - **What you make most:** chips such as prints, originals, commissions, classes (art); novels,
+    a series, nonfiction, poetry (books); a named service, a package, workshops (services).
+  - **Price range:** buckets suggested from any prices found or typical for the kind, plus
+    "I'd rather not say".
+  - **Who usually buys:** gift buyers, collectors, local people, small businesses, readers of
+    <genre>.
+  - **Where you sell and post:** the platforms detected, plus common ones.
+  - **How you sound:** the four brand tones that exist.
+  - **One more link:** an Instagram, Etsy, Amazon author or YouTube link. A second source often
+    fills the rest, and Muse reads it the same way.
+  - **One sentence in your words** (optional; the existing voice note can fill it).
+- **How answers are stored:** as profile entries, `source: user_input`, `status: accepted`. The
+  seller sees the same six cards next, now filled.
+- **Later:** the **Profile** page (settings, D3) edits everything. The profile adapts over time:
+  - a re-scan proposes changes as a diff the seller accepts;
+  - logged results and dismissed moves become preference entries;
+  - each new source (Instagram, YouTube, a new book page) adds proposals.
+
+  Nothing a seller edited or dismissed is overwritten.
+
 ## 4. The profile (reuse what exists)
 
 - **The data:** `SellerMemoryEntry` (`src/models/seller.py`) already has:
@@ -145,13 +183,12 @@ home to a first post at 15/100 goodwill.
 - **Phase B** builds against A's API and fixtures; it can start on fixtures while A lands.
 - **Phase C** starts now.
 
-## 7. Nav's decisions
+## 7. Nav's decisions (answered Dec 1)
 
-- **D1:** one Muse Spark summary call per new account, paid by us, so the profile has "who it's
-  for", voice traits and "what makes you different" on day one.
-  - **Recommended:** yes. It's about one call per sign-up, capped and logged.
-  - **Alternatively:** deterministic cards only until the seller spends a run.
-- **D2:** setup goes to one required step (link and kind); socials, competitors and time move
-  to suggestions. **Recommended:** yes.
-- **D3:** nav becomes Home, Create, Results, Profile, with Digest folded into Home and First ad
-  under Create. **Recommended:** yes, after Phase B.
+- **D1: yes, one Muse Spark summary call per account,** at our cost. Codex builds it behind
+  `PROFILE_SUMMARY_LIVE`; Claude turns it on in production after Phase A ships and its checks
+  pass. Nav approved that env change with this answer.
+- **D2: one link step, plus a pre-filled "fill in the gaps" step when the pages are sparse**
+  (section 3). Everything stays editable later in Profile, and the profile adapts over time.
+- **D3: yes, after setup v2 lands:** Home, Create, Results, Profile, with Digest folded into Home
+  and First ad under Create.

@@ -70,6 +70,10 @@
 - **Dec 1 assignments and direction: `docs/launch/HANDOFF_DEC01.md`.**
   - **Design review:** `docs/launch/DESIGN_REVIEW_DEC01.md` (gstack).
   - **Plan:** `docs/launch/MEMORY_PROFILE_PLAN_DEC01.md` (one link in, a profile out, posts and ads from it).
+  - **Nav's decisions (Dec 1):**
+    - **D1:** one paid Muse Spark profile summary per account; Claude may turn `PROFILE_SUMMARY_LIVE` on in production after Phase A passes its checks.
+    - **D2:** a one-link setup, plus a pre-filled "fill in the gaps" step for sparse sites.
+    - **D3:** nav Home, Create, Results, Profile, after setup v2.
 - **Nov 30 assignments: `docs/launch/HANDOFF_NOV30.md`** (Codex: YouTube data purge job; Antigravity: accessibility fixes in files Claude hands over; Hermes: push the notes branch; Claude: "What do you make?" setup and pass 19b).
 - **One editor (Antigravity, merged Nov 30, not yet released):**
   - **Pages:** the nav has one "Create" item pointing to `/today`, current on both `/today` and `/create`. `/today` is titled "Create" ("Make this week's post") and opens on the post. The website and import controls sit in the "Change item" panel (`#changeItemToggle` / `#todayWebsiteBar`), closed when a website or item is saved. `/create` is "Custom post", with "← Quick post" and "Free draft".

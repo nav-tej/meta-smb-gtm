@@ -39,8 +39,17 @@ branch when done, with nothing uncommitted.
        (`POST /api/v1/profile/entries/<id>`).
      - "What people say" is hidden when empty.
      - "Who it's for" says it's a guess.
+   - **Screen 3a: "Help Muse fill in the gaps"** when `completeness.sparse` is true (Nav's D2).
+     - It comes before the cards, and the seller taps instead of typing.
+     - Each gap shows its pre-filled suggestions as chips: confirm, adjust, or add your own.
+     - Gaps include one more link (Instagram, Etsy, Amazon author, YouTube) and an optional
+       sentence in their words; the existing voice note can fill it.
+     - Answers post to `POST /api/v1/profile/answers`.
+     - Then Screen 3, now filled.
    - **Screen 4: "Three things to start with"** from `recommendations`. "Make this post" opens
      Create filled in.
+   - **Profile, later (Nav's D3):** after this lands, a Profile page (the nav item) edits the same
+     cards and gaps at any time. It may reuse "What Muse remembers".
    - **What moves out of setup:** socials, competitors and weekly time become suggestions inside
      the profile, not required steps.
      - `onboarding.business_type`, `creator_kind` and the existing build route keep working.
@@ -79,6 +88,8 @@ branch when done, with nothing uncommitted.
   - the 3 recommendations show, and "Make this post" opens Create on that item;
   - Create's opening line field is in the first 900 px on a phone;
   - a blocked site shows one line and "Add my items myself";
+  - a sparse site shows "Help Muse fill in the gaps" with chips already chosen, and answering
+    fills the cards;
   - none of the banned words appear on the setup screens.
 - **Update, never weaken:**
   - the onboarding, setup-edit, first-visit-import and walkthrough tests;

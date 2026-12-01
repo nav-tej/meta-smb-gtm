@@ -43,9 +43,11 @@
 > hermes/reference-profiles-dec01. Ask Nav which independent author to use. Push and reply with
 > git log --oneline -1.
 
-## Nav's decisions (from `MEMORY_PROFILE_PLAN_DEC01.md`)
+## Nav's decisions (answered Dec 1)
 
-- **D1:** one paid Muse Spark summary call per new account ("who it's for", voice, what makes you
-  different). Built behind `PROFILE_SUMMARY_LIVE=false` until Nav says yes.
-- **D2:** setup goes to one required step.
-- **D3:** nav becomes Home, Create, Results, Profile.
+- **D1: yes, one paid Muse Spark summary call per account.** Claude turns `PROFILE_SUMMARY_LIVE`
+  on after Phase A ships and passes its checks.
+- **D2: one link step, plus a pre-filled "fill in the gaps" step** when the pages are sparse
+  (confirm, adjust or add). Everything is editable later in Profile, and the profile adapts over
+  time.
+- **D3: Home, Create, Results, Profile, after setup v2 lands.**

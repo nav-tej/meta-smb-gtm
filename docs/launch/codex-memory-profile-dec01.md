@@ -78,7 +78,8 @@ uncommitted.
      when none are watched.
    - **Wording:** each one is a plain sentence plus an action
      (`{"kind","title","detail","action":{"label","href"}}`), worded for `creator_kind`.
-5. **The summary, behind `PROFILE_SUMMARY_LIVE=false` (Nav's decision D1).**
+5. **The summary, behind `PROFILE_SUMMARY_LIVE=false`.** Nav approved it (D1, Dec 1);
+   Claude turns the flag on in production after this ships and passes its checks.
    - **When on:** one Muse Spark call per account, ever (re-runs only by the seller's request,
      then counted as a run). It writes "who it's for", three voice traits and "what makes you
      different".
@@ -87,7 +88,27 @@ uncommitted.
      `interpretation` entries, `confidence: inferred`, `status: proposed`.
    - **When off:** `summary` is null and nothing calls Muse. Tests prove both, with a fake
      client only.
-6. **Feeding the existing consumers (server side only).**
+6. **Gaps and pre-filled suggestions (Nav's D2).**
+   - **`GET /api/v1/profile` also returns `completeness`:**
+     - `sparse`: true or false;
+     - `gaps`: a list of `{key, question, suggestions[], multi, allow_other}`.
+   - **Sparse:** any of the following is true:
+     - fewer than 3 items, books or services;
+     - no About text;
+     - no prices for a products seller;
+     - the site was blocked or not given.
+   - **Suggestions are pre-filled, never invented facts:**
+     - chips worded for `creator_kind` (art, books, services, mix);
+     - price buckets from found prices, else plain ranges plus "I'd rather not say";
+     - audiences and platforms (the detected ones first);
+     - the four brand tones;
+     - "add one more link".
+   - **Answers** post to `POST /api/v1/profile/answers` and become entries with
+     `source: user_input`, `status: accepted`.
+   - **Over time:** a later scan of a second link (Instagram, Etsy, YouTube) adds proposals the
+     same way. Logged results and dismissed moves may add `preference` entries.
+     - Never overwrite what the seller set.
+7. **Feeding the existing consumers (server side only).**
    - `rank_seller_recommendations` may use accepted `offer.*`, `story.about` and `books.*` facts.
      Keep move ids stable.
    - `POST /api/v1/content-plan` may take the accepted voice traits and samples for an own
@@ -120,6 +141,9 @@ uncommitted.
   - a consultant with services, a booking link and a LinkedIn link, and no prices;
   - an author with three Book JSON-LD pages, a Goodreads link and a newsletter link.
 - **Per fixture:** the expected cards and the three recommendations.
+- **Sparse fixture:** a sparse site (one page, no prices, no About) returns `sparse: true`, its gaps
+  and pre-filled suggestions. Answering them yields accepted `user_input` entries, and a re-scan
+  leaves them alone.
 - **Never invented:**
   - no quote without markup;
   - no price that isn't on the page;
