@@ -1,5 +1,7 @@
 # Handoff, Dec 1
 
+> **Read `PLAN_V2_DEC01.md` first** (reconciled after Gemini's critique). It sets the order now: Step 0 production safety (Nav), `DESIGN.md`, the profile post-first, the Monday email with the post inline, playbook v1 about 6 cells, and the 10-creator test. Network, auto-research, BYOK and kinds expansion are on hold.
+
 - **Production:** `91541c8` (PR #7), auto-released Nov 30. Shipping rules: AGENTS.md, top.
 - **Integration:** `claude/ux-gap-ad-loop-nov17`. Agents open PRs into it, never into `main`.
 - **Today's direction (Nav):** align on the core value for a non-marketer, simplify setup, and

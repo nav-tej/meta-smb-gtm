@@ -1,5 +1,7 @@
 # Platform direction: a growth studio powered by Muse, any model, any kind of maker (Dec 1)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Nav, Dec 1: "it's also not about or shouldn't be called muse it's just powered by muse right now but
 it's a growth studio and if we support BYOK we can let users swap models in the future too vs the
 default version ... the system must scale ie it could be a book author or an artist or a craftsman

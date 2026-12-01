@@ -1,5 +1,7 @@
 # Auto-research: the studio evaluates itself and tests its own improvements (Dec 1)
 
+> **On hold (Plan v2, Dec 1):** deferred until at least 50 paying sellers come back in week 2. See `docs/launch/PLAN_V2_DEC01.md`. Don't start this brief.
+
 Nav, Dec 1: "make sure the product works similarly to auto research where if it self-evaluates and
 adjusts or version tests over time to drive global improvements more efficiently and scalably".
 

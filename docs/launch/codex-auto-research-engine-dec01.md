@@ -1,5 +1,7 @@
 # Codex brief: the auto-research engine (R1 + R3, Dec 1)
 
+> **On hold (Plan v2, Dec 1):** deferred until at least 50 paying sellers come back in week 2. See `docs/launch/PLAN_V2_DEC01.md`. Don't start this brief.
+
 Coordinator: Claude. **When:** after `codex-memory-profile-dec01.md` and playbook v1 (P2). It needs
 outputs and outcomes to work on.
 

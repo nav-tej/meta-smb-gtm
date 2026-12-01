@@ -1,5 +1,7 @@
 # Design direction and next steps (Dec 1)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 **Inputs:**
 - `DESIGN_REVIEW_DEC01.md`: design C, AI slop C, no type system, cards everywhere.
 - `MEMORY_PROFILE_PLAN_DEC01.md`.

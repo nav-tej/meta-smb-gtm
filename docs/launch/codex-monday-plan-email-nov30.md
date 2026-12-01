@@ -1,5 +1,7 @@
 # Codex brief: the Monday plan email for account holders (Nov 30)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Coordinator: Claude. Do this after `codex-youtube-purge-nov30.md`.
 
 Read first:

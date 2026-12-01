@@ -1,5 +1,7 @@
 # Versioned context and network effects (Dec 1)
 
+> **On hold (Plan v2, Dec 1):** deferred until at least 50 paying sellers come back in week 2. See `docs/launch/PLAN_V2_DEC01.md`. Don't start this brief.
+
 Nav, Dec 1: "how do we also build in version control and context aggregation or curation locally
 based on the global improvements based on all customer usage i want this to be a network effects
 product".

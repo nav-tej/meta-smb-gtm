@@ -1,5 +1,7 @@
 # Antigravity brief: setup v2 and Create from the profile (Dec 1, Phase B)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Coordinator: Claude. Do this **after** `antigravity-author-walkthrough-nov30.md`.
 
 Read first:

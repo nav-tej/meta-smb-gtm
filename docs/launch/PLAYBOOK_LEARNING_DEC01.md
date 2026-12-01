@@ -1,5 +1,7 @@
 # The shared playbook: channel strategy that improves with use (Dec 1)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Nav, Dec 1: "for our product for each based on the aggregate research we must maintain a global
 context around strategy for each channel for each type of goal and call to action and length and
 example structure or content style to mirror so that the agent post recommendations improve over

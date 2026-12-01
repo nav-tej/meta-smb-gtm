@@ -1,5 +1,7 @@
 # Codex brief: the seller profile from their own pages (Dec 1, Phase A)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Coordinator: Claude. This comes **before** `codex-monday-plan-email-nov30.md`: the email's "This
 week's post" should come from this profile.
 

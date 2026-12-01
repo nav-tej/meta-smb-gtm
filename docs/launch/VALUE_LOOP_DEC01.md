@@ -1,5 +1,7 @@
 # More value from what Muse makes: one weekly pack, where to share it, where to spend (Dec 1)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Nav, Dec 1: "how can we simplify and improve the user experience to drive more value considering
 the outputs we generate and how we can help them improve distribution and optimize budget
 allocations".

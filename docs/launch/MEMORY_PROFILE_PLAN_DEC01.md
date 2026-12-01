@@ -1,5 +1,7 @@
 # One link in, a profile out, posts and ads from it (Dec 1)
 
+> **Plan v2 (Dec 1):** read `docs/launch/PLAN_V2_DEC01.md` first. Where it differs from this doc, it wins.
+
 Nav, Dec 1: "my target user is not the most sophisticated so i want to align on the core points of
 value, simplify and add recommendations to the ingestion flow and scrape context from their
 existing content to build a memory profile that then drives post and content creation and ads."
