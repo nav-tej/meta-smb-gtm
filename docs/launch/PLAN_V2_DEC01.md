@@ -206,6 +206,35 @@ the interaction we want to cap the onboarding cost to <25 cents a user".**
   - log the actual cost per onboarding, and report the median and 95th percentile in the test.
     The target is a 95th percentile under $0.25.
 
+## Spend guardrails per account (Nav, Dec 1)
+
+Nav: "lets fix that budget issue for free users for a paid user it should be relative to their spend
+cap but sessions should have soft guardrails or warnings or checks".
+
+- **Done now (`795021e`, code only):** Muse Spark reservations are priced from each request
+  (input size, output cap, list price, 2× margin) instead of a flat $0.25 per 4K block. The shared
+  pool lasts about ten times longer at the same real spend.
+- **Free users:** onboarding target under $0.25, with a ceiling of $0.50 per account (above).
+  The ceiling needs a per-account total in the ledger: `muse_reserve_provider` checks the
+  account's lifetime trial spend. That's SQL, so it's Codex's work and isn't applied without Nav.
+- **Paid users:** a monthly AI spend cap **relative to what they pay**.
+  - **Default:** 40% of the plan price. Starter at $12 gives about $4.80 of model spend a month,
+    which is plenty at about $0.02 to $0.10 a draft.
+  - **Paid runs stay the unit the seller sees.** The dollar cap is the backstop behind them.
+- **Soft guardrails in a session (UI and checks, no hard stop until the cap):**
+  - **Before a costly action** (an image, a long analysis): the cost in plain words, "Uses 1 of
+    your 20 creations this month".
+  - **At 50% and 80% of the monthly cap:** a quiet note and an email.
+  - **At 100%:** paid features pause until renewal or an upgrade; free drafting keeps working.
+  - **A busy session** (more than 10 paid actions in an hour): one "Still going? This session
+    used 10 creations" check before continuing.
+  - **Repeats:** an action already done with the same inputs reuses the result for free (the call
+    cache that exists).
+- **Owners:**
+  - Codex: the ledger SQL for per-account caps, plus the account-deletion update, not applied
+    until Nav.
+  - Antigravity: the warnings and checks UI, in style C.
+
 ## Deferred until at least 50 paying sellers come back in week 2
 
 These are designed (the docs stay as the later plan), not built:
