@@ -75,6 +75,44 @@ overrides the Dec 1 plan docs where they differ.** Claude verified Gemini's code
        are, plus the voice samples they mark as theirs. The voice-note option keeps the existing
        rule: raw audio is never saved.
    - **The fallback for sellers with no website** is this same interview with one photo.
+
+   **Every question comes with our best guess (Nav, Dec 1).** Nav asked whether it should "analyze
+   their link or shop before and suggest an answer for each … especially if a novice artist or
+   author isn't able to easily start to articulate this".
+   - **Analyse first, ask second.** Before the first message, a pre-analysis reads everything we
+     have:
+     - their pages: titles, descriptions, prices, About text, reviews, links;
+     - the platform they sell on;
+     - their channels;
+     - the similar sellers we found.
+
+     It drafts a **suggested answer for every question**, using the one gated summary call (D1,
+     which moves here). Each suggestion carries its evidence and a confidence.
+   - **Each question shows the guess as a pre-selected chip,** in the seller's kind's words: buyers
+     or collectors (art), readers (books), clients (services), viewers or subscribers (creators).
+     - **2 alternatives** sit alongside it, plus "Something else".
+     - **"Why we think this":** the evidence behind the guess, for example "Your titles mention
+       'gift' 6 times; your prices ($40 to $120) fit gift buyers".
+     - **The seller just taps:** Right, another chip, or a quick edit.
+   - **"Not sure, help me think"** asks one plain question instead: "The last time someone bought
+     from you, who were they buying for?" The answer becomes the fact.
+   - **Voice without the jargon.** We take one sentence from their own pages and show it in 3
+     short versions (warm, expert, playful). They pick the one that sounds like them, and that sets
+     the tone. Nobody is asked to "describe your brand voice".
+   - **Guesses that come with a suggestion:**
+     - who buys, reads or hires;
+     - where they find you;
+     - what makes you different;
+     - price position;
+     - the goal;
+     - similar sellers (verified);
+     - weekly time;
+     - an ad budget, defaulting to $0 with an example.
+   - **Guesses are labelled until confirmed.** They're never used as facts before that.
+   - **We measure how many guesses sellers accept versus change.** That's the profile-quality
+     metric now, and a signal for the learning loop later.
+   - **The model budget is unchanged:** at most 2 calls (the pre-analysis, and an optional
+     extraction of free text at the end).
 2. **Honest inputs.**
    - **Screen 1 says:** "Paste your website, Shopify or Bookshop link".
    - **A first-class "I sell on Etsy, Amazon or Instagram (no website)" path:** one photo plus a
