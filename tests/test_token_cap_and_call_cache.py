@@ -64,8 +64,18 @@ def _cached_files(directory: Path) -> list[str]:
 def test_synthesis_cap_is_8192_and_default_stays_4096() -> None:
     assert SYNTHESIS_OUTPUT_TOKENS == 8192
     assert MAX_SPARK_OUTPUT_TOKENS == 4096
-    assert meta._spark_reservation_micros(4096) == meta.SPARK_RESERVATION_MICROS
-    assert meta._spark_reservation_micros(8192) == 2 * meta.SPARK_RESERVATION_MICROS
+    # Worst case priced from Muse Spark's per-token rates (input bound at 3 bytes per token,
+    # every output token), times the safety margin. 3,000 bytes in, 4,096 out:
+    # (1,000 x 1.25 + 4,096 x 4.25) x 2 = 37,316 micro-dollars, not the old flat 250,000.
+    assert meta._spark_reservation_micros(4096, input_bytes=3000) == 37_316
+    assert meta._spark_reservation_micros(8192, input_bytes=3000) > meta._spark_reservation_micros(
+        4096, input_bytes=3000
+    )
+    # Images: the whole 100K-token input cap is reserved.
+    assert meta._spark_reservation_micros(4096, has_images=True) == 284_816
+    # Never below the floor, never above what the old constant charged per 4K block.
+    assert meta._spark_reservation_micros(1, input_bytes=0) == meta.SPARK_MIN_RESERVATION_MICROS
+    assert meta._spark_reservation_micros(4096) < 250_000
 
 
 async def test_bid_advice_synthesis_requests_8192_tokens(spark_bid_content: str) -> None:

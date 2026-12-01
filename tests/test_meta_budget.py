@@ -65,7 +65,12 @@ async def test_text_reserves_before_each_attempt_and_caps_output(
             [{"role": "user", "content": "Write a post."}], Reply
         )
     assert result.headline == "Repaired"
-    assert reservations == [("text", "muse-spark-1.3", 250_000)] * 2
+    # Priced per call from the request's size (the prompt plus the schema instructions), far
+    # below the old flat 250,000; the repair attempt also sends the validation errors, so it
+    # reserves a little more.
+    assert [r[:2] for r in reservations] == [("text", "muse-spark-1.3")] * 2
+    first, second = reservations[0][2], reservations[1][2]
+    assert meta._spark_reservation_micros(4096, input_bytes=0) < first < second < 60_000
     assert all(body["max_completion_tokens"] == 4096 for body in sent)
     assert "Validation errors" in sent[1]["messages"][-1]["content"]
 
@@ -163,7 +168,9 @@ async def test_vision_uses_multimodal_preflight_before_inference(
 
     def respond(request: httpx.Request) -> httpx.Response:
         paths.append(request.url.path)
-        assert reservations == [("text", "muse-spark-1.3", 250_000)]
+        assert reservations == [
+            ("text", "muse-spark-1.3", meta._spark_reservation_micros(4096, has_images=True))
+        ]
         body = json.loads(request.content)
         if request.url.path.endswith("input_tokens"):
             assert body["model"] == "muse-spark-1.3"

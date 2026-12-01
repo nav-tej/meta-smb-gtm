@@ -11,6 +11,7 @@ import binascii
 import io
 import json
 import logging
+import math
 import re
 import struct
 import time
@@ -41,7 +42,17 @@ SYNTHESIS_OUTPUT_TOKENS = 8192
 SPARK_OUTPUT_TOKEN_CEILING = 8192
 MAX_SPARK_TEXT_BYTES = 100_000
 MAX_SPARK_INPUT_TOKENS = 100_000
-SPARK_RESERVATION_MICROS = 250_000
+# Muse Spark list price (checked Dec 1, 2026 from secondary sources; confirm on Meta's rate card):
+# $1.25 per million input tokens and $4.25 per million output tokens, i.e. micro-dollars per token.
+# Reservations are charged before each call and never refunded (a timeout may still be billed), so
+# each one bounds the worst case: the largest input the call can send (about 3 bytes per text token;
+# the whole input cap when images ride along) plus every output token it may write, times a safety
+# margin until the official rate card is confirmed. The old flat $0.25 per 4K block over-reserved
+# the shared trial pool about tenfold.
+SPARK_INPUT_MICROS_PER_TOKEN = 1.25
+SPARK_OUTPUT_MICROS_PER_TOKEN = 4.25
+SPARK_RESERVATION_SAFETY = 2.0
+SPARK_MIN_RESERVATION_MICROS = 5_000
 IMAGE_RESERVATION_MICROS = 50_000
 SAM_RESERVATION_MICROS = 10_000
 VOICE_RESERVATION_MICROS = 10_000
@@ -82,10 +93,38 @@ def note_cache_hit(kind: str) -> None:
         log["hits"].append(kind)
 
 
-def _spark_reservation_micros(max_output_tokens: int) -> int:
-    """Scale the conservative pre-call reservation with the permitted output size."""
-    blocks = -(-max_output_tokens // MAX_SPARK_OUTPUT_TOKENS)
-    return SPARK_RESERVATION_MICROS * max(1, blocks)
+def _spark_reservation_micros(
+    max_output_tokens: int, *, input_bytes: int = MAX_SPARK_TEXT_BYTES, has_images: bool = False
+) -> int:
+    """Price the worst case of one Muse Spark call from its input size and output cap."""
+    input_tokens = MAX_SPARK_INPUT_TOKENS if has_images else -(-max(0, input_bytes) // 3)
+    worst = (
+        input_tokens * SPARK_INPUT_MICROS_PER_TOKEN
+        + max(1, max_output_tokens) * SPARK_OUTPUT_MICROS_PER_TOKEN
+    )
+    return max(SPARK_MIN_RESERVATION_MICROS, math.ceil(worst * SPARK_RESERVATION_SAFETY))
+
+
+def _message_text_bytes(messages: list[ChatCompletionMessageParam]) -> int:
+    """UTF-8 size of every text part the request sends (images are priced separately)."""
+    total = 0
+    for message in messages:
+        content = message.get("content")
+        if isinstance(content, str):
+            total += len(content.encode())
+        elif isinstance(content, list):
+            for part in content:
+                if isinstance(part, dict) and isinstance(part.get("text"), str):
+                    total += len(part["text"].encode())
+    return total
+
+
+def _has_image_parts(messages: list[ChatCompletionMessageParam]) -> bool:
+    return any(
+        isinstance(m.get("content"), list)
+        and any(isinstance(part, dict) and part.get("type") == "image_url" for part in m["content"])
+        for m in messages
+    )
 
 
 def _call_cache_get(endpoint: str, payload: Any) -> Any | None:
@@ -507,7 +546,15 @@ class MetaClient:
         count_input: list[dict[str, Any]] = []
         if metered:
             has_images, count_input = _bounded_chat_input(messages)
-        await _reserve_provider("text", model, _spark_reservation_micros(max_output_tokens))
+        await _reserve_provider(
+            "text",
+            model,
+            _spark_reservation_micros(
+                max_output_tokens,
+                input_bytes=_message_text_bytes(messages),
+                has_images=has_images or _has_image_parts(messages),
+            ),
+        )
         if has_images:
             await self._check_vision_tokens(model, count_input)
         call_client = client.with_options(max_retries=0) if metered else client
