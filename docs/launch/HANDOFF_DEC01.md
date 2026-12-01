@@ -17,6 +17,8 @@
 | Hermes | push `hermes/architecture-notes-nov29`, then `hermes-reference-profiles-dec01.md` | |
 | Claude | Phase C: home post-first, a profile card, the teaching loop hidden for own sellers, a DESIGN.md and type pass; merges and auto-releases | Phase A if Codex stays out |
 
+**Value loop (after the profile phases):** `VALUE_LOOP_DEC01.md` (one weekly pack, where to share it, where to spend).
+
 **Design direction:** `DESIGN_DIRECTION_DEC01.md` (borrow principles from real design systems, never a brand's look; a DESIGN.md comes first, then the home, setup v2 and the guest story).
 
 ## If Claude is out of usage
