@@ -102,6 +102,8 @@ class Settings(BaseModel):
     # Off until the migration is applied and Nav enables it.
     watchlist_auto_check_enabled: bool = False
     watchlist_auto_check_accounts_per_run: int = 10
+    # Seller profile Muse Spark summary (one call per account; off until Phase A passes checks).
+    profile_summary_live: bool = False
 
 
 @lru_cache

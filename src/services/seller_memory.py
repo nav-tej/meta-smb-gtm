@@ -133,6 +133,9 @@ _CHANNEL_NAMES = {
     "instagram": "Instagram",
     "pinterest": "Pinterest",
     "etsy": "Etsy",
+    "substack": "Substack",
+    "goodreads": "Goodreads",
+    "amazon_author": "Amazon Author",
 }
 
 
@@ -224,6 +227,29 @@ def _extract_short_price(price_claim: str) -> str:
     return text[:40]
 
 
+MAX_PROFILE_ITEMS = 12
+MAX_PROFILE_QUOTES = 5
+MAX_PROFILE_CHANNELS = 10
+MAX_PROFILE_POLICIES = 8
+
+
+def _item_key_prefix(
+    item: dict[str, Any], *, creator_kind: str | None, business_type: str | None
+) -> tuple[str, str]:
+    schema_type = str(item.get("schema_type") or "").strip().lower()
+    bucket = str(item.get("bucket") or "").strip().lower()
+    if creator_kind == "books" or schema_type == "book":
+        return "books", "Book"
+    if (
+        creator_kind == "services"
+        or business_type == "services"
+        or schema_type == "service"
+        or bucket == "services"
+    ):
+        return "services", "Service"
+    return "offer.item", "Item"
+
+
 def extract_scan_proposals(
     *,
     business_name: str,
@@ -235,6 +261,12 @@ def extract_scan_proposals(
     scan_date: str | None = None,
     product_key: str | None = None,
     destination: str | None = None,
+    creator_kind: str | None = None,
+    business_type: str | None = None,
+    story_about: dict[str, str] | None = None,
+    testimonials: list[dict[str, str]] | None = None,
+    social_links: list[dict[str, str]] | None = None,
+    policy_links: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Turn a shop scan into separate observed facts, interpretations, and missing questions."""
     when = scan_date or _today_iso()
@@ -267,6 +299,176 @@ def extract_scan_proposals(
                 scan_date=when,
                 confidence="observed",
                 status="proposed",
+            )
+        )
+
+    # Structured v2 offer/book/service entries (offer.item.<n>, books.<n>, services.<n>).
+    item_counters: dict[str, int] = {}
+    seen_item_urls: set[str] = set()
+    for raw_item in discovered_items:
+        if not isinstance(raw_item, dict):
+            continue
+        item_title = str(raw_item.get("title") or "").strip()[:180]
+        item_url = str(raw_item.get("url") or source_url or "").strip()[:500]
+        if not item_title:
+            continue
+        if item_url and item_url in seen_item_urls:
+            continue
+        if sum(item_counters.values()) >= MAX_PROFILE_ITEMS:
+            break
+        if item_url:
+            seen_item_urls.add(item_url)
+        prefix, label_prefix = _item_key_prefix(
+            raw_item, creator_kind=creator_kind, business_type=business_type
+        )
+        idx = item_counters.get(prefix, 0) + 1
+        item_counters[prefix] = idx
+        item_price = str(raw_item.get("price_hint") or raw_item.get("price") or "").strip()[:60]
+        item_image = str(raw_item.get("image_url") or raw_item.get("image") or "").strip()[:500]
+        item_data: dict[str, Any] = {}
+        for field_name in (
+            "schema_type",
+            "availability",
+            "isbn",
+            "author",
+            "description",
+            "bucket",
+        ):
+            val = raw_item.get(field_name)
+            if val:
+                item_data[field_name] = str(val).strip()[:300]
+        display_val = f"{item_title} ({item_price})" if item_price else item_title
+        entry_slug = prefix.replace(".", "-")
+        proposals.append(
+            SellerMemoryEntry(
+                id=f"scan-{entry_slug}-{idx}",
+                key=f"{prefix}.{idx}",
+                label=f"{label_prefix} {idx}",
+                value=display_val[:320],
+                kind="observation",
+                scope="product",
+                product_key=item_title[:120],
+                destination=destination,
+                source="shop_scan",
+                source_url=item_url or source_url,
+                scan_date=when,
+                confidence="observed",
+                status="proposed",
+                title=item_title,
+                price=item_price or None,
+                image=item_image or None,
+                url=item_url or None,
+                data=item_data,
+            )
+        )
+
+    # Structured v2 About / story entry (story.about).
+    if isinstance(story_about, dict):
+        story_text = str(story_about.get("text") or "").strip()[:600]
+        story_url = str(story_about.get("source_url") or source_url or "").strip()[:500] or None
+        if story_text:
+            proposals.append(
+                SellerMemoryEntry(
+                    id="scan-story-about",
+                    key="story.about",
+                    label="About story",
+                    value=story_text,
+                    kind="observation",
+                    scope="shop_default",
+                    source="shop_scan",
+                    source_url=story_url,
+                    scan_date=when,
+                    confidence="observed",
+                    status="proposed",
+                    url=story_url,
+                )
+            )
+
+    # Structured v2 marked-up testimonials (proof.quote.<n>).
+    for q_idx, raw_quote in enumerate((testimonials or [])[:MAX_PROFILE_QUOTES], start=1):
+        if not isinstance(raw_quote, dict):
+            continue
+        q_text = str(raw_quote.get("quote") or "").strip()[:400]
+        q_author = str(raw_quote.get("author") or "").strip()[:100]
+        q_url = str(raw_quote.get("source_url") or source_url or "").strip()[:500] or None
+        if not q_text or not q_author:
+            continue
+        proposals.append(
+            SellerMemoryEntry(
+                id=f"scan-proof-quote-{q_idx}",
+                key=f"proof.quote.{q_idx}",
+                label=f"Quote from {q_author}"[:120],
+                value=f"“{q_text}” — {q_author}"[:600],
+                kind="observation",
+                scope="shop_default",
+                source="shop_scan",
+                source_url=q_url,
+                scan_date=when,
+                confidence="observed",
+                status="proposed",
+                url=q_url,
+                data={"quote": q_text, "author": q_author},
+            )
+        )
+
+    # Structured v2 social channel entries (channels.<platform>).
+    seen_platforms: set[str] = set()
+    combined_socials: list[dict[str, Any]] = [*(social_links or []), *(suggested_socials or [])]
+    for raw_soc in combined_socials:
+        if not isinstance(raw_soc, dict) or len(seen_platforms) >= MAX_PROFILE_CHANNELS:
+            continue
+        platform = str(raw_soc.get("platform") or "").strip().lower()
+        soc_url = str(raw_soc.get("url") or "").strip()[:500]
+        soc_handle = str(raw_soc.get("handle") or "").strip()[:120]
+        if not platform or platform in seen_platforms or (not soc_url and not soc_handle):
+            continue
+        seen_platforms.add(platform)
+        proposals.append(
+            SellerMemoryEntry(
+                id=f"scan-channel-{_slugify(platform, 24)}",
+                key=f"channels.{platform}",
+                label=_channel_name(platform),
+                value=(soc_handle or soc_url)[:300],
+                kind="observation",
+                scope="shop_default",
+                source="shop_scan",
+                source_url=source_url or soc_url or None,
+                scan_date=when,
+                confidence="observed",
+                status="proposed",
+                url=soc_url or None,
+                data={"platform": platform, "handle": soc_handle, "url": soc_url},
+            )
+        )
+
+    # Structured v2 policy / booking / contact / newsletter links (policy.<kind>).
+    seen_policy_kinds: set[str] = set()
+    for raw_pol in policy_links or []:
+        if not isinstance(raw_pol, dict) or len(seen_policy_kinds) >= MAX_PROFILE_POLICIES:
+            continue
+        p_kind = str(raw_pol.get("kind") or "").strip().lower()
+        p_label = str(raw_pol.get("label") or "").strip()[:100]
+        p_url = str(raw_pol.get("url") or "").strip()[:500]
+        if not p_kind or not p_url or p_kind in seen_policy_kinds:
+            continue
+        seen_policy_kinds.add(p_kind)
+        display_label = p_label or p_kind.replace("_", " ").title()
+        proposals.append(
+            SellerMemoryEntry(
+                id=f"scan-policy-{_slugify(p_kind, 24)}",
+                key=f"policy.{p_kind}",
+                label=display_label[:120],
+                value=display_label[:300],
+                kind="observation",
+                scope="shop_default",
+                source="shop_scan",
+                source_url=p_url,
+                scan_date=when,
+                confidence="observed",
+                status="proposed",
+                title=display_label,
+                url=p_url,
+                data={"policy_kind": p_kind, "heading": display_label, "url": p_url},
             )
         )
 
@@ -442,35 +644,41 @@ def extract_scan_proposals(
     }
 
 
+def _entry_scope_key(entry: SellerMemoryEntry) -> tuple[str, str, str, str]:
+    return (
+        entry.key,
+        entry.scope,
+        _norm_scope_token(entry.product_key),
+        _norm_scope_token(entry.destination),
+    )
+
+
 def compute_rescan_diff(
     existing_entries: list[SellerMemoryEntry],
     scanned_entries: list[SellerMemoryEntry],
 ) -> dict[str, Any]:
-    """Compare existing saved memory against a new scan without overwriting seller edits."""
+    """Compare saved memory against a new scan without overwriting edits or dismissals."""
     by_key: dict[tuple[str, str, str, str], SellerMemoryEntry] = {}
+    by_id: dict[str, SellerMemoryEntry] = {}
+    dismissed_urls: set[tuple[str, str]] = set()
     for entry in existing_entries:
-        if entry.status == "accepted":
-            by_key[
-                (
-                    entry.key,
-                    entry.scope,
-                    _norm_scope_token(entry.product_key),
-                    _norm_scope_token(entry.destination),
-                )
-            ] = entry
+        if entry.status in {"accepted", "dismissed"}:
+            by_key[_entry_scope_key(entry)] = entry
+            by_id[entry.id] = entry
+        if entry.status == "dismissed" and entry.url:
+            prefix = entry.key.split(".", 1)[0]
+            dismissed_urls.add((prefix, entry.url.strip().lower()))
 
     diff_items: list[SellerMemoryDiffItem] = []
     preserved_count = 0
 
     for candidate in scanned_entries:
-        prior = by_key.get(
-            (
-                candidate.key,
-                candidate.scope,
-                _norm_scope_token(candidate.product_key),
-                _norm_scope_token(candidate.destination),
-            )
-        )
+        prior = by_key.get(_entry_scope_key(candidate)) or by_id.get(candidate.id)
+        if prior is None and candidate.url:
+            cand_prefix = candidate.key.split(".", 1)[0]
+            if (cand_prefix, candidate.url.strip().lower()) in dismissed_urls:
+                preserved_count += 1
+                continue
         if prior is None:
             diff_items.append(
                 SellerMemoryDiffItem(
@@ -486,6 +694,10 @@ def compute_rescan_diff(
                     preserves_seller_edit=False,
                 )
             )
+            continue
+
+        if prior.status == "dismissed":
+            preserved_count += 1
             continue
 
         preserves_edit = bool(prior.seller_edited or prior.source == "user_input")
@@ -511,6 +723,56 @@ def compute_rescan_diff(
         "diff": diff_items,
         "preserved_edits_count": preserved_count,
     }
+
+
+def merge_rescan_proposals(
+    existing_entries: list[SellerMemoryEntry],
+    scanned_entries: list[SellerMemoryEntry],
+) -> tuple[list[SellerMemoryEntry], dict[str, Any]]:
+    """Merge fresh scan proposals into existing memory, protecting edits and dismissals."""
+    diff_data = compute_rescan_diff(existing_entries, scanned_entries)
+
+    protected: list[SellerMemoryEntry] = []
+    protected_ids: set[str] = set()
+    protected_keys: set[tuple[str, str, str, str]] = set()
+    protected_plain_keys: set[str] = set()
+    protected_urls: set[tuple[str, str]] = set()
+    kept_proposed: list[SellerMemoryEntry] = []
+
+    for entry in existing_entries:
+        is_protected = (
+            entry.status == "dismissed"
+            or entry.seller_edited
+            or entry.source == "user_input"
+            or entry.status == "accepted"
+        )
+        if is_protected:
+            protected.append(entry)
+            protected_ids.add(entry.id)
+            protected_keys.add(_entry_scope_key(entry))
+            if entry.seller_edited or entry.source == "user_input" or entry.status == "dismissed":
+                protected_plain_keys.add(entry.key)
+            if entry.url:
+                protected_urls.add((entry.key.split(".", 1)[0], entry.url.strip().lower()))
+        elif entry.source != "shop_scan":
+            kept_proposed.append(entry)
+
+    merged: list[SellerMemoryEntry] = [*protected, *kept_proposed]
+    seen_ids = {e.id for e in merged}
+    for cand in scanned_entries:
+        cand_prefix = cand.key.split(".", 1)[0]
+        if cand.id in protected_ids or _entry_scope_key(cand) in protected_keys:
+            continue
+        if cand.key in protected_plain_keys:
+            continue
+        if cand.url and (cand_prefix, cand.url.strip().lower()) in protected_urls:
+            continue
+        if cand.id in seen_ids:
+            continue
+        seen_ids.add(cand.id)
+        merged.append(cand)
+
+    return merged, diff_data
 
 
 def parse_context_to_proposals(
@@ -1610,12 +1872,45 @@ def rank_seller_recommendations(
         else:
             effective_channels = [c.lower() for c in pref.access.channels]
 
+    # Accepted structured profile facts (own workspace only; never sample, proposed, or dismissed).
+    accepted_profile_item: SellerMemoryEntry | None = None
+    accepted_story_entry: SellerMemoryEntry | None = None
+    if business_type is not None:
+        item_candidates = [
+            e for e in unignored_entries if e.key.startswith(("offer.item.", "books.", "services."))
+        ]
+        if item_candidates:
+            item_candidates.sort(
+                key=lambda e: (
+                    1 if e.image else 0,
+                    1 if e.price else 0,
+                    1 if (e.title or e.value) else 0,
+                    1 if e.url else 0,
+                ),
+                reverse=True,
+            )
+            accepted_profile_item = item_candidates[0]
+            if not effective_product:
+                effective_product = str(
+                    accepted_profile_item.title or accepted_profile_item.value or ""
+                ).strip()[:180]
+        accepted_story_entry = next(
+            (e for e in unignored_entries if e.key == "story.about" and e.value.strip()),
+            None,
+        )
+
     # Collect price fact strictly from active scoped entries or override (preserve currency!)
     price_entry = _first_entry("price_range")
     if price_entry and not effective_destination and _norm_scope_token(price_entry.destination):
         effective_destination = str(price_entry.destination).strip()
     price_claim = str(
-        override.get("price_claim") or (price_entry.value if price_entry else "")
+        override.get("price_claim")
+        or (price_entry.value if price_entry else "")
+        or (
+            accepted_profile_item.price
+            if accepted_profile_item and accepted_profile_item.price
+            else ""
+        )
     ).strip()
     short_price = _extract_short_price(price_claim)
 
@@ -2069,6 +2364,29 @@ def rank_seller_recommendations(
 
         if move["title"].lower() in already_tried:
             score -= 120.0
+
+        if accepted_profile_item is not None:
+            used_entries.append(
+                {
+                    "id": accepted_profile_item.id,
+                    "label": accepted_profile_item.label,
+                    "value": accepted_profile_item.title or accepted_profile_item.value,
+                    "source": accepted_profile_item.source,
+                    "scope": accepted_profile_item.scope,
+                }
+            )
+        if accepted_story_entry is not None and cat == "inspiration":
+            score += 8.0
+            reasons.append("Grounded in your confirmed About story")
+            used_entries.append(
+                {
+                    "id": accepted_story_entry.id,
+                    "label": accepted_story_entry.label,
+                    "value": accepted_story_entry.value[:160],
+                    "source": accepted_story_entry.source,
+                    "scope": accepted_story_entry.scope,
+                }
+            )
 
         for e in active_entries:
             if e.key in {

@@ -482,10 +482,20 @@ def classify_url_bucket(url: str) -> UrlBucket:
     # Etsy listings
     if first in {"listing", "listings"} or "/listing/" in path:
         return "listings"
-    # Shopify, WooCommerce, FineArtAmerica (/featured/, /products/, /art/, /prints/)
-    if first in {"products", "product", "featured", "art", "prints", "item", "items", "merch"} or (
-        "/products/" in path
-    ):
+    # Shopify, WooCommerce, FineArtAmerica (/featured/, /products/, /art/, /prints/) & author books
+    if first in {
+        "products",
+        "product",
+        "featured",
+        "art",
+        "prints",
+        "item",
+        "items",
+        "merch",
+        "books",
+        "book",
+        "novels",
+    } or ("/products/" in path):
         return "products"
     if first in {
         "collections",
@@ -530,7 +540,19 @@ def classify_url_bucket(url: str) -> UrlBucket:
         return "case_studies"
     if first in {"blogs", "blog", "news", "journal", "articles", "article", "posts", "guides"}:
         return "blogs"
-    if first in {"pages", "page", "about", "contact", "faq", "shipping", "pricing", "policies"}:
+    if first in {
+        "pages",
+        "page",
+        "about",
+        "story",
+        "bio",
+        "meet",
+        "contact",
+        "faq",
+        "shipping",
+        "pricing",
+        "policies",
+    }:
         return "pages"
     return "other"
 
@@ -671,27 +693,82 @@ def _ld_json_nodes(node: object) -> list[dict[str, object]]:
     return [node, *(found for value in node.values() for found in _ld_json_nodes(value))]
 
 
-def _ld_json_product_offers(html_text: str) -> list[dict[str, object]]:
-    found: list[dict[str, object]] = []
+MAX_ABOUT_CHARS = 600
+MAX_TESTIMONIALS_PER_PAGE = 5
+MAX_SOCIALS_PER_PAGE = 12
+MAX_POLICIES_PER_PAGE = 10
+MAX_ABOUT_LINKS_PER_PAGE = 3
+
+_LD_ENTITY_TYPES = ("Book", "Product", "Service")
+_ABOUT_TOKENS = ("about", "story", "bio", "meet")
+_P_TAG_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", re.IGNORECASE | re.DOTALL)
+_H1_TAG_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
+_BLOCKQUOTE_WITH_FOLLOW_RE = re.compile(
+    r"<blockquote\b[^>]*>(.*?)</blockquote>([\s\S]{0,260})",
+    re.IGNORECASE | re.DOTALL,
+)
+_CITE_TAG_RE = re.compile(
+    r"<(?:cite|figcaption|footer)\b[^>]*>(.*?)</(?:cite|figcaption|footer)>",
+    re.IGNORECASE | re.DOTALL,
+)
+_AUTHOR_ATTR_TAG_RE = re.compile(
+    r"""<([a-z0-9]+)\b[^>]*(?:class|id)\s*=\s*["'][^"']*\b(?:author|cite|source|attribution|reviewer|quote-author|client-name)\b[^"']*["'][^>]*>(.*?)</\1>""",
+    re.IGNORECASE | re.DOTALL,
+)
+_REVIEW_CONTAINER_RE = re.compile(
+    r"""<(?P<tag>div|article|section|li|figure)\b[^>]*(?:class|id)\s*=\s*["'][^"']*\b(?:reviews?|testimonials?)\b[^"']*["'][^>]*>(?P<body>[\s\S]{1,2000}?)</(?P=tag)>""",
+    re.IGNORECASE,
+)
+_EMAIL_INPUT_RE = re.compile(r"""<input\b[^>]*type\s*=\s*["']?email["']?""", re.IGNORECASE)
+_ADDRESS_TAG_RE = re.compile(r"<address\b[^>]*>([\s\S]{5,400}?)</address>", re.IGNORECASE)
+_CART_SIGNAL_RE = re.compile(
+    r"""(?:href\s*=\s*["'][^"']*/(?:cart|checkout)\b|add[-_\s]to[-_\s]cart|class\s*=\s*["'][^"']*\b(?:cart|add-to-cart|shopify-payment)\b)""",
+    re.IGNORECASE,
+)
+_MEDIA_KIT_RE = re.compile(
+    r"\b(?:media\s+kit|press\s+kit|sponsorships?|sponsor\s+(?:this|my|us)|brand\s+partnerships?)\b",
+    re.IGNORECASE,
+)
+
+
+def _ld_node_types(node: dict[str, object]) -> list[str]:
+    raw = node.get("@type")
+    if isinstance(raw, list):
+        return [str(item).strip() for item in raw if item]
+    return [str(raw).strip()] if raw else []
+
+
+def _ld_json_all_nodes(html_text: str) -> list[dict[str, object]]:
+    nodes: list[dict[str, object]] = []
     for match in _LD_JSON_RE.finditer(html_text):
         try:
             data = json.loads(match.group(1))
         except ValueError:
             continue
-        for node in _ld_json_nodes(data):
-            types = node.get("@type")
-            if "Product" not in (types if isinstance(types, list) else [types]):
-                continue
-            offers = node.get("offers")
-            found += [
-                o for o in (offers if isinstance(offers, list) else [offers]) if isinstance(o, dict)
-            ]
+        nodes.extend(_ld_json_nodes(data))
+    return nodes
+
+
+def _ld_json_product_offers(html_text: str) -> list[dict[str, object]]:
+    found: list[dict[str, object]] = []
+    for node in _ld_json_all_nodes(html_text):
+        types = _ld_node_types(node)
+        if not any(t in _LD_ENTITY_TYPES for t in types):
+            continue
+        offers = node.get("offers")
+        found += [
+            o for o in (offers if isinstance(offers, list) else [offers]) if isinstance(o, dict)
+        ]
     return found
 
 
-def extract_ld_json_price(html_text: str) -> str | None:
-    """Price (or 'low - high' range) from schema.org Product offers in JSON-LD, if present."""
-    for offer in _ld_json_product_offers(html_text):
+def _price_from_offers(offers: list[dict[str, object]]) -> tuple[str | None, str | None]:
+    availability: str | None = None
+    for offer in offers:
+        raw_avail = offer.get("availability")
+        if raw_avail and not availability:
+            avail_str = str(raw_avail).strip()
+            availability = avail_str.rsplit("/", 1)[-1] if "/" in avail_str else avail_str
         currency = offer.get("priceCurrency")
         currency = str(currency).upper() if currency else None
         amounts = [
@@ -702,10 +779,399 @@ def extract_ld_json_price(html_text: str) -> str | None:
         if not amounts:
             continue
         low, high = amounts[0], amounts[1] if len(amounts) > 1 else amounts[0]
-        if low == high or "price" in offer and "lowPrice" not in offer:
-            return _format_price(low, currency)
-        return f"{_format_price(low, currency)} - {_format_price(high, currency)}"
+        if low == high or ("price" in offer and "lowPrice" not in offer):
+            return _format_price(low, currency), availability
+        return f"{_format_price(low, currency)} - {_format_price(high, currency)}", availability
+    return None, availability
+
+
+def extract_ld_json_price(html_text: str) -> str | None:
+    """Price (or 'low - high' range) from schema.org Product/Book/Service offers in JSON-LD."""
+    price, _ = _price_from_offers(_ld_json_product_offers(html_text))
+    return price
+
+
+def _clean_text(raw_html: str) -> str:
+    return " ".join(html.unescape(_HTML_TAG_RE.sub(" ", raw_html)).split()).strip()
+
+
+def _resolve_http_url(raw_url: str | None, page_url: str | None) -> str | None:
+    cleaned = str(raw_url or "").strip()
+    if not cleaned:
+        return None
+    resolved = urljoin(page_url, cleaned) if page_url else cleaned
+    parsed = urlparse(resolved)
+    if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
+        return None
+    return resolved[:500]
+
+
+def _extract_ld_image(raw_image: object, page_url: str | None) -> str | None:
+    if isinstance(raw_image, str):
+        return _resolve_http_url(raw_image, page_url)
+    if isinstance(raw_image, dict):
+        return _resolve_http_url(str(raw_image.get("url") or ""), page_url)
+    if isinstance(raw_image, list):
+        for item in raw_image:
+            found = _extract_ld_image(item, page_url)
+            if found:
+                return found
     return None
+
+
+def _extract_ld_author(raw_author: object) -> str | None:
+    if isinstance(raw_author, str):
+        val = " ".join(raw_author.split()).strip()
+        return val[:120] if val else None
+    if isinstance(raw_author, dict):
+        name = str(raw_author.get("name") or "").strip()
+        return " ".join(name.split())[:120] if name else None
+    if isinstance(raw_author, list):
+        names = [n for item in raw_author if (n := _extract_ld_author(item))]
+        return ", ".join(names)[:120] if names else None
+    return None
+
+
+def _extract_ld_json_details(
+    html_text: str, page_url: str | None
+) -> tuple[dict[str, str | None], list[dict[str, str]], bool]:
+    """Extract Product/Book/Service JSON-LD details, Review testimonials, and address flag."""
+    nodes = _ld_json_all_nodes(html_text)
+    details: dict[str, str | None] = {
+        "schema_type": None,
+        "schema_name": None,
+        "price_hint": None,
+        "image_url": None,
+        "availability": None,
+        "isbn": None,
+        "author": None,
+    }
+    reviews: list[dict[str, str]] = []
+    has_address = False
+    best_rank = 99
+
+    for node in nodes:
+        types = _ld_node_types(node)
+        if any(t in {"LocalBusiness", "Store", "PostalAddress"} for t in types) or node.get(
+            "address"
+        ):
+            has_address = True
+
+        if "Review" in types:
+            body = str(node.get("reviewBody") or node.get("description") or "").strip()
+            author = _extract_ld_author(node.get("author"))
+            if body and author and len(reviews) < MAX_TESTIMONIALS_PER_PAGE:
+                reviews.append(
+                    {
+                        "quote": " ".join(html.unescape(body).split())[:400],
+                        "author": author[:100],
+                        "source_url": page_url or "",
+                    }
+                )
+
+        matched_type = next((t for t in _LD_ENTITY_TYPES if t in types), None)
+        if matched_type is None:
+            continue
+        rank = _LD_ENTITY_TYPES.index(matched_type)
+        offers_raw = node.get("offers")
+        offers = [
+            o
+            for o in (offers_raw if isinstance(offers_raw, list) else [offers_raw])
+            if isinstance(o, dict)
+        ]
+        price_hint, availability = _price_from_offers(offers)
+        image_url = _extract_ld_image(node.get("image"), page_url)
+        raw_name = str(node.get("name") or "").strip()
+        schema_name = " ".join(html.unescape(raw_name).split())[:200] if raw_name else None
+        raw_isbn = str(node.get("isbn") or "").strip()
+        isbn = raw_isbn[:40] if raw_isbn else None
+        author = _extract_ld_author(node.get("author"))
+
+        if rank < best_rank:
+            best_rank = rank
+            details["schema_type"] = matched_type
+            details["schema_name"] = schema_name or details["schema_name"]
+            details["price_hint"] = price_hint or details["price_hint"]
+            details["image_url"] = image_url or details["image_url"]
+            details["availability"] = availability or details["availability"]
+            details["isbn"] = isbn or details["isbn"]
+            details["author"] = author or details["author"]
+        else:
+            details["price_hint"] = details["price_hint"] or price_hint
+            details["image_url"] = details["image_url"] or image_url
+            details["availability"] = details["availability"] or availability
+            details["isbn"] = details["isbn"] or isbn
+            details["author"] = details["author"] or author
+
+    return details, reviews, has_address
+
+
+def _strip_quote_marks(text: str) -> str:
+    return text.strip().strip('"\u201c\u201d\u2018\u2019').strip()
+
+
+def _extract_marked_testimonials(
+    clean_html: str, page_url: str | None, ld_reviews: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """Extract testimonials only when marked up (Review JSON-LD, cited quote, or review tag)."""
+    found: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(quote: str, author: str) -> None:
+        q = _strip_quote_marks(" ".join(quote.split()))[:400]
+        a = " ".join(author.split()).lstrip("-—– ").strip()[:100]
+        if len(q) < 12 or not a:
+            return
+        key = q.lower()
+        if key in seen or len(found) >= MAX_TESTIMONIALS_PER_PAGE:
+            return
+        seen.add(key)
+        found.append({"quote": q, "author": a, "source_url": page_url or ""})
+
+    for rev in ld_reviews:
+        _add(rev.get("quote", ""), rev.get("author", ""))
+
+    # 1. <blockquote> with a <cite>/<figcaption>/<footer>/author inside or immediately following.
+    for match in _BLOCKQUOTE_WITH_FOLLOW_RE.finditer(clean_html):
+        bq_inner = match.group(1)
+        after = match.group(2)
+        author = ""
+        cite_in = _CITE_TAG_RE.search(bq_inner) or _AUTHOR_ATTR_TAG_RE.search(bq_inner)
+        if cite_in:
+            author = _clean_text(cite_in.group(cite_in.lastindex or 1))
+            quote_html = bq_inner[: cite_in.start()] + bq_inner[cite_in.end() :]
+        else:
+            quote_html = bq_inner
+            cite_after = _CITE_TAG_RE.search(after) or _AUTHOR_ATTR_TAG_RE.search(after)
+            if cite_after:
+                # Only treat as nearby attribution if no new heading/section started before it.
+                gap = after[: cite_after.start()]
+                if not re.search(r"<(?:h[1-6]|section|article|blockquote)\b", gap, re.IGNORECASE):
+                    author = _clean_text(cite_after.group(cite_after.lastindex or 1))
+        if author:
+            _add(_clean_text(quote_html), author)
+
+    # 2. Explicit class/id containing review or testimonial with both quote and author/source.
+    for match in _REVIEW_CONTAINER_RE.finditer(clean_html):
+        body = match.group("body")
+        author_m = _CITE_TAG_RE.search(body) or _AUTHOR_ATTR_TAG_RE.search(body)
+        if not author_m:
+            continue
+        author = _clean_text(author_m.group(author_m.lastindex or 1))
+        quote_region = body[: author_m.start()] + body[author_m.end() :]
+        p_match = _P_TAG_RE.search(quote_region)
+        quote_text = _clean_text(p_match.group(1)) if p_match else _clean_text(quote_region)
+        _add(quote_text, author)
+
+    return found
+
+
+def _is_about_page(page_url: str | None, title: str | None, clean_html: str) -> bool:
+    if page_url:
+        segs = [s for s in urlparse(page_url).path.lower().split("/") if s]
+        for seg in segs:
+            tokens = [t for t in re.split(r"[-_]+", seg) if t]
+            if any(t in _ABOUT_TOKENS for t in tokens):
+                return True
+    h1_m = _H1_TAG_RE.search(clean_html)
+    h1_text = _clean_text(h1_m.group(1)).lower() if h1_m else ""
+    check_text = f"{(title or '').lower()} {h1_text}"
+    return bool(re.search(r"\b(?:about|our story|my story|biography|bio|meet)\b", check_text))
+
+
+def _extract_story_excerpt(clean_html: str, page_url: str | None, title: str | None) -> str | None:
+    if not _is_about_page(page_url, title, clean_html):
+        return None
+    # Strip header/nav/footer blocks before collecting body paragraphs.
+    body_html = re.sub(
+        r"<(?:nav|header|footer)\b[\s\S]*?</(?:nav|header|footer)>",
+        "",
+        clean_html,
+        flags=re.IGNORECASE,
+    )
+    paragraphs: list[str] = []
+    for match in _P_TAG_RE.finditer(body_html):
+        text = _clean_text(match.group(1))
+        if len(text) < 20:
+            continue
+        if text not in paragraphs:
+            paragraphs.append(text)
+        if len(paragraphs) >= 3:
+            break
+    if not paragraphs:
+        return None
+    joined = "\n\n".join(paragraphs)
+    if len(joined) <= MAX_ABOUT_CHARS:
+        return joined
+    trimmed = joined[: MAX_ABOUT_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return f"{trimmed}…" if trimmed else joined[:MAX_ABOUT_CHARS]
+
+
+def _classify_social_link(resolved_url: str) -> dict[str, str] | None:
+    parsed = urlparse(resolved_url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    path = parsed.path.rstrip("/")
+    segs = [s for s in path.split("/") if s]
+    lower_path = path.lower()
+
+    if any(skip in lower_path for skip in ("/sharer", "/share", "/intent/", "/dialog/")):
+        return None
+
+    if (
+        host in {"instagram.com", "instagr.am"}
+        and segs
+        and segs[0].lower() not in {"p", "reel", "explore", "accounts"}
+    ):
+        return {
+            "platform": "instagram",
+            "handle": f"@{segs[0].lstrip('@')}",
+            "url": resolved_url,
+        }
+    if (
+        host in {"facebook.com", "fb.com"}
+        and segs
+        and segs[0].lower() not in {"sharer.php", "share.php", "plugins", "tr"}
+    ):
+        return {"platform": "facebook", "handle": segs[0], "url": resolved_url}
+    if host == "tiktok.com" and segs and segs[0].startswith("@"):
+        return {"platform": "tiktok", "handle": segs[0], "url": resolved_url}
+    if host in {"youtube.com", "youtu.be"} and segs:
+        if segs[0].startswith("@"):
+            return {"platform": "youtube", "handle": segs[0], "url": resolved_url}
+        if segs[0].lower() in {"channel", "c", "user"} and len(segs) >= 2:
+            return {"platform": "youtube", "handle": segs[1], "url": resolved_url}
+    if host == "linkedin.com" and len(segs) >= 2 and segs[0].lower() in {"in", "company"}:
+        return {"platform": "linkedin", "handle": segs[1], "url": resolved_url}
+    if host == "pinterest.com" and segs and segs[0].lower() not in {"pin", "search"}:
+        return {"platform": "pinterest", "handle": segs[0], "url": resolved_url}
+    if host.endswith(".substack.com") and host != "substack.com":
+        sub = host.removesuffix(".substack.com")
+        return {"platform": "substack", "handle": sub, "url": resolved_url}
+    if host == "substack.com" and segs and segs[0].startswith("@"):
+        return {"platform": "substack", "handle": segs[0], "url": resolved_url}
+    if host == "goodreads.com" and segs:
+        handle = segs[-1] if len(segs) >= 2 else segs[0]
+        return {"platform": "goodreads", "handle": handle, "url": resolved_url}
+    if (
+        host.startswith("amazon.")
+        and segs
+        and (
+            segs[0].lower() in {"author", "stores"}
+            or (len(segs) >= 2 and segs[-2].lower() == "e" and segs[-1].startswith("B"))
+        )
+    ):
+        return {"platform": "amazon_author", "handle": segs[-1], "url": resolved_url}
+    return None
+
+
+_POLICY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("faq", re.compile(r"\b(?:faq|frequently\s+asked)\b", re.IGNORECASE)),
+    ("shipping", re.compile(r"\b(?:shipping|delivery)\b", re.IGNORECASE)),
+    ("returns", re.compile(r"\b(?:returns?|refunds?|exchanges?)\b", re.IGNORECASE)),
+    (
+        "custom_orders",
+        re.compile(
+            r"\b(?:custom\s+orders?|commissions?|bespoke|made\s+to\s+order)\b", re.IGNORECASE
+        ),
+    ),
+    (
+        "booking",
+        re.compile(
+            r"\b(?:book\s+a\s+call|booking|schedule|consult(?:ation)?|discovery\s+call)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "contact",
+        re.compile(
+            r"\b(?:contact|get\s+in\s+touch|inquir(?:e|y)|work\s+with\s+me)\b", re.IGNORECASE
+        ),
+    ),
+    (
+        "newsletter",
+        re.compile(
+            r"\b(?:newsletter|subscribe|mailing\s+list|email\s+list|reader\s+list)\b",
+            re.IGNORECASE,
+        ),
+    ),
+)
+_BOOKING_HOSTS = ("calendly.com", "cal.com", "acuityscheduling.com", "tidycal.com", "savvycal.com")
+
+
+def _extract_links_and_signals(
+    clean_html: str, page_url: str | None
+) -> tuple[list[dict[str, str]], list[dict[str, str]], list[str], bool, bool, bool]:
+    """Extract social links, policy/booking/contact links, about links, and page signals."""
+    socials: list[dict[str, str]] = []
+    seen_social: set[str] = set()
+    policies: list[dict[str, str]] = []
+    seen_policy: set[tuple[str, str]] = set()
+    about_links: list[str] = []
+    seen_about: set[str] = set()
+
+    base_host = (urlparse(page_url).hostname or "").lower() if page_url else ""
+    has_email_signup = bool(_EMAIL_INPUT_RE.search(clean_html))
+    has_cart = bool(_CART_SIGNAL_RE.search(clean_html))
+    has_media_kit = bool(_MEDIA_KIT_RE.search(clean_html))
+
+    for match in _ANCHOR_RE.finditer(clean_html):
+        raw_href = (match.group(1) or match.group(2) or "").strip()
+        if not raw_href or raw_href.startswith(("#", "javascript:", "mailto:", "tel:")):
+            continue
+        resolved = _resolve_http_url(html.unescape(raw_href), page_url)
+        if not resolved:
+            continue
+        anchor_text = _clean_text(match.group(3))[:120]
+        parsed = urlparse(resolved)
+        link_host = (parsed.hostname or "").lower().removeprefix("www.")
+        path_lower = parsed.path.lower()
+
+        social = _classify_social_link(resolved)
+        if social and social["platform"] not in seen_social and len(socials) < MAX_SOCIALS_PER_PAGE:
+            seen_social.add(social["platform"])
+            socials.append(social)
+            if social["platform"] == "substack":
+                has_email_signup = True
+            continue
+
+        # About / story link discovery (same-origin only)
+        if base_host and (link_host == base_host or link_host.endswith(f".{base_host}")):
+            path_segs = [s for s in path_lower.split("/") if s]
+            is_about_path = any(
+                any(tok in _ABOUT_TOKENS for tok in re.split(r"[-_]+", seg)) for seg in path_segs
+            )
+            is_about_text = bool(
+                re.search(r"\b(?:about|story|bio|meet)\b", anchor_text, re.IGNORECASE)
+            )
+            if (
+                (is_about_path or is_about_text)
+                and resolved not in seen_about
+                and len(about_links) < MAX_ABOUT_LINKS_PER_PAGE
+            ):
+                seen_about.add(resolved)
+                about_links.append(resolved)
+
+        # Policy / FAQ / shipping / returns / custom orders / booking / contact / newsletter
+        if len(policies) < MAX_POLICIES_PER_PAGE:
+            matched_kind: str | None = None
+            if any(link_host == bh or link_host.endswith(f".{bh}") for bh in _BOOKING_HOSTS):
+                matched_kind = "booking"
+            else:
+                haystack = f"{path_lower.replace('-', ' ').replace('_', ' ')} {anchor_text}"
+                for kind, pat in _POLICY_PATTERNS:
+                    if pat.search(haystack):
+                        matched_kind = kind
+                        break
+            if matched_kind:
+                key = (matched_kind, resolved)
+                if key not in seen_policy:
+                    seen_policy.add(key)
+                    label = anchor_text or matched_kind.replace("_", " ").title()
+                    policies.append({"kind": matched_kind, "label": label[:100], "url": resolved})
+                    if matched_kind == "newsletter":
+                        has_email_signup = True
+
+    return socials, policies, about_links, has_email_signup, has_cart, has_media_kit
 
 
 @dataclass(slots=True)
@@ -713,6 +1179,21 @@ class PageMetadata:
     title: str | None = None
     price_hint: str | None = None
     description: str | None = None
+    image_url: str | None = None
+    schema_type: str | None = None
+    schema_name: str | None = None
+    availability: str | None = None
+    isbn: str | None = None
+    author: str | None = None
+    story_excerpt: str | None = None
+    testimonials: list[dict[str, str]] = field(default_factory=list)
+    social_links: list[dict[str, str]] = field(default_factory=list)
+    policy_links: list[dict[str, str]] = field(default_factory=list)
+    about_links: list[str] = field(default_factory=list)
+    has_email_signup: bool = False
+    has_cart: bool = False
+    has_media_kit: bool = False
+    has_address: bool = False
 
 
 def extract_html_metadata(html_text: str) -> tuple[str | None, str | None]:
@@ -721,8 +1202,11 @@ def extract_html_metadata(html_text: str) -> tuple[str | None, str | None]:
     return metadata.title, metadata.price_hint
 
 
-def extract_page_metadata(html_text: str) -> PageMetadata:
-    """Extract title, price hint, and meta description from an HTML `<head>` snippet."""
+def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> PageMetadata:
+    """Extract title, price, description, images, JSON-LD, story, proof, socials, and policies."""
+    # Extract JSON-LD before stripping <script> tags.
+    ld_details, ld_reviews, ld_has_address = _extract_ld_json_details(html_text, page_url)
+
     # Strip script and style blocks to prevent injection and script tag leaks
     clean_html = re.sub(r"<script[\s\S]*?</script>", "", html_text, flags=re.IGNORECASE)
     clean_html = re.sub(r"<style[\s\S]*?</style>", "", clean_html, flags=re.IGNORECASE)
@@ -737,6 +1221,7 @@ def extract_page_metadata(html_text: str) -> PageMetadata:
     meta_amount: str | None = None
     meta_currency: str | None = None
     og_title: str | None = None
+    og_image: str | None = None
     meta_desc: str | None = None
     og_desc: str | None = None
 
@@ -759,12 +1244,14 @@ def extract_page_metadata(html_text: str) -> PageMetadata:
             meta_currency = content.upper()
         elif prop == "og:title" and not og_title:
             og_title = " ".join(content.split())[:200]
+        elif prop in {"og:image", "og:image:secure_url"} and not og_image:
+            og_image = _resolve_http_url(content, page_url)
         elif prop == "description" and not meta_desc:
             meta_desc = " ".join(content.split())[:300]
         elif prop == "og:description" and not og_desc:
             og_desc = " ".join(content.split())[:300]
 
-    final_title = title or og_title
+    final_title = title or og_title or ld_details["schema_name"]
     if meta_amount and not meta_currency:
         # Some stores mislabel the currency tag (gallerist.in sends a second ...:amount = "INR")
         meta_currency = next(
@@ -777,14 +1264,41 @@ def extract_page_metadata(html_text: str) -> PageMetadata:
         )
     price_hint = _format_price(meta_amount, meta_currency) if meta_amount else None
     if price_hint is None:
-        price_hint = extract_ld_json_price(html_text)
+        price_hint = ld_details["price_hint"] or extract_ld_json_price(html_text)
     if price_hint is None:
         haystack = " ".join(part for part in (final_title, meta_desc) if part)
         price_match = _PRICE_TEXT_RE.search(haystack)
         if price_match:
             price_hint = price_match.group(0).strip()
 
-    return PageMetadata(title=final_title, price_hint=price_hint, description=meta_desc or og_desc)
+    image_url = og_image or ld_details["image_url"]
+    story_excerpt = _extract_story_excerpt(clean_html, page_url, final_title)
+    testimonials = _extract_marked_testimonials(clean_html, page_url, ld_reviews)
+    socials, policies, about_links, has_email, has_cart, has_media_kit = _extract_links_and_signals(
+        clean_html, page_url
+    )
+    has_address = ld_has_address or bool(_ADDRESS_TAG_RE.search(clean_html))
+
+    return PageMetadata(
+        title=final_title,
+        price_hint=price_hint,
+        description=meta_desc or og_desc,
+        image_url=image_url,
+        schema_type=ld_details["schema_type"],
+        schema_name=ld_details["schema_name"],
+        availability=ld_details["availability"],
+        isbn=ld_details["isbn"],
+        author=ld_details["author"],
+        story_excerpt=story_excerpt,
+        testimonials=testimonials,
+        social_links=socials,
+        policy_links=policies,
+        about_links=about_links,
+        has_email_signup=has_email,
+        has_cart=has_cart,
+        has_media_kit=has_media_kit,
+        has_address=has_address,
+    )
 
 
 async def fetch_page_metadata(
@@ -795,9 +1309,9 @@ async def fetch_page_metadata(
     rate_limiter: HostRateLimiter | None = None,
     max_bytes: int = MAX_HTML_HEAD_BYTES,
 ) -> PageMetadata:
-    """Politely fetch the start of `url` and return its title, price hint, and description."""
+    """Politely fetch `url` and return its title, price hint, description, and v2 signals."""
     try:
-        status, snippet_bytes, _ = await _fetch_bytes_guarded(
+        status, snippet_bytes, final_url = await _fetch_bytes_guarded(
             url,
             client,
             max_bytes=max_bytes,
@@ -812,7 +1326,10 @@ async def fetch_page_metadata(
     if status != 200 or not snippet_bytes:
         return PageMetadata()
 
-    return extract_page_metadata(snippet_bytes.decode("utf-8", errors="replace"))
+    return extract_page_metadata(
+        snippet_bytes.decode("utf-8", errors="replace"),
+        page_url=final_url,
+    )
 
 
 async def crawl_listing_page_fallback(
