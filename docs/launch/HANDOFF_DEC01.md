@@ -48,6 +48,15 @@
 
 ## Paste-ready prompts
 
+**Antigravity, build plan v2 (Codex is out; this supersedes the earlier Antigravity prompts):**
+
+> Read AGENTS.md, docs/launch/PLAN_V2_DEC01.md and docs/launch/antigravity-plan-v2-build-dec01.md on
+> origin/claude/ux-gap-ad-loop-nov17, then build its four steps in order (DESIGN.md and tokens; the profile and
+> interview backend; setup v2 as the insight-first AI interview; the spend guardrails UI), each on its own
+> branch from the integration tip and its own PR into claude/ux-gap-ad-loop-nov17. No live model calls, no SQL
+> applied, no env or Vercel changes. Commit and push after each checkpoint, leave nothing uncommitted, and tell
+> Nav "done" with each PR link.
+
 **Gemini (plan critique, outside voice; any free Gemini/Antigravity session):**
 
 > Read docs/launch/gemini-plan-critique-dec01.md on origin/claude/ux-gap-ad-loop-nov17 and do it: critique the

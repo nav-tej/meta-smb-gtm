@@ -284,7 +284,25 @@ These are designed (the docs stay as the later plan), not built:
 | P | Hermes, then Claude | Playbook v1, about 6 cells |
 | T | Nav (invites) and Claude | The 10-creator test, run asynchronously through the interview |
 
-## Nav decides
+## Approved (Nav, Dec 1: "approving the plan changes for now")
+
+The recommended defaults stand:
+- the deferrals;
+- the three-tab nav;
+- real AI on the first 3 free posts, after Step 0;
+- two onboarding calls: a $0.25 target and a $0.50 ceiling, with a $5 a day trial pool by default;
+- visual makers first;
+- a paid spend cap at 40% of the plan price, with soft session checks;
+- the asynchronous interview test.
+
+**Builder:** Antigravity, while Codex is out: `antigravity-plan-v2-build-dec01.md`.
+
+## Nav decides (open)
+
+- **Step 0:** production safety (SQL and env).
+- **The Vercel plan** before Dec 21.
+- **The 10 creators to invite.**
+
 
 - **Adopt the deferrals:** recommended yes.
 - **Three-tab nav** instead of D3's four: recommended yes.
