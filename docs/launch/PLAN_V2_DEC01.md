@@ -9,12 +9,41 @@ overrides the Dec 1 plan docs where they differ.** Claude verified Gemini's code
 
 ## What changes
 
-1. **Post first, profile second.** A seller's link leads straight to **one ready-to-copy post**
-   built from `proposed` facts, labelled "From your site · tap anything to fix".
-   - **One primary action:** Copy post.
-   - **The profile cards, inferred goal and fixes** sit below the post.
-   - **One "Looks right, save profile" batch button** replaces six separate accepts.
-   - **Gaps:** at most 3 chip questions, and only when the post can't be made without them.
+1. **Insight first, then the post (Nav, Dec 1).** This replaces Gemini's "post first". Nav: "i
+   don't think the first thing on signup a user wants to do is post they want to understand the
+   competitive insights and reference context summary that will guide the post creation and make
+   sure it's curated correctly".
+
+   The first screen after the link is the value moment:
+   - **"Here's what we learned about you":** the reference context, curated.
+     - Up to six short facts: what you sell (with photos and prices), who it's for, how you talk,
+       what makes you different, what people say, where you sell and post.
+     - **Each fact** shows its source page and a confidence mark ("we're not sure" on guesses).
+       It's editable in place.
+     - **The inferred goal** sits at the top: "Looks like you want more sales from your shop · Change".
+     - **One "Looks right" saves it all**; any single fact can be fixed with one tap.
+   - **"Your competitive picture":** 2 or 3 similar sellers. Each shows:
+     - what they sell;
+     - their prices next to yours;
+     - how often they add new items (from their sitemaps);
+     - where they post (links on their sites);
+     - "See their ads" on Meta Ad Library and Google Ads Transparency (links only).
+
+     **Plus one line of channel insight,** e.g. "All 3 are on Pinterest; you're not" or "2 of 3
+     offer free shipping".
+     - **Similar sellers come from:**
+       - the seller's own picks ("Add one you know", as a paste or chip);
+       - suggestions from the gated summary call (D1), **each verified before it's shown**
+         (it resolves, isn't the seller, and robots allows reading). Never an invented shop.
+     - **Checks:** they run free, through `scan_guard`. Results arrive progressively, so the
+       profile shows at once and each competitor fills in as it's read.
+   - **Then "Make my first post from this":** the post says how the context shaped it ("Your
+     Meadow print, as a gift idea, because 2 of 3 similar sellers lead with gifts; for Instagram,
+     where they post most"). One tap to copy.
+   - **Tap budget:** link → (read, about 20 to 40 s, with live progress lines) → scan the insight
+     screen → "Looks right" → "Make my first post" → Copy. About **4 taps** to a post that's grounded
+     in curated context.
+   - **Gaps:** at most 3 chip questions, only when a fact the post needs is missing.
 2. **Honest inputs.**
    - **Screen 1 says:** "Paste your website, Shopify or Bookshop link".
    - **A first-class "I sell on Etsy, Amazon or Instagram (no website)" path:** one photo plus a
@@ -89,8 +118,9 @@ These are designed (the docs stay as the later plan), not built:
   in week 2, and pay $12/month.
 - **The test:** 10 real creators (5 artists or craftsmen, 3 consultants, 2 authors; start from
   Nav's network).
-  - **Day 1:** a 15-minute phone session to watch them paste their real link and get one real
-    post.
+  - **Day 1:** a 15-minute phone session to watch them paste their real link.
+    - Ask: "Is this right about you? Is the competitive picture useful?"
+    - Then they get one real post.
   - **Day 3:** a one-tap check-in.
   - **Day 7 or 8:** the week-2 pack by email, with a checkout link.
 - **Pass:**
@@ -105,8 +135,8 @@ These are designed (the docs stay as the later plan), not built:
 |---|---|---|
 | 0 | Nav | Production safety (item 3); decide the Vercel plan |
 | 0.5 | Claude, or Antigravity if Claude is out | `DESIGN.md` (item 10) |
-| A | Codex, or Antigravity if Codex is still out | The profile, with item 5's fixes, lineage tags and the gated D1 |
-| B | Antigravity | Setup v2, post first (items 1, 2, 11), after the author walkthrough |
+| A | Codex, or Antigravity if Codex is still out | The profile, with item 5's fixes, lineage tags and the gated D1, **plus the setup competitor snapshot**: verified suggestions, progressive free checks, and the channel-insight line from rules over the checks |
+| B | Antigravity | Setup v2, **insight first** (items 1, 2, 11), after the author walkthrough |
 | E | Codex | The Monday email with the post inline and 1-tap links, plus Day-1 and Day-3 (item 9) |
 | P | Hermes, then Claude | Playbook v1, about 6 cells |
 | T | Nav and Claude | The 10-creator week test |
