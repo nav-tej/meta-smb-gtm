@@ -17,6 +17,11 @@
 | Hermes | push `hermes/architecture-notes-nov29`, then `hermes-reference-profiles-dec01.md` | |
 | Claude | Phase C: home post-first, a profile card, the teaching loop hidden for own sellers, a DESIGN.md and type pass; merges and auto-releases | Phase A if Codex stays out |
 
+**Auto-research setup (Nav: fastest, most secure, scalable; weekly):**
+- **Engine:** in the app as a cron route, `/api/v1/research/run`. Codex builds it: `codex-auto-research-engine-dec01.md`, after the profile and playbook v1.
+- **Researcher:** a scheduled Claude Code routine with only a read-only packet token, opening PRs (`research-agent-routine.md`).
+- **Turning it on:** offline-only first, kill switch off.
+
 **Auto-research (Nav, Dec 1):** `AUTO_RESEARCH_DEC01.md`. The loop: observe → hypothesise → candidates → offline evals (checks, judge, log replay) → guarded online tests → decide → release. Every output is self-checked before a seller sees it; there's an experiment registry and a kill switch; text changes still need a human.
 
 **Network effects (Nav, Dec 1):** `CONTEXT_NETWORK_DEC01.md`. Global, segment and local context, versioned like code. Releases are canaried and roll back; local copies rebase on new releases while keeping the seller's overrides; usage flows up as cohort-gated aggregates; competitive research is shared; benchmarks come from N similar sellers.

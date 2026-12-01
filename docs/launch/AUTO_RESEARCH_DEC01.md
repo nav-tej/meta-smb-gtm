@@ -7,6 +7,68 @@ Builds on:
 - `PLAYBOOK_LEARNING_DEC01.md`: the playbook, the variants, the outcome ladder.
 - `CONTEXT_NETWORK_DEC01.md`: releases, canaries, segments, the cohort minimum.
 
+## 0. Chosen setup (Nav, Dec 1: "the fastest most secure and scalable way … weekly … or daily if usage scales")
+
+The loop runs in two halves, each where it is safest and most reliable.
+
+**1. The engine runs inside the app as a cron route, like the four that exist.**
+- **Route:** `GET /api/v1/research/run`.
+  - `CRON_SECRET` bearer and a `muse_claim_job` lease.
+  - Weekly at first (`0 9 * * 1`); daily later by changing one line in `vercel.json`.
+- **It does all the deterministic work, with the service role on the server only:**
+  - the aggregation and the cohort minimum;
+  - variant weights, sequential tests and automatic stops;
+  - canary assignment and comparison.
+- **It writes one research packet:** aggregates only, no text, no seller ids, only cells at or
+  above the cohort minimum.
+- **Kill switch:** `AUTO_RESEARCH_ENABLED=false` (default) freezes weights and ends tests.
+
+**2. The researcher is a scheduled cloud agent (Claude Code routine), weekly, after the engine.**
+- **What it can read:** the packet, through `GET /api/v1/research/packet` with its own read-only
+  token, `RESEARCH_PACKET_TOKEN`, separate from `CRON_SECRET`.
+- **What it does:**
+  - writes hypotheses;
+  - makes one-change candidate diffs on a branch;
+  - runs the offline evals in its own sandbox (repo tests, fixtures, deterministic checks, its own
+    judge pass);
+  - opens a **PR into the integration branch** with the experiment report.
+- **It never:** merges, deploys, holds database, Vercel or Stripe keys, or reads seller text.
+  Merges follow the normal release path: full checks, then canary.
+
+**Why this is the fast, secure, scalable choice:**
+- **Fast:** it reuses what already exists: the cron pattern, the leases, the PR flow, the gate.
+- **Secure:** least privilege throughout:
+  - the agent's only inputs are numbers;
+  - its only output is a PR;
+  - prompt injection has no text to ride in on;
+  - the credential pre-push check and the secret-scan test still apply.
+- **Scalable:** the engine scales with the app. The agent's work is bounded: it picks the top few
+  cells per run, whatever the usage. Going daily is two schedule changes.
+
+**Not chosen for now:**
+- **Hermes on Nav's Mac:** asleep or offline means a missed run, and it has broad local access. It
+  stays the optional bulk judge later.
+- **An agent with database credentials:** too much access.
+
+**Turning it on, in order (nothing runs before its data exists):**
+1. **Prerequisites:**
+   - the profile (Phase A);
+   - playbook v1 (P1, P2);
+   - outcome tagging (R1, `codex-auto-research-engine-dec01.md`).
+2. **Nav applies the SQL and sets `RESEARCH_PACKET_TOKEN`.** These are hosted changes, so they need
+   Nav's OK each time.
+3. **Claude creates the weekly routine** from `docs/launch/research-agent-routine.md`, with Nav's
+   OK on its cost.
+4. **First runs stay offline:** at least 2 runs of offline evals and PRs only. Then
+   `AUTO_RESEARCH_ENABLED=true` turns on online tests at the agreed share.
+
+**Nav's earlier questions, now settled:**
+- **A4:** a cloud routine plus the in-app engine.
+- **A5:** the kill switch starts off.
+- **A1:** no separate paid judge budget; the routine's own run is the cost.
+- **A2:** at most 10% of drafts, and one test per seller per week.
+- **A3:** a human approves text changes until 3 clean cycles.
+
 ## 1. The loop
 
 ```
