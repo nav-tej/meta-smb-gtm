@@ -46,6 +46,16 @@
 
 ## Paste-ready prompts
 
+**Gemini (plan critique, outside voice; any free Gemini/Antigravity session):**
+
+> Read docs/launch/gemini-plan-critique-dec01.md on origin/claude/ux-gap-ad-loop-nov17 and do it: critique the
+> Dec 1 plan as a founder, a designer and an engineer. Change no code. Write docs/launch/GEMINI_PLAN_CRITIQUE_DEC01.md
+> on a new branch gemini/plan-critique-dec01, open a PR into claude/ux-gap-ad-loop-nov17, and tell Nav "done"
+> with the PR link.
+
+**Claude, when back:** reconcile Gemini's critique, then run gstack `/autoplan` (CEO, design, eng)
+on the reconciled plan, and update the plan docs.
+
 **Antigravity** (if the author walkthrough hasn't started, start it; then this one):
 
 > Read AGENTS.md and docs/launch/HANDOFF_DEC01.md. Do docs/launch/antigravity-author-walkthrough-nov30.md on
