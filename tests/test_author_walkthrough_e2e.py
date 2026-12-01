@@ -549,11 +549,13 @@ def test_author_walkthrough_browser_e2e(monkeypatch: pytest.MonkeyPatch) -> None
             "live_available": False,
         }
 
+    _direct_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
     def _fetch_local_author(url: str) -> tuple[str, bytes]:
         parsed = urlparse(url)
         path = parsed.path or "/"
         local_url = f"http://127.0.0.1:{author_port}{path}"
-        with urllib.request.urlopen(local_url, timeout=5) as resp:  # noqa: S310
+        with _direct_opener.open(local_url, timeout=5) as resp:  # noqa: S310
             return path, resp.read()
 
     async def local_collect_entries(

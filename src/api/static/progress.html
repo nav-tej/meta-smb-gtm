@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-setup-check="editor">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -218,7 +218,7 @@
             return;
           }
           if (window.museAccount && typeof window.museAccount.getSnapshot === 'function') {
-            if (window.museAccount.ready) await window.museAccount.ready();
+            if (!modeState && window.museAccount.ready) await window.museAccount.ready();
             const snap = window.museAccount.getSnapshot();
             if (seq !== syncSeq || !guard.isCurrent()) return;
             currentUser = snap?.user || null;
@@ -235,11 +235,7 @@
             const [res, ws] = await Promise.all([outcomesPromise, wsPromise]);
             if (seq !== syncSeq || !guard.isCurrent()) return;
             if (!currentUser || currentUser.id !== ownerAtStart) return;
-            if (ws) {
-              window.museModes?.noteSetup?.(ownerAtStart, ws);
-              const rawKind = ws?.document?.onboarding?.creator_kind;
-              ownCreatorKind = rawKind === 'books' ? 'books' : null;
-            }
+            ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
             if (res.ok) {
               const data = await res.json();
               if (seq !== syncSeq || !guard.isCurrent()) return;
