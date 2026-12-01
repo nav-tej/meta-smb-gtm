@@ -104,7 +104,7 @@
 
       <div class="pg-empty" id="pgEmptyState">
         <strong>Log one result to see your ROI.</strong>
-        <p>You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales, or <a href="/first-ad" data-mode-link="/first-ad">prepare your first ad →</a>.</p>
+        <p id="pgEmptyCopy">You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales, or <a href="/first-ad" data-mode-link="/first-ad">prepare your first ad →</a>.</p>
       </div>
 
       <ul class="pg-timeline-list" id="pgTimelineList" hidden></ul>
@@ -154,7 +154,7 @@
 
         <div class="pg-form-row">
           <label>
-            Orders / bookings
+            <span id="pgFormOrdersLabel">Orders / bookings</span>
             <input type="number" name="orders" id="pgFormOrders" min="0" placeholder="0">
           </label>
           <label>
@@ -176,6 +176,8 @@
       'use strict';
       const $ = (id) => document.getElementById(id);
       let currentUser = null;
+      let ownCreatorKind = null;
+      const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
 
       function storageKey() {
         if (window.museModes?.isSampleMode?.()) return 'muse.outcomes.sample';
@@ -211,23 +213,29 @@
           }
           if (modeState && modeState.isSample) {
             currentUser = null;
+            ownCreatorKind = null;
             render();
             return;
           }
           if (window.museAccount && typeof window.museAccount.getSnapshot === 'function') {
-            if (window.museAccount.ready) await window.museAccount.ready();
+            if (!modeState && window.museAccount.ready) await window.museAccount.ready();
             const snap = window.museAccount.getSnapshot();
             if (seq !== syncSeq || !guard.isCurrent()) return;
             currentUser = snap?.user || null;
           }
           if (currentUser && currentUser.id) {
             const ownerAtStart = currentUser.id;
-            const res = await fetch('/api/v1/outcomes', {
+            const outcomesPromise = fetch('/api/v1/outcomes', {
               credentials: 'same-origin',
               headers: { 'x-muse-owner': ownerAtStart },
             });
+            const wsPromise = typeof window.museAccount?.loadWorkspace === 'function'
+              ? window.museAccount.loadWorkspace(ownerAtStart).catch(() => null)
+              : Promise.resolve(null);
+            const [res, ws] = await Promise.all([outcomesPromise, wsPromise]);
             if (seq !== syncSeq || !guard.isCurrent()) return;
             if (!currentUser || currentUser.id !== ownerAtStart) return;
+            ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
             if (res.ok) {
               const data = await res.json();
               if (seq !== syncSeq || !guard.isCurrent()) return;
@@ -236,6 +244,8 @@
                 saveOutcomes(data.outcomes);
               }
             }
+          } else {
+            ownCreatorKind = null;
           }
         } catch (_) {}
         if (seq === syncSeq) render();
@@ -244,6 +254,7 @@
       window.addEventListener('muse:account-change', (ev) => {
         syncSeq += 1;
         serverSummary = null;
+        ownCreatorKind = null;
         currentUser = ev?.detail?.user || null;
         render();
         const snapUser = window.museAccount?.getSnapshot?.()?.user || null;
@@ -252,7 +263,27 @@
         }
       });
 
+      function syncBooksCopy() {
+        const books = isBooks();
+        const ordersLabel = $('pgFormOrdersLabel');
+        if (ordersLabel) ordersLabel.textContent = books ? 'Copies sold' : 'Orders / bookings';
+        const titleInput = $('pgFormTitle');
+        if (titleInput) {
+          titleInput.placeholder = books
+            ? 'e.g. Instagram post about my book'
+            : 'e.g. Instagram post about my newest offer';
+        }
+        const emptyCopy = $('pgEmptyCopy');
+        if (emptyCopy && emptyCopy.firstChild && emptyCopy.firstChild.nodeType === 3) {
+          emptyCopy.firstChild.textContent = books
+            ? 'You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or copies sold, or '
+            : 'You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales, or ';
+        }
+      }
+
       function render() {
+        syncBooksCopy();
+        const books = isBooks();
         const outcomes = getOutcomes();
         const listEl = $('pgTimelineList');
         const emptyEl = $('pgEmptyState');
@@ -349,7 +380,18 @@
             addMetric('Channel', CHANNEL_LABELS[item.channel] || item.channel || 'Website or direct');
             if (item.reach) addMetric('Reach', item.reach);
             if (item.clicks) addMetric('Clicks / inquiries', item.clicks);
-            if (item.orders) addMetric('Orders / bookings', item.orders);
+            if (item.orders) {
+              if (books) {
+                const n = Number(item.orders);
+                const span = document.createElement('span');
+                const strong = document.createElement('strong');
+                strong.textContent = `${n} ${n === 1 ? 'copy sold' : 'copies sold'}`;
+                span.appendChild(strong);
+                metrics.appendChild(span);
+              } else {
+                addMetric('Orders / bookings', item.orders);
+              }
+            }
             if (item.revenue) addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
             addMetric('Time', (item.minutes || 15) + 'm');
 

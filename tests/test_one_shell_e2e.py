@@ -52,19 +52,19 @@ def test_one_shell_versions_and_page_names() -> None:
     assert "today.css?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "today.js?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261130-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "digest.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/digest.html").read_text(
         encoding="utf-8"
     )
-    assert "digest.js?v=20261129-ag1" in (REPO_ROOT / "src/api/static/digest.html").read_text(
+    assert "digest.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/digest.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(

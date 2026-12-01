@@ -41,6 +41,14 @@ def _extract_profile_parts(
         if isinstance(raw_pref, dict)
         else SellerPreferences()
     )
+    onb_doc = doc.get("onboarding")
+    if isinstance(onb_doc, dict) and onb_doc.get("creator_kind") in {
+        "art",
+        "books",
+        "services",
+        "mix",
+    }:
+        object.__setattr__(pref, "_inferred_creator_kind", onb_doc["creator_kind"])
     raw_voice = doc.get("voice_profile")
     voice = (
         VoiceProfile.model_validate(raw_voice) if isinstance(raw_voice, dict) else VoiceProfile()
@@ -105,6 +113,7 @@ DEMO_VOICE_FIXTURES: dict[str, dict[str, str]] = {
 _GIFT_KEYWORDS = ("gift", "print", "card", "mug", "mini", "watercolor", "landscape", "art", "set")
 _COMMISSION_KEYWORDS = ("commission", "custom", "bespoke", "portrait", "made to order")
 BusinessType = Literal["products", "services", "both"]
+CreatorKind = Literal["art", "books", "services", "mix"]
 _KNOWN_CHANNELS = ("instagram", "facebook", "website", "marketplace", "etsy", "tiktok", "pinterest")
 
 _ROLE_LABELS: dict[CompetitorRole, str] = {
@@ -1559,6 +1568,7 @@ def _build_editor_defaults_for_move(
     avoid_list: list[str],
     short_price: str,
     is_draft_override: bool,
+    books: bool = False,
 ) -> dict[str, Any]:
     mapped_goal = "story"
     if move is not None:
@@ -1591,7 +1601,7 @@ def _build_editor_defaults_for_move(
         "destination": "other" if is_video_move else (effective_destination or "website"),
         "channel": move["channel"] if move else primary_channel,
         "goal": mapped_goal,
-        "cta": move["cta"] if move else "Visit shop",
+        "cta": move["cta"] if move else ("See the book" if books else "Visit shop"),
         "caption_length": caption_length,
         "tone": tone,
         "words_to_avoid": avoid_list,
@@ -1750,6 +1760,7 @@ def rank_seller_recommendations(
     *,
     business_name: str = "Your Studio",
     business_type: BusinessType | None = None,
+    creator_kind: CreatorKind | None = None,
     product_name: str | None = None,
     preferences: SellerPreferences | None = None,
     voice_profile: VoiceProfile | None = None,
@@ -1763,8 +1774,16 @@ def rank_seller_recommendations(
 
     A services business (from setup) gets moves about its offer, client results and how to get
     in touch instead of the shop moves (entry prices, gifts, commissions, listing titles).
+    An independent author (creator_kind == 'books') gets book-worded moves with the exact same
+    move IDs, minutes, and ranking as products so dismissals keep matching.
     """
     services = business_type == "services"
+    effective_creator_kind = creator_kind
+    if effective_creator_kind is None and preferences is not None:
+        inferred = getattr(preferences, "_inferred_creator_kind", None)
+        if inferred in {"art", "books", "services", "mix"}:
+            effective_creator_kind = inferred
+    books = business_type is not None and not services and effective_creator_kind == "books"
     pref = (preferences or SellerPreferences()).model_copy(deep=True)
     voice = voice_profile or VoiceProfile()
     override = draft_override or {}
@@ -1956,9 +1975,13 @@ def rank_seller_recommendations(
         f"{_possessive(business_name)} main service"
         if services
         else (
-            f"{_possessive(business_name)} best seller"
-            if non_artist_shop
-            else f"{business_name} featured work"
+            f"a book by {business_name}"
+            if books
+            else (
+                f"{_possessive(business_name)} best seller"
+                if non_artist_shop
+                else f"{business_name} featured work"
+            )
         )
     )
 
@@ -1976,6 +1999,137 @@ def rank_seller_recommendations(
             insp_comp=insp_comp,
             any_comp=any_comp,
         )
+    elif primary_channel is not None and books:
+        channel_title = _channel_name(primary_channel)
+
+        # Move A (same ID, minutes, base_score, category as products): author-chosen excerpt
+        comp_a = price_comp or any_comp
+        comp_a_name = _competitor_display(comp_a) if comp_a else "watched authors"
+        comp_a_why = (comp_a.rationale or comp_a.reason).strip() if comp_a else ""
+        candidates.append(
+            {
+                "id": "move-price-positioning",
+                "category": "price_reference",
+                "title": f"Share a short excerpt you choose from {subject_label}",
+                "action": (
+                    f"Paste a few lines you choose from {subject_label} on {channel_title}"
+                    + (f" ({short_price})" if short_price else "")
+                    + " and link straight to your book page or bookstore link."
+                ),
+                "channel": primary_channel,
+                "goal": "visits",
+                "estimated_minutes": 12,
+                "base_score": 58.0,
+                "competitor_used": comp_a_name if comp_a else None,
+                "competitor_role": comp_a.role if comp_a else None,
+                "competitor_rationale": comp_a_why,
+                "price_claim": short_price,
+                "cta": f"See the book ({short_price})" if short_price else "See the book",
+            }
+        )
+
+        # Move B (same ID, minutes, base_score, category as products): honest reader review
+        comp_b = audience_comp or any_comp
+        comp_b_name = _competitor_display(comp_b) if comp_b else "similar authors"
+        comp_b_why = (comp_b.rationale or comp_b.reason).strip() if comp_b else ""
+        candidates.append(
+            {
+                "id": "move-similar-audience",
+                "category": "similar_audience",
+                "title": f"Ask readers who finished {subject_label} for an honest review",
+                "action": (
+                    f"Post on {channel_title} inviting readers who finished {subject_label} "
+                    "to leave an honest review in their own words on their bookstore or "
+                    "reading site."
+                ),
+                "channel": primary_channel,
+                "goal": "gift",
+                "estimated_minutes": 15,
+                "base_score": 56.0,
+                "competitor_used": comp_b_name if comp_b else None,
+                "competitor_role": comp_b.role if comp_b else None,
+                "competitor_rationale": comp_b_why,
+                "price_claim": short_price,
+                "cta": "Leave an honest review",
+            }
+        )
+
+        # Move C (same ID, minutes, base_score, category as products): The story behind the book
+        comp_c = insp_comp or any_comp
+        comp_c_name = _competitor_display(comp_c) if comp_c else "similar authors"
+        comp_c_why = (comp_c.rationale or comp_c.reason).strip() if comp_c else ""
+        candidates.append(
+            {
+                "id": "move-inspiration-story",
+                "category": "inspiration",
+                "title": f"The story behind {subject_label}",
+                "action": (
+                    f"Share a cover or desk photo for {subject_label} on {channel_title} with "
+                    f"2–3 sentences about what sparked the book (adapted in style from "
+                    f"{comp_c_name}, in your own voice)."
+                ),
+                "channel": primary_channel,
+                "goal": "story",
+                "estimated_minutes": 10,
+                "base_score": 55.0,
+                "competitor_used": comp_c_name if comp_c else None,
+                "competitor_role": comp_c.role if comp_c else None,
+                "competitor_rationale": comp_c_why,
+                "price_claim": "",
+                "cta": "Read the story",
+            }
+        )
+
+        # Move D (same ID, minutes, base_score, category as products): Reader conversation / signing
+        candidates.append(
+            {
+                "id": "move-commission-invite",
+                "category": "commission",
+                "title": f"Ask readers a question about {subject_label}",
+                "action": (
+                    f"Post a question tied to {subject_label} on {channel_title} and invite "
+                    "reader replies, book club notes, or signing inquiries."
+                ),
+                "channel": primary_channel,
+                "goal": "story",
+                "estimated_minutes": 10,
+                "base_score": 48.0,
+                "competitor_used": _competitor_display(any_comp) if any_comp else None,
+                "competitor_role": any_comp.role if any_comp else None,
+                "competitor_rationale": (
+                    (any_comp.rationale or any_comp.reason).strip() if any_comp else ""
+                ),
+                "price_claim": "",
+                "cta": "Join the conversation",
+            }
+        )
+
+        # Move E (same ID, minutes, base_score, category as products): Refresh book pages
+        if "website" in allowed_channels or primary_channel:
+            refresh_channel = "website" if "website" in allowed_channels else primary_channel
+            candidates.append(
+                {
+                    "id": "move-catalog-refresh",
+                    "category": "catalog",
+                    "title": (
+                        "Refresh book descriptions and links on "
+                        f"{effective_destination or 'your website'}"
+                    ),
+                    "action": (
+                        "Update your book page descriptions and verify bookstore links across "
+                        "your website and social profiles (requires ~40 minutes)."
+                    ),
+                    "channel": refresh_channel,
+                    "goal": "visits",
+                    "estimated_minutes": 40,
+                    "base_score": 52.0,
+                    "competitor_used": None,
+                    "competitor_role": None,
+                    "competitor_rationale": "",
+                    "price_claim": "",
+                    "cta": "Update book pages",
+                }
+            )
     elif primary_channel is not None:
         channel_title = _channel_name(primary_channel)
 
@@ -2203,6 +2357,12 @@ def rank_seller_recommendations(
                     f"Post on {channel_title} sharing a takeaway from “{v_title}”, how it "
                     "connects to your products and services, and link to the video."
                 )
+            elif books:
+                v_action = (
+                    f"Post on {channel_title} introducing what you share in “{v_title}”, "
+                    f"connect it to {subject_label}, and link to the video for readers "
+                    "who want a closer look."
+                )
             else:
                 v_action = (
                     f"Post on {channel_title} introducing what you show in “{v_title}”, "
@@ -2343,15 +2503,21 @@ def rank_seller_recommendations(
                         "Matches your goal of more bookings or inquiries"
                         if both
                         else (
-                            "Matches your custom order goal"
-                            if non_artist_shop
-                            else "Matches your commission goal"
+                            "Matches your reader outreach goal"
+                            if books
+                            else (
+                                "Matches your custom order goal"
+                                if non_artist_shop
+                                else "Matches your commission goal"
+                            )
                         )
                     )
                 )
             elif cat == "similar_audience":
                 score += 115.0 if override_goal_changed else 32.0
-                reasons.append("Matches your gift-buyer goal")
+                reasons.append(
+                    "Matches your reader goal" if books else "Matches your gift-buyer goal"
+                )
             elif cat == "inspiration":
                 score += 115.0 if override_goal_changed else 30.0
                 reasons.append(
@@ -2432,9 +2598,13 @@ def rank_seller_recommendations(
                     "Offer not specified. Choose a product or service."
                     if both
                     else (
-                        "Product not specified. Choose an item to feature."
-                        if non_artist_shop
-                        else "Product not specified. Choose a product or artwork."
+                        "Book not specified. Choose a book to feature."
+                        if books
+                        else (
+                            "Product not specified. Choose an item to feature."
+                            if non_artist_shop
+                            else "Product not specified. Choose a product or artwork."
+                        )
                     )
                 )
             )
@@ -2442,12 +2612,20 @@ def rank_seller_recommendations(
             if not effective_destination:
                 missing_facts.append(
                     "Sales goal selected without a verified checkout destination. "
-                    "Start with shop visits or buyer inquiries."
+                    + (
+                        "Start with book page visits or reader inquiries."
+                        if books
+                        else "Start with shop visits or buyer inquiries."
+                    )
                 )
             else:
                 missing_facts.append(
                     "Checkout and conversion tracking are not verified. "
-                    "Start with organic reach or shop visits."
+                    + (
+                        "Start with organic reach or book page visits."
+                        if books
+                        else "Start with organic reach or shop visits."
+                    )
                 )
         audience_entry = _first_entry("audience")
         raw_audience = (
@@ -2459,7 +2637,7 @@ def rank_seller_recommendations(
             )
             unconfirmed_audience = (
                 f"Unconfirmed starting hypothesis (edit before sharing): "
-                f"Buyers interested in {subject_label}"
+                f"{'Readers' if books else 'Buyers'} interested in {subject_label}"
             )
         else:
             unconfirmed_audience = (
@@ -2467,7 +2645,9 @@ def rank_seller_recommendations(
             )
         if not active_comps:
             missing_facts.append(
-                "No watched competitor yet. Ranked from your saved shop profile only."
+                "No watched competitor yet. Ranked from your saved author profile only."
+                if books
+                else "No watched competitor yet. Ranked from your saved shop profile only."
             )
 
         approved_facts: list[dict[str, str]] = [
@@ -2603,6 +2783,7 @@ def rank_seller_recommendations(
             avoid_list=avoid_list,
             short_price=short_price,
             is_draft_override=bool(override),
+            books=books,
         )
 
     top = ranked[0] if ranked else None
@@ -2617,7 +2798,12 @@ def rank_seller_recommendations(
         what_changed = f"Top recommendation changed to “{top['title']}”{comp_note}."
     elif override:
         what_changed = (
-            "Ranked using temporary draft-only context (your saved shop defaults were not altered)."
+            "Ranked using temporary draft-only context (your saved defaults were not altered)."
+            if books
+            else (
+                "Ranked using temporary draft-only context "
+                "(your saved shop defaults were not altered)."
+            )
         )
 
     editor_defaults = (
@@ -2637,6 +2823,7 @@ def rank_seller_recommendations(
             avoid_list=avoid_list,
             short_price=short_price,
             is_draft_override=bool(override),
+            books=books,
         )
     )
 

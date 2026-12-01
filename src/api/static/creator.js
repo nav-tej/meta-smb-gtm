@@ -223,6 +223,7 @@
   const fields = { productName: 'name', productPrice: 'price', sellerName: 'seller', productDescription: 'description', productLink: 'link', productCollection: 'collection' };
   const SAMPLE_DESTINATIONS = { pixels: 'Pixels', fineartamerica: 'Fine Art America', saatchi: 'Saatchi Art', website: 'Artist website', other: 'My shop / inquiry page' };
   const OWN_DESTINATIONS = { website: 'My website', booking: 'Booking or contact page', etsy: 'Etsy shop or listing', shopify: 'Shopify store', other: 'Other link' };
+  const BOOK_DESTINATIONS = { website: 'Book page', booking: 'Events or contact page', etsy: 'Etsy listing', shopify: 'Author store', other: 'Bookstore link (Amazon, Bookshop.org…)' };
   const BRAND_TONES = {
     warm_story: { label: 'Warm & story-led', guide: 'Share the personal story and care behind the work in a friendly, grounded voice.' },
     expert_clear: { label: 'Expert & clear', guide: 'Lead with plain, practical value and explain clearly how it helps.' },
@@ -236,17 +237,19 @@
     return Object.hasOwn(BRAND_TONES, mapped) ? mapped : null;
   }
   let ownBusinessType = null;
+  let ownCreatorKind = null;
   let ownBusinessName = '';
   let ownTone = null;
   const isSampleArtist = () => !state.custom && state.workspace === 'sarabjit_singh';
   const useSampleDestinations = () => !state.custom && (state.workspace === 'sarabjit_singh' || isEffectiveSample());
   const isServices = () => !useSampleDestinations() && ownBusinessType === 'services';
   const isBoth = () => !useSampleDestinations() && ownBusinessType === 'both';
-  const previewSceneButtonLabel = () => (isServices() ? 'Preview an AI background' : isBoth() ? 'Preview a scene' : (!useSampleDestinations() && ownBusinessType ? 'Preview a product scene' : 'Preview a room scene'));
-  const activeDestinations = () => (useSampleDestinations() ? SAMPLE_DESTINATIONS : OWN_DESTINATIONS);
+  const isBooks = () => !useSampleDestinations() && ownCreatorKind === 'books';
+  const previewSceneButtonLabel = () => (isServices() ? 'Preview an AI background' : isBooks() ? 'Preview a reading scene' : isBoth() ? 'Preview a scene' : (!useSampleDestinations() && ownBusinessType ? 'Preview a product scene' : 'Preview a room scene'));
+  const activeDestinations = () => (useSampleDestinations() ? SAMPLE_DESTINATIONS : isBooks() ? BOOK_DESTINATIONS : OWN_DESTINATIONS);
   function destinationLabel(key) {
     const map = activeDestinations();
-    return map[key] || OWN_DESTINATIONS[key] || SAMPLE_DESTINATIONS[key] || map.other || 'Other link';
+    return map[key] || (isBooks() ? BOOK_DESTINATIONS[key] : OWN_DESTINATIONS[key]) || SAMPLE_DESTINATIONS[key] || map.other || 'Other link';
   }
   function normalizeDestination(key) {
     const map = activeDestinations();
@@ -305,7 +308,9 @@
       ? 'Check that this artwork is listed there and review any prices or promises in your caption.'
       : isServices()
         ? 'Check that this service or offer is described there and review any prices or promises in your caption.'
-        : 'Check that this product is listed there and review any prices or promises in your caption.';
+        : isBooks()
+          ? 'Check that this book is listed there and review any prices or details in your caption.'
+          : 'Check that this product is listed there and review any prices or promises in your caption.';
     notify(`Destination changed to ${destinationLabel(next)}. Its price and link are separate. ${checkCopy}`);
   }
   function destinationNote() {
@@ -317,6 +322,9 @@
     }
     if (isServices()) {
       return 'Paste the matching website, booking or contact page. Price is optional and belongs only to this destination. Your other destinations keep their own details in this tab.';
+    }
+    if (isBooks()) {
+      return 'Paste your book page or bookstore link. Price is optional and belongs only to this destination. Your other destinations keep their own details in this tab.';
     }
     return 'Paste the matching product or inquiry page. Price is optional and belongs only to this destination. Your other destinations keep their own details in this tab.';
   }
@@ -340,6 +348,15 @@
         'Download saves files to your device. You publish from your own account; this app has not connected to Instagram or Facebook.'
       ];
     }
+    if (isBooks()) {
+      return [
+        `Review your cover or photo, caption, availability and ${label} details.`,
+        ...(channels.includes('instagram') ? ['Instagram: upload the feed image and paste your caption. Add the book link to your profile or a Story link sticker; a URL in a feed caption is not clickable.'] : []),
+        ...(channels.includes('facebook') ? ['Facebook: upload the image to your page and paste your caption with the destination link. If Instagram shares to your linked page, check that post before posting again.'] : []),
+        link ? `Destination (${label}): ${link}. Open it and check it leads to the right book page or bookstore listing before sharing.` : 'No destination link added. Add one if you want readers to visit your book page or bookstore link, or invite replies.',
+        'Download saves files to your device. You publish from your own account; this app has not connected to Instagram or Facebook.'
+      ];
+    }
     return [
       `Review your photo, caption, availability and ${label} offer. A collection label here does not change your shop collections.`,
       ...(channels.includes('instagram') ? ['Instagram: upload the feed image and paste your caption. Add the destination to your profile or a Story link sticker; a URL in a feed caption is not a clickable product link.'] : []),
@@ -358,9 +375,14 @@
     gift: ['Highlight a client outcome', 'Explain the problem your service solves and what working with you looks like.'],
     visit: ['Make the next step easy', 'Keep the image simple, explain what is included, and point people to your website or booking page.']
   };
+  const bookGoals = {
+    story: ['Share the story behind the book', 'Pair your cover or photo with a personal note about why you wrote this book.'],
+    gift: ['Recommend it to a reader', 'Help someone picture the reader who would enjoy this book.'],
+    visit: ['Send readers to the book page', 'Show the book clearly and point readers to your book page or bookstore link.']
+  };
   function goalInfo(key) {
-    const map = isServices() ? serviceGoals : goals;
-    return map[key] || goals.story;
+    const map = isServices() ? serviceGoals : isBooks() ? bookGoals : goals;
+    return map[key] || map.story;
   }
   const safeLink = (value) => { try { const u = new URL(value); return ['https:', 'http:'].includes(u.protocol) ? u.href : ''; } catch { return ''; } };
   const samplePath = (value) => typeof value === 'string' && /^\/samples\/[a-zA-Z0-9_.-]+$/.test(value) ? value : '';
@@ -730,15 +752,20 @@
     refreshPreview();
   }
   function starter() {
-    const name = state.product.name || (isServices() ? 'My service or offer' : 'My product');
+    const books = isBooks();
+    const name = state.product.name || (isServices() ? 'My service or offer' : books ? 'My book' : 'My product');
     state.headline = name;
     state.caption = state.custom
-      ? (isServices() ? `${name}. ${state.product.description || 'Clear details, ready to share.'}` : `Meet ${name}. ${state.product.description || 'Made with care, ready to share.'}`)
+      ? (isServices()
+        ? `${name}. ${state.product.description || 'Clear details, ready to share.'}`
+        : books
+          ? `Meet ${name}. ${state.product.description || 'A book I wrote, shared with readers.'}`
+          : `Meet ${name}. ${state.product.description || 'Made with care, ready to share.'}`)
       : state.workspace === 'sarabjit_singh' ? (state.artwork ? `${state.artwork.name} by Sarabjit Singh${state.artwork.series ? `, from her ${state.artwork.series} work` : ''}.` : 'Ek Onkar by Sarabjit Singh explores connection and equality through color and form.') + ' A print for a space that matters to you. Ask the artist about available editions.' : 'A moment for your daily chai ritual. Explore this stoneware and brass set from our illustrative shop collection.';
-    if (state.goal === 'gift') state.caption += isServices() ? ' Share how this helps your clients.' : ' A thoughtful gift starts with a story.';
-    if (state.goal === 'visit') state.caption += isServices() ? ' Visit the link to learn more or get in touch.' : ' Visit the product page to learn more.';
+    if (state.goal === 'gift') state.caption += isServices() ? ' Share how this helps your clients.' : books ? ' Share who you think would enjoy reading this book.' : ' A thoughtful gift starts with a story.';
+    if (state.goal === 'visit') state.caption += isServices() ? ' Visit the link to learn more or get in touch.' : books ? ' Visit the book page to learn more.' : ' Visit the product page to learn more.';
     state.caption = state.caption.slice(0, 600);
-    if (!state.sceneEdited) state.scene = isServices() ? 'Clean, bright workspace with soft natural daylight and simple modern styling. Describe only the surroundings; keep the main subject clear.' : (state.custom && ownBusinessType) ? 'Clean, softly lit surface with natural daylight and simple modern styling. Describe only the surroundings; do not change the product.' : 'Warm neutral room, simple light oak console, soft daylight, clean wall and a restrained frame. Describe only the surroundings; do not change the product.';
+    if (!state.sceneEdited) state.scene = isServices() ? 'Clean, bright workspace with soft natural daylight and simple modern styling. Describe only the surroundings; keep the main subject clear.' : books ? 'Warm, softly lit reading table with natural daylight and simple styling. Describe only the surroundings; keep the book cover clear.' : (state.custom && ownBusinessType) ? 'Clean, softly lit surface with natural daylight and simple modern styling. Describe only the surroundings; do not change the product.' : 'Warm neutral room, simple light oak console, soft daylight, clean wall and a restrained frame. Describe only the surroundings; do not change the product.';
     $('headline').value = state.headline; $('caption').value = state.caption; $('scene').value = state.scene;
   }
   function setProductFields() { for (const [id, key] of Object.entries(fields)) $(id).value = state.product[key] || ''; }
@@ -784,6 +811,7 @@
   function syncWorkspaceCopy(isOwn) {
     const svc = isOwn && isServices();
     const both = isOwn && isBoth();
+    const books = isOwn && isBooks();
     syncDestinationOptions();
     if ($('artistChannels')) $('artistChannels').hidden = isOwn || !isSampleArtist();
     const collectionList = $('collectionSuggestions');
@@ -798,23 +826,29 @@
         }
       }
     }
-    if ($('creatorStep1Eyebrow')) $('creatorStep1Eyebrow').textContent = isOwn ? 'START WITH WHAT YOU OFFER' : 'START WITH WHAT YOU MAKE';
+    if ($('creatorStep1Eyebrow')) $('creatorStep1Eyebrow').textContent = books ? 'START WITH YOUR BOOK' : isOwn ? 'START WITH WHAT YOU OFFER' : 'START WITH WHAT YOU MAKE';
+    const step1Heading = document.querySelector?.('[data-panel="0"] h2');
+    if (step1Heading) step1Heading.textContent = books ? 'What book are you promoting?' : 'What would you like to promote?';
     if ($('creatorStep1Intro')) {
       $('creatorStep1Intro').textContent = isOwn
         ? (svc
           ? 'Choose a service or offer, decide where visitors should go, then make one post. No login to your website needed.'
-          : 'Choose a product, service or offer, decide where visitors should go, then make one post. No shop login needed.')
+          : books
+            ? 'Choose a book, decide where readers should go, then make one post. No store login needed.'
+            : 'Choose a product, service or offer, decide where visitors should go, then make one post. No shop login needed.')
         : 'Choose an artwork, decide where visitors should go, then make one post. No shop login needed.';
     }
-    if ($('productNameLabel')) $('productNameLabel').textContent = isOwn ? 'What are you promoting?' : 'Product name';
-    if ($('productName')) $('productName').placeholder = isOwn ? 'A product, service or offer' : 'Name of the product you’re promoting';
+    if ($('productNameLabel')) $('productNameLabel').textContent = books ? 'What book are you promoting?' : isOwn ? 'What are you promoting?' : 'Product name';
+    if ($('productName')) $('productName').placeholder = books ? 'Title of the book you’re promoting' : isOwn ? 'A product, service or offer' : 'Name of the product you’re promoting';
     if ($('creatorPhotoEyebrow')) $('creatorPhotoEyebrow').textContent = isOwn ? 'YOUR PHOTO' : 'THE WORK COMES FIRST';
-    if ($('importProducts')) $('importProducts').textContent = svc ? 'Scan website' : both ? 'Find items & pages' : 'Find products';
+    if ($('importProducts')) $('importProducts').textContent = svc ? 'Scan website' : books ? 'Find books' : both ? 'Find items & pages' : 'Find products';
     if ($('importHint') && !autoImportRunning) {
       $('importHint').textContent = isOwn
         ? (svc
           ? 'Enter your website to scan for public pages, or enter your service or offer details below and upload a photo.'
-          : 'We’ll read public listing titles and links. You’ll choose the photo. Some marketplaces limit automatic reading; you can always enter details manually and upload a photo yourself.')
+          : books
+            ? 'We’ll read public book titles and links from your website. You’ll choose the cover or photo. You can always enter details manually and upload a photo yourself.'
+            : 'We’ll read public listing titles and links. You’ll choose the photo. Some marketplaces limit automatic reading; you can always enter details manually and upload a photo yourself.')
         : 'We’ll read public listing titles and links. You’ll choose the photo. Pixels, Fine Art America and Saatchi may limit automatic reading. You can always enter details manually and upload a photo yourself.';
     }
     if ($('collectionHint')) {
@@ -825,25 +859,25 @@
     const moreDetailsSummary = document.querySelector?.('#moreDetails > summary');
     if (moreDetailsSummary && typeof moreDetailsSummary.replaceChildren === 'function' && typeof document.createElement === 'function' && typeof document.createTextNode === 'function') {
       const span = document.createElement('span');
-      span.textContent = isOwn ? '(optional): collection, price, link, your own photo' : '(optional): series, price, link, your own photo';
+      span.textContent = books ? '(optional): series, price, link, your own photo' : isOwn ? '(optional): collection, price, link, your own photo' : '(optional): series, price, link, your own photo';
       moreDetailsSummary.replaceChildren(document.createTextNode('More details '), span);
     }
     const collectionLabel = document.querySelector?.('label[for="productCollection"]');
     if (collectionLabel && typeof collectionLabel.replaceChildren === 'function' && typeof document.createElement === 'function' && typeof document.createTextNode === 'function') {
       const span = document.createElement('span');
       span.textContent = '(optional)';
-      collectionLabel.replaceChildren(document.createTextNode(isOwn ? 'Collection ' : 'Series or collection '), span);
+      collectionLabel.replaceChildren(document.createTextNode(books ? 'Series ' : isOwn ? 'Collection ' : 'Series or collection '), span);
     }
     if ($('productCollection')) {
-      $('productCollection').placeholder = isOwn ? 'Leave blank, or add a collection' : 'Leave blank, or add your series';
+      $('productCollection').placeholder = books ? 'Leave blank, or add a book series' : isOwn ? 'Leave blank, or add a collection' : 'Leave blank, or add your series';
     }
     if ($('saveWebsiteOnlyBtn')) {
-      $('saveWebsiteOnlyBtn').textContent = isOwn ? ((svc || both) ? 'Save website' : 'Save website to my shop') : 'Save website to my studio';
+      $('saveWebsiteOnlyBtn').textContent = isOwn ? ((svc || both || books) ? 'Save website' : 'Save website to my shop') : 'Save website to my studio';
     }
-    if ($('sellerName')) $('sellerName').placeholder = svc ? 'Your business name' : both ? 'Your business or shop' : 'Your shop';
+    if ($('sellerName')) $('sellerName').placeholder = svc ? 'Your business name' : books ? 'Your author name' : both ? 'Your business or shop' : 'Your shop';
     const sellerLabel = document.querySelector?.('label[for="sellerName"]');
-    if (sellerLabel) sellerLabel.textContent = svc ? 'Your business name' : both ? 'Your business or shop name' : 'Your shop or name';
-    if ($('shopUrl')) $('shopUrl').placeholder = (svc || both) ? 'https://your-website.com' : 'https://your-shop.com';
+    if (sellerLabel) sellerLabel.textContent = svc ? 'Your business name' : books ? 'Your author name' : both ? 'Your business or shop name' : 'Your shop or name';
+    if ($('shopUrl')) $('shopUrl').placeholder = books ? 'https://your-author-site.com' : (svc || both) ? 'https://your-website.com' : 'https://your-shop.com';
     if ($('exportFilesNote')) {
       $('exportFilesNote').textContent = isOwn
         ? 'Downloads use your current edits. Nothing is posted automatically.'
@@ -855,16 +889,18 @@
     if ($('generateButton') && !state.live) {
       $('generateButton').textContent = previewSceneButtonLabel();
     }
-    if ($('productLink')) $('productLink').placeholder = svc ? 'https://your-website.com/book' : both ? 'https://your-website.com/offer' : 'https://your-shop.com/product';
+    if ($('productLink')) $('productLink').placeholder = svc ? 'https://your-website.com/book' : books ? 'https://your-author-site.com/books/my-book' : both ? 'https://your-website.com/offer' : 'https://your-shop.com/product';
     if ($('productDescription')) {
       $('productDescription').placeholder = svc
         ? 'What this service or offer includes, who it helps, and how to get started.'
-        : both
-          ? 'What this product or service is, how it’s made or offered, and who it’s for.'
-          : 'What it is, how it’s made, or what it means to you.';
+        : books
+          ? 'What the book is about, who it’s for, or why you wrote it.'
+          : both
+            ? 'What this product or service is, how it’s made or offered, and who it’s for.'
+            : 'What it is, how it’s made, or what it means to you.';
     }
     if ($('reviewedLabelText')) {
-      $('reviewedLabelText').textContent = svc
+      $('reviewedLabelText').textContent = (svc || books)
         ? 'I’ve compared the image with the original and checked the selected destination, details and wording.'
         : both
           ? 'I’ve compared the image with the original and checked the selected destination, price and wording.'
@@ -874,34 +910,36 @@
       $('postingPlanNote').textContent = isOwn
         ? (svc
           ? 'You can finish with one post. Details are not synced automatically with your website; inquiries and reach are not measured here.'
-          : both
-            ? 'You can finish with one post. Prices and availability are not synced automatically; sales, bookings and reach are not measured here.'
-            : 'You can finish with one post. Prices and inventory are not synced between shops; sales and reach are not measured here.')
+          : books
+            ? 'You can finish with one post. Prices and availability are not synced across bookstores; copies sold and reach are not measured here.'
+            : both
+              ? 'You can finish with one post. Prices and availability are not synced automatically; sales, bookings and reach are not measured here.'
+              : 'You can finish with one post. Prices and inventory are not synced between shops; sales and reach are not measured here.')
         : 'You can finish with one post. Other artwork can stay outside a series. Prices and inventory are not synced between shops; sales and reach are not measured here.';
     }
     const step0Btn = document.querySelector?.('[data-step="0"]');
     if (step0Btn && typeof step0Btn.replaceChildren === 'function' && typeof document.createElement === 'function' && typeof document.createTextNode === 'function') {
       const badge = document.createElement('span');
       badge.textContent = '1';
-      step0Btn.replaceChildren(badge, document.createTextNode((svc || both) ? ' Your offer' : ' Your product'));
+      step0Btn.replaceChildren(badge, document.createTextNode(books ? ' Your book' : (svc || both) ? ' Your offer' : ' Your product'));
     }
     const giftGoalBtn = document.querySelector?.('[data-goal="gift"]');
     if (giftGoalBtn?.querySelector) {
       const strongEl = giftGoalBtn.querySelector('strong');
       const pEl = giftGoalBtn.querySelector('p');
-      if (strongEl) strongEl.textContent = svc ? 'Highlight a client outcome' : 'Offer a thoughtful gift';
-      if (pEl) pEl.textContent = svc ? 'Explain what you help with and what working with you looks like.' : 'Help someone picture who they might give it to.';
+      if (strongEl) strongEl.textContent = svc ? 'Highlight a client outcome' : books ? 'Recommend it to a reader' : 'Offer a thoughtful gift';
+      if (pEl) pEl.textContent = svc ? 'Explain what you help with and what working with you looks like.' : books ? 'Help someone picture who would enjoy reading it.' : 'Help someone picture who they might give it to.';
     }
     const visitGoalBtn = document.querySelector?.('[data-goal="visit"]');
     if (visitGoalBtn?.querySelector) {
       const strongEl = visitGoalBtn.querySelector('strong');
       const pEl = visitGoalBtn.querySelector('p');
-      if (strongEl) strongEl.textContent = (svc || both) ? 'Bring people to my website' : 'Bring people to my shop';
-      if (pEl) pEl.textContent = svc ? 'Show the service or offer and give people a clear next step.' : both ? 'Show your product or service and give people a clear next step.' : 'Show the product and give people a clear next step.';
+      if (strongEl) strongEl.textContent = books ? 'Send readers to my book page' : (svc || both) ? 'Bring people to my website' : 'Bring people to my shop';
+      if (pEl) pEl.textContent = svc ? 'Show the service or offer and give people a clear next step.' : books ? 'Show the book and give readers a clear next step.' : both ? 'Show your product or service and give people a clear next step.' : 'Show the product and give people a clear next step.';
     }
     const shareMissingSpan = $('shareMissingPhoto')?.querySelector?.('span');
     if (shareMissingSpan) {
-      shareMissingSpan.textContent = svc ? 'Add a photo first to export images.' : 'Add a product photo first to export images.';
+      shareMissingSpan.textContent = svc ? 'Add a photo first to export images.' : books ? 'Add a cover or photo first to export images.' : 'Add a product photo first to export images.';
     }
     if (!state.idea?.headline && !state.handoffActive) {
       const [gTitle, gReason] = goalInfo(state.goal);
@@ -1127,7 +1165,7 @@
     const status = $('imagePickerStatus');
     if (status) {
       delete status.dataset.explicitMessage;
-      status.textContent = isEffectiveSample() ? 'Checking this page for product & artwork images…' : 'Checking this page for product images…';
+      status.textContent = isEffectiveSample() ? 'Checking this page for product & artwork images…' : isBooks() ? 'Checking this page for book images…' : 'Checking this page for product images…';
     }
     imagePickerSource = 'website';
     try {
@@ -1140,11 +1178,12 @@
       if (ownerEpoch !== draftEpoch || seq !== imageFetchSeq || isEffectiveSample()) return;
       const data = await response.json().catch(() => ({}));
       if (ownerEpoch !== draftEpoch || seq !== imageFetchSeq || isEffectiveSample()) return;
+      const emptyImgMsg = isEffectiveSample() ? IMAGE_EMPTY_MSG : isBooks() ? 'We couldn’t retrieve an image from this page. Try a book link or upload a cover photo.' : 'We couldn’t retrieve an image from this page. Try a product or page link, or upload a photo.';
       if (!response.ok) {
         websiteImageCandidates = [];
         if (status) {
           status.dataset.explicitMessage = '1';
-          status.textContent = isEffectiveSample() ? IMAGE_EMPTY_MSG : 'We couldn’t retrieve an image from this page. Try a product or page link, or upload a photo.';
+          status.textContent = emptyImgMsg;
         }
         renderImagePicker();
         return;
@@ -1155,7 +1194,7 @@
       websiteImageCandidates = list;
       if (!list.length && status) {
         status.dataset.explicitMessage = '1';
-        status.textContent = IMAGE_EMPTY_MSG;
+        status.textContent = emptyImgMsg;
       }
       renderImagePicker();
     } catch (err) {
@@ -1164,7 +1203,7 @@
       websiteImageCandidates = [];
       if (status) {
         status.dataset.explicitMessage = '1';
-        status.textContent = IMAGE_EMPTY_MSG;
+        status.textContent = isEffectiveSample() ? IMAGE_EMPTY_MSG : isBooks() ? 'We couldn’t retrieve an image from this page. Try a book link or upload a cover photo.' : 'We couldn’t retrieve an image from this page. Try a product or page link, or upload a photo.';
       }
       renderImagePicker();
     } finally {
@@ -1174,13 +1213,14 @@
 
   function showImportedItems(items, businessName) {
     const box = $('importResults'); box.replaceChildren();
-    if (!items.length) { box.hidden = false; $('importHint').textContent = 'No product listings were found. Some marketplaces block automatic reading; add the details and photo below, or try your own website.'; return; }
-    const title = document.createElement('p'); title.className = 'small'; title.textContent = `Choose a listing from ${businessName}:`; box.append(title);
+    const books = isBooks();
+    if (!items.length) { box.hidden = false; $('importHint').textContent = books ? 'No book pages were found. Add the book details and cover photo below, or try another page on your website.' : 'No product listings were found. Some marketplaces block automatic reading; add the details and photo below, or try your own website.'; return; }
+    const title = document.createElement('p'); title.className = 'small'; title.textContent = books ? `Choose a book from ${businessName}:` : `Choose a listing from ${businessName}:`; box.append(title);
     for (const item of items) {
       const button = document.createElement('button'); button.type = 'button'; button.className = 'import-item';
       const info = document.createElement('span'); info.className = 'import-item-info';
       const slug = item.url?.split('/').filter(Boolean).pop()?.replace(/[-_]+/g, ' ') || '';
-      const listingName = item.title || slug || 'Untitled product';
+      const listingName = item.title || slug || (books ? 'Untitled book' : 'Untitled product');
       const name = document.createElement('strong'); name.textContent = listingName; info.append(name);
       const sourceUrl = safeLink(item.url); if (sourceUrl) { const source = document.createElement('small'); source.textContent = new URL(sourceUrl).hostname; info.append(source); }
       button.append(info);
@@ -1194,12 +1234,12 @@
         sync();
         if (!state.copyEdited) starter();
         changed();
-        if (!state.original) $('productImageCaption').textContent = 'Choose an image from your website or upload a matching product photo.';
+        if (!state.original) $('productImageCaption').textContent = books ? 'Choose a cover from your website or upload a photo.' : 'Choose an image from your website or upload a matching product photo.';
         if (item.url) fetchWebsiteImageCandidates(item.url);
-        notify('Listing details added. Review and choose an image beside the listing.'); $('productName').focus();
+        notify(books ? 'Book details added. Review and choose an image beside the book.' : 'Listing details added. Review and choose an image beside the listing.'); $('productName').focus();
       }); box.append(button);
     }
-    box.hidden = false; $('importHint').textContent = 'Choose a listing to fill its title, price hint, and link, then pick an image in “Choose an image”.';
+    box.hidden = false; $('importHint').textContent = books ? 'Choose a book to fill its title, price hint, and link, then pick a cover in “Choose an image”.' : 'Choose a listing to fill its title, price hint, and link, then pick an image in “Choose an image”.';
     if ($('creatorImportPanel')) {
       creatorImportManualOpen = true;
       $('creatorImportPanel').hidden = false;
@@ -1209,19 +1249,20 @@
   async function importProducts() {
     const ownerEpoch = draftEpoch;
     if (state.busy) return;
+    const books = isBooks();
     const url = safeLink($('shopUrl').value.trim());
-    if (!url) { notify('Enter your shop website starting with https://.', 'error'); $('shopUrl').focus(); return; }
+    if (!url) { notify(books ? 'Enter your author website starting with https://.' : 'Enter your shop website starting with https://.', 'error'); $('shopUrl').focus(); return; }
     if (isOfflineNow()) { notify('You appear to be offline. Your work is saved on this device. Reconnect and try again.', 'error'); return; }
-    setBusy(true, 'importProducts'); $('importResults').hidden = true; notify('Looking for public product listings… This can take a little while.', 'busy');
+    setBusy(true, 'importProducts'); $('importResults').hidden = true; notify(books ? 'Looking for public book pages… This can take a little while.' : 'Looking for public product listings… This can take a little while.', 'busy');
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 45000);
     try {
       const response = await fetch('/api/v1/ingest-storefront', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ business_name: ((state.custom ? $('sellerName').value.trim() : '') || new URL(url).hostname.replace(/^www\./, '')).slice(0, 160), website_url: url, max_urls_per_source: 30 }), signal: controller.signal });
       let data = {}; try { data = await response.json(); } catch { /* Gateways may return an HTML timeout page. */ }
       if (!response.ok) {
-        if (response.status === 401 || response.status === 403) throw new Error('Your session expired. Sign in again or enter the product details below.');
-        throw new Error(typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : 'We could not read that shop website. You can still enter the details below.');
+        if (response.status === 401 || response.status === 403) throw new Error(books ? 'Your session expired. Sign in again or enter the book details below.' : 'Your session expired. Sign in again or enter the product details below.');
+        throw new Error(typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : (books ? 'We could not read that website. You can still enter the details below.' : 'We could not read that shop website. You can still enter the details below.'));
       }
-      if (ownerEpoch !== draftEpoch) return; const items = data.discovered_catalog_items || []; showImportedItems(items, data.business_name || 'your shop');
+      if (ownerEpoch !== draftEpoch) return; const rawItems = data.discovered_catalog_items || []; const productItems = rawItems.filter((item) => ['products', 'listings'].includes(item.bucket)); const items = productItems.length ? productItems : rawItems; showImportedItems(items, data.business_name || (books ? 'your website' : 'your shop'));
       const fetched = (data.channels || []).some((channel) => channel.status === 'fetched');
       if (fetched && $('saveShopWebsite')?.checked && !isEffectiveSample()) {
         await persistShopWebsiteUrl(url);
@@ -1230,10 +1271,14 @@
         const candidatePage = items[0]?.url || url;
         fetchWebsiteImageCandidates(candidatePage);
       }
-      notify(items.length ? `Found ${items.length} public listing${items.length === 1 ? '' : 's'}. Choose one to bring its details into your post.` : fetched ? 'We reached your website but did not find product listings. You can enter details below.' : 'This site did not allow automatic reading. You can still enter details below or try your own website.');
+      notify(items.length
+        ? (books ? `Found ${items.length} public book page${items.length === 1 ? '' : 's'}. Choose one to bring its details into your post.` : `Found ${items.length} public listing${items.length === 1 ? '' : 's'}. Choose one to bring its details into your post.`)
+        : fetched
+          ? (books ? 'We reached your website but did not find book pages. You can enter details below.' : 'We reached your website but did not find product listings. You can enter details below.')
+          : 'This site did not allow automatic reading. You can still enter details below or try your own website.');
     } catch (error) {
       const msg = error.name === 'AbortError'
-        ? 'This shop is taking too long to respond. Try again later or enter the details below.'
+        ? (books ? 'This website is taking too long to respond. Try again later or enter the details below.' : 'This shop is taking too long to respond. Try again later or enter the details below.')
         : isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')
           ? 'You appear to be offline or the site could not be reached. Your work is still here.'
           : `${error.message} Your work is still here.`;
@@ -1259,10 +1304,11 @@
     const epoch = draftEpoch;
     const host = new URL(url).hostname.replace(/^www\./, '');
     const current = () => epoch === draftEpoch && draftReady && draftOwner === owner && !isEffectiveSample();
+    const books = isBooks();
     let tried = false;
     autoImportRunning = true;
     const hint = $('importHint'); const hintBefore = hint.textContent;
-    const looking = `Looking for your listings on ${host}, your saved shop website…`;
+    const looking = books ? `Looking for your books on ${host}, your saved website…` : `Looking for your listings on ${host}, your saved shop website…`;
     hint.textContent = looking;
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 45000);
     try {
@@ -1271,22 +1317,26 @@
       if (!current()) return;
       // Too many scans from this connection: Muse did not try, so the next visit tries again.
       if (response.status === 429) {
-        hint.textContent = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : `Muse could not check ${host} right now. Choose “Find products” to try again, or enter the details below.`;
+        hint.textContent = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : `Muse could not check ${host} right now. Choose “${books ? 'Find books' : 'Find products'}” to try again, or enter the details below.`;
         return;
       }
       tried = true;
-      if (!response.ok) throw new Error('Shop website could not be read.');
+      if (!response.ok) throw new Error(books ? 'Website could not be read.' : 'Shop website could not be read.');
       // A manual scan started meanwhile shows its own results.
       if (state.busy) return;
-      const items = data.discovered_catalog_items || [];
-      showImportedItems(items, data.business_name || shopName || 'your shop');
+      const rawItems = data.discovered_catalog_items || [];
+      const productItems = rawItems.filter((item) => ['products', 'listings'].includes(item.bucket));
+      const items = productItems.length ? productItems : rawItems;
+      showImportedItems(items, data.business_name || shopName || (books ? 'your website' : 'your shop'));
       if (!items.length) return;
       if (!state.original) fetchWebsiteImageCandidates(items[0].url || url);
-      notify(`Found ${items.length} listing${items.length === 1 ? '' : 's'} on ${host}. Choose one to bring its details into your post.`);
+      notify(books
+        ? `Found ${items.length} book${items.length === 1 ? '' : 's'} on ${host}. Choose one to bring its details into your post.`
+        : `Found ${items.length} listing${items.length === 1 ? '' : 's'} on ${host}. Choose one to bring its details into your post.`);
     } catch {
       if (!current()) return;
       tried = true;
-      hint.textContent = `We could not read ${host} automatically. Choose “Find products” to try again, or enter the details below.`;
+      hint.textContent = `We could not read ${host} automatically. Choose “${books ? 'Find books' : 'Find products'}” to try again, or enter the details below.`;
     } finally {
       clearTimeout(timer);
       autoImportRunning = false;
@@ -1298,15 +1348,16 @@
   function validateProduct() {
     sync();
     const svc = isServices();
-    if (!state.product.name) { notify(svc ? 'Give your service or offer a name first.' : 'Give your product a name first.', 'error'); $('productName').focus(); return false; }
-    if (!state.original) { if ($('moreDetails')) $('moreDetails').open = true; notify(svc ? 'Add a photo first to preview or export your image.' : 'Add a product photo first to preview or export your image.', 'error', { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
-    if (state.product.link && !safeLink(state.product.link)) { $('moreDetails').open = true; notify(svc ? 'Use a complete http:// or https:// link, or leave it empty.' : 'Use a complete http:// or https:// product link, or leave it empty.', 'error'); $('productLink').focus(); return false; }
+    const books = isBooks();
+    if (!state.product.name) { notify(svc ? 'Give your service or offer a name first.' : books ? 'Give your book a title first.' : 'Give your product a name first.', 'error'); $('productName').focus(); return false; }
+    if (!state.original) { if ($('moreDetails')) $('moreDetails').open = true; notify(svc ? 'Add a photo first to preview or export your image.' : books ? 'Add a cover or photo first to preview or export your image.' : 'Add a product photo first to preview or export your image.', 'error', { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
+    if (state.product.link && !safeLink(state.product.link)) { $('moreDetails').open = true; notify((svc || books) ? 'Use a complete http:// or https:// link, or leave it empty.' : 'Use a complete http:// or https:// product link, or leave it empty.', 'error'); $('productLink').focus(); return false; }
     return true;
   }
   function go(step) {
     if (state.busy || (step > 0 && !validateProduct())) return;
     if (step === 3 && !postingChannels().length) { notify('Choose Instagram or Facebook for this post before sharing.', 'error'); go(0); return; }
-    if (step === 3 && (!$('reviewed').checked || !state.headline || !state.caption)) { notify(isServices() ? 'Check your wording and offer details, then tick the review box before sharing.' : 'Check your wording and product details, then tick the review box before sharing.', 'error'); go(2); return; }
+    if (step === 3 && (!$('reviewed').checked || !state.headline || !state.caption)) { notify(isServices() ? 'Check your wording and offer details, then tick the review box before sharing.' : isBooks() ? 'Check your wording and book details, then tick the review box before sharing.' : 'Check your wording and product details, then tick the review box before sharing.', 'error'); go(2); return; }
     state.step = step;
     document.querySelectorAll('[data-panel]').forEach((el) => { el.hidden = Number(el.dataset.panel) !== step; });
     document.querySelectorAll('[data-step]').forEach((el) => { if (Number(el.dataset.step) === step) el.setAttribute('aria-current', 'step'); else el.removeAttribute('aria-current'); });
@@ -1320,7 +1371,7 @@
     if ($('shareMissingPhoto')) $('shareMissingPhoto').hidden = !!state.original;
     if (state.image) { $('sceneCompare').src = state.image; $('sceneCompare').hidden = false; } else { $('sceneCompare').removeAttribute('src'); $('sceneCompare').hidden = true; }
     $('sceneLabel').textContent = state.imageKind === 'original' ? 'Original-photo layout' : state.imageKind === 'saved' ? 'Saved AI scene' : 'New AI scene';
-    $('previewShop').textContent = state.product.seller || (isServices() ? 'Your business' : 'Your shop'); $('previewHeadline').textContent = state.headline; $('previewCaption').textContent = state.caption; $('imageProvenance').textContent = state.provenance; $('shareTitle').textContent = state.product.name || (isServices() ? 'Your offer' : 'Your product'); $('shareProvenance').textContent = state.provenance;
+    $('previewShop').textContent = state.product.seller || (isServices() ? 'Your business' : isBooks() ? 'Your author name' : 'Your shop'); $('previewHeadline').textContent = state.headline; $('previewCaption').textContent = state.caption; $('imageProvenance').textContent = state.provenance; $('shareTitle').textContent = state.product.name || (isServices() ? 'Your offer' : isBooks() ? 'Your book' : 'Your product'); $('shareProvenance').textContent = state.provenance;
     if (state.idea?.why_this && $('ideaReason')) $('ideaReason').textContent = state.idea.why_this;
     if (state.idea?.headline && $('ideaTitle')) $('ideaTitle').textContent = state.idea.headline;
     const link = safeLink(state.product.link); $('listingLink').hidden = !link; if (link) $('listingLink').href = link;
@@ -1472,9 +1523,10 @@
     const parts = [];
     if (businessName) parts.push(`Business: ${businessName}.`);
     if (offerType) parts.push(`Offers: ${offerType}.`);
+    if (isBooks()) parts.push('Business: independent author.');
     parts.push(`Goal: ${goalInfo(state.goal)[0]}.`);
     parts.push(`Destination: ${destLabel}.`);
-    if (state.product.collection) parts.push(`Collection: ${state.product.collection}.`);
+    if (state.product.collection) parts.push(`${isBooks() ? 'Series' : 'Collection'}: ${state.product.collection}.`);
     const activeTone = normalizeBrandTone(state.handoffActive ? state.handoffContext?.tone : null) || normalizeBrandTone(ownTone);
     if (activeTone) {
       const toneMeta = BRAND_TONES[activeTone];
@@ -1495,7 +1547,7 @@
     }
     const businessName = (state.product.seller || ownBusinessName || '').trim();
     const offerType = businessOfferLabel();
-    const sellerContext = [businessName, offerType ? `Offers: ${offerType}` : '', state.product.description].filter(Boolean).join('. ') || 'Seller-supplied details only.';
+    const sellerContext = [businessName, offerType ? `Offers: ${offerType}` : '', isBooks() ? 'Business: independent author' : '', state.product.description].filter(Boolean).join('. ') || 'Seller-supplied details only.';
     return {
       competitor_url: '',
       competitor_domain: 'not-researched',
@@ -1833,6 +1885,7 @@
     state.handoffContext = null;
     state.handoffId = null;
     const svc = isServices();
+    const books = isBooks();
     state.product = {
       name: productLabel,
       seller: sellerLabel,
@@ -1840,7 +1893,9 @@
       price: '',
       description: svc
         ? `Details about this service or offer from ${sellerLabel}. Add your own details or paste your website URL above.`
-        : `Details about this product from ${sellerLabel}. Add your own details or paste your website URL above.`,
+        : books
+          ? `Details about this book by ${sellerLabel}. Add your own details or paste your website URL above.`
+          : `Details about this product from ${sellerLabel}. Add your own details or paste your website URL above.`,
       link: '',
       destination: 'website',
     };
@@ -1890,12 +1945,12 @@
       await window.museAccount.saveWorkspace(nextDoc, mode.ownerId);
       if (!guard.isCurrent()) return false;
       state.shopWebsiteUrl = clean;
-      if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = isServices() ? `Saved website: ${clean}` : `Saved shop website: ${clean}`;
+      if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = (isServices() || isBooks()) ? `Saved website: ${clean}` : `Saved shop website: ${clean}`;
       syncOwnStep1Chrome(true);
-      notify(`Saved ${clean} as your shop website in My workspace.`);
+      notify(isBooks() ? `Saved ${clean} as your website in My workspace.` : `Saved ${clean} as your shop website in My workspace.`);
       return true;
     } catch (err) {
-      if (guard.isCurrent()) notify(err?.message || 'Could not save your shop website right now.', 'error');
+      if (guard.isCurrent()) notify(err?.message || (isBooks() ? 'Could not save your website right now.' : 'Could not save your shop website right now.'), 'error');
       return false;
     }
   }
@@ -2039,6 +2094,7 @@
 
     if (s.isSample) {
       ownBusinessType = null;
+      ownCreatorKind = null;
       ownBusinessName = '';
       ownTone = null;
       // Signed in but setup not finished: say this is demo data and point to the wizard.
@@ -2076,6 +2132,7 @@
 
     // account_own or guest_entry
     ownBusinessType = null;
+    ownCreatorKind = null;
     ownBusinessName = '';
     ownTone = null;
     let recovered = false;
@@ -2110,6 +2167,7 @@
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
         const shopName = String(onb.business_name || '').trim();
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
+        ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(onb.creator_kind) ? onb.creator_kind : null;
         ownBusinessName = shopName;
         ownTone = normalizeBrandTone(ws?.document?.preferences?.taste?.tone);
         state.shopWebsiteUrl = shopUrls[0] || '';
@@ -2122,11 +2180,13 @@
           $('shopUrl').value = state.shopWebsiteUrl;
         }
         syncOwnStep1Chrome(true);
-        if (!recovered && (shopName || ownBusinessType)) {
-          const defaultSeller = shopName || (ownBusinessType === 'services' ? 'Your business' : 'Your shop');
+        if (!recovered && (shopName || ownBusinessType || ownCreatorKind)) {
+          const defaultSeller = shopName || (ownBusinessType === 'services' ? 'Your business' : ownCreatorKind === 'books' ? 'Your author name' : 'Your shop');
           const defaultItem = ownBusinessType === 'services'
             ? (shopName ? `Offer from ${shopName}` : 'My service or offer')
-            : (shopName ? `Product from ${shopName}` : 'My product');
+            : ownCreatorKind === 'books'
+              ? (shopName ? `A book by ${shopName}` : 'My book')
+              : (shopName ? `Product from ${shopName}` : 'My product');
           initNeutralWorkspace(defaultSeller, defaultItem, true);
         } else {
           // Re-render for the business type only. This is not an edit, so it must not save the draft:

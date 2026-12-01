@@ -424,12 +424,17 @@
     const shopName = onboarding.business_name || (shopUrls[0] ? shopUrls[0] : 'My workspace');
     const isSvc = onboarding.business_type === 'services';
     const isBoth = onboarding.business_type === 'both';
+    const isBooks = onboarding.creator_kind === 'books';
     if (typeof document !== 'undefined') {
       document.title = 'Digest | Muse Growth Studio';
       const listingCb = document.querySelector('#digestDraftForm input[name="draftTopic"][value="listing_changes"]');
       const listingLabel = listingCb?.parentElement;
       if (listingLabel && listingLabel.lastChild && listingLabel.lastChild.nodeType === 3) {
-        listingLabel.lastChild.textContent = isSvc ? ' New and removed pages' : ' New and removed listings or pages';
+        listingLabel.lastChild.textContent = isSvc
+          ? ' New and removed pages'
+          : isBooks
+            ? ' New and removed book pages'
+            : ' New and removed listings or pages';
       }
     }
 
@@ -466,7 +471,7 @@
         link.textContent = 'Add competitors in setup →';
         link.hidden = false;
       }
-      write('dgHeroSource', 'My workspace · Sample artist examples stay separate');
+      write('dgHeroSource', isBooks ? 'My workspace · Sample examples stay separate' : 'My workspace · Sample artist examples stay separate');
     }
 
     const totalChanges = watchlist.reduce((sum, c) => {
@@ -600,8 +605,10 @@
       } else {
         const emptyCard = el('article', { class: 'dg-card' });
         emptyCard.appendChild(el('h3', {}, 'No personal competitors watched yet'));
-        emptyCard.appendChild(el('p', { class: 'dg-detail' }, 'Add competitors you want to track, or open the Sample shop digest to see how weekly summaries look.'));
-        emptyCard.appendChild(el('p', { class: 'dg-when' }, el('a', { href: '/digest?workspace=sample' }, 'View Sample shop digest →')));
+        emptyCard.appendChild(el('p', { class: 'dg-detail' }, isBooks
+          ? 'Add authors or sites you want to watch, or open the sample digest to see how weekly summaries look.'
+          : 'Add competitors you want to track, or open the Sample shop digest to see how weekly summaries look.'));
+        emptyCard.appendChild(el('p', { class: 'dg-when' }, el('a', { href: '/digest?workspace=sample' }, isBooks ? 'View sample digest →' : 'View Sample shop digest →')));
         grid.appendChild(emptyCard);
       }
     }
@@ -613,18 +620,24 @@
       li.appendChild(el('span', { class: 'ms-chip high' }, 'My workspace'));
       li.appendChild(el('strong', {}, shopUrls.length ? 'Draft a post from your website' : 'Add your website in My workspace'));
       li.appendChild(el('p', {}, shopUrls.length
-        ? 'Jump straight to Studio to create an ad or social post with your own photos and words.'
-        : 'Paste your website URL or photo in Studio to generate custom posts for your business.'));
+        ? (isBooks
+          ? 'Jump straight to Studio to create a social post with your own cover photos and words.'
+          : 'Jump straight to Studio to create an ad or social post with your own photos and words.')
+        : (isBooks
+          ? 'Paste your website URL or cover photo in Studio to draft posts for your books.'
+          : 'Paste your website URL or photo in Studio to generate custom posts for your business.')));
       li.appendChild(el('a', { href: '/create' }, 'Open Studio in My workspace →'));
       const sampleLi = el('li', { class: 'dg-reco medium' });
       sampleLi.appendChild(el('span', { class: 'ms-chip first' }, 'Sample example'));
       sampleLi.appendChild(el('strong', {}, 'See how a filled sample digest looks'));
-      sampleLi.appendChild(el('p', {}, 'Browse the Sample shop weekly digest separately without mixing it into your account.'));
-      sampleLi.appendChild(el('a', { href: '/digest?workspace=sample' }, 'Open Sample shop digest →'));
+      sampleLi.appendChild(el('p', {}, isBooks
+        ? 'Browse the sample weekly digest separately without mixing it into your account.'
+        : 'Browse the Sample shop weekly digest separately without mixing it into your account.'));
+      sampleLi.appendChild(el('a', { href: '/digest?workspace=sample' }, isBooks ? 'Open sample digest →' : 'Open Sample shop digest →'));
       recos.appendChild(li);
       recos.appendChild(sampleLi);
     }
-    write('dgRecoSource', 'Personal recommendations never mix with Sample shop data.');
+    write('dgRecoSource', isBooks ? 'Personal recommendations never mix with sample data.' : 'Personal recommendations never mix with Sample shop data.');
   }
 
   async function runOwnWatchlistCheck() {

@@ -47,6 +47,8 @@ class ContentPlanRequest(BaseModel):
     goal: Literal["visits", "inquiries", "sales"] = "visits"
     # From the seller's setup. None is the sample artist and older drafts.
     business_type: Literal["products", "services", "both"] | None = None
+    # Finer kind from setup ("art", "books", "services", "mix"); only "books" changes wording.
+    creator_kind: str | None = Field(default=None, max_length=40)
     tone: str | None = Field(default=None, max_length=40)
     voice_traits: list[str] = Field(default_factory=list, max_length=6)
     voice_samples: list[str] = Field(default_factory=list, max_length=4)

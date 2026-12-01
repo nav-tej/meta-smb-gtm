@@ -27,6 +27,22 @@
 
   function outcomeInfoFor(key, sample) {
     const raw = OUTCOME_INFO[key] || OUTCOME_INFO.inquiries;
+    if (!sample && ownCreatorKind === 'books') {
+      if (key === 'visits') {
+        return {
+          label: 'Bring readers to your book page',
+          metaObjective: raw.metaObjective,
+          note: 'Sends interested readers directly to your book page or bookstore link.',
+        };
+      }
+      if (key === 'inquiries') {
+        return {
+          label: raw.label,
+          metaObjective: raw.metaObjective,
+          note: 'Ideal when you answer reader questions, take signed-copy requests, or invite book club messages.',
+        };
+      }
+    }
     return {
       label: sample && raw.sampleLabel ? raw.sampleLabel : raw.label,
       metaObjective: raw.metaObjective,
@@ -91,6 +107,8 @@
 
   let currentOwnerId = null;
   let ownBusinessType = null;
+  let ownCreatorKind = null;
+  const isBooks = () => !isSampleMode() && ownCreatorKind === 'books';
   let state = freshState(true);
   let hydrating = false;
 
@@ -215,13 +233,14 @@
     items.push({ ok: hasCopy, text: hasCopy ? 'Headline and primary text ready.' : 'Missing prerequisite: Add a headline and primary text in Step 2.' });
 
     const sample = isSampleMode();
+    const books = isBooks();
     const needsUrl = state.destinationType !== 'instagram_dm' && (state.outcome === 'visits' || state.outcome === 'sales');
     const urlValid = !state.destinationUrl.trim() ? !needsUrl : Boolean(safeUrl(state.destinationUrl));
     items.push({
       ok: urlValid,
       text: urlValid
         ? (state.destinationUrl.trim() ? `Destination URL formatted: ${state.destinationUrl.trim()}` : 'Destination set to DM / organic inquiry (no URL needed).')
-        : `Missing prerequisite: Add a valid https:// destination URL for ${sample ? 'shop' : 'website'} visits or sales.`,
+        : `Missing prerequisite: Add a valid https:// destination URL for ${sample ? 'shop' : books ? 'book page' : 'website'} visits or sales.`,
     });
 
     if (state.paidMode === 'paid') {
@@ -241,7 +260,9 @@
         items.push({
           ok: false,
           manual: true,
-          text: 'Manual sales setup required: Working online checkout and Meta Pixel / conversion event configured on your store.',
+          text: books
+            ? 'Manual sales setup required: Working online checkout and Meta Pixel / conversion event configured on your website.'
+            : 'Manual sales setup required: Working online checkout and Meta Pixel / conversion event configured on your store.',
         });
       }
     } else {
@@ -334,7 +355,7 @@
         ['Provenance', sample ? 'Artist example (checked-in sample)' : 'Suggested starting approach'],
         ['Suggested objective', info.metaObjective],
         ['Ad format', state.paidMode === 'paid' ? 'Manual paid test' : 'Organic post ($0 spend)'],
-        [sample ? 'Product' : 'Offer / item', state.productName || 'Not specified'],
+        [sample ? 'Product' : isBooks() ? 'Book' : 'Offer / item', state.productName || 'Not specified'],
         ['Headline', state.headline || 'Not specified'],
         ['Primary text', state.caption || 'Not specified'],
         ['Call to action', state.cta || 'Learn more'],
@@ -359,70 +380,84 @@
 
   function syncFirstAdCopy(sample) {
     const svc = !sample && ownBusinessType === 'services';
-    const prod = !sample && ownBusinessType === 'products';
+    const books = !sample && ownCreatorKind === 'books';
+    const prod = !sample && !books && ownBusinessType === 'products';
     const both = !sample && ownBusinessType === 'both';
     if ($('faOutcomeInquiriesDesc')) {
       $('faOutcomeInquiriesDesc').textContent = sample
         ? 'Best when you take custom orders or sell via DMs without online checkout.'
-        : svc
-          ? 'Best when you take custom inquiries, book calls, or start client conversations via messages.'
-          : prod
-            ? 'Best when you take custom orders or sell via messages without online checkout.'
-            : both
-              ? 'Best when you take custom orders, class bookings, or inquiries via messages without online checkout.'
-              : 'Best when you take custom inquiries, book calls, or sell via messages without online checkout.';
+        : books
+          ? 'Best when you answer reader questions, take signed-copy requests, or invite book club messages.'
+          : svc
+            ? 'Best when you take custom inquiries, book calls, or start client conversations via messages.'
+            : prod
+              ? 'Best when you take custom orders or sell via messages without online checkout.'
+              : both
+                ? 'Best when you take custom orders, class bookings, or inquiries via messages without online checkout.'
+                : 'Best when you take custom inquiries, book calls, or sell via messages without online checkout.';
     }
-    if ($('faOutcomeVisitsTitle')) $('faOutcomeVisitsTitle').textContent = (sample || prod) ? 'Bring visitors to your shop' : 'Bring visitors to your website';
+    if ($('faOutcomeVisitsTitle')) $('faOutcomeVisitsTitle').textContent = books ? 'Bring readers to your book page' : (sample || prod) ? 'Bring visitors to your shop' : 'Bring visitors to your website';
     if ($('faOutcomeVisitsDesc')) {
       $('faOutcomeVisitsDesc').textContent = sample
         ? 'Best when you want people to browse an Etsy, Shopify, or studio listing.'
-        : prod
-          ? 'Best when you want people to browse your Etsy, Shopify, or website product pages.'
-          : both
-            ? 'Best when people should browse your products, classes, or booking pages first.'
-            : 'Best when people should read a page, see your work, or book a call first.';
+        : books
+          ? 'Best when you want readers to visit your book page or bookstore link.'
+          : prod
+            ? 'Best when you want people to browse your Etsy, Shopify, or website product pages.'
+            : both
+              ? 'Best when people should browse your products, classes, or booking pages first.'
+              : 'Best when people should read a page, see your work, or book a call first.';
     }
     if ($('faOutcomeSalesTitle')) $('faOutcomeSalesTitle').textContent = sample ? 'Test a direct product offer' : 'Test a direct offer';
     if ($('faStep2Sub')) {
       $('faStep2Sub').textContent = sample
         ? 'Reuses your active product photo and draft copy when available, or upload/select an image here.'
-        : 'Reuses your active photo and draft copy when available, or upload or select an image here.';
+        : books
+          ? 'Reuses your active cover photo and draft copy when available, or upload or select an image here.'
+          : 'Reuses your active photo and draft copy when available, or upload or select an image here.';
     }
-    if ($('faProductNameLabel')) $('faProductNameLabel').textContent = sample ? 'Product or artwork name' : 'What are you promoting?';
+    if ($('faProductNameLabel')) $('faProductNameLabel').textContent = sample ? 'Product or artwork name' : books ? 'What book are you promoting?' : 'What are you promoting?';
     if ($('faProductName')) {
       $('faProductName').placeholder = sample
         ? 'e.g., Botanical Linocut Print'
-        : svc
-          ? 'e.g., Growth audit, advisory retainer, or consultation'
-          : prod
-            ? 'e.g., Soy candle gift set, bestselling mug, or featured product'
-            : both
-              ? 'e.g., Featured product, weekend class, or custom order'
-              : 'e.g., AI growth audit, consultation, or featured product';
+        : books
+          ? 'e.g., The Quiet Year (paperback & ebook)'
+          : svc
+            ? 'e.g., Growth audit, advisory retainer, or consultation'
+            : prod
+              ? 'e.g., Soy candle gift set, bestselling mug, or featured product'
+              : both
+                ? 'e.g., Featured product, weekend class, or custom order'
+                : 'e.g., AI growth audit, consultation, or featured product';
     }
     if ($('faCta')) {
-      $('faCta').placeholder = (sample || prod)
-        ? 'e.g., Shop now, Send message, Learn more'
-        : both
-          ? 'e.g., Shop now, Book a spot, Send message'
-          : 'e.g., Learn more, Send message, Book a call';
+      $('faCta').placeholder = books
+        ? 'e.g., See the book, Read a sample, Learn more'
+        : (sample || prod)
+          ? 'e.g., Shop now, Send message, Learn more'
+          : both
+            ? 'e.g., Shop now, Book a spot, Send message'
+            : 'e.g., Learn more, Send message, Book a call';
     }
-    if ($('faDestWebsiteOpt')) $('faDestWebsiteOpt').textContent = sample ? 'Studio website / product page' : 'Your website';
-    if ($('faDestEtsyOpt')) $('faDestEtsyOpt').textContent = sample ? 'Etsy shop / listing' : 'Etsy shop or listing';
-    if ($('faDestShopifyOpt')) $('faDestShopifyOpt').textContent = 'Shopify store';
-    if ($('faDestinationUrl')) $('faDestinationUrl').placeholder = (sample || prod) ? 'https://your-shop.example/product' : 'https://your-site.example/offer';
-    if ($('faShopUrl')) $('faShopUrl').placeholder = (sample || prod) ? 'https://your-shop.example' : 'https://your-site.example';
+    if ($('faDestWebsiteOpt')) $('faDestWebsiteOpt').textContent = sample ? 'Studio website / product page' : books ? 'Book page' : 'Your website';
+    if ($('faDestEtsyOpt')) $('faDestEtsyOpt').textContent = sample ? 'Etsy shop / listing' : books ? 'Etsy listing' : 'Etsy shop or listing';
+    if ($('faDestShopifyOpt')) $('faDestShopifyOpt').textContent = books ? 'Author store' : 'Shopify store';
+    if ($('faDestOtherOpt')) $('faDestOtherOpt').textContent = books ? 'Bookstore link (Amazon, Bookshop.org…)' : 'Other link';
+    if ($('faDestinationUrl')) $('faDestinationUrl').placeholder = books ? 'https://your-author-site.example/books/title' : (sample || prod) ? 'https://your-shop.example/product' : 'https://your-site.example/offer';
+    if ($('faShopUrl')) $('faShopUrl').placeholder = books ? 'https://your-author-site.example' : (sample || prod) ? 'https://your-shop.example' : 'https://your-site.example';
     if ($('faImportBtn')) $('faImportBtn').textContent = sample ? 'Load shop images' : 'Load images from your website';
     if ($('faAudience')) {
       $('faAudience').placeholder = sample
         ? 'e.g., People looking for handmade botanical prints and home gifts'
-        : svc
-          ? 'e.g., Founders and small business owners looking for marketing help'
-          : prod
-            ? 'e.g., People looking for handmade gifts, home goods, or seasonal favorites'
-            : both
-              ? 'e.g., Local shoppers looking for handmade goods, classes, or gifts'
-              : 'e.g., Small business owners looking for marketing help or local buyers';
+        : books
+          ? 'e.g., Readers who enjoy literary fiction, memoirs, or indie book clubs'
+          : svc
+            ? 'e.g., Founders and small business owners looking for marketing help'
+            : prod
+              ? 'e.g., People looking for handmade gifts, home goods, or seasonal favorites'
+              : both
+                ? 'e.g., Local shoppers looking for handmade goods, classes, or gifts'
+                : 'e.g., Small business owners looking for marketing help or local buyers';
     }
   }
 
@@ -518,7 +553,7 @@
     }
 
     const sample = isSampleMode();
-    if (sample) ownBusinessType = null;
+    if (sample) { ownBusinessType = null; ownCreatorKind = null; }
     const contextKey = `${sample ? 'sample' : 'own'}:${currentOwnerId || 'anon'}`;
     if (!initial && contextKey === lastLoadedContextKey) {
       return;
@@ -552,20 +587,21 @@
           if (cDraft.handoffContext?.unconfirmed_audience) state.audience = cDraft.handoffContext.unconfirmed_audience;
         }
       } catch (_) {}
+    }
 
-      if (!sample && currentOwnerId) {
-        try {
-          const resp = await fetch('/api/v1/seller-memory', { credentials: 'include' });
-          if (resp.ok) {
-            const sm = await resp.json();
-            ownBusinessType = ['products', 'services', 'both'].includes(sm?.business_type) ? sm.business_type : null;
-            if (sm?.business_name && (state.businessName === 'Your business' || state.businessName === 'Your Studio')) state.businessName = sm.business_name;
-            if (Array.isArray(sm?.shop_urls) && sm.shop_urls[0] && $('faShopUrl')) {
-              $('faShopUrl').value = sm.shop_urls[0];
-            }
+    if (!sample && currentOwnerId) {
+      try {
+        const resp = await fetch('/api/v1/seller-memory', { credentials: 'include' });
+        if (resp.ok) {
+          const sm = await resp.json();
+          ownBusinessType = ['products', 'services', 'both'].includes(sm?.business_type) ? sm.business_type : null;
+          ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(sm?.creator_kind) ? sm.creator_kind : null;
+          if (sm?.business_name && (state.businessName === 'Your business' || state.businessName === 'Your Studio')) state.businessName = sm.business_name;
+          if (Array.isArray(sm?.shop_urls) && sm.shop_urls[0] && $('faShopUrl') && !$('faShopUrl').value) {
+            $('faShopUrl').value = sm.shop_urls[0];
           }
-        } catch (_) {}
-      }
+        }
+      } catch (_) {}
     }
     syncUiFromState();
   }
@@ -573,11 +609,12 @@
   async function importShopImages() {
     const shopUrl = $('faShopUrl')?.value.trim() || '';
     const svc = !isSampleMode() && ownBusinessType === 'services';
+    const books = isBooks();
     if (!safeUrl(shopUrl)) {
-      notify(svc ? 'Enter a valid http:// or https:// website URL first.' : 'Enter a valid http:// or https:// shop or product URL first.', true);
+      notify((svc || books) ? 'Enter a valid http:// or https:// website URL first.' : 'Enter a valid http:// or https:// shop or product URL first.', true);
       return;
     }
-    notify(svc ? 'Loading website images…' : 'Loading shop images…');
+    notify((svc || books) ? 'Loading website images…' : 'Loading shop images…');
     try {
       const resp = await fetch('/api/v1/product-reference', {
         method: 'POST',
@@ -667,7 +704,7 @@
       `Outcome: ${info.label}`,
       `Suggested Meta Objective: ${info.metaObjective}`,
       `Mode: ${state.paidMode === 'paid' ? 'Manual paid test' : 'Organic post ($0)'}`,
-      `${sample ? 'Product' : 'Offer / item'}: ${state.productName || '(not set)'}`,
+      `${sample ? 'Product' : isBooks() ? 'Book' : 'Offer / item'}: ${state.productName || '(not set)'}`,
       `Headline: ${state.headline || '(not set)'}`,
       `Primary Text: ${state.caption || '(not set)'}`,
       `Call to Action: ${state.cta || 'Learn more'}`,
