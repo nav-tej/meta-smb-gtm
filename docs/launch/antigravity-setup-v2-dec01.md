@@ -46,6 +46,9 @@ branch when done, with nothing uncommitted.
        sentence in their words; the existing voice note can fill it.
      - Answers post to `POST /api/v1/profile/answers`.
      - Then Screen 3, now filled.
+   - **The goal chip (Nav, Dec 1):** at the top of Screen 3 (or 3a), "Looks like you want <goal>
+     (we saw <evidence>) · Change". It uses `goal_inference`, pre-selected, one tap to change. The
+     kinds include a creator (YouTube, podcast, newsletter, social).
    - **Screen 4: "Three things to start with"** from `recommendations`. "Make this post" opens
      Create filled in.
    - **Profile, later (Nav's D3):** after this lands, a Profile page (the nav item) edits the same

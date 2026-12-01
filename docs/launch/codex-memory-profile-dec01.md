@@ -103,6 +103,14 @@ uncommitted.
      - audiences and platforms (the detected ones first);
      - the four brand tones;
      - "add one more link".
+   - **The inferred distribution goal (Nav, Dec 1):** `GET /api/v1/profile` also returns
+     `goal_inference`:
+     - `{goals: [{goal, confidence, evidence: [{label, source_url}]}]}`;
+     - goals: `sales`, `leads`, `audience`, `readers`, `subscribers`, `sponsors`, `local`.
+     - It's derived by plain rules from extracted evidence (cart and prices, booking or contact,
+       YouTube or podcast or social-first, book pages, sign-up form, media kit, address).
+     - The kind list includes `creator`.
+     - The seller's confirmed choice is stored in `onboarding.goal`.
    - **Answers** post to `POST /api/v1/profile/answers` and become entries with
      `source: user_input`, `status: accepted`.
    - **Over time:** a later scan of a second link (Instagram, Etsy, YouTube) adds proposals the

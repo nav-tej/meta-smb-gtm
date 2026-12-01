@@ -79,7 +79,8 @@ This updates `MEMORY_PROFILE_PLAN_DEC01.md`, `VALUE_LOOP_DEC01.md` and `DESIGN_D
   | Craftsman (furniture, jewelry, pottery, woodwork) | piece, commission, class | orders, commissions | Instagram, Etsy, local markets, Google Business | makers nearby and online |
   | Services (solo) | service, package | inquiries, bookings | LinkedIn, website, Google Business | firms offering the same service |
   | Services company (a team) | service, case study | leads, booked calls | LinkedIn, website, Google | agencies and firms in the niche |
-  | A mix | from the two kinds chosen | both | both | both |
+  | Creator (YouTube, podcast, newsletter, social) | video, episode, issue, post | subscribers, views, sign-ups, sponsor inquiries | YouTube, Instagram, TikTok, newsletter, podcast apps | creators in the same niche |
+| A mix | from the two kinds chosen | both | both | both |
 
 - **Each kind also carries:**
   - its extraction hints: URL patterns and JSON-LD types;
@@ -89,6 +90,39 @@ This updates `MEMORY_PROFILE_PLAN_DEC01.md`, `VALUE_LOOP_DEC01.md` and `DESIGN_D
   - budget presets;
   - banned claims;
   - a fixture site.
+- **The distribution goal is inferred, not asked (Nav, Dec 1).** Nav: "3 could also just be a
+  creator we must infer the type of distribution they are looking to drive through the onboarding
+  profiling".
+  - **The goals:**
+    - sales from a shop;
+    - bookings or leads;
+    - audience growth (followers, subscribers, views);
+    - readers and book sales;
+    - newsletter sign-ups;
+    - sponsor or brand deals;
+    - local visits.
+  - **Inferred from the profile's evidence:**
+
+    | Evidence on their pages | Goal |
+    |---|---|
+    | Prices and a cart | sales |
+    | A booking or contact form, a services page | leads |
+    | A YouTube channel, a podcast feed or a social-first site | audience |
+    | Book pages, or Amazon and Goodreads links | readers |
+    | A sign-up form | subscribers |
+    | A media kit or "work with me" page | sponsors |
+    | An address or Google Business link | local |
+
+  - **How it's shown:** setup shows the inferred goal (one, maybe two) as pre-selected chips with
+    the evidence: "Looks like you want more sales from your shop (we saw prices and a cart) ·
+    Change".
+  - **What it drives:**
+    - the moves;
+    - which channels the weekly pack targets;
+    - the result units (orders, bookings, subscribers, copies sold);
+    - the budget rules.
+  - **It replaces** the manual goal question in "how you work". `onboarding.goal` stays as the
+    stored answer.
 - **Setup's "What do you make or offer?"** comes from the registry. `business_type` is derived from
   it, so older code keeps working.
 - **Migration:** the per-type branches move to the registry one page at a time. Each kind gets a
