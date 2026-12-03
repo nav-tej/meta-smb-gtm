@@ -91,7 +91,7 @@ def test_author_script_versions() -> None:
     assert "today.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261203-cl1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(

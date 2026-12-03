@@ -199,6 +199,13 @@ def test_over_budget_move_says_heads_up_on_home_and_in_create_e2e(budget_server)
                 page.wait_for_function(
                     "() => document.documentElement.dataset.museMode === 'account_own'"
                 )
+                # Let /create finish applying the move (it renders the reason once the workspace has
+                # loaded) before typing or uploading, so a late workspace answer can't race them.
+                page.wait_for_function(
+                    "() => (document.getElementById('handoffWhyFits')?.textContent || '')"
+                    ".trim().length > 0",
+                    timeout=15000,
+                )
                 if not (page.input_value("#productName") or "").strip():
                     page.fill("#productName", "Meadow print")
                 page.locator("#productPhoto").set_input_files(PHOTO)

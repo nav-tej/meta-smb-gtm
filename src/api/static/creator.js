@@ -737,7 +737,11 @@
     if (state.product.destination) offers[state.product.destination] = { price: state.product.price, link: state.product.link };
     state.headline = $('headline').value.trim(); state.caption = $('caption').value.trim(); state.scene = $('scene').value.trim();
   }
+  // The seller's own typing and photo uploads. A workspace answer that arrives after they started
+  // must not reset the product to defaults and wipe what they entered (gate flake, Dec 3).
+  let sellerEdits = 0;
   function changed(event) {
+    if (event) sellerEdits += 1;
     if (['headline', 'caption'].includes(event?.target?.id)) state.copyEdited = true;
     if (event?.target?.id === 'scene') state.sceneEdited = true;
     if (['postInstagram', 'postFacebook'].includes(event?.target?.id)) {
@@ -1688,7 +1692,7 @@
   $('promotionDestination').addEventListener('change', switchDestination);
   for (const id of ['postInstagram', 'postFacebook']) $(id).addEventListener('change', changed);
   $('downloadInstructions').addEventListener('click', () => { if (state.busy || !$('reviewed').checked || !postingChannels().length) { notify('Review your post and choose a posting channel before downloading instructions.', 'error'); return; } const pack = campaignPack(); saveBlob(new Blob([`${pack.product.name}\n${$('postingSummary').textContent}\n\n${pack.headline}\n\n${pack.caption}\n\n${pack.posting_checklist.map((line, i) => `${i + 1}. ${line}`).join('\n\n')}`], { type: 'text/plain' }), 'posting-instructions.txt'); markIdeaExported(); });
-  $('productPhoto').addEventListener('change', async (event) => { if (state.busy) return; try { await upload(event.target.files?.[0]); } catch (e) { notify(e.message, 'error'); } });
+  $('productPhoto').addEventListener('change', async (event) => { if (state.busy) return; sellerEdits += 1; try { await upload(event.target.files?.[0]); } catch (e) { notify(e.message, 'error'); } });
   if ($('shareAddPhotoBtn')) $('shareAddPhotoBtn').addEventListener('click', promptPhotoUpload);
   const stepButtons = [...document.querySelectorAll('[data-step]')];
   stepButtons.forEach((el, idx) => {
@@ -2049,6 +2053,7 @@
   let creatorModeSeq = 0;
   async function applyCreatorMode(modeState) {
     const seq = ++creatorModeSeq;
+    const editsAtStart = sellerEdits;
     const s = modeState || window.museModes?.current?.() || { state: 'guest_entry', isSample: isSampleMode(), isLoading: false, isError: false, isExpired: false, ownerId: null };
     if (s.isLoading || s.isError || s.isExpired) {
       draftReady = false;
@@ -2180,7 +2185,7 @@
           $('shopUrl').value = state.shopWebsiteUrl;
         }
         syncOwnStep1Chrome(true);
-        if (!recovered && (shopName || ownBusinessType || ownCreatorKind)) {
+        if (!recovered && (shopName || ownBusinessType || ownCreatorKind) && sellerEdits === editsAtStart) {
           const defaultSeller = shopName || (ownBusinessType === 'services' ? 'Your business' : ownCreatorKind === 'books' ? 'Your author name' : 'Your shop');
           const defaultItem = ownBusinessType === 'services'
             ? (shopName ? `Offer from ${shopName}` : 'My service or offer')
