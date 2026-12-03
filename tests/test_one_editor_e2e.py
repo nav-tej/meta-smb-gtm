@@ -339,16 +339,17 @@ with sync_playwright() as p:
         assert page_no.locator("#changeItemToggle").get_attribute("aria-expanded") == "true"
         ctx_no.close()
 
-        # 3. First-visit import finds no listings -> opens Change item with "below" note inside it
+        # 3. First-visit import finds no listings -> shows compact one-line failure without
+        #    opening the full website-import panel (Setup v2 contract).
         ctx_fv = browser.new_context(viewport={{"width": 375, "height": 844}})
         ctx_fv.add_cookies([{{"name": "muse_e2e_user", "value": "saved-site", "url": BASE}}])
         page_fv = ctx_fv.new_page()
         page_fv.goto(BASE + "/today", wait_until="networkidle", timeout=20000)
-        page_fv.wait_for_selector("#todayImportNote:not([hidden])", timeout=15000)
-        note_text = page_fv.locator("#todayImportNote").inner_text()
-        assert "We could not find listings" in note_text, note_text
-        assert "below" in note_text and "above" not in note_text, note_text
-        assert page_fv.locator("#todayWebsiteBar").is_visible()
+        page_fv.wait_for_selector("#todayImportFailLine:not([hidden])", timeout=15000)
+        fail_text = page_fv.locator("#todayImportFailLine").inner_text()
+        assert "couldn't read" in fail_text.lower(), fail_text
+        assert "add an item yourself" in fail_text.lower(), fail_text
+        assert page_fv.locator("#todayWebsiteBar").is_hidden()
         ctx_fv.close()
 
         # 4. Move handoffs (both fitting and over_budget) land on /today with banner, and

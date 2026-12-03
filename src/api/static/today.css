@@ -4,14 +4,15 @@
    ========================================================================== */
 
 :root {
-  --paper: #f6f3eb;
-  --white: #fffefa;
-  --ink: #253d34;
-  --muted: #535d53;
-  --line: #deded2;
-  --green: #275344;
-  --soft: #eaf0e4;
-  --accent: #9a3e28;
+  --paper: #ffffff;
+  --white: #ffffff;
+  --ink: #0f2a1d;
+  --muted: #42564a;
+  --line: rgba(15, 42, 29, 0.16);
+  --green: #0f4d2e;
+  --soft: #eef7ea;
+  --selected: #c9efb6;
+  --accent: #0f4d2e;
 }
 
 * {
@@ -22,7 +23,7 @@ body {
   margin: 0;
   background: var(--paper);
   color: var(--ink);
-  font: 15px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font: 15px/1.55 'Figtree', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
@@ -1016,7 +1017,14 @@ dialog::backdrop {
   color: var(--ink);
 }
 .today-custom-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
   margin: 10px 0 4px;
+}
+.today-custom-link-row #openSetup {
+  min-height: 44px;
 }
 .today-custom-link-row a {
   display: inline-flex;
@@ -1063,11 +1071,58 @@ dialog::backdrop {
 .account-live-box {
   margin-top: 22px;
   padding: 14px 16px;
-  border: 1px solid #deded2;
-  border-radius: 12px;
-  background: #faf8f2;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--soft);
   display: flex;
   flex-direction: column;
   gap: 10px;
   align-items: flex-start;
+}
+
+/* Setup v2 / Create: compact one-line failed import & clean phone hierarchy */
+.today-import-fail-line {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 10px 24px;
+  background: #fff8e6;
+  border-bottom: 1px solid rgba(106, 70, 7, 0.22);
+  color: #6a4607;
+  font-size: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.today-import-fail-line .today-fail-add-btn {
+  background: transparent;
+  border: 0;
+  padding: 8px 4px;
+  min-height: 44px;
+  color: var(--green);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Keep one edit control at the top of /today: suppress duplicate Edit button in collapsed context bar */
+#smStudioContextBar.ms-context-compact .sm-bar-edit,
+#smStudioContextBar.ms-context-compact [data-sm-edit] {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .today-import-fail-line {
+    padding: 8px 14px;
+  }
+  .desk .visual .image-wrap {
+    max-height: 220px;
+    max-width: 185px;
+    margin: 0 auto;
+  }
+  .desk .visual #todayFrameControls {
+    gap: 6px;
+    padding-top: 6px;
+  }
 }

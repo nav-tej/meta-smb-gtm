@@ -756,6 +756,42 @@ def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
                     "completed": bool(done), "completed_at": done, "used_run": False,
                     "plan": "trial", "runs_remaining": 3,
                 }})
+            if url.endswith("/api/v1/profile/scan") and method == "POST":
+                return reply(route, {{
+                    "owner_id": USER["id"],
+                    "version": store["version"],
+                    "business_name": "Mountain Pottery Studio",
+                    "business_type": "products",
+                    "creator_kind": "art",
+                    "website_url": "https://mountainpottery.example/",
+                    "blocked": False,
+                    "status_lines": ["Found 3 items (3 with prices)"],
+                    "cards": [{{
+                        "id": "what_you_sell",
+                        "title": "What you sell",
+                        "hidden": False,
+                        "is_guess": False,
+                        "entries": [{{
+                            "id": "p-1",
+                            "key": "offer.item.1",
+                            "label": "Item 1",
+                            "value": "Speckled Stoneware Mug ($24)",
+                            "source": "shop_scan",
+                            "source_url": "https://mountainpottery.example/mug",
+                            "status": "proposed",
+                            "confidence": "observed",
+                        }}],
+                    }}],
+                    "recommendations": [{{
+                        "kind": "first_post",
+                        "title": "Feature Speckled Stoneware Mug",
+                        "detail": "Ready from your pages.",
+                        "action": {{"label": "Make this post", "href": "/today"}},
+                    }}],
+                    "summary": None,
+                    "completeness": {{"sparse": False, "reasons": [], "gaps": []}},
+                    "goal_inference": {{"goals": []}},
+                }})
             if url.endswith("/api/v1/onboarding/build") and method == "POST":
                 store["document"]["onboarding"] = {{
                     **(route.request.post_data_json or {{}}),
@@ -798,19 +834,12 @@ def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
             assert page.evaluate("localStorage.getItem(" + json.dumps(TRIED) + ")") is None
 
             page.goto(BASE + "/welcome")
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
-            page.fill("#wkShopUrl", "mountainpottery.example")
-            page.fill("#wkBusinessName", "Mountain Pottery Studio")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#wkShopProof:not([hidden])")
-            page.click("#wkStep1NextBtn")
-            page.wait_for_selector("#wkStep2:not([hidden])")
-            page.click("#wkStep2NextBtn")
-            page.wait_for_selector("#wkStep3:not([hidden])")
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-            page.click("#wkStep4FinishBtn")
-            page.wait_for_selector("#wkStepDone:not([hidden])")
+            page.wait_for_selector("#wkScreenLink:not([hidden])", timeout=10000)
+            page.fill("#wkWorkLink", "mountainpottery.example")
+            page.click("#wkReadPagesBtn")
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=10000)
+            page.click("#wkToRecsBtn")
+            page.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=10000)
             saved_urls = store["document"]["onboarding"]["shop_urls"]
             assert saved_urls == ["https://mountainpottery.example/"], saved_urls
             # The wizard itself leaves nothing on the device for the editors.

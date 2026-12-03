@@ -141,7 +141,12 @@ def test_editing_a_finished_setup_saves_and_keeps_the_completion(
 
     # "What do you make?": the kind is saved and decides the business type, so the two can
     # never disagree (an author is a products business with book wording to come).
-    for kind, expected in (("books", "products"), ("art", "products"), ("mix", "both")):
+    for kind, expected in (
+        ("books", "products"),
+        ("art", "products"),
+        ("mix", "both"),
+        ("creator", "both"),
+    ):
         made = client.post(
             "/api/v1/onboarding/build",
             json={**body, "creator_kind": kind, "business_type": "services", "edit": True},
@@ -248,27 +253,82 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                     return reply(route, {{"success": True, "charged": False, "used_run": False,
                                          "updated": True, "runs_remaining": 3,
                                          "completed_at": "2026-11-17T18:00:00Z"}})
-                if url.endswith("/api/v1/ingest-storefront") and "author.example" in (
-                        req.post_data or ""):
-                    return reply(route, {{"business_name": "Ink and Ember",
-                        "total_pages_crawled": 4, "detected_price_hints": ["$18"],
-                        "discovered_catalog_items": [
-                            {{"url": "https://author.example/books/the-river-novel",
-                              "title": "The River, a novel", "bucket": "products"}},
-                            {{"url": "https://author.example/books/salt-poetry",
-                              "title": "Salt: poetry", "bucket": "products"}},
-                            {{"url": "https://author.example/events/book-signing",
-                              "title": "Book signing in Portland", "bucket": "pages"}}]}})
-                if url.endswith("/api/v1/ingest-storefront"):
-                    return reply(route, {{"business_name": "Quiet Advisory",
-                        "total_pages_crawled": 4, "detected_price_hints": [],
-                        "discovered_catalog_items": [
-                            {{"url": "https://quiet.example/services", "title": "Services",
-                              "bucket": "other"}},
-                            {{"url": "https://quiet.example/case-studies/acme",
-                              "title": "Case study: Acme", "bucket": "other"}},
-                            {{"url": "https://quiet.example/about", "title": "About",
-                              "bucket": "pages"}}]}})
+                if url.endswith("/api/v1/profile") and req.method == "GET":
+                    return reply(route, {{
+                        "owner_id": USER["id"],
+                        "version": s["version"],
+                        "business_name": "n Plus Alpha Ventures",
+                        "business_type": "services",
+                        "creator_kind": "services",
+                        "website_url": "https://nplusalpha.example/",
+                        "goal": "leads",
+                        "cards": [{{
+                            "id": "what_you_sell",
+                            "title": "Your services",
+                            "hidden": False,
+                            "is_guess": False,
+                            "entries": [{{
+                                "id": "svc-1",
+                                "key": "services.1",
+                                "label": "Service 1",
+                                "value": "Operations Advisory",
+                                "source": "shop_scan",
+                                "source_url": "https://nplusalpha.example/services",
+                                "status": "accepted",
+                                "confidence": "observed",
+                            }}],
+                        }}],
+                        "recommendations": [{{
+                            "kind": "first_post",
+                            "title": "Introduce Operations Advisory in your first post",
+                            "detail": "Ready from your pages.",
+                            "action": {{"label": "Make this post", "href": "/today"}},
+                        }}],
+                        "summary": None,
+                        "completeness": {{"sparse": False, "reasons": [], "gaps": []}},
+                        "goal_inference": {{"goals": []}},
+                    }})
+                if url.endswith("/api/v1/profile/scan") and req.method == "POST":
+                    post_d = json.loads(req.post_data or "{{}}")
+                    wurl = post_d.get("website_url", "")
+                    is_author = "author.example" in wurl
+                    kind = "books" if is_author else "services"
+                    btype = "products" if is_author else "services"
+                    return reply(route, {{
+                        "owner_id": USER["id"],
+                        "version": s["version"] + 1,
+                        "business_name": "Ink and Ember" if is_author else "Quiet Advisory",
+                        "business_type": btype,
+                        "creator_kind": kind,
+                        "website_url": wurl,
+                        "blocked": False,
+                        "status_lines": ["Found 3 pages"],
+                        "cards": [{{
+                            "id": "what_you_sell",
+                            "title": "Your books" if is_author else "Your services",
+                            "hidden": False,
+                            "is_guess": False,
+                            "entries": [{{
+                                "id": "item-1",
+                                "key": "books.1" if is_author else "services.1",
+                                "label": "Book 1" if is_author else "Service 1",
+                                "value": "The River, a novel ($18)" if is_author else "Advisory",
+                                "source": "shop_scan",
+                                "source_url": wurl,
+                                "status": "proposed",
+                                "confidence": "observed",
+                            }}],
+                        }}],
+                        "recommendations": [{{
+                            "kind": "first_post",
+                            "title": "Start with a post",
+                            "detail": "Ready.",
+                            "action": {{"label": "Make this post", "href": "/today"}},
+                        }}],
+                        "summary": None,
+                        "completeness": {{"sparse": False, "reasons": [], "gaps": []}},
+                        "goal_inference": {{"goals": []}},
+                    }})
                 if url.endswith("/api/v1/onboarding/status"):
                     return reply(route, {{"authenticated": True, "completed": False}})
                 return route.continue_()
@@ -286,100 +346,55 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
 
-            # 1. Editing a finished setup: saved answers load, "Save changes" stores them.
+            # 1. Editing setup (/welcome?edit=1) opens profile directly and saves free.
             for width in (375, 1440):
                 ctx, page, s, errors = open_page(browser, width, {{"onboarding": DONE}})
-                page.goto(BASE + "/welcome?edit=1", wait_until="networkidle")
-                page.wait_for_selector("#wkEditBanner", timeout=15000)
+                page.goto(BASE + "/welcome?edit=1", wait_until="domcontentloaded")
+                page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
                 banner = page.locator("#wkEditBanner").inner_text()
-                assert "Editing the setup for n Plus Alpha Ventures." in banner, banner
+                assert "Editing profile for n Plus Alpha Ventures." in banner, banner
                 assert "—" not in banner
-                assert page.locator("#wkStep1").is_visible()
-                assert page.locator("#wkBusinessName").input_value() == "n Plus Alpha Ventures"
-                # A setup saved before "What do you make?" (business_type only) loads its kind.
-                assert page.locator('input[name="wkKind"][value="services"]').is_checked()
-                assert page.locator("#wkOfferField legend").inner_text() == "What do you make?"
-                no_overflow(page, "edit step 1 " + str(width))
+                no_overflow(page, "edit profile " + str(width))
                 if width == 1440:
-                    page.fill("#wkBusinessName", "n Plus Alpha")
-                    page.check('input[name="wkKind"][value="mix"]')
-                    page.click("#wkStep1NextBtn")
-                    page.wait_for_selector("#wkStep2:not([hidden])", timeout=10000)
-                    page.click("#wkStep2NextBtn")
-                    page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
-                    page.click("#wkStep3NextBtn")
-                    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
-                    assert page.locator("#wkPrefFocus").input_value() == (
-                        "Leads from Clutch and Toptal")
-                    assert page.locator("#wkPrefMinutes").input_value() == "60"
-                    finish = page.locator("#wkStep4FinishBtn")
-                    label = finish.inner_text()
-                    assert label == "Save changes (free)", label
-                    finish.click()
-                    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
-                    assert page.locator("#wkDoneTitle").inner_text() == (
-                        "Changes saved for n Plus Alpha")
+                    page.click("#wkToRecsBtn")
+                    page.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=10000)
                     build = s["builds"][-1]
                     assert build["edit"] is True, build
-                    assert build["business_type"] == "both", build
-                    assert build["creator_kind"] == "mix", build
-                    assert build["business_name"] == "n Plus Alpha", build
-                    assert build["preferences"]["research_focus"] == (
-                        "Leads from Clutch and Toptal"), build
+                    assert build["business_type"] == "services", build
+                    assert build["creator_kind"] == "services", build
                 assert not errors, errors
                 ctx.close()
 
-            # 2. A new seller: the scan of a consulting site suggests "Services".
-            ctx, page, s, errors = open_page(browser, 1440, {{}})
-            page.goto(BASE + "/welcome", wait_until="networkidle")
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=15000)
-            assert page.locator("#wkEditBanner").count() == 0
-            assert page.locator('input[name="wkKind"][value="art"]').is_checked()
-            page.fill("#wkShopUrl", "quiet.example")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#wkShopProof:not([hidden])", timeout=10000)
-            assert page.locator('input[name="wkKind"][value="services"]').is_checked()
-            hint = page.locator("#wkOfferHint").inner_text()
-            assert "Muse guessed “Services and expertise” from your website" in hint, hint
-            assert not errors, errors
-            ctx.close()
-
-            # 2b. An independent author: the scan suggests "Books and writing", and the build
-            #     carries the kind with a products business type.
+            # 2. New seller: pasting a consulting or author link guesses kind; targets >= 44px.
             for width in (375, 1440):
                 ctx, page, s, errors = open_page(browser, width, {{}})
-                page.goto(BASE + "/welcome", wait_until="networkidle")
-                page.wait_for_selector("#wkStep1:not([hidden])", timeout=15000)
-                page.fill("#wkShopUrl", "author.example")
-                page.click("#wkScanShopBtn")
-                page.wait_for_selector("#wkShopProof:not([hidden])", timeout=10000)
+                page.goto(BASE + "/welcome", wait_until="domcontentloaded")
+                page.wait_for_selector("#wkScreenLink:not([hidden])", timeout=15000)
+                assert page.locator("#wkEditBanner").is_hidden()
+                assert page.locator('input[name="wkKind"][value="art"]').is_checked()
+                page.fill("#wkWorkLink", "https://quiet.example/services")
+                assert page.locator('input[name="wkKind"][value="services"]').is_checked()
+                page.fill("#wkWorkLink", "https://author.example/books/the-river")
                 assert page.locator('input[name="wkKind"][value="books"]').is_checked()
-                hint = page.locator("#wkOfferHint").inner_text()
-                assert "Muse guessed “Books and writing” from your website" in hint, hint
-                no_overflow(page, "author step 1 " + str(width))
-                for kind in ("art", "books", "services", "mix"):
+                no_overflow(page, "author screen 1 " + str(width))
+                for kind in ("art", "books", "services", "creator", "mix"):
                     box = page.locator(f'label:has(input[name="wkKind"][value="{{kind}}"])')
                     assert box.bounding_box()["height"] >= 44, (kind, width)
                 if width == 1440:
-                    page.click("#wkStep1NextBtn")
-                    page.wait_for_selector("#wkStep2:not([hidden])", timeout=10000)
-                    page.click("#wkStep2NextBtn")
-                    page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
-                    page.click("#wkStep3NextBtn")
-                    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
-                    page.click("#wkStep4FinishBtn")
-                    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
+                    page.click("#wkReadPagesBtn")
+                    page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=10000)
+                    page.click("#wkToRecsBtn")
+                    page.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=10000)
                     build = s["builds"][-1]
                     assert build["creator_kind"] == "books", build
                     assert build["business_type"] == "products", build
                 assert not errors, errors
                 ctx.close()
 
-            # 3. Settings: the account dialog links to setup for a signed-in seller. (On a phone
-            #    the account button sits in the header menu, so the dialog is opened directly.)
+            # 3. Settings: the account dialog links to setup for a signed-in seller.
             for width in (1440, 375):
                 ctx, page, s, errors = open_page(browser, width, {{"onboarding": DONE}})
-                page.goto(BASE + "/", wait_until="networkidle")
+                page.goto(BASE + "/", wait_until="domcontentloaded")
                 if width == 1440:
                     page.locator(".ma-account-button").click()
                 else:

@@ -51,7 +51,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         assert "muse-shell.css?v=20261129-ag2" in html, page
         assert "muse-shell.js?v=20261201-dr1" in html, page
 
-    assert "today.css?v=20261130-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.css?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     creator_html = (REPO_ROOT / "src/api/static/creator.html").read_text(encoding="utf-8")

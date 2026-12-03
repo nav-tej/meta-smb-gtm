@@ -351,9 +351,10 @@
     art: 'Art and handmade',
     books: 'Books and writing',
     services: 'Services and expertise',
+    creator: 'Creator',
     mix: 'A mix',
   };
-  const KIND_TO_TYPE = { art: 'products', books: 'products', services: 'services', mix: 'both' };
+  const KIND_TO_TYPE = { art: 'products', books: 'products', services: 'services', creator: 'both', mix: 'both' };
   const TYPE_TO_KIND = { products: 'art', services: 'services', both: 'mix' };
   function kindFor(saved) {
     if (KIND_LABELS[saved?.creator_kind]) return saved.creator_kind;
@@ -565,8 +566,36 @@
     const mainEl = document.getElementById('wkMain');
     if (!mainEl) return;
 
+    const GOAL_LABELS = {
+      sales: 'more sales',
+      leads: 'more client inquiries',
+      audience: 'a bigger audience',
+      readers: 'more readers',
+      subscribers: 'more email subscribers',
+      sponsors: 'sponsors and brand partners',
+      local: 'more local visitors',
+    };
+    const GOAL_SHORT = {
+      sales: 'Sales',
+      leads: 'Client inquiries',
+      audience: 'Audience',
+      readers: 'Readers',
+      subscribers: 'Subscribers',
+      sponsors: 'Sponsors',
+      local: 'Local visitors',
+    };
+    const REC_LABELS = {
+      first_post: 'Your first post',
+      fix: 'One fix that helps',
+      source: 'One source to add',
+    };
+
     let currentUser = null;
-    let runsRemaining = 3;
+    let workspaceVersion = 0;
+    let profileData = null;
+    let selectedGoal = null;
+    let kindChosenByUser = false;
+    let lastScanLines = [];
 
     const server = await loadServerWorkspaceDoc();
     if (server.authStatus === 'error' || server.authStatus === 'expired') {
@@ -575,39 +604,30 @@
         errNote = document.createElement('div');
         errNote.id = 'wkAuthStatusError';
         errNote.setAttribute('role', 'alert');
-        errNote.style.cssText = 'margin:16px 0;padding:14px 16px;border-radius:10px;background:#fbe8df;color:#6c281b;border:1px solid #e2b8a8;';
+        errNote.className = 'wk-error';
         mainEl.prepend(errNote);
       }
-      errNote.textContent = server.authError || 'Could not verify your account status right now. Retry or sign in above; your saved work on this device stays safe.';
-      const onRecovered = (modeState) => {
+      errNote.textContent =
+        server.authError ||
+        'Could not verify your account status right now. Retry or sign in above; your saved work on this device stays safe.';
+      window.museModes?.subscribe?.((modeState) => {
         if (modeState && !modeState.isLoading && !modeState.isError && !modeState.isExpired) {
           window.location.reload();
         }
-      };
-      window.museModes?.subscribe?.(onRecovered);
+      });
       return;
     }
+
     if (server.user) currentUser = server.user;
+    workspaceVersion = Number(server.version || 0);
     let state = readLocalOnboarding(currentUser) || defaultOnboardingState();
+
     window.museModes?.subscribe?.((modeState) => {
       if (!modeState || modeState.isLoading) return;
       const nextUid = modeState.ownerId || null;
       const curUid = currentUser?.id || null;
-      if (nextUid !== curUid) {
-        window.location.reload();
-      }
+      if (nextUid !== curUid) window.location.reload();
     });
-    if (server.usage && typeof server.usage.remaining === 'number') {
-      runsRemaining = Math.max(0, server.usage.remaining);
-    } else {
-      try {
-        const credResp = await fetch('/api/v1/credits', { credentials: 'same-origin' });
-        if (credResp.ok) {
-          const cred = await credResp.json();
-          if (typeof cred.balance === 'number') runsRemaining = Math.max(0, cred.balance);
-        }
-      } catch (_) {}
-    }
 
     if (server.doc && server.doc.onboarding && typeof server.doc.onboarding === 'object') {
       state = { ...defaultOnboardingState(), ...server.doc.onboarding };
@@ -615,897 +635,1168 @@
       writeLocalOnboarding(state, currentUser);
     }
 
-    // Signed in just now from one of those prompts, on this device: adopt the note.
+    // Adopt guest sign-up note on this device after creating a free account.
     if (currentUser && !state.completed_at) {
       const handoff = takeSignupHandoff();
       if (handoff) {
         if (handoff.from === 'wizard' && !(server.doc && server.doc.onboarding)) {
           const guestState = readLocalOnboarding(null);
           if (guestState) state = { ...guestState };
-          try { localStorage.removeItem(localKeyForUser(null)); } catch (_) {}
+          try {
+            localStorage.removeItem(localKeyForUser(null));
+          } catch (_) {}
         }
+        if (handoff.website_url && (!state.shop_urls || !state.shop_urls.length)) {
+          state.shop_urls = [handoff.website_url];
+        }
+        if (handoff.creator_kind && !state.creator_kind) {
+          state.creator_kind = handoff.creator_kind;
+          state.business_type = KIND_TO_TYPE[handoff.creator_kind] || 'products';
+        }
+        if (handoff.goal && !state.goal) state.goal = handoff.goal;
         state.competitors = Array.isArray(state.competitors) ? state.competitors : [];
         (handoff.competitors || []).forEach((raw) => {
           const url = normalizeShopUrl(raw);
           if (url && !state.competitors.some((c) => c.url === url)) {
-            state.competitors.push({ name: deriveBusinessName(url), url, role: 'similar_audience', rationale: '', reason: 'Added before you signed in', selected: true });
+            state.competitors.push({
+              name: deriveBusinessName(url),
+              url,
+              role: 'similar_audience',
+              rationale: '',
+              reason: 'Added before you signed in',
+              selected: true,
+            });
           }
         });
-        if (handoff.step >= 1 && handoff.step <= 4) state.step = handoff.step;
         writeLocalOnboarding(state, currentUser);
         trackEvent('signup_handoff_adopted', { from: handoff.from || 'unknown' });
       }
     }
 
     const query = new URLSearchParams(window.location.search || '');
-    const forcedStep = parseInt(query.get('step') || '', 10);
-    if (forcedStep >= 1 && forcedStep <= 4) {
-      state.step = forcedStep;
-    }
-    // A seller who finished setup and comes back is editing it: their answers load into each
-    // step and the last step saves the changes (free) instead of building a new workspace.
-    const editing = Boolean(currentUser && state.completed_at);
-    if (editing && !(forcedStep >= 1 && forcedStep <= 4)) state.step = 1;
-    if (editing) {
-      let banner = document.getElementById('wkEditBanner');
-      if (!banner) {
-        banner = document.createElement('div');
-        banner.id = 'wkEditBanner';
-        banner.className = 'wk-edit-banner';
-        banner.setAttribute('role', 'status');
-        mainEl.prepend(banner);
-      }
-      banner.textContent = '';
-      const strong = document.createElement('strong');
-      strong.textContent = `Editing the setup for ${state.business_name || 'your shop'}.`;
-      const text = document.createElement('span');
-      text.textContent = ' Change any step, then press “Save changes” on step 4. Saving uses no runs.';
-      const back = document.createElement('a');
-      back.href = '/';
-      back.textContent = 'Back to my workspace';
-      banner.append(strong, text, ' ', back);
-    }
+    const editParam =
+      query.get('edit') === '1' || query.get('edit') === 'true' || query.has('step');
+    const editing = Boolean(currentUser && (state.completed_at || editParam));
 
-    trackEvent('onboarding_started', {});
-
-    const runsPill = document.getElementById('wkRunsPill');
-    const updateRunsUI = () => {
-      if (runsPill) {
-        runsPill.textContent = `${runsRemaining} ${runsRemaining === 1 ? 'run' : 'runs'} left`;
-      }
-      const discTitle = document.getElementById('wkRunDisclosureTitle');
-      const discDetail = document.getElementById('wkRunDisclosureDetail');
-      const finishBtn = document.getElementById('wkStep4FinishBtn');
-      const skipBtn = document.getElementById('wkStep4SkipBtn');
-
-      if (discTitle) discTitle.textContent = editing ? 'Saving your changes is free.' : 'Building your workspace is free.';
-      if (discDetail) {
-        discDetail.textContent =
-          `Your ${runsRemaining} ${runsRemaining === 1 ? 'run stays' : 'runs stay'} for ad images and live research.`;
-      }
-      if (finishBtn) finishBtn.textContent = editing ? 'Save changes (free)' : 'Build my workspace (free)';
-      if (skipBtn) skipBtn.textContent = editing ? 'Keep these answers & save →' : 'Skip and build my workspace →';
+    const screens = {
+      link: document.getElementById('wkScreenLink'),
+      reading: document.getElementById('wkScreenReading'),
+      gaps: document.getElementById('wkScreenGaps'),
+      profile: document.getElementById('wkScreenProfile'),
+      recs: document.getElementById('wkScreenRecs'),
     };
-    updateRunsUI();
 
-    const showStep = (stepNum) => {
-      state.step = stepNum;
-      writeLocalOnboarding(state, currentUser);
-      [1, 2, 3, 4].forEach((n) => {
-        const sec = document.getElementById(`wkStep${n}`);
-        if (sec) sec.hidden = n !== stepNum;
-        const ind = document.querySelector(`[data-step-ind="${n}"]`);
-        if (ind) {
-          ind.classList.toggle('is-active', n === stepNum);
-          ind.classList.toggle('is-done', n < stepNum);
-        }
+    function showScreen(name, { focus = true } = {}) {
+      Object.entries(screens).forEach(([k, el]) => {
+        if (el) el.hidden = k !== name;
       });
-      const doneSec = document.getElementById('wkStepDone');
-      if (doneSec) doneSec.hidden = stepNum !== 5;
-    };
-
-    // Hydrate Step 1 fields
-    const shopUrlInput = document.getElementById('wkShopUrl');
-    const bizNameInput = document.getElementById('wkBusinessName');
-    const moreUrlsInput = document.getElementById('wkMoreShopUrls');
-    const proofBox = document.getElementById('wkShopProof');
-    const step1Err = document.getElementById('wkStep1Error');
-
-    if (state.shop_urls.length > 0 && shopUrlInput) {
-      shopUrlInput.value = state.shop_urls[0];
-      if (state.shop_urls.length > 1 && moreUrlsInput) {
-        moreUrlsInput.value = state.shop_urls.slice(1).join(', ');
+      const target = screens[name];
+      if (focus && target) {
+        const h1 = target.querySelector('h1');
+        if (h1) {
+          h1.setAttribute('tabindex', '-1');
+          try {
+            h1.focus({ preventScroll: true });
+          } catch (_) {}
+        }
       }
-    }
-    if (state.business_name && bizNameInput) {
-      bizNameInput.value = state.business_name;
+      window.scrollTo?.({ top: 0, behavior: 'auto' });
     }
 
-    const kindInputs = Array.from(document.querySelectorAll('input[name="wkKind"]'));
-    const offerHint = document.getElementById('wkOfferHint');
-    const offerHintDefault = offerHint ? offerHint.textContent : '';
-    const savedKind = kindFor(state);
-    let offerChosen = Boolean(savedKind);
-    const setKind = (kind) => {
-      kindInputs.forEach((i) => { i.checked = i.value === kind; });
-      state.creator_kind = kind;
-      state.business_type = KIND_TO_TYPE[kind];
-    };
-    const selectedKind = () => kindInputs.find((i) => i.checked)?.value || 'art';
-    if (savedKind) setKind(savedKind);
-    kindInputs.forEach((input) => input.addEventListener('change', () => {
-      if (!input.checked) return;
-      offerChosen = true;
-      setKind(input.value);
-      if (offerHint) offerHint.textContent = offerHintDefault;
-      writeLocalOnboarding(state, currentUser);
-    }));
-    // Step 1 also records the name the seller typed and what they make, scanned again or not.
-    const keepStep1Answers = () => {
-      const typedName = String(bizNameInput?.value || '').trim();
-      if (typedName) state.business_name = typedName.slice(0, 140);
-      if (kindInputs.length) setKind(selectedKind());
-    };
-
-    const renderCrawlProof = (summary) => {
-      if (!proofBox || !summary) return;
-      proofBox.hidden = false;
-      proofBox.textContent = '';
-      const strong = document.createElement('strong');
-      const count = summary.products_count || summary.pages_crawled || 0;
-      const priceText = summary.price_range
-        ? `, prices ${summary.price_range}`
-        : ' (no public prices listed on your website)';
-      strong.textContent = `✓ Found ${count} ${count === 1 ? 'product/page' : 'products/pages'} on ${summary.business_name}${priceText}`;
-      proofBox.appendChild(strong);
-      if (Array.isArray(summary.sample_titles) && summary.sample_titles.length > 0) {
-        const sub = document.createElement('div');
-        sub.style.marginTop = '4px';
-        sub.style.fontSize = '0.8rem';
-        sub.textContent = `Sample items: ${summary.sample_titles.slice(0, 4).join(' · ')}`;
-        proofBox.appendChild(sub);
+    function normalizeWorkLink(raw) {
+      const trimmed = String(raw || '').trim();
+      if (!trimmed) return '';
+      if (/^@[a-zA-Z0-9._]{1,60}$/.test(trimmed)) {
+        return `https://instagram.com/${trimmed.slice(1)}`;
       }
-    };
-
-    if (state.crawl_summary) {
-      renderCrawlProof(state.crawl_summary);
+      return normalizeShopUrl(trimmed);
     }
 
-    async function performStep1Crawl() {
-      if (step1Err) step1Err.hidden = true;
-      const primaryUrl = normalizeShopUrl(shopUrlInput.value);
-      if (!primaryUrl) {
-        if (step1Err) {
-          step1Err.textContent = 'Enter a valid domain or shop URL (for example: mountainpottery.com).';
-          step1Err.hidden = false;
-        }
-        return false;
+    function guessKindFromLink(raw) {
+      const lower = String(raw || '').trim().toLowerCase();
+      if (!lower) return null;
+      if (
+        lower.includes('goodreads.com') ||
+        lower.includes('bookshop.org') ||
+        /amazon\.[^/]+\/(author|stores)/.test(lower) ||
+        /\/(books?|novels?)\b/.test(lower)
+      ) {
+        return 'books';
       }
-      const extraUrls = String(moreUrlsInput?.value || '')
-        .split(',')
-        .map((s) => normalizeShopUrl(s))
-        .filter(Boolean);
-      const bizName = deriveBusinessName(primaryUrl, bizNameInput?.value);
-      if (bizNameInput && !bizNameInput.value.trim()) {
-        bizNameInput.value = bizName;
+      if (
+        lower.startsWith('@') ||
+        lower.includes('youtube.com') ||
+        lower.includes('youtu.be') ||
+        lower.includes('substack.com') ||
+        lower.includes('tiktok.com') ||
+        lower.includes('instagram.com') ||
+        lower.includes('podcast')
+      ) {
+        return 'creator';
       }
-
-      const scanBtn = document.getElementById('wkScanShopBtn');
-      if (scanBtn) {
-        scanBtn.disabled = true;
-        scanBtn.textContent = 'Scanning your website…';
+      if (
+        lower.includes('linkedin.com') ||
+        lower.includes('calendly.com') ||
+        lower.includes('cal.com') ||
+        /\/(services?|consulting|advisory|coaching)\b/.test(lower)
+      ) {
+        return 'services';
       }
-      try {
-        const resp = await fetch('/api/v1/ingest-storefront', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            business_name: bizName,
-            website_url: primaryUrl,
-            marketplace_urls: extraUrls,
-            social_urls: [],
-            max_urls_per_source: 25,
-          }),
-        });
-        if (!resp.ok) {
-          // A refusal for too many scans carries Muse's own wording; anything else is the site.
-          let detail = '';
-          if (resp.status === 429) {
-            try { detail = (await resp.json()).detail; } catch { detail = ''; }
-          }
-          throw new Error(typeof detail === 'string' && detail && !/<html|traceback/i.test(detail)
-            ? detail
-            : 'Muse could not read that website. Check the address or skip this step.');
-        }
-        const data = await resp.json();
-        const items = Array.isArray(data.discovered_catalog_items) ? data.discovered_catalog_items : [];
-        const pagesCrawled = Number(data.total_pages_crawled) || items.length;
-        const priceRange = data.price_range || computePriceRangeLabel(data.detected_price_hints || []);
-        const summary = {
-          business_name: data.business_name || bizName,
-          primary_url: primaryUrl,
-          pages_crawled: pagesCrawled,
-          products_count: items.length || pagesCrawled,
-          price_range: priceRange,
-          sample_titles: items.map((i) => i.title).filter(Boolean).slice(0, 6),
-          channels: data.channels || [],
-        };
-        state.business_name = summary.business_name;
-        state.shop_urls = [primaryUrl, ...extraUrls];
-        state.crawl_summary = summary;
-        if (!offerChosen) {
-          const guess = guessCreatorKind(items, priceRange);
-          if (guess) {
-            setKind(guess);
-            if (offerHint) offerHint.textContent = `Muse guessed “${KIND_LABELS[guess]}” from your website. Change it if that is not right.`;
-          }
-        }
-
-        // Extract social handles strictly from crawled pages
-        const extractedSocials = extractSocialHandlesFromCrawl(data);
-        if (extractedSocials.length > 0) {
-          const existingKeys = new Set(state.socials.map((s) => `${s.platform}:${s.handle.toLowerCase()}`));
-          extractedSocials.forEach((s) => {
-            const k = `${s.platform}:${s.handle.toLowerCase()}`;
-            if (!existingKeys.has(k)) state.socials.push(s);
-          });
-        }
-        renderCrawlProof(summary);
-        await saveServerOnboarding(state);
-        if (typeof window.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
-          window.dispatchEvent(
-            new CustomEvent('muse:scan-complete', {
-              detail: { summary, data, businessName: summary.business_name, primaryUrl, extraUrls },
-            })
-          );
-        }
-        return true;
-      } catch (err) {
-        if (step1Err) {
-          step1Err.textContent = err.message || 'Could not scan that shop URL. Check the address or skip this step.';
-          step1Err.hidden = false;
-        }
-        return false;
-      } finally {
-        if (scanBtn) {
-          scanBtn.disabled = false;
-          scanBtn.textContent = 'Scan my website (free)';
-        }
+      if (
+        lower.includes('etsy.com') ||
+        lower.includes('shopify') ||
+        lower.includes('fineartamerica') ||
+        lower.includes('saatchiart') ||
+        /\/(prints?|art|products?|shop)\b/.test(lower)
+      ) {
+        return 'art';
       }
+      return null;
     }
 
-    document.getElementById('wkScanShopBtn')?.addEventListener('click', performStep1Crawl);
-
-    document.getElementById('wkStep1NextBtn')?.addEventListener('click', async () => {
-      const typedUrl = normalizeShopUrl(shopUrlInput?.value || '');
-      const websiteChanged = Boolean(typedUrl && state.crawl_summary && typedUrl !== (state.shop_urls || [])[0]);
-      if (websiteChanged) {
-        const ok = await performStep1Crawl();
-        if (!ok) return;
-      } else if (!state.crawl_summary && shopUrlInput?.value.trim()) {
-        const ok = await performStep1Crawl();
-        if (!ok) return;
-      } else if (!state.crawl_summary && !shopUrlInput?.value.trim()) {
-        if (step1Err) {
-          step1Err.textContent = 'Enter your shop URL to scan, or click "Skip this step".';
-          step1Err.hidden = false;
-        }
-        return;
-      }
-      keepStep1Answers();
-      trackEvent('onboarding_step_completed', { step: 1 });
-      renderStep2Socials();
-      state.step = 2;
-      await saveServerOnboarding(state);
-      showStep(2);
-    });
-
-    document.getElementById('wkStep1SkipBtn')?.addEventListener('click', async () => {
-      if (!state.skipped.includes(1)) state.skipped.push(1);
-      keepStep1Answers();
-      trackEvent('onboarding_skipped', { step: 1 });
-      renderStep2Socials();
-      state.step = 2;
-      await saveServerOnboarding(state);
-      showStep(2);
-    });
-
-    // =========================================================================
-    // STEP 2: YOUR SOCIALS
-    // =========================================================================
-    const socialChipsEl = document.getElementById('wkSocialChips');
-    const socialEmptyEl = document.getElementById('wkSocialEmptyNotice');
-
-    function renderStep2Socials() {
-      if (!socialChipsEl) return;
-      socialChipsEl.textContent = '';
-      if (!state.socials || state.socials.length === 0) {
-        if (socialEmptyEl) socialEmptyEl.hidden = false;
-        return;
-      }
-      if (socialEmptyEl) socialEmptyEl.hidden = true;
-      state.socials.forEach((soc, idx) => {
-        const chip = document.createElement('div');
-        chip.className = 'wk-social-chip' + (soc.confirmed ? ' is-confirmed' : '');
-        const label = document.createElement('span');
-        const capPlat = soc.platform.charAt(0).toUpperCase() + soc.platform.slice(1);
-        label.textContent = `${capPlat}: ${soc.handle}${soc.source === 'crawl' ? ' (found on your site)' : ''}`;
-        chip.appendChild(label);
-
-        const confirmBtn = document.createElement('button');
-        confirmBtn.type = 'button';
-        confirmBtn.className = 'wk-chip-btn' + (soc.confirmed ? ' primary' : '');
-        confirmBtn.textContent = soc.confirmed ? '✓ Confirmed' : 'Confirm';
-        confirmBtn.addEventListener('click', () => {
-          soc.confirmed = !soc.confirmed;
-          renderStep2Socials();
-        });
-
-        const editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = 'wk-chip-btn';
-        editBtn.textContent = 'Edit';
-        editBtn.addEventListener('click', () => {
-          const platEl = document.getElementById('wkSocialPlatform');
-          const inpEl = document.getElementById('wkSocialHandleInput');
-          if (platEl) platEl.value = soc.platform;
-          if (inpEl) {
-            inpEl.value = soc.handle;
-            inpEl.focus();
-          }
-          state.socials.splice(idx, 1);
-          renderStep2Socials();
-        });
-
-        const removeBtn = document.createElement('button');
-        removeBtn.type = 'button';
-        removeBtn.className = 'wk-chip-btn';
-        removeBtn.setAttribute('aria-label', `Remove ${soc.handle}`);
-        removeBtn.textContent = '×';
-        removeBtn.addEventListener('click', () => {
-          state.socials.splice(idx, 1);
-          renderStep2Socials();
-        });
-
-        chip.append(confirmBtn, editBtn, removeBtn);
-        socialChipsEl.appendChild(chip);
-      });
+    function selectedKind() {
+      const checked = document.querySelector('input[name="wkKind"]:checked');
+      return checked && KIND_LABELS[checked.value] ? checked.value : 'art';
     }
 
-    document.getElementById('wkAddSocialBtn')?.addEventListener('click', () => {
-      const plat = document.getElementById('wkSocialPlatform')?.value || 'instagram';
-      const inp = document.getElementById('wkSocialHandleInput');
-      const raw = String(inp?.value || '').trim();
-      const errEl = document.getElementById('wkStep2Error');
-      if (!raw) {
-        if (errEl) {
-          errEl.textContent = 'Enter a handle (like @myshop) or profile link.';
-          errEl.hidden = false;
-        }
-        return;
-      }
-      if (errEl) errEl.hidden = true;
-      let handle = raw;
-      if (/^https?:\/\//i.test(raw)) {
-        try {
-          const parts = new URL(raw).pathname.split('/').filter(Boolean);
-          if (parts.length) handle = '@' + parts[0].replace(/^@/, '');
-        } catch (_) {}
-      } else if (!handle.startsWith('@')) {
-        handle = '@' + handle;
-      }
-      state.socials.push({
-        platform: plat,
-        handle,
-        url: /^https?:\/\//i.test(raw) ? raw : `https://${plat}.com/${handle.replace(/^@/, '')}`,
-        confirmed: true,
-        source: 'manual',
-      });
-      if (inp) inp.value = '';
-      renderStep2Socials();
-      writeLocalOnboarding(state, currentUser);
-    });
-
-    document.getElementById('wkStep2BackBtn')?.addEventListener('click', () => showStep(1));
-    document.getElementById('wkStep2SkipBtn')?.addEventListener('click', async () => {
-      if (!state.skipped.includes(2)) state.skipped.push(2);
-      trackEvent('onboarding_skipped', { step: 2 });
-      renderStep3Competitors();
-      state.step = 3;
-      await saveServerOnboarding(state);
-      showStep(3);
-    });
-    document.getElementById('wkStep2NextBtn')?.addEventListener('click', async () => {
-      trackEvent('onboarding_step_completed', { step: 2 });
-      renderStep3Competitors();
-      state.step = 3;
-      await saveServerOnboarding(state);
-      showStep(3);
-    });
-
-    // =========================================================================
-    // STEP 3: YOUR COMPETITORS
-    // =========================================================================
-    const compListEl = document.getElementById('wkCompList');
-    const step3Err = document.getElementById('wkStep3Error');
-
-    const compRoleOptions = [
-      { value: 'similar_audience', label: 'Similar audience' },
-      { value: 'price_reference', label: 'Price reference' },
-      { value: 'inspiration', label: 'Creative inspiration' },
-    ];
-
-    function renderStep3Competitors() {
-      updateRunsUI();
-      if (!compListEl) return;
-      compListEl.textContent = '';
-      (state.competitors || []).forEach((comp, idx) => {
-        if (!comp.role || !compRoleOptions.some((o) => o.value === comp.role)) {
-          comp.role = 'similar_audience';
-        }
-        if (typeof comp.rationale !== 'string') {
-          comp.rationale = comp.reason || '';
-        }
-        const li = document.createElement('li');
-        li.className = 'wk-comp-item sm-wk-comp-item';
-        const label = document.createElement('label');
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = comp.selected !== false;
-        cb.addEventListener('change', () => {
-          comp.selected = cb.checked;
-          writeLocalOnboarding(state, currentUser);
-        });
-
-        const textWrap = document.createElement('div');
-        textWrap.style.flex = '1';
-        textWrap.style.minWidth = '0';
-        const nameEl = document.createElement('strong');
-        nameEl.textContent = comp.name || comp.url;
-        const urlEl = document.createElement('div');
-        urlEl.style.fontSize = '0.78rem';
-        urlEl.style.color = 'var(--wk-muted)';
-        urlEl.textContent = comp.url;
-        const reasonEl = document.createElement('div');
-        reasonEl.style.fontSize = '0.82rem';
-        reasonEl.style.marginTop = '2px';
-        reasonEl.textContent = comp.reason || 'Watched competitor store';
-
-        const metaRow = document.createElement('div');
-        metaRow.className = 'sm-comp-role-wrap';
-
-        const roleLabel = document.createElement('label');
-        roleLabel.className = 'sm-field-inline';
-        roleLabel.textContent = 'Why watch: ';
-        const roleSelect = document.createElement('select');
-        roleSelect.className = 'wk-select sm-comp-role';
-        roleSelect.setAttribute('aria-label', `Role for ${comp.name || comp.url}`);
-        compRoleOptions.forEach((opt) => {
-          const o = document.createElement('option');
-          o.value = opt.value;
-          o.textContent = opt.label;
-          if (opt.value === comp.role) o.selected = true;
-          roleSelect.appendChild(o);
-        });
-        roleSelect.addEventListener('change', () => {
-          comp.role = roleSelect.value;
-          writeLocalOnboarding(state, currentUser);
-        });
-        roleLabel.appendChild(roleSelect);
-
-        const rationaleInput = document.createElement('input');
-        rationaleInput.type = 'text';
-        rationaleInput.className = 'wk-input sm-comp-rationale';
-        rationaleInput.placeholder = 'Note why (e.g. gift packaging, $35 entry print)';
-        rationaleInput.maxLength = 200;
-        rationaleInput.value = comp.rationale || comp.reason || '';
-        rationaleInput.setAttribute('aria-label', `Rationale for ${comp.name || comp.url}`);
-        rationaleInput.addEventListener('change', () => {
-          comp.rationale = rationaleInput.value.trim();
-          comp.reason = comp.rationale || comp.reason || '';
-          reasonEl.textContent = comp.reason || 'Watched competitor store';
-          writeLocalOnboarding(state, currentUser);
-        });
-
-        metaRow.append(roleLabel, rationaleInput);
-        textWrap.append(nameEl, urlEl, reasonEl, metaRow);
-
-        label.append(cb, textWrap);
-
-        const removeBtn = document.createElement('button');
-        removeBtn.type = 'button';
-        removeBtn.className = 'wk-chip-btn';
-        removeBtn.setAttribute('aria-label', `Remove ${comp.name || comp.url}`);
-        removeBtn.textContent = 'Remove';
-        removeBtn.addEventListener('click', () => {
-          state.competitors.splice(idx, 1);
-          renderStep3Competitors();
-          writeLocalOnboarding(state, currentUser);
-        });
-
-        li.append(label, removeBtn);
-        compListEl.appendChild(li);
-      });
+    function setSelectedKind(kind) {
+      if (!KIND_LABELS[kind]) return;
+      const radio = document.querySelector(`input[name="wkKind"][value="${kind}"]`);
+      if (radio) radio.checked = true;
     }
 
-    // Suggestions: Muse reads the seller's own shop website (1 live run) and the results arrive
-    // unticked, so the seller picks. A guest is asked to create a free account first.
-    const suggestBtnLabel = 'Suggest similar shops (1 run)';
-    const suggestNote = document.getElementById('wkSuggestNote');
-    const showSuggestNote = (text) => {
-      if (!suggestNote) return;
-      suggestNote.textContent = text || '';
-      suggestNote.hidden = !text;
-    };
-    if (!currentUser) showSuggestNote('Suggestions need a free account. It comes with 3 runs, and your setup so far comes with you.');
-    document.getElementById('wkDiscoverCompBtn')?.addEventListener('click', async () => {
-      if (step3Err) step3Err.hidden = true;
-      if (!currentUser) {
-        writeLocalOnboarding(state, null);
-        saveSignupHandoff({ from: 'wizard', step: 3 });
-        trackEvent('signup_prompted', { surface: 'onboarding_suggest_competitors' });
-        window.museAccount?.open?.('signup', 'Create a free account and Muse will suggest shops like yours. You get 3 free runs, and suggestions use 1. Your setup so far comes with you.');
-        return;
-      }
-      const shopUrl = (state.shop_urls || []).find(Boolean);
-      if (!shopUrl) {
-        if (step3Err) {
-          step3Err.textContent = 'Add your shop website in step 1 first, so Muse knows what you sell.';
-          step3Err.hidden = false;
-        }
-        return;
-      }
-      const btn = document.getElementById('wkDiscoverCompBtn');
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = 'Reading your shop and finding similar ones…';
-      }
-      try {
-        const resp = await fetch('/api/v1/research-targets?live=true', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ website: shopUrl }),
-        });
-        let data = {};
-        try { data = await resp.json(); } catch (_) {}
-        if (!resp.ok) {
-          const detail = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : '';
-          if (resp.status === 401) throw new Error('Your session ended, so no run was used. Sign in again to get suggestions.');
-          throw new Error(detail || 'Muse could not suggest shops right now, so no run was used. Add competitors by hand below.');
-        }
-        let added = 0;
-        (data.targets || []).forEach((target) => {
-          const url = normalizeShopUrl(target.url);
-          if (!url || state.competitors.some((c) => c.url === url)) return;
-          state.competitors.push({
-            name: target.name || deriveBusinessName(url),
-            url,
-            role: 'similar_audience',
-            rationale: target.reason || '',
-            reason: target.reason || 'Suggested by Muse from your website',
-            selected: false,
-            suggested: true,
-          });
-          added += 1;
-        });
-        renderStep3Competitors();
-        writeLocalOnboarding(state, currentUser);
-        await saveServerOnboarding(state);
-        showSuggestNote(added
-          ? `Muse suggested ${added} ${added === 1 ? 'shop' : 'shops'} from your website. They are unverified, so tick the ones you want to watch.`
-          : 'Muse found no new shops to suggest. Add competitors by hand below.');
-        trackEvent('onboarding_competitors_suggested', { count: added });
-      } catch (err) {
-        if (step3Err) {
-          step3Err.textContent = err.message;
-          step3Err.hidden = false;
-        }
-      } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = suggestBtnLabel;
-        }
-        try {
-          const snap = await window.museAccount?.refresh?.();
-          if (snap?.usage && typeof snap.usage.remaining === 'number') runsRemaining = Math.max(0, snap.usage.remaining);
-        } catch (_) {}
-        updateRunsUI();
-      }
-    });
-
-    document.getElementById('wkAddCompBtn')?.addEventListener('click', () => {
-      const urlInp = document.getElementById('wkManualCompUrl');
-      const reasonInp = document.getElementById('wkManualCompReason');
-      const roleInp = document.getElementById('wkManualCompRole');
-      const url = normalizeShopUrl(urlInp?.value);
-      if (!url) {
-        if (step3Err) {
-          step3Err.textContent = 'Enter a valid competitor domain or URL (like rivalpottery.com).';
-          step3Err.hidden = false;
-        }
-        return;
-      }
-      if (step3Err) step3Err.hidden = true;
-      const reasonText = String(reasonInp?.value || '').trim() || 'Added by you to watch prices & listings';
-      if (!state.competitors.some((c) => c.url === url)) {
-        state.competitors.push({
-          name: deriveBusinessName(url),
-          url,
-          role: roleInp?.value || 'similar_audience',
-          rationale: reasonText,
-          reason: reasonText,
-          selected: true,
-        });
-      }
-      if (urlInp) urlInp.value = '';
-      if (reasonInp) reasonInp.value = '';
-      renderStep3Competitors();
-      writeLocalOnboarding(state, currentUser);
-    });
-
-    document.getElementById('wkStep3BackBtn')?.addEventListener('click', () => showStep(2));
-    document.getElementById('wkStep3SkipBtn')?.addEventListener('click', async () => {
-      if (!state.skipped.includes(3)) state.skipped.push(3);
-      trackEvent('onboarding_skipped', { step: 3 });
-      updateRunsUI();
-      state.step = 4;
-      await saveServerOnboarding(state);
-      showStep(4);
-    });
-    document.getElementById('wkStep3NextBtn')?.addEventListener('click', async () => {
-      trackEvent('onboarding_step_completed', { step: 3 });
-      updateRunsUI();
-      state.step = 4;
-      await saveServerOnboarding(state);
-      showStep(4);
-    });
-
-    // =========================================================================
-    // STEP 4: HOW YOU WORK & WORKSPACE COMPLETION
-    // =========================================================================
-    // Saved step 4 answers go back into the form, so editing setup never resets them to defaults.
-    function hydrateStep4(prefs) {
-      if (!prefs || typeof prefs !== 'object') return;
-      const setVal = (id, value) => {
-        const el = document.getElementById(id);
-        if (el && value !== undefined && value !== null && value !== '') el.value = String(value);
-      };
-      setVal('wkPrefExperience', prefs.experience);
-      const access = prefs.access || {};
-      if (typeof access.can_change_prices === 'boolean') setVal('wkPrefPriceControl', access.can_change_prices ? 'yes' : 'no');
-      setVal('wkPrefMinutes', access.minutes_per_week);
-      setVal('wkPrefBudget', access.ads_budget_band);
-      if (Array.isArray(access.channels)) {
-        document.querySelectorAll('#wkPrefChannels input[type="checkbox"]').forEach((el) => {
-          el.checked = access.channels.includes(el.value);
-        });
-      }
-      const LEGACY_TONE_MAP = { collector_gallery: 'polished_premium', direct_gift: 'direct_offer' };
-      const VALID_TONES = new Set(['warm_story', 'expert_clear', 'polished_premium', 'direct_offer']);
-      const normalizeToneChoice = (raw) => {
-        const key = String(raw || '').trim().toLowerCase();
-        const mapped = LEGACY_TONE_MAP[key] || key;
-        return VALID_TONES.has(mapped) ? mapped : 'warm_story';
-      };
-      const taste = prefs.taste || {};
-      setVal('wkPrefTone', normalizeToneChoice(taste.tone));
-      setVal('wkPrefAvoid', taste.subjects_to_avoid);
-      setVal('wkPrefFocus', prefs.research_focus);
+    function authHeaders() {
+      const h = { 'Content-Type': 'application/json' };
+      if (currentUser?.id) h['X-Muse-Owner'] = currentUser.id;
+      return h;
     }
-    if (editing) hydrateStep4(state.preferences);
 
-    function collectStep4Preferences() {
-      const LEGACY_TONE_MAP = { collector_gallery: 'polished_premium', direct_gift: 'direct_offer' };
-      const VALID_TONES = new Set(['warm_story', 'expert_clear', 'polished_premium', 'direct_offer']);
-      const rawTone = String(document.getElementById('wkPrefTone')?.value || '').trim().toLowerCase();
-      const mappedTone = LEGACY_TONE_MAP[rawTone] || rawTone;
-      const toneChoice = VALID_TONES.has(mappedTone) ? mappedTone : 'warm_story';
-      const channels = [...document.querySelectorAll('#wkPrefChannels input[type="checkbox"]:checked')].map((el) => el.value);
+    function defaultSparseProfile(websiteUrl, kind, blocked, blockedReason) {
+      const bizType = KIND_TO_TYPE[kind] || 'products';
+      const focusChips = {
+        art: ['Prints', 'Originals', 'Commissions', 'Classes or workshops'],
+        books: ['Novels', 'A book series', 'Nonfiction', 'Short stories or poetry'],
+        services: ['1:1 consulting', 'Fixed-scope package', 'Workshops', 'Ongoing retainer'],
+        creator: ['Videos', 'Newsletter', 'Digital guides or courses', 'Sponsorships'],
+        mix: ['Physical products', 'Digital items', 'Services or workshops', 'Custom orders'],
+      }[kind] || ['Prints', 'Originals', 'Commissions', 'Custom orders'];
+      const priceChips =
+        kind === 'books'
+          ? ['Under $10 (ebook)', '$10 to $25 (paperback)', '$25+ (hardcover or bundle)', "I'd rather not say"]
+          : kind === 'services'
+          ? ['Under $500', '$500 to $2,500', '$2,500+', "I'd rather not say"]
+          : ['Under $35', '$35 to $150', '$150 to $500', '$500+', "I'd rather not say"];
+      const audienceChips = {
+        art: ['Gift buyers', 'Collectors', 'Home decorators', 'Local community'],
+        books: ['Fiction readers', 'Nonfiction readers', 'Book clubs', 'Newsletter readers'],
+        services: ['Small business owners', 'Founders', 'Marketing or product teams', 'Local clients'],
+        creator: ['Subscribers', 'Peers in my niche', 'Beginners learning the topic', 'Sponsors'],
+        mix: ['Gift buyers', 'Repeat customers', 'Local clients', 'Small businesses'],
+      }[kind] || ['Gift buyers', 'Collectors', 'Local people', 'Small businesses'];
+      const sellTitle = kind === 'books' ? 'Your books' : kind === 'services' ? 'Your services' : 'What you sell';
+      const noun = kind === 'books' ? 'a book' : kind === 'services' ? 'a service' : 'an item';
       return {
-        experience: document.getElementById('wkPrefExperience')?.value || 'some',
-        access: {
-          channels,
-          can_change_prices: (document.getElementById('wkPrefPriceControl')?.value || 'yes') === 'yes',
-          minutes_per_week: parseInt(document.getElementById('wkPrefMinutes')?.value || '30', 10),
-          ads_budget_band: document.getElementById('wkPrefBudget')?.value || 'none',
+        owner_id: currentUser?.id || null,
+        version: workspaceVersion,
+        business_name: state.business_name || (websiteUrl ? deriveBusinessName(websiteUrl) : 'Your business'),
+        business_type: bizType,
+        creator_kind: kind,
+        website_url: websiteUrl || '',
+        goal: selectedGoal || state.goal || null,
+        blocked: Boolean(blocked),
+        blocked_reason: blockedReason || '',
+        cards: [
+          { id: 'what_you_sell', title: sellTitle, hidden: false, is_guess: false, entries: [] },
+          { id: 'who_its_for', title: "Who it's for", hidden: true, is_guess: true, entries: [] },
+          { id: 'how_you_talk', title: 'How you talk', hidden: true, is_guess: false, entries: [] },
+          { id: 'what_makes_you_different', title: 'What makes you different', hidden: false, is_guess: false, entries: [] },
+          { id: 'what_people_say', title: 'What people say', hidden: true, is_guess: false, entries: [] },
+          { id: 'where_you_sell', title: 'Where you sell and post', hidden: false, is_guess: false, entries: [] },
+        ],
+        recommendations: [
+          {
+            kind: 'first_post',
+            title: `Write your first post about ${noun}`,
+            detail: 'Pick one thing you offer and share who it is for.',
+            action: { label: 'Make this post', href: '/today' },
+          },
+          {
+            kind: 'fix',
+            title: 'No About story yet',
+            detail: 'Add three sentences about who you are and why you make your work.',
+            action: { label: 'Add your story', href: '/welcome?edit=1#what_makes_you_different' },
+          },
+          {
+            kind: 'source',
+            title: 'Add your Instagram',
+            detail: 'Share your handle so posts match where your audience already sees you.',
+            action: { label: 'Add Instagram', href: '/welcome?edit=1#where_you_sell' },
+          },
+        ],
+        summary: null,
+        completeness: {
+          sparse: true,
+          reasons: [blocked ? 'site_blocked' : 'no_website_link'],
+          gaps: [
+            { key: 'offer.focus', question: 'What do you make or offer most?', suggestions: focusChips, multi: true, allow_other: true },
+            { key: 'offer.price_range', question: 'What is your usual price range?', suggestions: priceChips, multi: false, allow_other: true },
+            {
+              key: 'audience.who',
+              question: kind === 'books' ? 'Who usually reads your books?' : kind === 'services' ? 'Who do you usually work with?' : 'Who usually buys from you?',
+              suggestions: audienceChips,
+              multi: true,
+              allow_other: true,
+            },
+            {
+              key: 'voice.tone',
+              question: 'How do you want your posts to sound?',
+              suggestions: ['Warm & story-led', 'Expert & clear', 'Polished & premium', 'Direct & offer-led'],
+              multi: false,
+              allow_other: false,
+            },
+            {
+              key: 'story.about',
+              question: 'Write one sentence about what makes your work different',
+              suggestions: [],
+              multi: false,
+              allow_other: true,
+            },
+            {
+              key: 'source.extra_link',
+              question: 'Add one more link (Instagram, Etsy, Amazon author, or YouTube)',
+              suggestions: [],
+              multi: false,
+              allow_other: true,
+            },
+          ],
         },
-        taste: {
-          tone: toneChoice,
-          subjects_to_avoid: String(document.getElementById('wkPrefAvoid')?.value || '').trim().slice(0, 160),
-        },
-        research_focus: String(document.getElementById('wkPrefFocus')?.value || '').trim().slice(0, 300),
-        watch: {
-          competitor_urls: (state.competitors || []).filter((c) => c.selected !== false).map((c) => c.url),
-        },
-        version: 1,
+        goal_inference: { goals: [] },
       };
     }
 
-    async function completeOnboarding(skippedStep4) {
-      if (skippedStep4 && editing) {
-        // Editing: keep the saved step 4 answers as they are.
-      } else if (skippedStep4) {
-        if (!state.skipped.includes(4)) state.skipped.push(4);
-        trackEvent('onboarding_skipped', { step: 4 });
-      } else {
-        state.preferences = collectStep4Preferences();
-        trackEvent('onboarding_step_completed', { step: 4 });
+    function renderGoalBanner(container) {
+      if (!container || !profileData) return;
+      const inferred = Array.isArray(profileData.goal_inference?.goals) ? profileData.goal_inference.goals : [];
+      const top = inferred[0] || null;
+      const activeGoal = selectedGoal || profileData.goal || (top ? top.goal : null);
+      if (!activeGoal && !top) {
+        container.hidden = true;
+        return;
       }
+      selectedGoal = activeGoal;
+      container.hidden = false;
+      container.textContent = '';
 
-      const finishBtn = document.getElementById('wkStep4FinishBtn');
-      const skipBtn = document.getElementById('wkStep4SkipBtn');
-      const errEl = document.getElementById('wkStep4Error');
+      const line = document.createElement('div');
+      line.className = 'wk-goal-line';
+      const text = document.createElement('span');
+      const goalText = GOAL_LABELS[activeGoal] || activeGoal;
+      const evLabel = top && top.goal === activeGoal && top.evidence?.[0]?.label ? top.evidence[0].label : '';
+      text.textContent = evLabel
+        ? `Looks like you want ${goalText} (we saw ${evLabel.toLowerCase()})`
+        : `Your focus: ${goalText}`;
+
+      const changeBtn = document.createElement('button');
+      changeBtn.type = 'button';
+      changeBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
+      changeBtn.textContent = 'Change';
+      changeBtn.setAttribute('aria-expanded', 'false');
+
+      const choices = document.createElement('div');
+      choices.className = 'wk-goal-choices';
+      choices.hidden = true;
+
+      Object.entries(GOAL_SHORT).forEach(([gKey, gLabel]) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'wk-chip';
+        chip.dataset.goal = gKey;
+        chip.textContent = gLabel;
+        chip.setAttribute('aria-pressed', gKey === activeGoal ? 'true' : 'false');
+        chip.addEventListener('click', async () => {
+          selectedGoal = gKey;
+          state.goal = gKey;
+          writeLocalOnboarding(state, currentUser);
+          if (currentUser && profileData) {
+            try {
+              const r = await fetch('/api/v1/profile/answers', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: authHeaders(),
+                body: JSON.stringify({
+                  answers: [],
+                  goal: gKey,
+                  expected_owner: currentUser.id,
+                  expected_version: workspaceVersion || undefined,
+                }),
+              });
+              if (r.ok) {
+                const updated = await r.json();
+                profileData = updated;
+                workspaceVersion = Number(updated.version || workspaceVersion);
+              }
+            } catch (_) {}
+          } else if (profileData) {
+            profileData.goal = gKey;
+          }
+          renderGoalBanner(document.getElementById('wkGapsGoalBanner'));
+          renderGoalBanner(document.getElementById('wkProfileGoalBanner'));
+        });
+        choices.appendChild(chip);
+      });
+
+      changeBtn.addEventListener('click', () => {
+        const nextOpen = choices.hidden;
+        choices.hidden = !nextOpen;
+        changeBtn.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+      });
+
+      line.append(text, changeBtn);
+      container.append(line, choices);
+    }
+
+    function renderScanStrip(stripEl) {
+      if (!stripEl) return;
+      if (!lastScanLines.length) {
+        stripEl.hidden = true;
+        return;
+      }
+      stripEl.hidden = false;
+      stripEl.textContent = lastScanLines.join(' · ');
+    }
+
+    function renderGapsScreen() {
+      const list = document.getElementById('wkGapsList');
+      const errEl = document.getElementById('wkGapsError');
       if (errEl) errEl.hidden = true;
-      if (finishBtn) finishBtn.disabled = true;
-      if (skipBtn) skipBtn.disabled = true;
+      renderGoalBanner(document.getElementById('wkGapsGoalBanner'));
+      renderScanStrip(document.getElementById('wkGapsScanSummary'));
+      if (!list) return;
+      list.textContent = '';
 
-      if (runsRemaining > 0) {
-        trackEvent('onboarding_run_confirmed', { runs_remaining: runsRemaining });
-      }
+      const gaps = Array.isArray(profileData?.completeness?.gaps) ? profileData.completeness.gaps : [];
+      gaps.forEach((gap, idx) => {
+        const block = document.createElement('div');
+        block.className = 'wk-gap-block';
+        block.dataset.gapKey = gap.key;
+        block.dataset.gapMulti = gap.multi ? 'true' : 'false';
 
-      let buildResult = null;
-      try {
-        const payload = {
-          business_name: state.business_name,
-          business_type: state.business_type || null,
-          creator_kind: KIND_LABELS[state.creator_kind] ? state.creator_kind : null,
-          shop_urls: state.shop_urls,
-          socials: state.socials,
-          competitors: state.competitors,
-          preferences: state.preferences,
-          skipped: state.skipped,
-          crawl_summary: state.crawl_summary,
-          edit: editing,
-          step: 5,
-        };
+        const q = document.createElement('p');
+        q.className = 'wk-gap-question';
+        q.textContent = gap.question;
+        block.appendChild(q);
 
-        const headers = { 'Content-Type': 'application/json' };
-        if (currentUser?.id) {
-          headers['X-Muse-Owner'] = currentUser.id;
+        const suggestions = Array.isArray(gap.suggestions) ? gap.suggestions : [];
+        if (suggestions.length) {
+          const row = document.createElement('div');
+          row.className = 'wk-chip-row';
+          row.setAttribute('role', 'group');
+          row.setAttribute('aria-label', gap.question);
+          suggestions.forEach((label, sIdx) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'wk-chip';
+            btn.dataset.chipValue = label;
+            btn.textContent = label;
+            // Pre-select the first sensible default chip so sellers confirm with 1 tap.
+            const preselected = sIdx === 0 && !/rather not say/i.test(label);
+            btn.setAttribute('aria-pressed', preselected ? 'true' : 'false');
+            btn.addEventListener('click', () => {
+              if (!gap.multi) {
+                row.querySelectorAll('.wk-chip').forEach((other) => {
+                  other.setAttribute('aria-pressed', other === btn ? 'true' : 'false');
+                });
+              } else {
+                const cur = btn.getAttribute('aria-pressed') === 'true';
+                btn.setAttribute('aria-pressed', cur ? 'false' : 'true');
+              }
+            });
+            row.appendChild(btn);
+          });
+          block.appendChild(row);
         }
 
-        const resp = await fetch('/api/v1/onboarding/build', {
+        if (gap.allow_other) {
+          const inputId = `wkGapInput_${idx}`;
+          const lbl = document.createElement('label');
+          lbl.className = 'wk-hint';
+          lbl.htmlFor = inputId;
+          lbl.textContent = suggestions.length ? 'Or type your own (optional)' : 'Your answer (optional)';
+          const field =
+            gap.key === 'story.about'
+              ? document.createElement('textarea')
+              : document.createElement('input');
+          field.id = inputId;
+          field.className = gap.key === 'story.about' ? 'wk-textarea' : 'wk-input';
+          field.dataset.gapOther = gap.key;
+          if (gap.key === 'source.extra_link') {
+            field.type = 'text';
+            field.inputMode = 'url';
+            field.placeholder = 'e.g. instagram.com/yourhandle or youtube.com/@channel';
+          } else if (gap.key === 'story.about') {
+            field.placeholder = 'e.g. Small-batch prints painted on the Maine coast and signed by hand.';
+          } else {
+            field.type = 'text';
+            field.placeholder = 'Add your own…';
+          }
+          field.maxLength = gap.key === 'story.about' ? 600 : 240;
+          block.append(lbl, field);
+        }
+
+        list.appendChild(block);
+      });
+    }
+
+    function collectGapAnswers() {
+      const answers = [];
+      let extraLink = '';
+      document.querySelectorAll('#wkGapsList .wk-gap-block').forEach((block) => {
+        const key = block.dataset.gapKey;
+        if (!key) return;
+        const chosen = [...block.querySelectorAll('.wk-chip[aria-pressed="true"]')]
+          .map((el) => el.dataset.chipValue || el.textContent.trim())
+          .filter(Boolean);
+        const otherInput = block.querySelector('[data-gap-other]');
+        const otherVal = otherInput ? String(otherInput.value || '').trim() : '';
+        if (key === 'source.extra_link' && otherVal) {
+          extraLink = normalizeWorkLink(otherVal) || otherVal;
+        }
+        if (chosen.length || otherVal) {
+          answers.push({ key, values: chosen, value: otherVal });
+        }
+      });
+      return { answers, extraLink };
+    }
+
+    function applyAnswersLocally(answers) {
+      if (!profileData) return;
+      const cardForKey = (k) => {
+        if (k.startsWith('offer.') || k.startsWith('books.') || k.startsWith('services.')) return 'what_you_sell';
+        if (k.startsWith('audience.')) return 'who_its_for';
+        if (k.startsWith('voice.')) return 'how_you_talk';
+        if (k.startsWith('story.')) return 'what_makes_you_different';
+        if (k.startsWith('proof.')) return 'what_people_say';
+        return 'where_you_sell';
+      };
+      answers.forEach((a) => {
+        const combined = [...(a.values || []), a.value || ''].filter(Boolean).join(', ');
+        if (!combined) return;
+        const cid = cardForKey(a.key);
+        const card = (profileData.cards || []).find((c) => c.id === cid);
+        if (!card) return;
+        card.hidden = false;
+        const id = `user-${a.key.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+        const entry = {
+          id,
+          key: a.key,
+          label: a.key.replace(/[._]/g, ' '),
+          value: combined,
+          source: 'user_input',
+          source_url: profileData.website_url || window.location.origin + '/welcome',
+          status: 'accepted',
+          confidence: 'confirmed',
+          seller_edited: true,
+        };
+        const idx = card.entries.findIndex((e) => e.id === id);
+        if (idx >= 0) card.entries[idx] = entry;
+        else card.entries.push(entry);
+      });
+    }
+
+    function safeSourceUrl(entry) {
+      const candidate = entry.source_url || entry.url || profileData?.website_url || '';
+      if (/^https?:\/\//i.test(candidate)) return candidate;
+      return `${window.location.origin}/welcome?edit=1`;
+    }
+
+    function shortSourceLabel(urlStr, entry) {
+      if (entry.source === 'user_input') return 'Added by you';
+      try {
+        const u = new URL(urlStr);
+        const p = u.pathname && u.pathname !== '/' ? u.pathname : '';
+        return `${u.hostname.replace(/^www\./, '')}${p}`.slice(0, 48);
+      } catch (_) {
+        return 'Source page';
+      }
+    }
+
+    async function handleEntryAction(entry, action, editedFields = null) {
+      const errEl = document.getElementById('wkProfileError');
+      if (errEl) errEl.hidden = true;
+      if (currentUser) {
+        const body = {
+          action,
+          expected_owner: currentUser.id,
+          expected_version: workspaceVersion,
+        };
+        if (editedFields) {
+          if (typeof editedFields.value === 'string') body.value = editedFields.value;
+          if (typeof editedFields.title === 'string') body.title = editedFields.title;
+          if (typeof editedFields.price === 'string') body.price = editedFields.price;
+        }
+        const resp = await fetch(`/api/v1/profile/entries/${encodeURIComponent(entry.id)}`, {
           method: 'POST',
           credentials: 'same-origin',
-          headers,
-          body: JSON.stringify(payload),
+          headers: authHeaders(),
+          body: JSON.stringify(body),
+        });
+        if (resp.status === 409) {
+          // Reload latest version and retry once cleanly.
+          const fresh = await fetch('/api/v1/profile', {
+            credentials: 'same-origin',
+            headers: authHeaders(),
+          });
+          if (fresh.ok) {
+            profileData = await fresh.json();
+            workspaceVersion = Number(profileData.version || workspaceVersion);
+            renderProfileScreen();
+            return;
+          }
+        }
+        if (!resp.ok) {
+          const data = await resp.json().catch(() => ({}));
+          if (errEl) {
+            errEl.textContent = data.detail || 'Could not save that change. Please try again.';
+            errEl.hidden = false;
+          }
+          return;
+        }
+        const updated = await resp.json();
+        profileData = updated;
+        workspaceVersion = Number(updated.version || workspaceVersion);
+        renderProfileScreen();
+      } else {
+        // Guest local update (carried across sign-up via muse.signup_handoff.v1)
+        (profileData?.cards || []).forEach((card) => {
+          const idx = (card.entries || []).findIndex((e) => e.id === entry.id);
+          if (idx < 0) return;
+          if (action === 'dismiss') {
+            card.entries.splice(idx, 1);
+            if (card.id === 'what_people_say' && !card.entries.length) card.hidden = true;
+          } else if (action === 'accept') {
+            card.entries[idx].status = 'accepted';
+          } else if (action === 'edit' && editedFields) {
+            card.entries[idx].status = 'accepted';
+            card.entries[idx].seller_edited = true;
+            if (typeof editedFields.value === 'string') card.entries[idx].value = editedFields.value;
+            if (typeof editedFields.title === 'string') card.entries[idx].title = editedFields.title;
+            if (typeof editedFields.price === 'string') card.entries[idx].price = editedFields.price;
+          }
+        });
+        renderProfileScreen();
+      }
+    }
+
+    function renderProfileScreen() {
+      const grid = document.getElementById('wkProfileCards');
+      const editBanner = document.getElementById('wkEditBanner');
+      renderGoalBanner(document.getElementById('wkProfileGoalBanner'));
+      renderScanStrip(document.getElementById('wkProfileScanSummary'));
+
+      if (editBanner) {
+        if (editing) {
+          editBanner.hidden = false;
+          editBanner.textContent = '';
+          const msg = document.createElement('span');
+          msg.textContent = `Editing profile for ${profileData?.business_name || state.business_name || 'your business'}. Saving is free.`;
+          const back = document.createElement('a');
+          back.href = '/';
+          back.textContent = 'Back to Home';
+          editBanner.append(msg, back);
+        } else {
+          editBanner.hidden = true;
+        }
+      }
+
+      if (!grid || !profileData) return;
+      grid.textContent = '';
+
+      // Show up to 6 non-hidden cards; What people say is always hidden when empty.
+      const visibleCards = (profileData.cards || [])
+        .filter((c) => {
+          if (c.id === 'what_people_say' && (!c.entries || !c.entries.length)) return false;
+          return !c.hidden;
+        })
+        .slice(0, 6);
+
+      visibleCards.forEach((card) => {
+        const sec = document.createElement('section');
+        sec.className = 'wk-profile-card';
+        sec.id = card.id;
+        sec.dataset.cardId = card.id;
+
+        const head = document.createElement('div');
+        head.className = 'wk-card-head';
+        const title = document.createElement('h2');
+        title.className = 'wk-card-title';
+        title.textContent = card.title;
+        head.appendChild(title);
+
+        if (card.id === 'who_its_for' && card.is_guess) {
+          const badge = document.createElement('span');
+          badge.className = 'wk-guess-badge';
+          badge.textContent = 'A guess from your pages';
+          head.appendChild(badge);
+        }
+        sec.appendChild(head);
+
+        const entries = Array.isArray(card.entries) ? card.entries : [];
+        if (!entries.length) {
+          const empty = document.createElement('p');
+          empty.className = 'wk-empty-card';
+          empty.textContent = 'Nothing saved here yet.';
+          const fallbackHref = /^https?:\/\//i.test(profileData.website_url || '')
+            ? profileData.website_url
+            : `${window.location.origin}/welcome?edit=1`;
+          const srcA = document.createElement('a');
+          srcA.className = 'wk-source-link';
+          srcA.href = fallbackHref;
+          srcA.target = '_blank';
+          srcA.rel = 'noopener noreferrer';
+          srcA.textContent = 'Source';
+          empty.append(' ', srcA);
+          sec.appendChild(empty);
+          grid.appendChild(sec);
+          return;
+        }
+
+        const ul = document.createElement('ul');
+        ul.className = 'wk-entry-list';
+        entries.forEach((entry) => {
+          const li = document.createElement('li');
+          li.className = `wk-entry-row${entry.status === 'accepted' ? ' is-accepted' : ''}`;
+          li.dataset.entryId = entry.id;
+          li.dataset.entryStatus = entry.status || 'proposed';
+
+          const top = document.createElement('div');
+          top.className = 'wk-entry-top';
+          if (entry.image && /^https?:\/\//i.test(entry.image)) {
+            const img = document.createElement('img');
+            img.className = 'wk-entry-thumb';
+            img.src = entry.image;
+            img.alt = entry.title || entry.label || 'Item photo';
+            img.loading = 'lazy';
+            top.appendChild(img);
+          }
+
+          const body = document.createElement('div');
+          body.className = 'wk-entry-body';
+          const valP = document.createElement('p');
+          valP.className = 'wk-entry-value';
+          valP.textContent = entry.value || entry.title || '';
+          body.appendChild(valP);
+
+          const meta = document.createElement('div');
+          meta.className = 'wk-entry-meta';
+          const statusSpan = document.createElement('span');
+          statusSpan.textContent =
+            entry.status === 'accepted'
+              ? entry.seller_edited
+                ? 'Edited and confirmed'
+                : 'Confirmed'
+              : 'From your pages';
+          const srcUrl = safeSourceUrl(entry);
+          const srcLink = document.createElement('a');
+          srcLink.className = 'wk-source-link';
+          srcLink.href = srcUrl;
+          srcLink.target = '_blank';
+          srcLink.rel = 'noopener noreferrer';
+          srcLink.textContent = `Source: ${shortSourceLabel(srcUrl, entry)}`;
+          meta.append(statusSpan, srcLink);
+          body.appendChild(meta);
+
+          top.appendChild(body);
+          li.appendChild(top);
+
+          const actions = document.createElement('div');
+          actions.className = 'wk-entry-actions';
+
+          const okBtn = document.createElement('button');
+          okBtn.type = 'button';
+          okBtn.className = 'wk-btn wk-btn-outline wk-btn-sm';
+          okBtn.dataset.entryAction = 'accept';
+          okBtn.textContent = entry.status === 'accepted' ? 'Confirmed ✓' : 'Looks right';
+          okBtn.addEventListener('click', () => handleEntryAction(entry, 'accept'));
+
+          const editBtn = document.createElement('button');
+          editBtn.type = 'button';
+          editBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
+          editBtn.dataset.entryAction = 'edit';
+          editBtn.textContent = 'Edit';
+
+          const rmBtn = document.createElement('button');
+          rmBtn.type = 'button';
+          rmBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
+          rmBtn.dataset.entryAction = 'dismiss';
+          rmBtn.textContent = 'Remove';
+          rmBtn.addEventListener('click', () => handleEntryAction(entry, 'dismiss'));
+
+          actions.append(okBtn, editBtn, rmBtn);
+          li.appendChild(actions);
+
+          // Inline editor box (hidden until Edit is clicked)
+          const editor = document.createElement('div');
+          editor.className = 'wk-entry-editor';
+          editor.hidden = true;
+          const editInput = document.createElement('input');
+          editInput.type = 'text';
+          editInput.className = 'wk-input';
+          editInput.value = entry.value || entry.title || '';
+          editInput.setAttribute('aria-label', `Edit ${entry.label || 'entry'}`);
+          const editBtns = document.createElement('div');
+          editBtns.className = 'wk-entry-actions';
+          const saveEditBtn = document.createElement('button');
+          saveEditBtn.type = 'button';
+          saveEditBtn.className = 'wk-btn wk-btn-primary wk-btn-sm';
+          saveEditBtn.textContent = 'Save';
+          saveEditBtn.addEventListener('click', () => {
+            const nextVal = editInput.value.trim();
+            if (!nextVal) return;
+            const fields = { value: nextVal };
+            if (entry.title) fields.title = nextVal.replace(/\s*\([^)]*\)\s*$/, '').trim() || nextVal;
+            handleEntryAction(entry, 'edit', fields);
+          });
+          const cancelEditBtn = document.createElement('button');
+          cancelEditBtn.type = 'button';
+          cancelEditBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
+          cancelEditBtn.textContent = 'Cancel';
+          cancelEditBtn.addEventListener('click', () => {
+            editor.hidden = true;
+          });
+          editBtns.append(saveEditBtn, cancelEditBtn);
+          editor.append(editInput, editBtns);
+          li.appendChild(editor);
+
+          editBtn.addEventListener('click', () => {
+            editor.hidden = !editor.hidden;
+            if (!editor.hidden) editInput.focus();
+          });
+
+          ul.appendChild(li);
+        });
+
+        sec.appendChild(ul);
+        grid.appendChild(sec);
+      });
+    }
+
+    function renderRecsScreen() {
+      const list = document.getElementById('wkRecsList');
+      const guestBox = document.getElementById('wkGuestSaveNote');
+      if (guestBox) guestBox.hidden = Boolean(currentUser);
+      if (!list) return;
+      list.textContent = '';
+
+      const recs = Array.isArray(profileData?.recommendations) ? profileData.recommendations.slice(0, 3) : [];
+      recs.forEach((rec, idx) => {
+        const card = document.createElement('article');
+        card.className = `wk-rec-card${idx === 0 || rec.kind === 'first_post' ? ' is-first-post' : ''}`;
+        card.dataset.recKind = rec.kind || 'rec';
+
+        const lbl = document.createElement('span');
+        lbl.className = 'wk-rec-label';
+        lbl.textContent = REC_LABELS[rec.kind] || 'Next step';
+
+        const title = document.createElement('h2');
+        title.className = 'wk-rec-title';
+        title.textContent = rec.title || '';
+
+        const detail = document.createElement('p');
+        detail.className = 'wk-rec-detail';
+        detail.textContent = rec.detail || '';
+
+        const ctaWrap = document.createElement('div');
+        ctaWrap.className = 'wk-rec-cta';
+        const link = document.createElement('a');
+        link.className = `wk-btn ${idx === 0 ? 'wk-btn-primary' : 'wk-btn-outline'}`;
+        link.href = rec.action?.href || '/today';
+        link.textContent = rec.action?.label || 'Open';
+        ctaWrap.appendChild(link);
+
+        card.append(lbl, title, detail, ctaWrap);
+        list.appendChild(card);
+      });
+    }
+
+    async function runProfileScan(rawInput, { extraUrls = [] } = {}) {
+      const linkErr = document.getElementById('wkLinkError');
+      if (linkErr) linkErr.hidden = true;
+      const url = normalizeWorkLink(rawInput);
+      const kind = selectedKind();
+      const bizType = KIND_TO_TYPE[kind] || 'products';
+
+      if (!url) {
+        if (linkErr) {
+          linkErr.textContent = 'Paste a website, shop link, or @handle to read your pages, or choose "Fill in a few quick details" below.';
+          linkErr.hidden = false;
+        }
+        return;
+      }
+
+      const linesEl = document.getElementById('wkReadingLines');
+      const blockedBox = document.getElementById('wkBlockedBox');
+      const blockedLine = document.getElementById('wkBlockedLine');
+      if (blockedBox) blockedBox.hidden = true;
+      if (linesEl) {
+        linesEl.textContent = '';
+        ['Checking your link…', 'Looking for public pages…'].forEach((msg) => {
+          const li = document.createElement('li');
+          li.className = 'is-pending';
+          li.textContent = msg;
+          linesEl.appendChild(li);
+        });
+      }
+      showScreen('reading');
+
+      try {
+        const resp = await fetch('/api/v1/profile/scan', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            website_url: url,
+            extra_urls: extraUrls,
+            business_name: state.business_name || '',
+            creator_kind: kind,
+            business_type: bizType,
+            expected_owner: currentUser?.id || undefined,
+            persist: Boolean(currentUser),
+          }),
         });
 
         if (!resp.ok) {
           const errData = await resp.json().catch(() => ({}));
-          throw new Error(errData.detail || errData.message || 'Could not complete onboarding. Please try again.');
+          const reason = errData.detail || "We couldn't read that website automatically.";
+          profileData = defaultSparseProfile(url, kind, true, reason);
+          if (linesEl) {
+            linesEl.textContent = '';
+            const li = document.createElement('li');
+            li.textContent = reason;
+            linesEl.appendChild(li);
+          }
+          if (blockedLine) blockedLine.textContent = reason;
+          if (blockedBox) blockedBox.hidden = false;
+          return;
         }
 
-        buildResult = await resp.json();
-      } catch (err) {
-        if (errEl) {
-          errEl.hidden = false;
-          errEl.textContent = err.message || 'Could not complete onboarding.';
+        const data = await resp.json();
+        profileData = data;
+        workspaceVersion = Number(data.version || workspaceVersion);
+        lastScanLines = Array.isArray(data.status_lines) ? data.status_lines : [];
+
+        state.business_name = data.business_name || state.business_name || deriveBusinessName(url);
+        state.creator_kind = data.creator_kind || kind;
+        state.business_type = data.business_type || KIND_TO_TYPE[state.creator_kind] || bizType;
+        state.shop_urls = [url];
+        writeLocalOnboarding(state, currentUser);
+
+        if (linesEl) {
+          linesEl.textContent = '';
+          (lastScanLines.length ? lastScanLines : ['Finished reading your pages.']).forEach((line) => {
+            const li = document.createElement('li');
+            li.textContent = line;
+            linesEl.appendChild(li);
+          });
         }
-        if (finishBtn) finishBtn.disabled = false;
-        if (skipBtn) skipBtn.disabled = false;
-        return;
+
+        if (data.blocked) {
+          const reason = data.blocked_reason || "We couldn't read that site automatically.";
+          if (blockedLine) blockedLine.textContent = reason;
+          if (blockedBox) blockedBox.hidden = false;
+          return;
+        }
+
+        if (data.completeness?.sparse) {
+          renderGapsScreen();
+          showScreen('gaps');
+        } else {
+          renderProfileScreen();
+          showScreen('profile');
+        }
+      } catch (_) {
+        const reason = "We couldn't reach that site right now.";
+        profileData = defaultSparseProfile(url, kind, true, reason);
+        if (blockedLine) blockedLine.textContent = reason;
+        if (blockedBox) blockedBox.hidden = false;
       }
-
-      state.completed_at = buildResult.completed_at || new Date().toISOString();
-      state.used_run = Boolean(buildResult.used_run);
-      if (typeof buildResult.runs_remaining === 'number') {
-        runsRemaining = buildResult.runs_remaining;
-      } else if (buildResult.charged) {
-        runsRemaining = Math.max(0, runsRemaining - 1);
-      }
-      updateRunsUI();
-
-      try {
-        localStorage.setItem(LOCAL_WORKSPACE_MODE_KEY, 'own');
-      } catch (_) {}
-      writeLocalOnboarding(state, currentUser);
-
-      const confirmedSocials = (state.socials || []).filter((s) => s.confirmed !== false);
-      const selectedCompetitors = (state.competitors || []).filter((c) => c.selected !== false);
-
-      trackEvent(editing ? 'onboarding_edited' : 'onboarding_completed', {
-        has_socials: confirmedSocials.length > 0,
-        competitor_count: selectedCompetitors.length,
-        used_run: Boolean(state.used_run),
-      });
-
-      const doneTitle = document.getElementById('wkDoneTitle');
-      if (doneTitle) {
-        doneTitle.textContent = editing
-          ? `Changes saved for ${state.business_name || 'your shop'}`
-          : `${state.business_name || 'Your shop'} workspace is ready`;
-      }
-      const doneSub = document.getElementById('wkDoneSubtitle');
-      if (doneSub) {
-        doneSub.textContent = editing
-          ? 'Muse uses your updated setup from now on. It was free:'
-          : 'Your workspace is set up with what Muse found on your website and the shops you watch. It was free:';
-      }
-      if (editing) document.getElementById('wkEditBanner')?.remove();
-
-      const summaryList = document.getElementById('wkSummaryList');
-      if (summaryList) {
-        summaryList.textContent = '';
-        const pagesCount = state.crawl_summary?.pages_crawled || 0;
-        const shopLabel = state.business_name || 'Your shop';
-        const priceLabel = state.crawl_summary?.price_range || '';
-        const compNames = selectedCompetitors.map((c) => c.name || c.url).join(', ');
-
-        const readItem = `What Muse read: ${pagesCount} pages from ${shopLabel} and ${selectedCompetitors.length} competitors (${compNames || 'none selected'})`;
-        const extraMem = typeof window.museSellerMemory?.getOnboardingMemoryEntries === 'function'
-          ? window.museSellerMemory.getOnboardingMemoryEntries()
-          : [];
-        const foundItem = `What it found: ${priceLabel ? `Detected price range ${priceLabel}` : 'No public prices detected yet'} and saved your website scan (${pagesCount} pages), ${selectedCompetitors.length} competitors, and ${extraMem.length} profile item(s). Zero runs spent.`;
-        const runDefItem = 'What a run is: one live Muse research, competitor analysis or ad image.';
-        const runsLeftItem = `Runs remaining: You have ${runsRemaining} ${runsRemaining === 1 ? 'run' : 'runs'} left this month for your ad generations and live research.`;
-        const cachedItem = 'What is saved: your website scan, competitor watchlist and setup results, so reopening your workspace is free.';
-        const socialsItem = `Confirmed socials: ${confirmedSocials.length ? confirmedSocials.map((s) => `${s.platform} (${s.handle})`).join(', ') : 'None added yet'}`;
-
-        [readItem, foundItem, runDefItem, runsLeftItem, cachedItem, socialsItem].forEach((txt) => {
-          const li = document.createElement('li');
-          li.textContent = `✓ ${txt}`;
-          summaryList.appendChild(li);
-        });
-      }
-
-      const emailInp = document.getElementById('wkDigestEmail');
-      if (emailInp && currentUser?.email && !emailInp.value) {
-        emailInp.value = currentUser.email;
-      }
-      const watchDesc = document.getElementById('wkDigestWatchDesc');
-      if (watchDesc && selectedCompetitors.length > 0) {
-        watchDesc.textContent = `We’ll watch ${selectedCompetitors.map((c) => c.name || c.url).join(', ')} and send one ready-to-post idea every Monday.`;
-      }
-
-      showStep(5);
-      trackEvent('onboarding_explainer_viewed', {
-        used_run: Boolean(state.used_run),
-        runs_left: runsRemaining,
-      });
     }
 
-    document.getElementById('wkStep4BackBtn')?.addEventListener('click', () => showStep(3));
-    document.getElementById('wkStep4SkipBtn')?.addEventListener('click', () => completeOnboarding(true));
-    document.getElementById('wkStep4FinishBtn')?.addEventListener('click', () => completeOnboarding(false));
+    async function finishOnboardingForRecs() {
+      const errEl = document.getElementById('wkProfileError');
+      if (errEl) errEl.hidden = true;
+      const kind = profileData?.creator_kind || state.creator_kind || selectedKind();
+      const bizType = profileData?.business_type || KIND_TO_TYPE[kind] || 'products';
+      const websiteUrl = profileData?.website_url || (state.shop_urls && state.shop_urls[0]) || '';
 
-    document.getElementById('wkDigestSubscribeBtn')?.addEventListener('click', async () => {
-      const emailVal = String(document.getElementById('wkDigestEmail')?.value || '').trim();
-      const statusEl = document.getElementById('wkDigestStatus');
-      if (!emailVal || !emailVal.includes('@')) {
-        if (statusEl) {
-          statusEl.hidden = false;
-          statusEl.textContent = 'Enter a valid email address.';
-        }
+      state.business_name = profileData?.business_name || state.business_name || 'Your business';
+      state.creator_kind = kind;
+      state.business_type = bizType;
+      state.goal = selectedGoal || profileData?.goal || state.goal || null;
+      if (websiteUrl) state.shop_urls = [websiteUrl];
+      writeLocalOnboarding(state, currentUser);
+
+      if (!currentUser) {
+        saveSignupHandoff({
+          from: 'wizard',
+          website_url: websiteUrl,
+          creator_kind: kind,
+          goal: state.goal,
+        });
+        renderRecsScreen();
+        showScreen('recs');
         return;
       }
+
+      const normalizedPrefs = state.preferences && typeof state.preferences === 'object'
+        ? JSON.parse(JSON.stringify(state.preferences))
+        : undefined;
+      if (normalizedPrefs?.taste?.tone === 'collector_gallery') {
+        normalizedPrefs.taste.tone = 'polished_premium';
+      }
+      const btn = document.getElementById('wkToRecsBtn');
+      if (btn) btn.disabled = true;
       try {
-        const resp = await fetch('/api/v1/digest/subscribe', {
+        const resp = await fetch('/api/v1/onboarding/build', {
           method: 'POST',
           credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: emailVal }),
+          headers: authHeaders(),
+          body: JSON.stringify({
+            business_name: state.business_name,
+            shop_urls: state.shop_urls || [],
+            socials: state.socials || [],
+            competitors: state.competitors || [],
+            business_type: bizType,
+            creator_kind: kind,
+            goal: state.goal,
+            preferences: normalizedPrefs,
+            edit: editing,
+            step: 5,
+          }),
         });
-        const data = await resp.json().catch(() => ({}));
-        if (statusEl) {
-          statusEl.hidden = false;
-          statusEl.textContent = data.message || '✓ Check your inbox to confirm your Monday digest subscription.';
+        if (resp.ok) {
+          const built = await resp.json();
+          state.completed_at = built.completed_at || state.completed_at || new Date().toISOString();
+          writeLocalOnboarding(state, currentUser);
+          if (built.workspace && window.museModes?.noteSetup) {
+            window.museModes.noteSetup(currentUser.id, built.workspace);
+          }
         }
-        trackEvent('digest_subscribed', { trigger: 'onboarding_complete' });
       } catch (_) {
-        if (statusEl) {
-          statusEl.hidden = false;
-          statusEl.textContent = 'Saved your digest preference.';
-        }
+        /* non-blocking: profile entries are already persisted */
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+      renderRecsScreen();
+      showScreen('recs');
+    }
+
+    // Wire Screen 1 controls
+    const workLinkInput = document.getElementById('wkWorkLink');
+    if (workLinkInput && state.shop_urls?.length) {
+      workLinkInput.value = state.shop_urls[0];
+    }
+    const initialKind = kindFor(state);
+    if (initialKind) {
+      setSelectedKind(initialKind);
+      kindChosenByUser = true;
+    }
+
+    document.querySelectorAll('input[name="wkKind"]').forEach((radio) => {
+      radio.addEventListener('change', () => {
+        kindChosenByUser = true;
+      });
+    });
+
+    workLinkInput?.addEventListener('input', () => {
+      if (kindChosenByUser) return;
+      const guessed = guessKindFromLink(workLinkInput.value);
+      if (guessed) setSelectedKind(guessed);
+    });
+
+    workLinkInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runProfileScan(workLinkInput.value);
       }
     });
 
-    // Initial step render on load
-    renderStep2Socials();
-    renderStep3Competitors();
-    showStep(state.step >= 1 && state.step <= 4 ? state.step : 1);
+    document.getElementById('wkReadPagesBtn')?.addEventListener('click', () => {
+      runProfileScan(workLinkInput?.value || '');
+    });
+
+    document.getElementById('wkSkipLinkBtn')?.addEventListener('click', () => {
+      const kind = selectedKind();
+      profileData = defaultSparseProfile('', kind, false, '');
+      renderGapsScreen();
+      showScreen('gaps');
+    });
+
+    // Wire Screen 2 (blocked fallback)
+    document.getElementById('wkAddMyselfBtn')?.addEventListener('click', () => {
+      if (!profileData) {
+        profileData = defaultSparseProfile(workLinkInput?.value || '', selectedKind(), true, '');
+      }
+      renderGapsScreen();
+      showScreen('gaps');
+    });
+
+    document.getElementById('wkTryAnotherLinkBtn')?.addEventListener('click', () => {
+      showScreen('link');
+      workLinkInput?.focus();
+    });
+
+    // Wire Screen 3a (gaps + voice helper)
+    document.getElementById('wkGapVoiceBtn')?.addEventListener('click', async () => {
+      const statusEl = document.getElementById('wkGapVoiceStatus');
+      const storyInput = document.querySelector('[data-gap-other="story.about"]');
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (SpeechRec) {
+        try {
+          const rec = new SpeechRec();
+          rec.lang = 'en-US';
+          rec.interimResults = false;
+          if (statusEl) statusEl.textContent = 'Listening… speak one sentence about your work.';
+          rec.onresult = (ev) => {
+            const transcript = ev.results?.[0]?.[0]?.transcript || '';
+            if (storyInput && transcript) storyInput.value = transcript;
+            if (statusEl) statusEl.textContent = transcript ? 'Added your sentence above. Edit if needed.' : 'Nothing heard. Try typing one sentence.';
+          };
+          rec.onerror = () => {
+            if (statusEl) statusEl.textContent = 'Microphone unavailable. You can type one sentence above.';
+          };
+          rec.start();
+          return;
+        } catch (_) {}
+      }
+      if (storyInput) storyInput.focus();
+      if (statusEl) statusEl.textContent = 'Voice capture is not available in this browser. Type one short sentence above.';
+    });
+
+    document.getElementById('wkGapsBackBtn')?.addEventListener('click', () => showScreen('link'));
+    document.getElementById('wkGapsSkipBtn')?.addEventListener('click', () => {
+      renderProfileScreen();
+      showScreen('profile');
+    });
+
+    document.getElementById('wkSaveGapsBtn')?.addEventListener('click', async () => {
+      const { answers, extraLink } = collectGapAnswers();
+      const btn = document.getElementById('wkSaveGapsBtn');
+      const errEl = document.getElementById('wkGapsError');
+      if (errEl) errEl.hidden = true;
+      if (btn) btn.disabled = true;
+      try {
+        if (currentUser) {
+          const resp = await fetch('/api/v1/profile/answers', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: authHeaders(),
+            body: JSON.stringify({
+              answers,
+              goal: selectedGoal || undefined,
+              expected_owner: currentUser.id,
+              expected_version: workspaceVersion || undefined,
+            }),
+          });
+          if (resp.ok) {
+            profileData = await resp.json();
+            workspaceVersion = Number(profileData.version || workspaceVersion);
+          } else {
+            const data = await resp.json().catch(() => ({}));
+            if (errEl) {
+              errEl.textContent = data.detail || 'Could not save your answers. Please try again.';
+              errEl.hidden = false;
+            }
+            return;
+          }
+        } else {
+          applyAnswersLocally(answers);
+        }
+
+        if (extraLink && /^https?:\/\//i.test(extraLink)) {
+          try {
+            const extraResp = await fetch('/api/v1/profile/scan', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: authHeaders(),
+              body: JSON.stringify({
+                website_url: extraLink,
+                creator_kind: profileData?.creator_kind || selectedKind(),
+                business_type: profileData?.business_type || KIND_TO_TYPE[selectedKind()] || 'products',
+                expected_owner: currentUser?.id || undefined,
+                persist: Boolean(currentUser),
+              }),
+            });
+            if (extraResp.ok) {
+              const extraData = await extraResp.json();
+              if (!extraData.blocked) {
+                profileData = extraData;
+                workspaceVersion = Number(extraData.version || workspaceVersion);
+              }
+            }
+          } catch (_) {}
+        }
+
+        renderProfileScreen();
+        showScreen('profile');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
+    // Wire Screen 3 (profile cards)
+    document.getElementById('wkReadAnotherBtn')?.addEventListener('click', () => {
+      showScreen('link');
+      workLinkInput?.focus();
+    });
+    document.getElementById('wkOpenGapsBtn')?.addEventListener('click', () => {
+      if (!profileData) {
+        profileData = defaultSparseProfile(state.shop_urls?.[0] || '', selectedKind(), false, '');
+      }
+      renderGapsScreen();
+      showScreen('gaps');
+    });
+    document.getElementById('wkToRecsBtn')?.addEventListener('click', finishOnboardingForRecs);
+
+    // Wire Screen 4 (recs + guest sign-up)
+    document.getElementById('wkBackToProfileBtn')?.addEventListener('click', () => {
+      renderProfileScreen();
+      showScreen('profile');
+    });
+    document.getElementById('wkGuestSignupBtn')?.addEventListener('click', () => {
+      saveSignupHandoff({
+        from: 'wizard',
+        website_url: profileData?.website_url || state.shop_urls?.[0] || '',
+        creator_kind: profileData?.creator_kind || selectedKind(),
+        goal: selectedGoal || state.goal || null,
+      });
+      window.museAccount?.open?.('signup', 'Create a free account to keep your profile. Your profile cards and post ideas stay ready after you sign in.');
+    });
+
+    // Initial screen: /welcome?edit=1 opens the profile directly; fresh visitors start on Screen 1.
+    // Note: we only fetch GET /api/v1/profile when opening edit mode, keeping default /welcome at <=4 API calls.
+    if (editParam && currentUser) {
+      try {
+        const resp = await fetch('/api/v1/profile', {
+          credentials: 'same-origin',
+          headers: authHeaders(),
+        });
+        if (resp.ok) {
+          profileData = await resp.json();
+          workspaceVersion = Number(profileData.version || workspaceVersion);
+        }
+      } catch (_) {}
+      if (!profileData) {
+        const fallbackKind = kindFor(state) || 'art';
+        profileData = defaultSparseProfile(state.shop_urls?.[0] || '', fallbackKind, false, '');
+        profileData.business_name = state.business_name || profileData.business_name;
+        profileData.business_type = state.business_type || KIND_TO_TYPE[fallbackKind] || 'products';
+      }
+      renderProfileScreen();
+      showScreen('profile', { focus: false });
+      return;
+    }
+
+    showScreen('link', { focus: false });
   }
 
   // =========================================================================
