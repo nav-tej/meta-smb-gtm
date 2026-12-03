@@ -42,6 +42,7 @@ from src.services.competitor_intel import collect_entries
 from src.services.seller_memory import (
     DEMO_VOICE_FIXTURES,
     BusinessType,
+    CreatorKind,
     _extract_profile_parts,
     compute_rescan_diff,
     extract_scan_proposals,
@@ -102,6 +103,8 @@ class RecommendRequest(BaseModel):
     business_name: str = Field(default="Your Studio", max_length=160)
     # From setup; None keeps the original moves (the sample artist and older clients).
     business_type: BusinessType | None = None
+    # Finer kind from setup ("art", "books", "services", "mix"); only "books" changes wording.
+    creator_kind: str | None = Field(default=None, max_length=40)
     product_name: str | None = Field(default=None, max_length=180)
     preferences: SellerPreferences | None = None
     voice_profile: VoiceProfile | None = None
@@ -117,11 +120,22 @@ _BUSINESS_TYPES: dict[str, BusinessType] = {
     "services": "services",
     "both": "both",
 }
+_CREATOR_KINDS: dict[str, CreatorKind] = {
+    "art": "art",
+    "books": "books",
+    "services": "services",
+    "mix": "mix",
+}
 
 
 def _business_type(onboarding: object) -> BusinessType | None:
     value = onboarding.get("business_type") if isinstance(onboarding, dict) else None
     return _BUSINESS_TYPES.get(value) if isinstance(value, str) else None
+
+
+def _creator_kind(onboarding: object) -> CreatorKind | None:
+    value = onboarding.get("creator_kind") if isinstance(onboarding, dict) else None
+    return _CREATOR_KINDS.get(value) if isinstance(value, str) else None
 
 
 class SuggestionRespondRequest(BaseModel):
@@ -223,6 +237,7 @@ async def get_seller_memory(
             "version": 0,
             "business_name": "",
             "business_type": None,
+            "creator_kind": None,
             "preferences": SellerPreferences().model_dump(mode="json"),
             "voice_profile": VoiceProfile().model_dump(mode="json"),
             "memory_entries": [],
@@ -239,6 +254,7 @@ async def get_seller_memory(
     onb = doc.get("onboarding") if isinstance(doc, dict) else None
     biz_name = str(onb.get("business_name") or "") if isinstance(onb, dict) else ""
     biz_type = _business_type(onb)
+    creator_kind = _creator_kind(onb)
     raw_prefs = doc.get("preferences") if isinstance(doc, dict) else None
     content_sources = (
         dict(raw_prefs.get("content_sources"))
@@ -258,6 +274,7 @@ async def get_seller_memory(
         "version": int(ws.get("version") or 0),
         "business_name": biz_name,
         "business_type": biz_type,
+        "creator_kind": creator_kind,
         "preferences": pref.model_dump(mode="json"),
         "voice_profile": voice.model_dump(mode="json"),
         "memory_entries": [e.model_dump(mode="json") for e in pref.memory_entries],
@@ -750,9 +767,16 @@ async def recommend_for_context(
     signals = list(body.dismiss_signals)
     biz_name = body.business_name
     biz_type = body.business_type
+    creator_kind = (
+        _CREATOR_KINDS.get(body.creator_kind) if isinstance(body.creator_kind, str) else None
+    )
     content_videos = body.content_videos
 
-    if pref is None or comps is None or (content_videos is None and biz_type is not None):
+    if (
+        pref is None
+        or comps is None
+        or ((content_videos is None or creator_kind is None) and biz_type is not None)
+    ):
         account = await resolve_account(request, response, require_verified=False)
         if account is not None:
             verify_workspace_owner(account, x_muse_owner)
@@ -770,6 +794,8 @@ async def recommend_for_context(
                 onb = ws_doc.get("onboarding")
                 if isinstance(onb, dict) and onb.get("business_name") and biz_name == "Your Studio":
                     biz_name = str(onb["business_name"])
+                if creator_kind is None and biz_type is not None:
+                    creator_kind = _creator_kind(onb)
                 if content_videos is None and isinstance(ws_doc, dict):
                     raw_prefs = ws_doc.get("preferences")
                     raw_sources = (
@@ -785,6 +811,7 @@ async def recommend_for_context(
         **rank_seller_recommendations(
             business_name=biz_name,
             business_type=biz_type,
+            creator_kind=creator_kind,
             product_name=body.product_name,
             preferences=pref,
             voice_profile=voice,

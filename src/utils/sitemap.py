@@ -482,10 +482,21 @@ def classify_url_bucket(url: str) -> UrlBucket:
     # Etsy listings
     if first in {"listing", "listings"} or "/listing/" in path:
         return "listings"
-    # Shopify, WooCommerce, FineArtAmerica (/featured/, /products/, /art/, /prints/)
-    if first in {"products", "product", "featured", "art", "prints", "item", "items", "merch"} or (
-        "/products/" in path
-    ):
+    # Shopify, WooCommerce, FineArtAmerica (/featured/, /products/, /art/, /prints/), and author
+    # book pages (/books/, /book/, /novels/)
+    if first in {
+        "products",
+        "product",
+        "featured",
+        "art",
+        "prints",
+        "item",
+        "items",
+        "merch",
+        "books",
+        "book",
+        "novels",
+    } or ("/products/" in path):
         return "products"
     if first in {
         "collections",

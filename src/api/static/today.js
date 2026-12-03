@@ -4,6 +4,7 @@
   const names = { instagram: 'Instagram', facebook: 'Facebook', x: 'X', tiktok: 'TikTok' };
   const SAMPLE_DESTINATIONS = { pixels: 'Pixels', fineartamerica: 'Fine Art America', saatchi: 'Saatchi Art', website: 'Artist website', other: 'My shop / inquiry page' };
   const OWN_DESTINATIONS = { website: 'My website', booking: 'Booking or contact page', etsy: 'Etsy shop or listing', shopify: 'Shopify store', other: 'Other link' };
+  const BOOK_DESTINATIONS = { website: 'Book page', booking: 'Events or contact page', etsy: 'Etsy listing', shopify: 'Author store', other: 'Bookstore link (Amazon, Bookshop.org…)' };
   const storageKey = 'muse-daily-v1';
   const standaloneVm = typeof window.museModes === 'undefined' && typeof window.museAccount === 'undefined';
   const isSampleMode = () => {
@@ -23,12 +24,15 @@
   const sampleProduct = () => ({ title: 'Ek Onkar', description: 'An artwork by Sarabjit Singh exploring connection and equality through color and form.', seller: 'Art of Sarabjit Singh', collection: '', price: '', destination_url: 'https://sarabjit-singh.pixels.com/', destination: 'pixels' });
   // What the signed-in seller offers, from setup ("products", "services", "both" or null).
   let ownBusinessType = null;
+  let ownCreatorKind = null;
   let ownTone = null;
   const offersServices = () => ownBusinessType === 'services';
+  const isBooks = () => ownCreatorKind === 'books';
   // Until the seller picks an item, the label says so instead of inventing an item name.
   const neutralProduct = (shopName = '', shopUrl = '') => {
     const services = offersServices();
-    const pick = services ? 'choose a service or offer' : 'choose an item';
+    const books = isBooks();
+    const pick = services ? 'choose a service or offer' : books ? 'choose a book' : 'choose an item';
     return {
       title: shopName ? `${shopName} · ${pick}` : pick.charAt(0).toUpperCase() + pick.slice(1),
       description: '',
@@ -136,7 +140,7 @@
   const cloneDraft = value => JSON.parse(JSON.stringify(value));
   const draftStatus = text => { $('draftStatus').textContent = text; };
   const isEffectiveSample = () => (typeof activeSampleMode === 'boolean' ? activeSampleMode : isSampleMode());
-  const activeDestinations = () => isEffectiveSample() ? SAMPLE_DESTINATIONS : OWN_DESTINATIONS;
+  const activeDestinations = () => isEffectiveSample() ? SAMPLE_DESTINATIONS : isBooks() ? BOOK_DESTINATIONS : OWN_DESTINATIONS;
   const normalizeDestination = key => Object.hasOwn(activeDestinations(), key) ? key : 'other';
   const shopLabel = key => activeDestinations()[normalizeDestination(key)];
   function syncDestinationOptions() {
@@ -152,12 +156,13 @@
     state.product.destination = normalizeDestination(state.product.destination);
     select.value = state.product.destination;
   }
-  const offerWords = () => offersServices() ? 'service or offer' : ownBusinessType === 'both' ? 'product or service' : 'product';
+  const offerWords = () => offersServices() ? 'service or offer' : isBooks() ? 'book' : ownBusinessType === 'both' ? 'product or service' : 'product';
   // The sample artist keeps its wording; a seller's own workspace gets labels that fit what they offer.
   function applyOfferWording() {
     const sample = isEffectiveSample();
     const services = !sample && offersServices();
     const both = !sample && ownBusinessType === 'both';
+    const books = !sample && isBooks();
     const find = selector => (typeof document.querySelector === 'function' ? document.querySelector(selector) : null);
     const swap = (el, ownText, attr) => {
       if (!el || !el.dataset) return;
@@ -166,33 +171,56 @@
       const text = sample ? el.dataset[key] : ownText;
       if (attr) el.setAttribute?.(attr, text); else el.textContent = text;
     };
-    swap(find('#noPhoto span'), 'Add a photo to finish this post.');
-    swap(find('label[for="productLink"]'), 'Link people should visit');
-    swap(find('label[for="sellerName"]'), (services || both) ? 'Your name / business' : 'Your name / shop');
-    swap(find('#goal option[value="visits"]'), services ? 'Website visits' : both ? 'Website or shop visits' : 'Shop visits');
-    swap($('quickFindItems'), services ? 'Find items on my site' : both ? 'Find items or pages' : 'Find products');
+    swap($('changeItemToggle'), books ? 'Change book' : 'Change item');
+    swap($('todaySampleLink'), books ? 'Try sample example' : 'Try sample shop');
+    swap(find('#noPhoto span'), books ? 'Add a cover or photo to finish this post.' : 'Add a photo to finish this post.');
+    swap(find('label[for="productLink"]'), books ? 'Book page or bookstore link' : 'Link people should visit');
+    swap(find('label[for="sellerName"]'), books ? 'Your author name' : (services || both) ? 'Your name / business' : 'Your name / shop');
+    swap(find('#goal option[value="visits"]'), books ? 'Book page visits' : services ? 'Website visits' : both ? 'Website or shop visits' : 'Shop visits');
+    swap(find('#goal option[value="sales"]'), books ? 'Copies sold' : 'Sales');
+    swap($('quickFindItems'), books ? 'Find books' : services ? 'Find items on my site' : both ? 'Find items or pages' : 'Find products');
+    const saveSiteLabel = $('saveShopWebsite')?.parentElement;
+    if (saveSiteLabel && saveSiteLabel.lastChild && saveSiteLabel.lastChild.nodeType === 3) {
+      saveSiteLabel.lastChild.textContent = books ? ' Remember this as my website when I find books' : ' Remember this as my website when I find items';
+    }
+    swap($('findItems'), books ? 'Find books' : 'Find items');
     swap($('saveWebsiteOnlyBtn'), 'Save website only');
-    swap($('itemHint'), `Choose the page for this ${offerWords()}. Each destination keeps its own price and link.`);
+    swap($('setupTitle'), books ? 'Your book' : 'Your item');
+    swap(find('label[for="productName"]'), books ? 'Book title' : 'Item');
+    swap($('manualItem'), books ? 'Start with another book' : 'Start with another item');
+    swap(find('#itemForm button.primary'), books ? 'Use this book' : 'Use this item');
+    swap($('itemHint'), books
+      ? 'Choose the book page or bookstore link for this book. Each destination keeps its own price and link.'
+      : `Choose the page for this ${offerWords()}. Each destination keeps its own price and link.`);
     swap($('sceneNote'), 'AI scenes can change details in your photo. Compare with your original.');
     const prompt = $('scenePrompt');
     if (prompt?.dataset) {
       const samplePrompt = 'A simple, softly lit room. Keep attention on the artwork.';
-      const nextPrompt = sample ? samplePrompt : `A simple, softly lit setting. Keep attention on the ${offerWords()}.`;
+      const nextPrompt = sample
+        ? samplePrompt
+        : books
+          ? 'A simple, softly lit reading setting. Keep attention on the book.'
+          : `A simple, softly lit setting. Keep attention on the ${offerWords()}.`;
       const previousDefault = prompt.dataset.defaultPrompt || samplePrompt;
       // Refresh defaults without replacing a scene the seller has written.
       if (prompt.value === previousDefault) prompt.value = nextPrompt;
       prompt.dataset.defaultPrompt = nextPrompt;
     }
-    swap($('productName'), services ? 'Name the service or offer' : both ? 'Name the product or service' : 'Name the item you are sharing', 'placeholder');
-    swap(find('label[for="shopUrl"]'), services ? 'Website or page link' : both ? 'Website or shop link' : 'Shop or product link');
-    swap($('readListing'), services ? 'Use this page' : both ? 'Use this page or listing' : 'Use this listing');
-    swap($('shopUrl'), (services || both) ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
-    swap($('quickShopUrl'), (services || both) ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
+    swap($('productName'), books ? 'Name the book you are sharing' : services ? 'Name the service or offer' : both ? 'Name the product or service' : 'Name the item you are sharing', 'placeholder');
+    swap(find('label[for="shopUrl"]'), books ? 'Author website or book link' : services ? 'Website or page link' : both ? 'Website or shop link' : 'Shop or product link');
+    swap($('readListing'), books ? 'Use this book page' : services ? 'Use this page' : both ? 'Use this page or listing' : 'Use this listing');
+    swap($('shopUrl'), books ? 'https://your-author-site.com' : (services || both) ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
+    swap($('quickShopUrl'), books ? 'https://your-author-site.com' : (services || both) ? 'https://your-website.com' : 'https://your-shop.com', 'placeholder');
     swap($('researchSavedLink'), 'Open your full workspace →');
     swap($('researchSavedLink'), '/', 'href');
-    swap(find('#resultsDetails > p.muted'), services ? 'From your channel insights or website. Saved on this device.' : both ? 'From your channel insights, shop or website. Saved on this device.' : 'From your channel insights or shop. Saved on this device.');
-    swap(find('label[for="salesGoal"]'), services ? 'Weekly client goal (optional)' : both ? 'Weekly sales or bookings goal (optional)' : 'Weekly sales target (optional)');
-    swap($('collectionLabel'), 'Collection (optional)');
+    swap(find('#resultsDetails > p.muted'), (services || books) ? 'From your channel insights or website. Saved on this device.' : both ? 'From your channel insights, shop or website. Saved on this device.' : 'From your channel insights or shop. Saved on this device.');
+    const salesInput = $('sales');
+    const salesLabel = salesInput?.parentElement;
+    if (salesLabel && salesLabel.firstChild && salesLabel.firstChild.nodeType === 3) {
+      salesLabel.firstChild.textContent = books ? 'Copies sold' : 'Sales';
+    }
+    swap(find('label[for="salesGoal"]'), books ? 'Weekly copies sold goal (optional)' : services ? 'Weekly client goal (optional)' : both ? 'Weekly sales or bookings goal (optional)' : 'Weekly sales target (optional)');
+    swap($('collectionLabel'), books ? 'Series (optional)' : 'Collection (optional)');
     const seriesList = $('series');
     if (seriesList && typeof seriesList.replaceChildren === 'function' && typeof document.createElement === 'function') {
       seriesList.replaceChildren();
@@ -205,7 +233,13 @@
         }
       }
     }
-    swap(find('.sources > p'), services ? 'Starter drafts use your offer and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee client inquiries or sales.' : both ? 'Starter drafts use your product or service and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee sales or bookings.' : 'Starter drafts use your item and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a sales target does not guarantee sales.');
+    swap(find('.sources > p'), books
+      ? 'Starter drafts use your book and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee copies sold.'
+      : services
+        ? 'Starter drafts use your offer and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee client inquiries or sales.'
+        : both
+          ? 'Starter drafts use your product or service and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee sales or bookings.'
+          : 'Starter drafts use your item and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a sales target does not guarantee sales.');
   }
   const deviceKey = () => `muse-editor-v1:${draftNamespace}:${isEffectiveSample() ? 'sample' : (draftOwner ? 'account:' + encodeURIComponent(draftOwner) : 'guest')}`;
   function persistDraft() {
@@ -732,7 +766,7 @@
     }
     finally { clearTimeout(timer); }
   }
-  function planPayload(live) { return { product: { title: state.product.title, description: state.product.description, price: state.product.price || undefined, destination_url: safeURL(state.product.destination_url) || undefined, seller: state.product.seller, collection: state.product.collection }, channels: [state.channel], goal: state.goal, business_type: isEffectiveSample() ? undefined : (ownBusinessType || 'products'), tone: isEffectiveSample() ? undefined : (ownTone || undefined), sales_goal: state.salesGoal || undefined, performance: state.performance || undefined, use_muse: live }; }
+  function planPayload(live) { return { product: { title: state.product.title, description: state.product.description, price: state.product.price || undefined, destination_url: safeURL(state.product.destination_url) || undefined, seller: state.product.seller, collection: state.product.collection }, channels: [state.channel], goal: state.goal, business_type: isEffectiveSample() ? undefined : (ownBusinessType || 'products'), creator_kind: isEffectiveSample() ? undefined : (ownCreatorKind || undefined), tone: isEffectiveSample() ? undefined : (ownTone || undefined), sales_goal: state.salesGoal || undefined, performance: state.performance || undefined, use_muse: live }; }
   async function buildPlan(live = false, force = false) {
     if (state.busy) return;
     if (live && !liveReady()) return;
@@ -829,11 +863,14 @@
     }
     const svcPerf = !sampleWords && offersServices();
     const bothPerf = !sampleWords && ownBusinessType === 'both';
-    const clickLabel = (svcPerf || bothPerf) ? 'link clicks' : 'shop clicks';
-    const outcomeLabel = svcPerf ? 'clients' : bothPerf ? 'sales or bookings' : 'sales';
-    $('insightTitle').textContent = state.performance ? `${state.performance.clicks} ${clickLabel} · ${state.performance.sales} ${outcomeLabel}` : 'Give people one clear next step.';
-    $('insightAction').textContent = plan?.insight?.next_action || 'Post once, then note the visits or inquiries it brings.';
-    $('resultsSource').textContent = (state.performance ? 'Your last-7-days counts · no post-level attribution' : 'No performance data added') + (state.salesGoal ? ` · weekly goal: ${state.salesGoal} ${outcomeLabel}${plan?.insight?.sales_remaining != null ? ` · ${plan.insight.sales_remaining} to go` : ''}` : '');
+    const booksPerf = !sampleWords && isBooks();
+    const clickLabel = (svcPerf || bothPerf || booksPerf) ? 'link clicks' : 'shop clicks';
+    const copiesWord = n => (Number(n) === 1 ? 'copy sold' : 'copies sold');
+    const perfOutcomeLabel = booksPerf ? copiesWord(state.performance?.sales) : svcPerf ? 'clients' : bothPerf ? 'sales or bookings' : 'sales';
+    const goalOutcomeLabel = booksPerf ? copiesWord(state.salesGoal) : svcPerf ? 'clients' : bothPerf ? 'sales or bookings' : 'sales';
+    $('insightTitle').textContent = state.performance ? `${state.performance.clicks} ${clickLabel} · ${state.performance.sales} ${perfOutcomeLabel}` : 'Give people one clear next step.';
+    $('insightAction').textContent = plan?.insight?.next_action || (booksPerf ? 'Post once, then note the visits or reader replies it brings.' : 'Post once, then note the visits or inquiries it brings.');
+    $('resultsSource').textContent = (state.performance ? 'Your last-7-days counts · no post-level attribution' : 'No performance data added') + (state.salesGoal ? ` · weekly goal: ${state.salesGoal} ${goalOutcomeLabel}${plan?.insight?.sales_remaining != null ? ` · ${plan.insight.sales_remaining} to go` : ''}` : '');
     $('sources').replaceChildren();
     for (const source of plan?.sources || []) { const url = safeURL(source.url); if (!url) continue; const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = source.title; $('sources').append(a); }
     paint();
@@ -882,7 +919,7 @@
     finally { clearTimeout(timeout); }
   }
   function reviewed() {
-    if (state.format !== 'text' && !state.image) { notice('Add the matching product photo first.', true, false, { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
+    if (state.format !== 'text' && !state.image) { notice(isBooks() ? 'Add a cover or photo first.' : 'Add the matching product photo first.', true, false, { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
     if (!$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
     if (state.channel === 'x' && captionText().length > 280) { notice('Shorten your X post to 280 characters including the link.', true); return false; }
@@ -1114,7 +1151,7 @@
     const statusEl = $('todayImagePickerStatus');
     if (statusEl) {
       delete statusEl.dataset.explicitMessage;
-      statusEl.textContent = isEffectiveSample() ? 'Checking this page for product & artwork images…' : 'Checking this page for product images…';
+      statusEl.textContent = isEffectiveSample() ? 'Checking this page for product & artwork images…' : isBooks() ? 'Checking this page for book images…' : 'Checking this page for product images…';
     }
     try {
       const response = await fetch('/api/v1/product-reference', {
@@ -1130,7 +1167,7 @@
       const hadPhoto = Boolean(state.original);
       const hasEdits = Object.keys(state.edits || {}).length > 0;
       if (!preserveExisting || (!hasEdits && !hadPhoto)) {
-        state.product = { title: data.title || new URL(safe).hostname, description: data.description || '', price: data.price_hint || '', seller: new URL(safe).hostname, destination_url: safeURL(data.url) || safe, destination: 'other', collection: '' };
+        state.product = { title: data.title || new URL(safe).hostname, description: data.description || '', price: data.price_hint || '', seller: (isBooks() && state.product?.seller) ? state.product.seller : new URL(safe).hostname, destination_url: safeURL(data.url) || safe, destination: isBooks() ? 'website' : 'other', collection: '' };
         state.offers = {}; state.plans = {}; state.selected = 0; state.performance = null;
         if (!preserveExisting) state.edits = {};
       }
@@ -1139,9 +1176,10 @@
         ? data.image_candidates
         : (inline(data.image_data_url) ? [{ id: 'web-1', image_data_url: data.image_data_url, source_url: data.url || safe, title: data.title || new URL(safe).hostname, width: data.image_width || null, height: data.image_height || null, is_low_res: Boolean(data.is_low_res), provenance: 'website' }] : []);
       todayWebsiteCandidates = candidates;
+      const emptyImgMsg = isBooks() ? 'We couldn’t retrieve an image from this page. Try a book link or upload a cover photo.' : IMAGE_EMPTY_MSG;
       if (!candidates.length && statusEl) {
         statusEl.dataset.explicitMessage = '1';
-        statusEl.textContent = IMAGE_EMPTY_MSG;
+        statusEl.textContent = emptyImgMsg;
       }
       if (!preserveExisting) {
         const first = candidates[0] || null;
@@ -1149,7 +1187,7 @@
         state.image = state.original;
         state.imageMode = 'original';
         state.imageMeta = first ? { id: first.id, title: first.title, sourceUrl: safeURL(first.source_url) || safe, imageUrl: safeURL(first.image_url) || '', width: first.width || null, height: first.height || null, isLowRes: Boolean(first.is_low_res), provenance: 'website', confirmed: true } : null;
-        state.source = first ? formatTodayImageNote(state.imageMeta) : `From ${new URL(safe).hostname} · check product facts`;
+        state.source = first ? formatTodayImageNote(state.imageMeta) : (isBooks() ? `From ${new URL(safe).hostname} · check book details` : `From ${new URL(safe).hostname} · check product facts`);
       } else if (!hadPhoto && selectIfEmpty && candidates[0]) {
         const first = candidates[0];
         state.original = first.image_data_url;
@@ -1159,14 +1197,14 @@
         state.source = formatTodayImageNote(state.imageMeta);
       }
       invalidate(); populateSetup(); renderTodayImagePicker();
-      if ($('importStatus')) $('importStatus').textContent = candidates.length ? (data.source_note || 'Listing ready. Choose an image or check details.') : IMAGE_EMPTY_MSG;
+      if ($('importStatus')) $('importStatus').textContent = candidates.length ? (data.source_note || (isBooks() ? 'Book page ready. Choose an image or check details.' : 'Listing ready. Choose an image or check details.')) : emptyImgMsg;
     } catch (err) {
       if (err?.name === 'AbortError') return;
       if (ownerEpoch !== draftEpoch || seq !== todayImgSeq) return;
       todayWebsiteCandidates = [];
       if (statusEl) {
         statusEl.dataset.explicitMessage = '1';
-        statusEl.textContent = IMAGE_EMPTY_MSG;
+        statusEl.textContent = isBooks() ? 'We couldn’t retrieve an image from this page. Try a book link or upload a cover photo.' : IMAGE_EMPTY_MSG;
       }
       renderTodayImagePicker();
       throw err;
@@ -1176,17 +1214,19 @@
   }
   async function readListing() {
     if (state.busy) return;
-    lock(true, 'readListing'); $('importStatus').classList?.add?.('busy'); $('importStatus').textContent = 'Reading listing details…';
-    try { await useReference($('shopUrl').value); notice('Listing selected. Check its details, then use this item.'); }
+    const books = isBooks();
+    lock(true, 'readListing'); $('importStatus').classList?.add?.('busy'); $('importStatus').textContent = books ? 'Reading book page details…' : 'Reading listing details…';
+    try { await useReference($('shopUrl').value); notice(books ? 'Book page selected. Check its details, then use this book.' : 'Listing selected. Check its details, then use this item.'); }
     catch (error) { $('importStatus').textContent = error.message; }
     finally { $('importStatus').classList?.remove?.('busy'); lock(false); }
   }
   async function persistShopWebsiteUrl(rawUrl) {
     const clean = safeURL(rawUrl);
-    if (!clean) { notice('Enter a valid shop website starting with https:// or http://.', true); return false; }
+    const books = isBooks();
+    if (!clean) { notice(books ? 'Enter a valid website starting with https:// or http://.' : 'Enter a valid shop website starting with https:// or http://.', true); return false; }
     const mode = window.museModes?.current?.();
     if (!mode || mode.state !== 'account_own' || !mode.ownerId || !window.museAccount?.loadWorkspace || !window.museAccount?.saveWorkspace) {
-      notice('Sign in and switch to My workspace to save your shop website across visits.', true);
+      notice(books ? 'Sign in and switch to My workspace to save your website across visits.' : 'Sign in and switch to My workspace to save your shop website across visits.', true);
       return false;
     }
     const guard = window.museModes.bindAsyncGuard();
@@ -1203,10 +1243,10 @@
       state.shopWebsiteUrl = clean;
       if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = `Saved website: ${clean}`;
       if ($('quickShopUrl') && !$('quickShopUrl').value) $('quickShopUrl').value = clean;
-      notice(`Saved ${clean} as your shop website in My workspace.`);
+      notice(books ? `Saved ${clean} as your website in My workspace.` : `Saved ${clean} as your shop website in My workspace.`);
       return true;
     } catch (error) {
-      if (guard.isCurrent()) notice(error?.message || 'Could not save your shop website right now.', true);
+      if (guard.isCurrent()) notice(error?.message || (books ? 'Could not save your website right now.' : 'Could not save your shop website right now.'), true);
       return false;
     }
   }
@@ -1256,10 +1296,13 @@
     const host = new URL(url).hostname.replace(/^www\./, '');
     const current = () => epoch === draftEpoch && draftReady && draftOwner === owner && !isEffectiveSample();
     const status = text => { if ($('importStatus')) $('importStatus').textContent = text; };
-    const count = n => `${n} listing${n === 1 ? '' : 's'}`;
+    const books = isBooks();
+    const count = n => books ? `${n} book${n === 1 ? '' : 's'}` : `${n} listing${n === 1 ? '' : 's'}`;
     let tried = false;
     autoImportRunning = true;
-    const looking = `Looking for your listings on ${host}, your saved shop website. You can keep working.`;
+    const looking = books
+      ? `Looking for your books on ${host}, your saved website. You can keep working.`
+      : `Looking for your listings on ${host}, your saved shop website. You can keep working.`;
     status(looking);
     notice(looking, false, true);
     try {
@@ -1268,8 +1311,10 @@
       const choices = listingChoices(data);
       if (!choices.length) {
         tried = true;
-        const missingMsg = `We could not find listings on ${host} automatically. Paste a product link below, or choose “Enter details manually”.`;
-        status('No listings found automatically. Paste a product link or enter your item below.');
+        const missingMsg = books
+          ? `We could not find books on ${host} automatically. Paste a book link below, or choose “Enter details manually”.`
+          : `We could not find listings on ${host} automatically. Paste a product link below, or choose “Enter details manually”.`;
+        status(books ? 'No books found automatically. Paste a book link or enter your book below.' : 'No listings found automatically. Paste a product link or enter your item below.');
         setImportNote(missingMsg);
         setChangeItemOpen(true);
         return;
@@ -1280,7 +1325,9 @@
         // The seller started on something while the scan ran: offer the listings, change nothing.
         tried = true;
         status(`Found ${count(choices.length)} on ${host}. Choose one to use it.`);
-        notice(`Found ${count(choices.length)} on ${host}. Choose “Change item” to pick one. Your draft is unchanged.`);
+        notice(books
+          ? `Found ${count(choices.length)} on ${host}. Choose “Change book” to pick one. Your draft is unchanged.`
+          : `Found ${count(choices.length)} on ${host}. Choose “Change item” to pick one. Your draft is unchanged.`);
         return;
       }
       let opened = true;
@@ -1299,15 +1346,19 @@
       // A workspace refresh can cancel the listing read; try again on the next visit.
       if (placeholderDraft(shopName)) return;
       tried = true;
-      state.source = `From ${host} · check product facts`;
+      state.source = books ? `From ${host} · check book details` : `From ${host} · check product facts`;
       state.why_this = '';
       render();
       await planAfterImport();
       if (!current()) return;
       persist();
       setChangeItemOpen(true);
-      status(`Listings loaded from ${host}. Choose an image in “Choose an image” or select another listing.`);
-      notice(`Started with “${state.product.title}” from ${host}. Choose an image below, or choose “Change item” to pick another listing.`);
+      status(books
+        ? `Books loaded from ${host}. Choose an image in “Choose an image” or select another book.`
+        : `Listings loaded from ${host}. Choose an image in “Choose an image” or select another listing.`);
+      notice(books
+        ? `Started with “${state.product.title}” from ${host}. Choose an image below, or choose “Change book” to pick another book.`
+        : `Started with “${state.product.title}” from ${host}. Choose an image below, or choose “Change item” to pick another listing.`);
     } catch (error) {
       if (!current()) return;
       // Too many scans from this connection: Muse did not try, so the next visit tries again.
@@ -1318,13 +1369,15 @@
       }
       tried = true;
       status(`We could not read ${host} automatically. ${error?.message || ''}`.trim());
-      setImportNote(`We could not read ${host} automatically. Choose “Find products” below to try again, or enter your item manually.`);
+      setImportNote(books
+        ? `We could not read ${host} automatically. Choose “Find books” below to try again, or enter your book manually.`
+        : `We could not read ${host} automatically. Choose “Find products” below to try again, or enter your item manually.`);
       setChangeItemOpen(true);
     } finally {
       autoImportRunning = false;
       if (tried) modes.finishAutoImport?.(owner, 'today');
       // Abandoned part-way (workspace switched or refreshed): never leave "Looking…" on screen.
-      if ($('importStatus')?.textContent === looking) status('Pick from your shop, or enter an item below.');
+      if ($('importStatus')?.textContent === looking) status(books ? 'Pick a book from your website, or enter one below.' : 'Pick from your shop, or enter an item below.');
       if ($('notice')?.textContent === looking) { $('notice').hidden = true; $('notice').className = ''; $('notice').textContent = ''; }
     }
   }
@@ -1333,16 +1386,17 @@
     if (state.busy) return;
     const raw = (typeof sourceOverride === 'string' && sourceOverride ? sourceOverride : ($('shopUrl')?.value || $('quickShopUrl')?.value || '')).trim();
     const url = safeURL(raw);
+    const books = isBooks();
     if (!url) {
-      $('importStatus').textContent = 'Enter a full shop URL.';
-      notice('Enter your shop website starting with https://.', true);
+      $('importStatus').textContent = books ? 'Enter a full website URL.' : 'Enter a full shop URL.';
+      notice(books ? 'Enter your author website starting with https://.' : 'Enter your shop website starting with https://.', true);
       ($('quickShopUrl') || $('shopUrl'))?.focus?.();
       return;
     }
     if ($('shopUrl')) $('shopUrl').value = url;
     if ($('quickShopUrl')) $('quickShopUrl').value = url;
-    lock(true, 'findItems'); $('importStatus').classList?.add?.('busy'); $('importStatus').textContent = 'Finding a product for your next post…'; $('importItems').replaceChildren();
-    notice('Scanning your website for products… Your current draft stays intact.', false, true);
+    lock(true, 'findItems'); $('importStatus').classList?.add?.('busy'); $('importStatus').textContent = books ? 'Finding a book for your next post…' : 'Finding a product for your next post…'; $('importItems').replaceChildren();
+    notice(books ? 'Scanning your website for books… Your current draft stays intact.' : 'Scanning your website for products… Your current draft stays intact.', false, true);
     try {
       const data = await jsonRequest('/api/v1/ingest-storefront', { website_url: url, business_name: new URL(url).hostname, max_urls_per_source: 20 });
       if (ownerEpoch !== draftEpoch) return;
@@ -1352,8 +1406,8 @@
         await persistShopWebsiteUrl(url);
       }
       if (!choices.length) {
-        $('importStatus').textContent = 'No items found. Paste a product link or enter one below.';
-        notice('No product listings came back automatically. Enter your item details below; your draft is still here.');
+        $('importStatus').textContent = books ? 'No books found. Paste a book link or enter one below.' : 'No items found. Paste a product link or enter one below.';
+        notice(books ? 'No book pages came back automatically. Enter your book details below; your draft is still here.' : 'No product listings came back automatically. Enter your item details below; your draft is still here.');
         return;
       }
       renderListingChoices(choices);
@@ -1362,7 +1416,7 @@
       render();
       await planAfterImport();
       persist();
-      $('importStatus').textContent = 'Listings loaded. Choose an image in “Choose an image” or select a listing.';
+      $('importStatus').textContent = books ? 'Books loaded. Choose an image in “Choose an image” or select a book.' : 'Listings loaded. Choose an image in “Choose an image” or select a listing.';
       notice('Website scanned. Your draft and photo are kept; choose an image below when ready.');
     } catch (error) {
       $('importStatus').textContent = error.message;
@@ -1596,6 +1650,20 @@
         ],
       };
     }
+    if (isBooks()) {
+      const linkLine = url ? `Read more at ${url}.` : 'Save this post or reply to ask where to find the book.';
+      const bookLabel = named ? title : (product.seller ? `a book by ${product.seller}` : 'my book');
+      return {
+        mode: 'starter',
+        insight: { next_action: `Share one post on ${names[ch] || ch}, then note visits, replies or copies sold.` },
+        sources: [],
+        posts: [
+          { day_offset: 0, channel: ch, format: 'image', hook: named ? `Meet ${title}.` : `A book by ${shop}`, caption: `${named ? `${title} by ${shop}.` : `Sharing ${bookLabel}.`} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Use a clear photo of the book cover or the book in natural light.', posting_tip: 'Lead with the book cover and one plain line about what it explores.' },
+          { day_offset: 2, channel: ch, format: 'image', hook: named ? `The story behind ${title}.` : `The story behind ${bookLabel}.`, caption: `Readers like knowing what sparked ${bookLabel}. Share a short note about why you wrote it.`, visual_direction: 'Show the book on your desk or a notebook page next to it.', posting_tip: 'Add one short note in your own voice.' },
+          { day_offset: 5, channel: ch, format: 'video', hook: named ? `What stays with you after reading a book like ${title}?` : `A question for readers of ${shop}.`, caption: `Invite readers to reply with what draws them to a story like ${bookLabel}. ${linkLine}`, visual_direction: 'Slow 6-second crop reveal of the book cover with your question on screen.', posting_tip: 'Use short vertical framing.' },
+        ],
+      };
+    }
     const linkLine = url ? `See details at ${url}.` : 'Save this post or reply to ask about it.';
     const thing = named ? title : `what ${shop} makes`;
     return {
@@ -1612,6 +1680,7 @@
 
   function resetToNeutralToday(shopName = '', shopUrl = '') {
     const services = offersServices();
+    const books = isBooks();
     state.product = neutralProduct(shopName, shopUrl);
     state.original = '';
     state.image = '';
@@ -1619,13 +1688,17 @@
     state.source = shopName ? `My workspace · ${shopName}` : 'Suggested from my workspace';
     state.why_this = services
       ? 'Name one service or offer under Change item, or start with the posts below.'
-      : ownBusinessType === 'both'
+      : books
         ? (shopName
-          ? `Start with one product or service from ${shopName}, or use Change item to bring in pages from your website.`
-          : 'Add your website below, choose a product or service, or enter details manually.')
-        : shopName
-          ? `Start with one item from ${shopName}, or use Change item to bring in items from your website.`
-          : 'Add your website below, choose an item, or enter details manually.';
+          ? `Start with one book by ${shopName}, or use Change book to bring in books from your website.`
+          : 'Add your website below, choose a book, or enter details manually.')
+        : ownBusinessType === 'both'
+          ? (shopName
+            ? `Start with one product or service from ${shopName}, or use Change item to bring in pages from your website.`
+            : 'Add your website below, choose a product or service, or enter details manually.')
+          : shopName
+            ? `Start with one item from ${shopName}, or use Change item to bring in items from your website.`
+            : 'Add your website below, choose an item, or enter details manually.';
     // People who sell a service usually want a conversation, not a shop visit.
     if (services && state.goal === 'visits') state.goal = 'inquiries';
     state.offers = {};
@@ -1678,6 +1751,7 @@
     const ideaSpec = requestedIdea ? findPreviewSpec(requestedIdea) : null;
 
     ownBusinessType = null;
+    ownCreatorKind = null;
     ownTone = null;
     if (s.isSample) {
       // Signed in but setup not finished: say this is demo data and point to the wizard.
@@ -1745,6 +1819,7 @@
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
         const shopName = String(onb.business_name || '').trim();
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
+        ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(onb.creator_kind) ? onb.creator_kind : null;
         const rawTone = String(ws?.document?.preferences?.taste?.tone || '').trim();
         ownTone = rawTone || null;
         state.shopWebsiteUrl = shopUrls[0] || '';
@@ -1756,7 +1831,7 @@
         }
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
-        if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType)) {
+        if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType || ownCreatorKind)) {
           applyingDraft = true;
           try {
             resetToNeutralToday(shopName, state.shopWebsiteUrl);
@@ -1771,7 +1846,7 @@
         }
       } catch {
         if (seq !== todayModeSeq) return;
-        if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = 'Add a shop website above to import your products.';
+        if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = isBooks() ? 'Add a website above to import your books.' : 'Add a shop website above to import your products.';
       }
     }
     const hid = requestedHandoffId();
