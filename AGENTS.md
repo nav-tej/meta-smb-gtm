@@ -38,7 +38,12 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `3e6c82d`, deployment `dpl_9tavVGWcHH4xihhLzckvWKzfRU47` (`meta-smb-7fe57m6id`), auto-released Dec 1 (afternoon PT) as PR #12.
+- Production (`meta-smb-gtm.vercel.app`) runs `5211fec`, deployment `dpl_7F7Bnny9AaDydsHrcGMwRR5b9kzc` (`meta-smb-2rhn4esff`), auto-released Dec 2 as PR #13.
+  - **Before:** gate 1195, both audits, 8/8 contracts, preview 13/13.
+  - **After:** `release_check.py --logs` 14/14.
+  - **Contents:** Antigravity's author walkthrough (PR #10) and Phase A seller profile (PR #11, `/api/v1/profile`; the summary is behind `PROFILE_SUMMARY_LIVE`, off), plus Claude's verified-only gate on the paid summary.
+  - **Rollback:** `vercel rollback meta-smb-7fe57m6id-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `3e6c82d`, deployment `dpl_9tavVGWcHH4xihhLzckvWKzfRU47` (`meta-smb-7fe57m6id`), auto-released Dec 1 (afternoon PT) as PR #12.
   - **Before:** gate 1178, both audits, 8/8 contracts, preview 13/13.
   - **After:** `release_check.py --logs` 14/14.
   - **Contents:** Muse Spark reservations priced from each request (`src/clients/meta.py`) instead of a flat $0.25 per 4K block, plus the plan v2 docs.
