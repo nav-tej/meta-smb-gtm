@@ -38,7 +38,30 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `102bc05`, deployment `dpl_3NJiTg9Ze4XVzd57RAQGeYiyitFu` (`meta-smb-qzxp9q6rd`), auto-released Dec 3 (late morning PT) as PR #15.
+- Production (`meta-smb-gtm.vercel.app`) runs `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
+  - **Before:** gate 1211, both audits, 8/8 contracts, 3/3 mutations, preview 13/13.
+  - **After:** `release_check.py --logs --cron on` 14/14.
+  - **Contents:** Antigravity's setup v2 (PR #16):
+    - one link, live progress lines from the free `/api/v1/profile/scan`;
+    - profile cards with sources and Looks right / Edit / Remove;
+    - gap questions;
+    - "Three things to start with";
+    - `/today?from=profile&item=` opens Create on the top non-dismissed profile item and sends only confirmed voice traits.
+  - **Claude's review:**
+    - heading "Where can we see your work?";
+    - `welcome.js` bumped to `20261203-sv2`;
+    - guards for unconfirmed traits and `javascript:` source links in `tests/test_setup_v2_e2e.py`.
+  - **Next:** the research-run pivot (`docs/launch/SETUP_RESEARCH_RUN_DEC03.md`) builds on this flow.
+  - **Rollback:** `vercel rollback meta-smb-igorz6hy8-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `385589a`, deployment `dpl_9Ezpee51indyvyGDtheRTpqKyCef` (`meta-smb-igorz6hy8`), auto-released Dec 3 (midday PT) as PR #17.
+  - **Before:** gate 1209, both audits, 8/8 contracts, 9/9 mutations, preview 13/13.
+  - **After:** `release_check.py --logs --cron on` 14/14.
+  - **Contents:** the free profile scan reads services sites. It saves these as profile entries: named offers (`services.N`), `offer.entry`, `offer.free.N`, `audience.hint` (inferred), `proof.result.N`.
+    - **Name:** `og:site_name` first.
+    - **Fixes:** quotes de-duplicated; a call to action is never a shipping or returns policy.
+    - **Home "Your context":** empty fields fill in from the profile; saved answers win and dismissed entries never return (`seller-memory.js` 20261203-cl2).
+  - **Rollback:** `vercel rollback meta-smb-qzxp9q6rd-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `102bc05`, deployment `dpl_3NJiTg9Ze4XVzd57RAQGeYiyitFu` (`meta-smb-qzxp9q6rd`), auto-released Dec 3 (late morning PT) as PR #15.
   - **Before:** on `5b41941` (later commits are docs only): gate 1204, both audits, 8/8 contracts, 2/2 mutations, preview 13/13.
   - **After:** `release_check.py --logs --cron on` 14/14.
   - **Contents:** own workspaces get context examples for their business type (`seller-memory.js` 20261203-cl1); the greyed-out YouTube channel import is hidden until `YOUTUBE_API_KEY` is set; docs `SETUP_RESEARCH_RUN_DEC03.md`, `EXPLEE_PARITY_DEC03.md`, `COMPETITOR_EXPLEE_DEC03.md`, the Hermes prospect brief.
