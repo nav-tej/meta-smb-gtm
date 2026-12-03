@@ -310,6 +310,11 @@ The recommended defaults stand:
 - **The 10-creator test:** the first invite is Nav's mom (the art shop). She signs up with her
   own account; her own workspace is separate from the built-in sample shop, and the own
   workspace never shows the sample.
+- **The order of the test (Nav, Dec 3):**
+  1. Nav's mom and/or sister try the product first. They use today's setup now, as a baseline, and
+     again on setup v2 once it lands, which gives a before and after.
+  2. Then Nav reaches out to creators from Hermes's list (`hermes-prospect-list-dec03.md`). The list
+     lives on Nav's Mac, outside the repo.
 - **Step 0:**
   - **Claude:** applies the SQL through the Supabase connector Nav authorizes, sets the
     non-secret switches and redeploys.
