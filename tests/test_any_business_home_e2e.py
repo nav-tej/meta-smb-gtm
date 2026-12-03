@@ -446,8 +446,25 @@ with sync_playwright() as p:
         )
         assert tabs == ["tab-intel", "tab-bids"], tabs
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        # Dec 3: "Your context" showed a consultant "autumn gift prints" and "Meadow Mist 8x10
+        # Print". Its examples and channel list now follow the business type.
+        page.locator("#smExpandContextBtn").click()
+        page.wait_for_selector("#smCtxGoal", state="attached", timeout=10000)
+        examples = page.evaluate(
+            "['smCtxGoal', 'smCtxAudience', 'smCtxProduct', 'smCtxDestination']"
+            ".map((id) => document.getElementById(id).placeholder)"
+        )
+        assert examples == [
+            "e.g. Book 2 discovery calls this month", "e.g. Founders of small B2B companies",
+            "e.g. Free 30-minute strategy call", "e.g. website, LinkedIn, email",
+        ], examples
+        channels = page.evaluate(
+            "Array.from(document.querySelectorAll('#smDestDatalist option')).map((o) => o.value)"
+        )
+        assert "linkedin" in channels
+        assert not {{"etsy", "fineartamerica", "saatchi"}} & set(channels), channels
 
-        page.get_by_text("What Muse remembers", exact=True).first.click()
+        page.locator("#smOpenMemoryBtn").first.click()
         facts = page.locator("#smSetupFacts")
         facts.wait_for(state="visible", timeout=10000)
         text = facts.inner_text()
@@ -457,6 +474,10 @@ with sync_playwright() as p:
         assert page.evaluate(
             "getComputedStyle(document.getElementById('smUseVoiceFixtureBtn')).display"
         ) == "none"
+        # Channel import is off here (no YOUTUBE_API_KEY): no greyed-out import box, while
+        # pasting video links still works (Dec 3, "import your channel doesn't work").
+        page.wait_for_selector("#smYouTubeSourceBlock", state="attached", timeout=10000)
+        assert page.locator("#smYouTubeChannelBlock").count() == 0
         assert not errors, errors
         ctx.close()
 
@@ -472,6 +493,12 @@ with sync_playwright() as p:
     body = page.evaluate("document.body.innerText")
     assert "Interactive demo" in body and "Local tools" in body
     assert not page.locator("#oldExampleCompetitorsNote").is_visible()
+    if page.locator("#smCtxProduct").count() == 0:
+        page.locator("#smExpandContextBtn").click()
+    page.wait_for_selector("#smCtxProduct", state="attached", timeout=10000)
+    assert page.locator("#smCtxProduct").get_attribute("placeholder") == (
+        "e.g. Meadow Mist 8x10 Print"
+    )
     browser.close()
 print("OWN_NO_SAMPLE_OK")
 """

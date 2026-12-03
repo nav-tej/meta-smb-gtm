@@ -1566,12 +1566,9 @@
     const productVal = showingDraft ? (draft.product_name ?? '') : '';
     const destinationVal = showingDraft ? (draft.destination ?? '') : '';
 
+    const examples = contextExamples(guestDemo);
     const destDatalist = el('datalist', { id: 'smDestDatalist' },
-      el('option', { value: 'website' }),
-      el('option', { value: 'etsy' }),
-      el('option', { value: 'instagram' }),
-      el('option', { value: 'fineartamerica' }),
-      el('option', { value: 'saatchi' })
+      ...examples.destinations.map((value) => el('option', { value }))
     );
 
     const grid = el('div', { class: 'sm-grid-2' },
@@ -1582,7 +1579,7 @@
           id: 'smCtxGoal',
           class: 'sm-input',
           value: goalVal,
-          placeholder: 'e.g. Promote autumn gift prints under $45',
+          placeholder: examples.goal,
         })
       ),
       el('div', { class: 'sm-field' },
@@ -1603,7 +1600,7 @@
           id: 'smCtxAudience',
           class: 'sm-input',
           value: audienceVal,
-          placeholder: 'e.g. Gift buyers & nature lovers',
+          placeholder: examples.audience,
         })
       ),
       el('div', { class: 'sm-field' },
@@ -1613,7 +1610,7 @@
           id: 'smCtxProduct',
           class: 'sm-input',
           value: productVal,
-          placeholder: 'e.g. Meadow Mist 8x10 Print',
+          placeholder: examples.product,
         })
       ),
       el('div', { class: 'sm-field' },
@@ -1624,7 +1621,7 @@
           class: 'sm-input',
           list: 'smDestDatalist',
           value: destinationVal,
-          placeholder: 'e.g. website, etsy, instagram',
+          placeholder: examples.destination,
         }),
         destDatalist
       )
@@ -2222,6 +2219,40 @@
     facebook: 'Facebook', website: 'Website', email: 'Email', pinterest: 'Pinterest',
   };
 
+  // Examples under "Your context" follow the business (Nav, Dec 3: a consulting site was shown
+  // "autumn gift prints" and "Meadow Mist 8x10 Print"). Only the sample shop keeps the artist's.
+  function contextExamples(sample) {
+    const examples = {
+      sample: {
+        goal: 'e.g. Promote autumn gift prints under $45', audience: 'e.g. Gift buyers & nature lovers',
+        product: 'e.g. Meadow Mist 8x10 Print', destination: 'e.g. website, etsy, instagram',
+        destinations: ['website', 'etsy', 'instagram', 'fineartamerica', 'saatchi'],
+      },
+      services: {
+        goal: 'e.g. Book 2 discovery calls this month', audience: 'e.g. Founders of small B2B companies',
+        product: 'e.g. Free 30-minute strategy call', destination: 'e.g. website, LinkedIn, email',
+        destinations: ['website', 'linkedin', 'email', 'booking page', 'instagram'],
+      },
+      products: {
+        goal: 'e.g. Sell 5 of your newest item this month', audience: 'e.g. Busy parents who shop online',
+        product: 'e.g. Your newest or best-selling item', destination: 'e.g. website, instagram, email',
+        destinations: ['website', 'instagram', 'email', 'etsy', 'shopify'],
+      },
+      both: {
+        goal: 'e.g. Get 3 new orders or bookings this month', audience: 'e.g. Local customers who want custom work',
+        product: 'e.g. Your most popular item or service', destination: 'e.g. website, instagram, email',
+        destinations: ['website', 'instagram', 'email', 'linkedin', 'booking page'],
+      },
+      own: {
+        goal: 'e.g. Get more customers this month', audience: 'e.g. The people who buy from you most',
+        product: 'e.g. Your main item or service', destination: 'e.g. website, instagram, email',
+        destinations: ['website', 'instagram', 'email', 'linkedin'],
+      },
+    };
+    if (sample) return examples.sample;
+    return examples[state.businessType] || examples.own;
+  }
+
   function safeYouTubeWatchUrl(video) {
     const vid = video && typeof video.video_id === 'string' ? video.video_id.trim() : '';
     if (!/^[A-Za-z0-9_-]{11}$/.test(vid)) return '';
@@ -2234,6 +2265,9 @@
     const age = Date.now() - fetched;
     const channel = raw && /^UC[A-Za-z0-9_-]{22}$/.test(raw.channel_id || '')
       && Number.isFinite(fetched) && age >= 0 && age < 30 * 86400000 ? raw : null;
+    // Until channel import is switched on (YOUTUBE_API_KEY), a greyed-out import box only looks
+    // broken (Nav, Dec 3). Show it when it works, or when a saved channel still needs removing.
+    if (!state.youtubeChannelConfigured && !channel) return;
     const wrap = el('div', { class: 'sm-youtube-channel', id: 'smYouTubeChannelBlock' });
     wrap.appendChild(el('h4', {}, 'Import a YouTube channel'));
     if (channel) {
