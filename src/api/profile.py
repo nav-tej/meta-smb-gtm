@@ -234,7 +234,15 @@ async def scan_profile(
     # Feature-flagged summary (PROFILE_SUMMARY_LIVE=false by default: never calls Muse when off).
     summary_payload = existing_meta.get("summary")
     summary_generated_at = existing_meta.get("summary_generated_at")
-    if get_settings().profile_summary_live and not summary_generated_at and not scan_result.blocked:
+    # The paid summary is for a signed-in seller with a verified email only (plan v2): a guest or an
+    # unverified account has no saved "already generated" marker, so it would call on every scan.
+    may_summarize = account is not None and bool(getattr(account, "email_verified", False))
+    if (
+        get_settings().profile_summary_live
+        and may_summarize
+        and not summary_generated_at
+        and not scan_result.blocked
+    ):
         new_summary, summary_entries = await generate_profile_summary(
             merged_entries,
             allowed_source_urls=scan_result.source_urls,

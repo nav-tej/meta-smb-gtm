@@ -922,3 +922,60 @@ def test_consumers_use_only_accepted_entries_never_proposed_dismissed_or_sample(
     sample_text = str(r_sample.json())
     assert "calm and grounded" not in sample_text
     assert "signed in pencil" not in sample_text
+
+
+def test_paid_summary_never_runs_for_guests_or_unverified_accounts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plan v2: the one paid summary call needs a signed-in seller with a verified email. A guest
+    (or an unverified account) has no saved marker, so without this gate it would pay per scan."""
+    from types import SimpleNamespace
+
+    import src.api.profile as profile_api
+
+    calls: list[Any] = []
+
+    async def fake_summary(*_args: Any, **_kwargs: Any) -> tuple[None, list[Any]]:
+        calls.append(1)
+        return None, []
+
+    async def fake_scan(*_args: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(
+            blocked=False,
+            proposed_entries=[],
+            source_urls=["https://guest-shop.test/"],
+            signals={},
+        )
+
+    monkeypatch.setattr(profile_api, "generate_profile_summary", fake_summary)
+    monkeypatch.setattr(profile_api, "scan_site_for_profile", fake_scan)
+    monkeypatch.setattr(profile_api, "reserve_scan_crawls", lambda *a, **k: None)
+    monkeypatch.setattr(
+        profile_api, "get_settings", lambda: SimpleNamespace(profile_summary_live=True)
+    )
+    # The route reads more of the scan result after the summary decision; only that decision
+    # matters here, so a later server error is fine.
+    client = TestClient(app, raise_server_exceptions=False)
+    cases = [
+        (None, 0),
+        (AccountSession("u1", "u1@walk.test", False, "tok", None), 0),
+        (AccountSession("u2", "u2@walk.test", True, "tok", None), 1),
+    ]
+    for session, expected in cases:
+        calls.clear()
+
+        async def fake_resolve(*_a: Any, _s: Any = session, **_k: Any) -> Any:
+            return _s
+
+        monkeypatch.setattr(profile_api, "resolve_account", fake_resolve)
+        monkeypatch.setattr(profile_api, "_load_account_state", _empty_state, raising=False)
+        monkeypatch.setattr(profile_api, "verify_workspace_owner", lambda *a, **k: None)
+        client.post("/api/v1/profile/scan", json={"website_url": "https://guest-shop.test/"})
+        assert len(calls) == expected, (session, calls)
+
+
+async def _empty_state(_account: Any) -> tuple[Any, ...]:
+    from src.models.seller import SellerPreferences
+    from src.models.voice import VoiceProfile
+
+    return None, SellerPreferences(), VoiceProfile(), [], None
