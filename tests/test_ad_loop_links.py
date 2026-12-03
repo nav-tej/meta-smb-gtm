@@ -121,8 +121,8 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
     creator_html = (REPO_ROOT / "src/api/static/creator.html").read_text(encoding="utf-8")
     first_ad_html = (REPO_ROOT / "src/api/static/first-ad.html").read_text(encoding="utf-8")
 
-    assert "welcome.js?v=20261130-uxgap35" in index_html
-    assert "welcome.js?v=20261130-uxgap35" in welcome_html
+    assert "welcome.js?v=20261203-sv2" in index_html
+    assert "welcome.js?v=20261203-sv2" in welcome_html
     assert "seller-memory.js?v=20261203-cl2" in index_html
     assert "seller-memory.js?v=20261203-cl2" in welcome_html
     assert "seller-memory.js?v=20261203-cl2" in today_html
