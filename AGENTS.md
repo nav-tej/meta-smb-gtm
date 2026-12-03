@@ -38,7 +38,13 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `33c426e`, deployment `dpl_Ekq2SbRxnuWLdnHZTJZ7HsjZpm3B` (`meta-smb-g4ae80o8h`), auto-released Dec 3 as PR #14.
+- Production (`meta-smb-gtm.vercel.app`) runs `102bc05`, deployment `dpl_3NJiTg9Ze4XVzd57RAQGeYiyitFu` (`meta-smb-qzxp9q6rd`), auto-released Dec 3 (late morning PT) as PR #15.
+  - **Before:** on `5b41941` (later commits are docs only): gate 1204, both audits, 8/8 contracts, 2/2 mutations, preview 13/13.
+  - **After:** `release_check.py --logs --cron on` 14/14.
+  - **Contents:** own workspaces get context examples for their business type (`seller-memory.js` 20261203-cl1); the greyed-out YouTube channel import is hidden until `YOUTUBE_API_KEY` is set; docs `SETUP_RESEARCH_RUN_DEC03.md`, `EXPLEE_PARITY_DEC03.md`, `COMPETITOR_EXPLEE_DEC03.md`, the Hermes prospect brief.
+  - **`CRON_SECRET` is set in production (Nav, Dec 3)** and live from this deploy. Run the checker with `--cron on` from now on. The four crons make no Muse calls. Until Step 0's SQL is applied: the monitor runs without its lease, the purge deletes nothing, and the digest sends nothing (no `RESEND_API_KEY` or `EMAIL_POSTAL_ADDRESS`).
+  - **Rollback:** `vercel rollback meta-smb-g4ae80o8h-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `33c426e`, deployment `dpl_Ekq2SbRxnuWLdnHZTJZ7HsjZpm3B` (`meta-smb-g4ae80o8h`), auto-released Dec 3 as PR #14.
   - **Before:** gate 1204, both audits, 8/8 contracts, preview 13/13.
   - **After:** `release_check.py --logs` 14/14.
   - **Contents:**
