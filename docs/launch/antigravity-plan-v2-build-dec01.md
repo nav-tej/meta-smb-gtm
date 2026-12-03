@@ -30,6 +30,15 @@ wording.
   - **Deploy:** `vercel.json` `includeFiles` gains `data/playbooks/**`.
   - **The per-account spend SQL:** not applied, and it updates `account_deletion.sql`.
 - **Step 1 is done by Claude (`716fd48`):** `DESIGN.md` (gstack spec format) and `src/api/static/tokens.css` (`--gs-*` variables), kept in step by `tests/test_design_tokens.py`. Use those variables in setup v2. The Figtree WOFF2 files land once Nav OKs the download; until then the system fallback applies.
+- **Fonts:** Figtree is self-hosted (`src/api/static/fonts/`, with `OFL.txt`). Load
+  `/static/tokens.css` on the pages you rebuild.
+- **Playbook v1 is ready (`691a918`):**
+  - six curated cells in `data/playbooks/`;
+  - `src/services/playbooks.py`: `find_cell(channel, goal, kind)`, `cells_for(kind)`, and
+    `lineage_tag(cell, structure_id, model_id)`.
+  - **Use them for the first post:** pick the cell from the seller's main channel and the
+    inferred goal. Show "why this post" from the cell's strategy and structure name, and store the
+    lineage tag with the draft (plan v2: built from day one).
 - **Setup v2 (step 3):** if you started it on the earlier brief, keep going, but follow plan v2:
   insight first, as the interview.
 
