@@ -194,6 +194,14 @@ def setup_v2_server(
                         "status": "accepted",
                     },
                     {
+                        "id": "v-trait-proposed",
+                        "key": "voice.trait.2",
+                        "label": "Voice trait",
+                        "value": "LOUD UNCONFIRMED TRAIT",
+                        "source": "shop_scan",
+                        "status": "proposed",
+                    },
+                    {
                         "id": "v-sample-1",
                         "key": "voice.sample.1",
                         "label": "Voice sample",
@@ -201,6 +209,38 @@ def setup_v2_server(
                         "source": "user_input",
                         "status": "accepted",
                     },
+                ]
+            },
+        },
+    }
+
+    stores["u-bad-link"] = {
+        "version": 2,
+        "owner_id": "u-bad-link",
+        "document": {
+            "onboarding": {
+                "business_name": "Cedar Ridge Prints",
+                "business_type": "products",
+                "creator_kind": "art",
+                "website_url": "https://cedar-ridge-prints.test/",
+                "shop_urls": ["https://cedar-ridge-prints.test/"],
+                "completed": True,
+                "completed_at": "2026-12-01T10:00:00Z",
+            },
+            "preferences": {
+                "memory_entries": [
+                    {
+                        "id": "scan-offer-bad-link",
+                        "key": "offer.item.1",
+                        "label": "Item 1",
+                        "value": "Harbor Print ($48)",
+                        "title": "Harbor Print",
+                        "url": "javascript:alert(1)",
+                        "source": "shop_scan",
+                        "source_url": "javascript:alert(1)",
+                        "status": "proposed",
+                        "confidence": "observed",
+                    }
                 ]
             },
         },
@@ -558,13 +598,30 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             attach_offline_guard(ctx_d)
             ctx_d.add_cookies([{{"name": "muse_e2e_user", "value": "u-dismissed-check", "url": BASE}}])
             pd = ctx_d.new_page()
+            plan_bodies = []
+            pd.on("request", lambda r: plan_bodies.append(r.post_data or "") if "/api/v1/content-plan" in r.url else None)
             pd.goto(BASE + "/today?from=profile&item=scan-offer-dismissed", wait_until="domcontentloaded")
             pd.wait_for_function("() => (document.querySelector('#itemTitle')?.textContent || '').includes('Misty Harbor')", timeout=15000)
             page_txt = pd.locator("main").inner_text()
             assert "DISMISSED PAINTING DO NOT USE" not in page_txt
             assert pd.locator("#itemSource").inner_text().strip().lower() == "from your profile"
             assert "cotton rag paper" in pd.locator("#postCaption").input_value()
+            # Only confirmed voice traits reach the post planner (Claude's review, Dec 3).
+            assert plan_bodies and any("quiet and coastal" in b for b in plan_bodies), plan_bodies
+            assert not any("LOUD UNCONFIRMED TRAIT" in b for b in plan_bodies), plan_bodies
             ctx_d.close()
+
+            # --- 6b. A scanned entry's javascript: link never becomes a clickable source link ---
+            ctx_b = browser.new_context(viewport={{"width": 375, "height": 844}})
+            attach_offline_guard(ctx_b)
+            ctx_b.add_cookies([{{"name": "muse_e2e_user", "value": "u-bad-link", "url": BASE}}])
+            pb = ctx_b.new_page()
+            pb.goto(BASE + "/welcome?step=3", wait_until="domcontentloaded")
+            pb.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+            pb.wait_for_function("() => document.querySelectorAll('#wkProfileCards a.wk-source-link').length > 0", timeout=15000)
+            hrefs = pb.evaluate("Array.from(document.querySelectorAll('#wkProfileCards a[href]')).map((a) => a.getAttribute('href'))")
+            assert hrefs and not any(h.strip().lower().startswith("javascript:") for h in hrefs), hrefs
+            ctx_b.close()
 
             # --- 7. Mutation #4 guard: Failed import on /today is ONE LINE, not the 6-control panel ---
             ctx_f = browser.new_context(viewport={{"width": 375, "height": 844}})
