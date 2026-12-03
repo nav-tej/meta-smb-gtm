@@ -1,0 +1,107 @@
+{
+  "id": "instagram.feed.sales",
+  "channel": "instagram",
+  "format": "feed",
+  "goal": "sales",
+  "kinds": [
+    "art",
+    "craft"
+  ],
+  "strategy": "Show the piece where it would live, give one concrete detail and the price, and point to the link in bio.",
+  "length": {
+    "hook_chars_max": 125,
+    "caption_words": [
+      40,
+      120
+    ],
+    "hashtags": [
+      3,
+      5
+    ]
+  },
+  "hard_limits": {
+    "caption_chars": 2200,
+    "hashtags": 30
+  },
+  "cta": [
+    {
+      "id": "link_in_bio",
+      "text": "Shop it: link in bio",
+      "when": "default; caption links are not clickable"
+    },
+    {
+      "id": "dm_to_order",
+      "text": "DM me to order or ask about commissions",
+      "when": "the seller takes commissions or has no shop link"
+    }
+  ],
+  "structures": [
+    {
+      "id": "scene-detail-cta",
+      "name": "Scene, detail, call to action",
+      "steps": [
+        "hook: where the piece lives or who it's for, in the first 125 characters",
+        "one concrete detail: size, material or process",
+        "price, if the seller shows prices",
+        "call to action"
+      ]
+    },
+    {
+      "id": "story-proof-cta",
+      "name": "Story, proof, call to action",
+      "steps": [
+        "hook: one line about making it",
+        "why it matters to the maker",
+        "proof: an accepted quote, only if one exists",
+        "call to action"
+      ]
+    },
+    {
+      "id": "gift-idea-cta",
+      "name": "Gift idea",
+      "steps": [
+        "hook: who it's a gift for",
+        "the detail that makes it a good gift",
+        "price and shipping note, if known",
+        "call to action"
+      ]
+    }
+  ],
+  "style": [
+    "first person, the seller's own voice samples",
+    "one emoji at most",
+    "3 to 5 specific hashtags (medium, subject, place), never generic"
+  ],
+  "avoid": [
+    "fake urgency (\"only today\", \"last chance\") unless true and stated by the seller",
+    "reviews, ratings or quotes the seller did not provide or accept",
+    "more than one call to action",
+    "claims the profile cannot back (\"best-selling\", \"award-winning\", \"#1\")"
+  ],
+  "examples": [
+    {
+      "structure": "scene-detail-cta",
+      "skeleton": "[Hook: the piece in a real room or moment] / [Size and medium] / [Price] / Shop it: link in bio / [3 to 5 specific hashtags]"
+    }
+  ],
+  "sources": [
+    {
+      "label": "Bitly: Instagram character limits (2,200-character caption; about 125 characters show before 'more')",
+      "url": "https://bitly.com/blog/instagram-character-limit/",
+      "confidence": "secondary"
+    },
+    {
+      "label": "Sendible: Instagram character limit (30 hashtags, 20 @ tags per caption; hashtags count toward the 2,200)",
+      "url": "https://www.sendible.com/insights/instagram-character-limit",
+      "confidence": "secondary"
+    },
+    {
+      "label": "Links in captions are not clickable (widely reported platform behaviour; confirm on Instagram Help)",
+      "url": "https://help.instagram.com/",
+      "confidence": "unverified"
+    }
+  ],
+  "version": 1,
+  "reviewed_at": "2026-12-03",
+  "confidence": "curated-v1"
+}

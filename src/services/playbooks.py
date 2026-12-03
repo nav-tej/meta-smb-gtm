@@ -1,0 +1,109 @@
+"""The curated channel playbook (plan v2, playbook v1): strategy, calls to action, lengths and
+structures per channel x format x goal, with the kinds of seller each cell fits.
+
+Cells live in ``data/playbooks/*.json`` and change only through reviewed PRs; nothing here learns.
+Every draft built from a cell records ``lineage_tag(...)`` so outcomes can be traced to the cell,
+structure and version later.
+"""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field, HttpUrl
+
+PLAYBOOK_DIR = Path(__file__).resolve().parents[2] / "data" / "playbooks"
+PROMPT_VERSION = "posts-v1"
+
+
+class PlaybookCTA(BaseModel):
+    id: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=160)
+    when: str = Field(min_length=1, max_length=200)
+
+
+class PlaybookStructure(BaseModel):
+    id: str = Field(min_length=1, max_length=60)
+    name: str = Field(min_length=1, max_length=80)
+    steps: list[str] = Field(min_length=2, max_length=8)
+
+
+class PlaybookExample(BaseModel):
+    structure: str
+    skeleton: str = Field(min_length=1, max_length=400)
+
+
+class PlaybookSource(BaseModel):
+    label: str = Field(min_length=1, max_length=240)
+    url: HttpUrl
+    confidence: Literal["official", "secondary", "unverified"]
+
+
+class PlaybookCell(BaseModel):
+    id: str
+    channel: str
+    format: str
+    goal: Literal["sales", "leads", "audience", "readers", "subscribers", "sponsors", "local"]
+    kinds: list[str] = Field(min_length=1)
+    version: int = Field(ge=1)
+    reviewed_at: str
+    confidence: str
+    strategy: str = Field(min_length=1, max_length=300)
+    length: dict[str, object]
+    hard_limits: dict[str, object]
+    cta: list[PlaybookCTA] = Field(min_length=1)
+    structures: list[PlaybookStructure] = Field(min_length=2)
+    style: list[str]
+    avoid: list[str] = Field(min_length=1)
+    examples: list[PlaybookExample] = Field(min_length=1)
+    sources: list[PlaybookSource] = Field(min_length=1)
+
+
+@lru_cache(maxsize=1)
+def load_cells() -> dict[str, PlaybookCell]:
+    """Every curated cell by id; raises on a malformed or duplicate cell."""
+    cells: dict[str, PlaybookCell] = {}
+    for path in sorted(PLAYBOOK_DIR.glob("*.json")):
+        cell = PlaybookCell.model_validate(json.loads(path.read_text(encoding="utf-8")))
+        if cell.id in cells:
+            raise ValueError(f"duplicate playbook cell {cell.id}")
+        if path.name != f"{cell.channel}.{cell.format}.{cell.goal}.json":
+            raise ValueError(f"{path.name} does not match its cell id {cell.id}")
+        cells[cell.id] = cell
+    return cells
+
+
+def playbook_version() -> str:
+    """One version for the whole curated set: the highest cell version."""
+    return f"v{max((c.version for c in load_cells().values()), default=0)}"
+
+
+def find_cell(channel: str, goal: str, kind: str | None = None) -> PlaybookCell | None:
+    """The cell for a channel and goal, preferring one written for this kind of seller."""
+    matches = [c for c in load_cells().values() if c.channel == channel and c.goal == goal]
+    if kind:
+        for cell in matches:
+            if kind in cell.kinds:
+                return cell
+    return matches[0] if matches else None
+
+
+def cells_for(kind: str) -> list[PlaybookCell]:
+    """Cells written for a kind of seller (e.g. the two main channels of an artist)."""
+    return [c for c in load_cells().values() if kind in c.kinds]
+
+
+def lineage_tag(cell: PlaybookCell, structure_id: str, model_id: str) -> dict[str, str]:
+    """The five fields every draft records (plan v2: built from day one)."""
+    if structure_id not in {s.id for s in cell.structures}:
+        raise ValueError(f"{structure_id} is not a structure of {cell.id}")
+    return {
+        "playbook_version": playbook_version(),
+        "prompt_version": PROMPT_VERSION,
+        "cell_id": cell.id,
+        "variant_id": structure_id,
+        "model_id": model_id,
+    }

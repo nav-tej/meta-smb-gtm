@@ -3,7 +3,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 300,
-      "includeFiles": "{src,data/samples}/**"
+      "includeFiles": "{src,data/samples,data/playbooks}/**"
     }
   },
   "rewrites": [

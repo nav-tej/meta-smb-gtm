@@ -1,0 +1,101 @@
+{
+  "id": "email.newsletter.readers",
+  "channel": "email",
+  "format": "newsletter",
+  "goal": "readers",
+  "kinds": [
+    "books"
+  ],
+  "strategy": "A short personal note to readers with one story or excerpt the author chose, and one link.",
+  "length": {
+    "subject_chars": [
+      30,
+      50
+    ],
+    "preheader_key_chars": 55,
+    "preheader_chars_max": 100,
+    "body_words": [
+      80,
+      250
+    ]
+  },
+  "hard_limits": {},
+  "cta": [
+    {
+      "id": "read_or_buy",
+      "text": "Read [book] / Get [book]",
+      "when": "default; one link to the book page"
+    },
+    {
+      "id": "leave_review",
+      "text": "If you've read it, an honest review helps",
+      "when": "readers have the book; never offer anything for a review"
+    }
+  ],
+  "structures": [
+    {
+      "id": "note-excerpt-link",
+      "name": "Note, excerpt, link",
+      "steps": [
+        "subject: specific and under 50 characters",
+        "preheader: the key message in the first 55 characters, not a repeat of the subject",
+        "a personal opener (one or two sentences)",
+        "an excerpt the author chose, quoted",
+        "one link"
+      ]
+    },
+    {
+      "id": "behind-the-book",
+      "name": "Behind the book",
+      "steps": [
+        "subject",
+        "preheader",
+        "where the idea came from",
+        "one link"
+      ]
+    }
+  ],
+  "style": [
+    "the author's own voice",
+    "plain text friendly",
+    "one link only"
+  ],
+  "avoid": [
+    "fake urgency (\"only today\", \"last chance\") unless true and stated by the seller",
+    "reviews, ratings or quotes the seller did not provide or accept",
+    "more than one call to action",
+    "claims the profile cannot back (\"best-selling\", \"award-winning\", \"#1\")",
+    "excerpts Muse wrote; only text the author picked from their book"
+  ],
+  "examples": [
+    {
+      "structure": "note-excerpt-link",
+      "skeleton": "Subject: [specific, under 50 chars] / Preheader: [key message] / [1-2 line personal opener] / \"[excerpt the author chose]\" / [Read the book: link]"
+    }
+  ],
+  "sources": [
+    {
+      "label": "Mailchimp: email preheader, often about 85 to 100 characters",
+      "url": "https://mailchimp.com/resources/email-preheader/",
+      "confidence": "official"
+    },
+    {
+      "label": "Intuit/Mailchimp data: subject lines under 9 words perform best; 40 to 70 characters",
+      "url": "https://design.intuit.com/quickbooks/marketing/email/content-in-email",
+      "confidence": "secondary"
+    },
+    {
+      "label": "Mailjet: preheader shows about 30 to 55 characters on most phones",
+      "url": "https://www.mailjet.com/email-playbook/open-rates/email-preheader/",
+      "confidence": "secondary"
+    },
+    {
+      "label": "OptinMonster: mobile inboxes show about 33 to 50 subject characters",
+      "url": "https://optinmonster.com/email-subject-line-length",
+      "confidence": "secondary"
+    }
+  ],
+  "version": 1,
+  "reviewed_at": "2026-12-03",
+  "confidence": "curated-v1"
+}

@@ -1,0 +1,87 @@
+{
+  "id": "linkedin.post.leads",
+  "channel": "linkedin",
+  "format": "post",
+  "goal": "leads",
+  "kinds": [
+    "services"
+  ],
+  "strategy": "One real client problem, what changed, one lesson, and a soft invitation to talk.",
+  "length": {
+    "hook_chars_max": 140,
+    "post_chars": [
+      400,
+      1300
+    ]
+  },
+  "hard_limits": {
+    "post_chars": 3000
+  },
+  "cta": [
+    {
+      "id": "dm_or_book",
+      "text": "If this sounds like your team, message me or book a call (link in my profile)",
+      "when": "default"
+    },
+    {
+      "id": "question",
+      "text": "End with one question readers can answer from experience",
+      "when": "the goal is conversation before leads"
+    }
+  ],
+  "structures": [
+    {
+      "id": "problem-change-lesson",
+      "name": "Problem, change, lesson",
+      "steps": [
+        "hook: the client's problem in the first 140 characters",
+        "what changed, with no invented numbers (only results the seller gave)",
+        "one lesson others can use",
+        "soft call to action"
+      ]
+    },
+    {
+      "id": "myth-reality",
+      "name": "Common belief, what actually works",
+      "steps": [
+        "hook: a belief in the field",
+        "what the seller sees instead, from their own work",
+        "one practical step",
+        "soft call to action"
+      ]
+    }
+  ],
+  "style": [
+    "first person, plain and specific",
+    "short paragraphs; the hook works on its own above the fold",
+    "no client names without permission"
+  ],
+  "avoid": [
+    "fake urgency (\"only today\", \"last chance\") unless true and stated by the seller",
+    "reviews, ratings or quotes the seller did not provide or accept",
+    "more than one call to action",
+    "claims the profile cannot back (\"best-selling\", \"award-winning\", \"#1\")",
+    "client names or results the seller did not provide"
+  ],
+  "examples": [
+    {
+      "structure": "problem-change-lesson",
+      "skeleton": "[Client problem, first 140 chars] / [What we changed] / [The lesson] / If this sounds like your team, message me."
+    }
+  ],
+  "sources": [
+    {
+      "label": "LinkedIn post limit 3,000 characters (secondary, citing LinkedIn's API docs)",
+      "url": "https://authoredup.com/blog/linkedin-character-limit",
+      "confidence": "secondary"
+    },
+    {
+      "label": "The 'see more' fold is unpublished: about 140 (mobile) to 210 (desktop) characters in third-party tests",
+      "url": "https://eden.so/blog/linkedin-character-limits/",
+      "confidence": "secondary"
+    }
+  ],
+  "version": 1,
+  "reviewed_at": "2026-12-03",
+  "confidence": "curated-v1"
+}

@@ -1,0 +1,86 @@
+{
+  "id": "pinterest.pin.sales",
+  "channel": "pinterest",
+  "format": "pin",
+  "goal": "sales",
+  "kinds": [
+    "art",
+    "craft"
+  ],
+  "strategy": "A tall image of the piece in use, a searchable title that says what it is, and a pin that links straight to the item page.",
+  "length": {
+    "title_chars": [
+      30,
+      100
+    ],
+    "title_visible_chars": 40,
+    "description_chars": [
+      100,
+      500
+    ]
+  },
+  "hard_limits": {
+    "title_chars": 100,
+    "description_chars": 500,
+    "image_ratio": "2:3",
+    "image_px": "1000x1500"
+  },
+  "cta": [
+    {
+      "id": "shop_item",
+      "text": "Shop the [item]",
+      "when": "default; the pin links to the item page"
+    }
+  ],
+  "structures": [
+    {
+      "id": "what-style-use",
+      "name": "What, style, use",
+      "steps": [
+        "title: what it is + style + where it's used, the most searchable words first",
+        "description: two natural keywords, the use case, size or material",
+        "call to action"
+      ]
+    },
+    {
+      "id": "room-idea",
+      "name": "Room or gift idea",
+      "steps": [
+        "title: the idea (e.g. a reading nook print)",
+        "description: why this piece fits it",
+        "call to action"
+      ]
+    }
+  ],
+  "style": [
+    "plain searchable words, no hashtags needed",
+    "the first 40 characters of the title must make sense alone"
+  ],
+  "avoid": [
+    "fake urgency (\"only today\", \"last chance\") unless true and stated by the seller",
+    "reviews, ratings or quotes the seller did not provide or accept",
+    "more than one call to action",
+    "claims the profile cannot back (\"best-selling\", \"award-winning\", \"#1\")"
+  ],
+  "examples": [
+    {
+      "structure": "what-style-use",
+      "skeleton": "Title: [Subject] [medium] print, [style], for [room] / Description: [two natural keywords], [size/material], [use]. Shop the print."
+    }
+  ],
+  "sources": [
+    {
+      "label": "Pinterest product specs: 2:3 ratio (1000 x 1500 px), titles up to 100 characters, about 40 shown in feeds",
+      "url": "https://help.pinterest.com/business/article/pinterest-product-specs",
+      "confidence": "official"
+    },
+    {
+      "label": "Pin description limit 500 characters (secondary; confirm on the current spec page)",
+      "url": "https://www.lilachbullock.com/pinterest-pin-size/",
+      "confidence": "secondary"
+    }
+  ],
+  "version": 1,
+  "reviewed_at": "2026-12-03",
+  "confidence": "curated-v1"
+}

@@ -1,0 +1,90 @@
+{
+  "id": "instagram.feed.readers",
+  "channel": "instagram",
+  "format": "feed",
+  "goal": "readers",
+  "kinds": [
+    "books"
+  ],
+  "strategy": "Lead with a line the author chose from the book, say why it was written, and point to the link in bio.",
+  "length": {
+    "hook_chars_max": 125,
+    "caption_words": [
+      40,
+      120
+    ],
+    "hashtags": [
+      3,
+      5
+    ]
+  },
+  "hard_limits": {
+    "caption_chars": 2200,
+    "hashtags": 30
+  },
+  "cta": [
+    {
+      "id": "link_in_bio",
+      "text": "Find [book]: link in bio",
+      "when": "default"
+    }
+  ],
+  "structures": [
+    {
+      "id": "excerpt-why-cta",
+      "name": "Excerpt, why, call to action",
+      "steps": [
+        "hook: a line the author chose from the book, quoted",
+        "why the author wrote it, one or two sentences",
+        "call to action"
+      ]
+    },
+    {
+      "id": "reader-question-cta",
+      "name": "Reader question",
+      "steps": [
+        "hook: a question readers of the genre care about",
+        "how the book answers it, without spoilers",
+        "call to action"
+      ]
+    }
+  ],
+  "style": [
+    "the author's own voice",
+    "genre-specific hashtags, 3 to 5",
+    "never spoil the ending"
+  ],
+  "avoid": [
+    "fake urgency (\"only today\", \"last chance\") unless true and stated by the seller",
+    "reviews, ratings or quotes the seller did not provide or accept",
+    "more than one call to action",
+    "claims the profile cannot back (\"best-selling\", \"award-winning\", \"#1\")",
+    "excerpts Muse wrote; only text the author picked from their book"
+  ],
+  "examples": [
+    {
+      "structure": "excerpt-why-cta",
+      "skeleton": "\"[line the author chose]\" / [why I wrote it] / Find [book]: link in bio / [3 to 5 genre hashtags]"
+    }
+  ],
+  "sources": [
+    {
+      "label": "Bitly: Instagram character limits (2,200-character caption; about 125 characters show before 'more')",
+      "url": "https://bitly.com/blog/instagram-character-limit/",
+      "confidence": "secondary"
+    },
+    {
+      "label": "Sendible: Instagram character limit (30 hashtags, 20 @ tags per caption; hashtags count toward the 2,200)",
+      "url": "https://www.sendible.com/insights/instagram-character-limit",
+      "confidence": "secondary"
+    },
+    {
+      "label": "Links in captions are not clickable (widely reported platform behaviour; confirm on Instagram Help)",
+      "url": "https://help.instagram.com/",
+      "confidence": "unverified"
+    }
+  ],
+  "version": 1,
+  "reviewed_at": "2026-12-03",
+  "confidence": "curated-v1"
+}

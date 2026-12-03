@@ -1,0 +1,89 @@
+{
+  "id": "google_business.post.local",
+  "channel": "google_business",
+  "format": "post",
+  "goal": "local",
+  "kinds": [
+    "services",
+    "craft"
+  ],
+  "strategy": "A short update about one service or offer, a photo, and the button that matches what a nearby customer should do next.",
+  "length": {
+    "post_chars": [
+      150,
+      600
+    ]
+  },
+  "hard_limits": {
+    "post_chars": 1500
+  },
+  "cta": [
+    {
+      "id": "book",
+      "text": "Book (button)",
+      "when": "the seller has a booking link"
+    },
+    {
+      "id": "call_now",
+      "text": "Call now (button)",
+      "when": "the profile has a phone number"
+    },
+    {
+      "id": "learn_more",
+      "text": "Learn more (button)",
+      "when": "default, linking to the service page"
+    }
+  ],
+  "structures": [
+    {
+      "id": "service-detail-button",
+      "name": "Service, detail, button",
+      "steps": [
+        "what the service is and who it's for",
+        "one concrete detail (time, area, what's included)",
+        "the matching button"
+      ]
+    },
+    {
+      "id": "seasonal-update",
+      "name": "Seasonal update",
+      "steps": [
+        "what's new this season",
+        "why it matters to nearby customers",
+        "the matching button"
+      ]
+    }
+  ],
+  "style": [
+    "plain local language; mention the area if the seller serves one",
+    "a real photo of the work"
+  ],
+  "avoid": [
+    "fake urgency (\"only today\", \"last chance\") unless true and stated by the seller",
+    "reviews, ratings or quotes the seller did not provide or accept",
+    "more than one call to action",
+    "claims the profile cannot back (\"best-selling\", \"award-winning\", \"#1\")",
+    "phone numbers in the text (use the Call button)"
+  ],
+  "examples": [
+    {
+      "structure": "service-detail-button",
+      "skeleton": "[Service] for [who], in [area]. [One concrete detail]. [Book / Call now / Learn more button]"
+    }
+  ],
+  "sources": [
+    {
+      "label": "Buffer: Google Business Profile posts, 1,500-character summary; buttons Book, Order online, Buy, Learn more, Sign up, Call now",
+      "url": "https://support.buffer.com/article/557-using-google-business-profiles-with-buffer",
+      "confidence": "secondary"
+    },
+    {
+      "label": "Google Business Profile help (confirm the current post rules)",
+      "url": "https://support.google.com/business/answer/7662907",
+      "confidence": "official"
+    }
+  ],
+  "version": 1,
+  "reviewed_at": "2026-12-03",
+  "confidence": "curated-v1"
+}
