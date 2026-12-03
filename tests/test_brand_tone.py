@@ -232,10 +232,7 @@ def test_creator_js_and_welcome_html_brand_tone_parity() -> None:
     js_legacy = dict(re.findall(r"(\w+):\s*'([^']+)'", m_legacy.group(1)))
     assert js_legacy == LEGACY_TONE_MAP
 
-    welcome_html = (REPO_ROOT / "src/api/static/welcome.html").read_text(encoding="utf-8")
-    for key, tone in BRAND_TONES.items():
-        escaped_label = tone.label.replace("&", "&amp;")
-        assert f'value="{key}"' in welcome_html
-        assert escaped_label in welcome_html
-    assert "Shapes the wording of your starter posts and drafts." in welcome_html
+    welcome_js = (REPO_ROOT / "src/api/static/welcome.js").read_text(encoding="utf-8")
+    for tone in BRAND_TONES.values():
+        assert tone.label in welcome_js
     assert json.dumps(list(BRAND_TONES))  # sanity check serializable

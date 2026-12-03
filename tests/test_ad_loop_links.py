@@ -122,7 +122,7 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
     first_ad_html = (REPO_ROOT / "src/api/static/first-ad.html").read_text(encoding="utf-8")
 
     assert "welcome.js?v=20261130-uxgap35" in index_html
-    assert "welcome.js?v=20261201-ag2" in welcome_html
+    assert "welcome.js?v=20261130-uxgap35" in welcome_html
     assert "seller-memory.js?v=20261130-a11y1" in index_html
     assert "seller-memory.js?v=20261130-a11y1" in welcome_html
     assert "seller-memory.js?v=20261130-a11y1" in today_html

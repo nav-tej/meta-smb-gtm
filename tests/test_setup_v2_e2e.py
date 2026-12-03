@@ -558,7 +558,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             attach_offline_guard(ctx_d)
             ctx_d.add_cookies([{{"name": "muse_e2e_user", "value": "u-dismissed-check", "url": BASE}}])
             pd = ctx_d.new_page()
-            pd.goto(BASE + "/today", wait_until="domcontentloaded")
+            pd.goto(BASE + "/today?from=profile&item=scan-offer-dismissed", wait_until="domcontentloaded")
             pd.wait_for_function("() => (document.querySelector('#itemTitle')?.textContent || '').includes('Misty Harbor')", timeout=15000)
             page_txt = pd.locator("main").inner_text()
             assert "DISMISSED PAINTING DO NOT USE" not in page_txt

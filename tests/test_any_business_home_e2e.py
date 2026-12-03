@@ -1037,19 +1037,9 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"), lambda r: r.abort())
     page.goto(BASE + "/welcome?step=3", wait_until="domcontentloaded")
-    page.wait_for_selector("#wkStep3:not([hidden])", timeout=20000)
-    notes = page.locator("#wkStep3 .sm-comp-rationale")
-    page.wait_for_function(
-        "document.querySelectorAll('#wkStep3 .sm-comp-rationale').length === 3", timeout=10000
-    )
-    assert [notes.nth(i).input_value() for i in range(3)] == [
-        "They undercut us on retainers", "Similar offer", "Great webinars"]
-    assert page.locator("#wkStep3 .sm-comp-role").first.input_value() == "price_reference"
-    page.click("#wkStep3NextBtn")
-    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
-    assert page.locator("#wkPrefMinutes").input_value() == "60"
-    page.click("#wkStep4FinishBtn")
-    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
+    page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=20000)
+    page.click("#wkToRecsBtn")
+    page.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=10000)
     ws = page.evaluate("fetch('/api/v1/account/workspace', {{credentials: 'same-origin'}})"
                        ".then((r) => r.json())")
     doc = ws["workspace"]["document"] if "workspace" in ws else ws["document"]

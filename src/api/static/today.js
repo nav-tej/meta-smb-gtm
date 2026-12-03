@@ -174,9 +174,17 @@
       if (attr) el.setAttribute?.(attr, text); else el.textContent = text;
     };
     swap($('changeItemToggle'), books ? 'Change book' : services ? 'Change service' : 'Change item');
-    const ctxToggle = find('#smStudioContextBar .ms-context-toggle');
-    if (ctxToggle && String(ctxToggle.textContent || '').trim() === 'Edit') {
-      ctxToggle.textContent = 'Details';
+    const syncCtxToggleLabel = () => {
+      const ctxToggle = find('#smStudioContextBar .ms-context-toggle');
+      if (ctxToggle && String(ctxToggle.textContent || '').trim() === 'Edit') {
+        ctxToggle.textContent = 'Details';
+      }
+    };
+    syncCtxToggleLabel();
+    const ctxBarEl = $('smStudioContextBar');
+    if (ctxBarEl && !ctxBarEl._museDetailsObserved && typeof MutationObserver === 'function') {
+      ctxBarEl._museDetailsObserved = true;
+      new MutationObserver(syncCtxToggleLabel).observe(ctxBarEl, { childList: true, subtree: true, characterData: true });
     }
     swap($('todaySampleLink'), books ? 'Try sample example' : 'Try sample shop');
     swap(find('#noPhoto span'), books ? 'Add a cover or photo to finish this post.' : 'Add a photo to finish this post.');
@@ -1889,7 +1897,7 @@
             (e.url ? 1 : 0);
           chosenProfileItem = [...offerEntries].sort((a, b) => scoreItem(b) - scoreItem(a))[0] || null;
         }
-        state.shopWebsiteUrl = shopUrls[0] || String(onb.website_url || '').trim() || '';
+        state.shopWebsiteUrl = shopUrls[0] || '';
         savedShop = { name: shopName, workspace: ws };
         if ($('savedShopWebsiteNote')) {
           $('savedShopWebsiteNote').textContent = state.shopWebsiteUrl

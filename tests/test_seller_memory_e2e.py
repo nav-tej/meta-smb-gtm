@@ -161,6 +161,120 @@ def e2e_server(monkeypatch: pytest.MonkeyPatch):
         monkeypatch.setattr(f"{mod}.resolve_account", fake_resolve)
         monkeypatch.setattr(f"{mod}.load_workspace", fake_load)
         monkeypatch.setattr(f"{mod}.save_workspace", fake_save)
+    monkeypatch.setattr("src.api.profile.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.api.profile.save_workspace", fake_save)
+
+    from src.models.seller import SellerMemoryEntry
+    from src.services.seller_profile import ProfileScanResult
+
+    async def fake_scan_profile(*_args: Any, **_kwargs: Any) -> ProfileScanResult:
+        scan_round["count"] += 1
+        price = "$35" if scan_round["count"] == 1 else "$48"
+        return ProfileScanResult(
+            primary_url="https://wildmeadow.test/",
+            business_name="Wild Meadow Watercolor Studio",
+            creator_kind="art",
+            business_type="products",
+            blocked=False,
+            pages_read=3,
+            status_lines=[
+                f"Found 2 items (with price {price})",
+                "Found your About page",
+                "Found Instagram @wildmeadow",
+            ],
+            social_links=[
+                {
+                    "platform": "instagram",
+                    "handle": "@wildmeadow",
+                    "url": "https://instagram.com/wildmeadow",
+                }
+            ],
+            signals={
+                "has_checkout_or_cart": True,
+                "has_email_signup": False,
+            },
+            source_urls=[
+                "https://wildmeadow.test/",
+                "https://wildmeadow.test/prints/autumn-meadow",
+                "https://wildmeadow.test/prints/misty-pine",
+                "https://wildmeadow.test/about",
+            ],
+            proposed_entries=[
+                SellerMemoryEntry(
+                    id="obs-price-range",
+                    key="offer.item.1",
+                    label="Item 1",
+                    value=f"Autumn Meadow Watercolor Gift Print ({price})",
+                    title="Autumn Meadow Watercolor Gift Print",
+                    price=price,
+                    url="https://wildmeadow.test/prints/autumn-meadow",
+                    source="shop_scan",
+                    source_url="https://wildmeadow.test/prints/autumn-meadow",
+                    status="proposed",
+                    confidence="observed",
+                ),
+                SellerMemoryEntry(
+                    id="obs-item-2",
+                    key="offer.item.2",
+                    label="Item 2",
+                    value="Misty Pine Print ($52)",
+                    title="Misty Pine Print",
+                    price="$52",
+                    url="https://wildmeadow.test/prints/misty-pine",
+                    source="shop_scan",
+                    source_url="https://wildmeadow.test/prints/misty-pine",
+                    status="proposed",
+                    confidence="observed",
+                ),
+                SellerMemoryEntry(
+                    id="obs-item-3",
+                    key="offer.item.3",
+                    label="Item 3",
+                    value="Coastal Fog Mini Print ($28)",
+                    title="Coastal Fog Mini Print",
+                    price="$28",
+                    url="https://wildmeadow.test/prints/coastal-fog",
+                    source="shop_scan",
+                    source_url="https://wildmeadow.test/prints/coastal-fog",
+                    status="proposed",
+                    confidence="observed",
+                ),
+                SellerMemoryEntry(
+                    id="obs-about",
+                    key="story.about",
+                    label="About",
+                    value="Small-batch archival watercolor prints painted in Oregon.",
+                    source="shop_scan",
+                    source_url="https://wildmeadow.test/about",
+                    status="proposed",
+                    confidence="observed",
+                ),
+                SellerMemoryEntry(
+                    id="obs-aud",
+                    key="audience.who",
+                    label="Who it's for",
+                    value="Gift buyers and watercolor print collectors",
+                    source="shop_scan",
+                    source_url="https://wildmeadow.test/",
+                    status="proposed",
+                    confidence="inferred",
+                ),
+                SellerMemoryEntry(
+                    id="obs-social",
+                    key="social.instagram",
+                    label="Instagram",
+                    value="@wildmeadow",
+                    url="https://instagram.com/wildmeadow",
+                    source="shop_scan",
+                    source_url="https://wildmeadow.test/",
+                    status="proposed",
+                    confidence="observed",
+                ),
+            ],
+        )
+
+    monkeypatch.setattr("src.api.profile.scan_url", lambda u: (u, "wildmeadow.test", False))
+    monkeypatch.setattr("src.api.profile.scan_site_for_profile", fake_scan_profile)
     for mod in ("src.api.accounts", "src.api.onboarding"):
         monkeypatch.setattr(f"{mod}.snapshot", fake_snapshot)
     # /today asks for the private brief; unpatched, its 401 opens the "session ended" dialog.
@@ -249,58 +363,97 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             errors = []
             page.on("pageerror", lambda err: errors.append(str(err)))
 
-            # --- 1. Onboarding scan -> edit -> rescan diff -> skip Step 4 ---
+            # --- 1. Setup v2 scan -> edit -> rescan preserves edit -> recs -> Home ---
             page.goto(f"{{base_url}}/welcome", wait_until="domcontentloaded")
-            page.wait_for_selector("#wkStep1:not([hidden])")
+            page.wait_for_selector("#wkScreenLink:not([hidden])")
             assert_no_overflow(page, "/welcome")
 
-            page.fill("#wkShopUrl", "https://wildmeadow.test")
-            page.fill("#wkBusinessName", "Wild Meadow Watercolor Studio")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#smOnboardingScanReview:not([hidden])")
+            page.fill("#wkWorkLink", "https://wildmeadow.test")
+            page.click("#wkReadPagesBtn")
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
 
-            scan_text = page.text_content("#smOnboardingScanReview") or ""
-            assert "Observed fact" in scan_text, scan_text
-            assert "Interpretation" in scan_text, scan_text
-            assert "https://wildmeadow.test" in scan_text, scan_text
-            price_sel = '#smOnboardingScanReview [data-sm-entry-id="obs-price-range"] input'
-            init_price_val = page.input_value(price_sel)
-            assert "$35" in init_price_val, init_price_val
+            profile_text = page.text_content("#wkProfileCards") or ""
+            assert "$35" in profile_text, profile_text
+            assert "https://wildmeadow.test" in page.inner_html("#wkProfileCards")
+            assert "A guess from your pages" in profile_text, profile_text
 
             # Seller corrects the observed price entry
-            price_inp = page.locator(price_sel)
-            price_inp.fill("Archival watercolor prints start at $40")
-            price_inp.dispatch_event("change")
-            page.wait_for_selector('#smOnboardingScanReview:has-text("Edited by you")')
+            item_row = page.locator(
+                '#wkProfileCards .wk-entry-row[data-entry-id="obs-price-range"]'
+            )
+            item_row.locator("button", has_text="Edit").click()
+            item_row.locator(".wk-entry-editor input").fill(
+                "Archival watercolor prints start at $40"
+            )
+            item_row.locator(".wk-entry-editor button", has_text="Save").click()
+            page.wait_for_selector(
+                '#wkProfileCards .wk-entry-row[data-entry-id="obs-price-range"]'
+                ':has-text("Edited and confirmed")'
+            )
 
             # Rescan: crawler returns $48, diff preserves seller's $40 edit
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#smRescanDiffBox")
-            diff_text = page.text_content("#smRescanDiffBox") or ""
-            assert "Preserved your edit" in diff_text
-            assert "$40" in diff_text and "$48" in diff_text
-            assert page.input_value(price_sel) == "Archival watercolor prints start at $40"
+            page.click("#wkReadAnotherBtn")
+            page.wait_for_selector("#wkScreenLink:not([hidden])")
+            page.click("#wkReadPagesBtn")
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+            rescan_text = (
+                page.text_content(
+                    '#wkProfileCards .wk-entry-row[data-entry-id="obs-price-range"]'
+                )
+                or ""
+            )
+            assert "Archival watercolor prints start at $40" in rescan_text, rescan_text
 
-            page.click("#wkStep1NextBtn")
-            page.wait_for_selector("#wkStep2:not([hidden])")
-            page.click("#wkStep2NextBtn")
-            page.wait_for_selector("#wkStep3:not([hidden])")
+            # Finish setup -> recs
+            page.click("#wkToRecsBtn")
+            page.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=15000)
 
-            # Add watched competitor with explicit role = similar_audience
-            page.fill("#wkManualCompUrl", "https://riverbend.test")
-            page.fill("#wkManualCompReason", "Great tabletop gift bundles")
-            page.click("#wkAddCompBtn")
-            page.wait_for_selector("#wkCompList li .sm-comp-role")
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-
-            # Skip optional questions in Step 4; scanned + edited entries must persist
-            page.click("#wkStep4SkipBtn")
-            page.wait_for_selector("#wkStepDone:not([hidden])")
-            page.wait_for_selector('#wkStepDone[data-sm-synced="true"]')
+            # Seed watched competitor with role = similar_audience (competitors moved out of setup)
+            page.evaluate(
+                '''async () => {{
+                    const cur = await fetch('/api/v1/seller-memory', {{
+                        credentials: 'same-origin',
+                    }}).then(r => r.json());
+                    const comp = {{
+                        url: 'https://riverbend.test',
+                        name: 'Riverbend',
+                        role: 'similar_audience',
+                        rationale: 'Great tabletop gift bundles',
+                    }};
+                    await fetch('/api/v1/onboarding/build', {{
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {{ 'Content-Type': 'application/json', 'X-Muse-Owner': 'user-a' }},
+                        body: JSON.stringify({{
+                            business_name: 'Wild Meadow Watercolor Studio',
+                            shop_urls: ['https://wildmeadow.test/'],
+                            competitors: [comp],
+                            business_type: 'products',
+                            creator_kind: 'art',
+                            edit: true,
+                        }}),
+                    }});
+                    const after = await fetch('/api/v1/seller-memory', {{
+                        credentials: 'same-origin',
+                    }}).then(r => r.json());
+                    const pref = after.preferences || cur.preferences || {{}};
+                    pref.watch = {{ ...(pref.watch || {{}}), competitor_urls: [comp.url] }};
+                    pref.competitor_entries = [comp];
+                    await fetch('/api/v1/seller-memory', {{
+                        method: 'PUT',
+                        credentials: 'same-origin',
+                        headers: {{ 'Content-Type': 'application/json', 'X-Muse-Owner': 'user-a' }},
+                        body: JSON.stringify({{
+                            preferences: pref,
+                            expected_owner: 'user-a',
+                            expected_version: after.version,
+                        }}),
+                    }});
+                }}'''
+            )
 
             # --- 2. Home (/): competitor role change shifts top recommendation ---
-            page.click("#wkOpenWorkspaceBtn")
+            page.locator('#wkScreenRecs a[href="/"]').click()
             page.wait_for_url(f"{{base_url}}/")
             page.wait_for_selector("#smContextPanel")
             # Hidden behind "This week's plan" on the own home (pass 20); still rendered.

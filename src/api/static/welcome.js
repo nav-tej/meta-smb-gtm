@@ -674,7 +674,8 @@
     }
 
     const query = new URLSearchParams(window.location.search || '');
-    const editParam = query.get('edit') === '1' || query.get('edit') === 'true';
+    const editParam =
+      query.get('edit') === '1' || query.get('edit') === 'true' || query.has('step');
     const editing = Boolean(currentUser && (state.completed_at || editParam));
 
     const screens = {
