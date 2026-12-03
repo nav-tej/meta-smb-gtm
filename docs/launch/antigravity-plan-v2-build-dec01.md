@@ -29,6 +29,7 @@ wording.
     ceiling.
   - **Deploy:** `vercel.json` `includeFiles` gains `data/playbooks/**`.
   - **The per-account spend SQL:** not applied, and it updates `account_deletion.sql`.
+- **Step 1 is done by Claude (`716fd48`):** `DESIGN.md` (gstack spec format) and `src/api/static/tokens.css` (`--gs-*` variables), kept in step by `tests/test_design_tokens.py`. Use those variables in setup v2. The Figtree WOFF2 files land once Nav OKs the download; until then the system fallback applies.
 - **Setup v2 (step 3):** if you started it on the earlier brief, keep going, but follow plan v2:
   insight first, as the interview.
 
