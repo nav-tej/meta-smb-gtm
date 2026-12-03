@@ -354,10 +354,13 @@ with sync_playwright() as p:
                             )
                         page.click("#closeSetup")
                     elif path == "/welcome?edit=1":
-                        focus_ph = page.locator("#wkPrefFocus").get_attribute("placeholder") or ""
-                        check_no_sample(tag + " wkPrefFocus placeholder", focus_ph)
-                        assert "prints" not in focus_ph.lower(), (
-                            f"{{tag}} wkPrefFocus placeholder mentioned prints"
+                        page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=10000)
+                        profile_txt = page.locator("#wkScreenProfile").inner_text()
+                        check_no_sample(tag + " welcome profile", profile_txt)
+                        link_ph = page.locator("#wkWorkLink").get_attribute("placeholder") or ""
+                        check_no_sample(tag + " wkWorkLink placeholder", link_ph)
+                        assert "prints" not in link_ph.lower(), (
+                            f"{{tag}} wkWorkLink placeholder mentioned prints"
                         )
                     elif path == "/digest":
                         signup_lede = (

@@ -1,4 +1,4 @@
-"""Track H — Signed-in 4-step shop onboarding (/welcome) and honest workspace tests."""
+"""Track H — Setup v2 onboarding (/welcome) and honest workspace tests."""
 
 from __future__ import annotations
 
@@ -61,11 +61,12 @@ def test_welcome_route_serves_onboarding_page() -> None:
     resp = client.get("/welcome")
     assert resp.status_code == 200
     assert "Set Up Your Business" in resp.text
-    assert 'id="wkStep1"' in resp.text
-    assert 'id="wkStep2"' in resp.text
-    assert 'id="wkStep3"' in resp.text
-    assert 'id="wkStep4"' in resp.text
-    assert 'id="wkStepDone"' in resp.text
+    assert 'id="wkScreenLink"' in resp.text
+    assert 'id="wkScreenReading"' in resp.text
+    assert 'id="wkScreenGaps"' in resp.text
+    assert 'id="wkScreenProfile"' in resp.text
+    assert 'id="wkScreenRecs"' in resp.text
+    assert 'id="wkStep1"' not in resp.text
     assert "Sample shop" in resp.text
 
 
@@ -92,8 +93,7 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
             browser = p.chromium.launch(headless=True)
             context = browser.new_context(viewport={{"width": viewport_width, "height": 900}})
             page = context.new_page()
-            page.on("console", lambda msg: print(f"CONSOLE: {{msg.text}}", flush=True))
-            page.on("pageerror", lambda err: print(f"PAGEERROR: {{err}}", flush=True))
+
             def handle_model(route):
                 global model_api_called
                 model_api_called = True
@@ -103,261 +103,219 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
             page.route("*llama.com*", handle_model)
 
             def handle_route(route):
-                global model_api_called, remaining_runs
-                try:
-                    url = route.request.url
-                    method = route.request.method
-                    print(f"ROUTE: {{method}} {{url}}", flush=True)
+                url = route.request.url.split("?")[0]
+                method = route.request.method
 
-                    is_spend = url.endswith("/api/v1/credits/spend")
-                    is_build = url.endswith("/api/v1/onboarding/build")
-                    if is_spend and method == "POST":
-                        remaining_runs = max(0, remaining_runs - 1)
-                        route.fulfill(
-                            status=200,
-                            content_type="application/json",
-                            body=json.dumps({{
-                                "balance": remaining_runs,
-                                "starting_balance": 3,
-                                "enforced": True,
-                                "persistent": True,
-                                "note": "",
-                            }}),
-                        )
-                        return
-                    if is_build and method == "POST":
-                        post_data = route.request.post_data_json or {{}}
-                        workspace_store["document"]["onboarding"] = {{
-                            **post_data,
-                            "completed_at": "2026-11-10T12:00:00Z",
+                if url.endswith("/api/v1/onboarding/build") and method == "POST":
+                    post_data = route.request.post_data_json or {{}}
+                    workspace_store["document"]["onboarding"] = {{
+                        **post_data,
+                        "completed": True,
+                        "completed_at": "2026-12-01T12:00:00Z",
+                        "used_run": False,
+                    }}
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({{
+                            "success": True,
+                            "charged": False,
                             "used_run": False,
-                        }}
-                        route.fulfill(
-                            status=200,
-                            content_type="application/json",
-                            body=json.dumps({{
-                                "success": True,
-                                "charged": False,
-                                "used_run": False,
-                                "runs_remaining": remaining_runs,
-                                "completed_at": "2026-11-10T12:00:00Z",
-                                "workspace": workspace_store,
-                            }}),
-                        )
-                        return
+                            "runs_remaining": remaining_runs,
+                            "completed_at": "2026-12-01T12:00:00Z",
+                            "workspace": workspace_store,
+                        }}),
+                    )
+                    return
 
-                    if url.endswith("/api/v1/account/me"):
-                        route.fulfill(
-                            status=200,
-                            content_type="application/json",
-                            body=json.dumps(
+                if url.endswith("/api/v1/profile/scan") and method == "POST":
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({{
+                            "owner_id": "u-new-1",
+                            "version": 2,
+                            "business_name": "Mountain Pottery Studio",
+                            "business_type": "products",
+                            "creator_kind": "art",
+                            "website_url": "https://mountainpottery.com/",
+                            "goal": None,
+                            "blocked": False,
+                            "blocked_reason": "",
+                            "status_lines": [
+                                "Found 3 items (3 with prices)",
+                                "Found your About page",
+                                "Found Instagram @mountainpottery",
+                            ],
+                            "pages_read": 5,
+                            "cards": [
                                 {{
-                                    "configured": True,
-                                    "user": {{
-                                        "id": "u-new-1",
-                                        "email": "maker@mountainpottery.com",
-                                        "email_verified": True,
-                                    }},
-                                    "usage": {{
-                                        "plan": "trial",
-                                        "used": 0,
-                                        "limit": 3,
-                                        "remaining": remaining_runs,
-                                        "resets_at": None,
-                                    }},
-                                    "live_available": remaining_runs > 0,
-                                }}
-                            ),
-                        )
-                        return
-
-                    if "/api/v1/account/workspace" in url:
-                        if method == "GET":
-                            route.fulfill(
-                                status=200,
-                                content_type="application/json",
-                                body=json.dumps(workspace_store),
-                            )
-                        else:
-                            payload = json.loads(route.request.post_data or "{{}}")
-                            workspace_store["document"] = payload.get("document", {{}})
-                            workspace_store["version"] += 1
-                            route.fulfill(
-                                status=200,
-                                content_type="application/json",
-                                body=json.dumps(workspace_store),
-                            )
-                        return
-
-                    if url.endswith("/api/v1/ingest-storefront") and method == "POST":
-                        body = json.loads(route.request.post_data or "{{}}")
-                        route.fulfill(
-                            status=200,
-                            content_type="application/json",
-                            body=json.dumps(
-                                {{
-                                    "business_name": body.get("business_name")
-                                    or "Mountain Pottery",
-                                    "total_channels": 1,
-                                    "total_pages_crawled": 18,
-                                    "channels": [
+                                    "id": "what_you_sell",
+                                    "title": "What you sell",
+                                    "hidden": False,
+                                    "is_guess": False,
+                                    "entries": [
                                         {{
-                                            "kind": "own_website",
-                                            "url": "https://mountainpottery.com/",
-                                            "host": "mountainpottery.com",
-                                            "status": "fetched",
-                                            "pages_found": 18,
-                                        }}
-                                    ],
-                                    "discovered_catalog_items": [
-                                        {{
-                                            "url": "https://mountainpottery.com/products/mug",
+                                            "id": "scan-offer-1",
+                                            "key": "offer.item.1",
+                                            "label": "Item 1",
+                                            "value": "Speckled Stoneware Mug ($24)",
                                             "title": "Speckled Stoneware Mug",
-                                            "bucket": "products",
-                                            "price_hint": "$24",
-                                        }},
-                                        {{
-                                            "url": "https://mountainpottery.com/products/vase",
-                                            "title": "Kiln-Fired Vase Set",
-                                            "bucket": "products",
-                                            "price_hint": "$180",
-                                        }},
-                                        {{
-                                            "url": "https://instagram.com/mountainpottery",
-                                            "title": "Instagram link",
-                                            "bucket": "social",
-                                            "price_hint": None,
+                                            "price": "$24",
+                                            "url": "https://mountainpottery.com/products/mug",
+                                            "source": "shop_scan",
+                                            "source_url": "https://mountainpottery.com/products/mug",
+                                            "status": "proposed",
+                                            "confidence": "observed",
                                         }},
                                     ],
-                                    "detected_price_hints": ["$24", "$180"],
-                                    "seller_context": "Mountain Pottery Studio",
-                                }}
-                            ),
-                        )
-                        return
+                                }},
+                                {{
+                                    "id": "where_you_sell",
+                                    "title": "Where you sell and post",
+                                    "hidden": False,
+                                    "is_guess": False,
+                                    "entries": [
+                                        {{
+                                            "id": "scan-channel-instagram",
+                                            "key": "channels.instagram",
+                                            "label": "Instagram",
+                                            "value": "@mountainpottery",
+                                            "url": "https://instagram.com/mountainpottery",
+                                            "source": "shop_scan",
+                                            "source_url": "https://mountainpottery.com/",
+                                            "status": "proposed",
+                                            "confidence": "observed",
+                                        }},
+                                    ],
+                                }},
+                            ],
+                            "recommendations": [
+                                {{
+                                    "kind": "first_post",
+                                    "title": "Feature Speckled Stoneware Mug in your first post",
+                                    "detail": "Ready from your pages.",
+                                    "action": {{
+                                        "label": "Make this post",
+                                        "href": "/today?from=profile&item=scan-offer-1",
+                                    }},
+                                }},
+                                {{
+                                    "kind": "fix",
+                                    "title": "No email sign-up link found on your website",
+                                    "detail": "Give visitors a simple way to hear from you.",
+                                    "action": {{
+                                        "label": "Add a link",
+                                        "href": "/welcome?edit=1#where_you_sell",
+                                    }},
+                                }},
+                                {{
+                                    "kind": "source",
+                                    "title": "Watch 2 similar sellers",
+                                    "detail": "Stay grounded in real peers.",
+                                    "action": {{"label": "Add peers", "href": "/digest"}},
+                                }},
+                            ],
+                            "summary": None,
+                            "completeness": {{"sparse": False, "reasons": [], "gaps": []}},
+                            "goal_inference": {{
+                                "goals": [{{
+                                    "goal": "sales",
+                                    "confidence": "high",
+                                    "evidence": [{{"label": "Listed price $24", "source_url": "https://mountainpottery.com/products/mug"}}],
+                                }}]
+                            }},
+                        }}),
+                    )
+                    return
 
-                    route.continue_()
-                except Exception as route_err:
-                    print(f"ROUTE EXCEPTION: {{route_err}}", flush=True)
+                if url.endswith("/api/v1/account/me"):
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({{
+                            "configured": True,
+                            "user": {{
+                                "id": "u-new-1",
+                                "email": "maker@mountainpottery.com",
+                                "email_verified": True,
+                            }},
+                            "usage": {{
+                                "plan": "trial",
+                                "used": 0,
+                                "limit": 3,
+                                "remaining": remaining_runs,
+                                "resets_at": None,
+                            }},
+                            "live_available": remaining_runs > 0,
+                        }}),
+                    )
+                    return
+
+                if "/api/v1/account/workspace" in url:
+                    if method == "GET":
+                        route.fulfill(
+                            status=200,
+                            content_type="application/json",
+                            body=json.dumps(workspace_store),
+                        )
+                    else:
+                        payload = json.loads(route.request.post_data or "{{}}")
+                        workspace_store["document"] = payload.get("document", {{}})
+                        workspace_store["version"] += 1
+                        route.fulfill(
+                            status=200,
+                            content_type="application/json",
+                            body=json.dumps(workspace_store),
+                        )
+                    return
+
+                route.continue_()
 
             page.route("**/api/v1/**", handle_route)
 
             # 1. Visiting /account as a brand-new signed-in user redirects to /welcome
             page.goto(f"{{live_server_url}}/account")
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
+            page.wait_for_selector("#wkScreenLink:not([hidden])", timeout=10000)
             assert "/welcome" in page.url, f"Expected /welcome in url but got {{page.url}}"
-
-            page.evaluate(
-                "window.__trackedEvents = []; "
-                "window.museTrack = (n, p) => window.__trackedEvents.push({{name: n, props: p}});"
-            )
 
             overflow = page.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth"
             )
             assert overflow is False, f"Horizontal overflow at {{viewport_width}}px"
 
-            # 2. Step 1: Enter bare domain + business name and scan shop (free · 0 runs)
-            page.fill("#wkShopUrl", "mountainpottery.com")
-            page.fill("#wkBusinessName", "Mountain Pottery Studio")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#wkShopProof:not([hidden])")
-            proof_text = page.text_content("#wkShopProof") or ""
-            assert "Mountain Pottery Studio" in proof_text
-            assert "$24 to $180" in proof_text
-            assert "Sarabjit" not in proof_text
+            # 2. Screen 1: Paste one link -> Read my pages (free) -> lands on Screen 3 profile
+            page.fill("#wkWorkLink", "mountainpottery.com")
+            page.click("#wkReadPagesBtn")
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=10000)
 
-            page.click("#wkStep1NextBtn")
-            page.wait_for_selector("#wkStep2:not([hidden])")
+            cards_text = page.text_content("#wkProfileCards") or ""
+            assert "Speckled Stoneware Mug" in cards_text
+            assert "@mountainpottery" in cards_text
+            assert "Sarabjit" not in cards_text
 
-            # 3. Verify resume across reload and socials chip detection (free · 0 runs)
-            page.reload(wait_until="domcontentloaded")
-            page.evaluate(
-                "window.__trackedEvents = window.__trackedEvents || []; "
-                "window.museTrack = (n, p) => window.__trackedEvents.push({{name: n, props: p}});"
-            )
-            page.wait_for_selector("#wkStep2:not([hidden])")
+            # 3. Continue to Screen 4 ("Three things to start with") and finish setup (free)
+            page.click("#wkToRecsBtn")
+            page.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=10000)
+            recs_text = page.text_content("#wkScreenRecs") or ""
+            assert "Three things to start with" in recs_text
+            assert "Make this post" in recs_text
 
-            chips_text = page.text_content("#wkSocialChips") or ""
-            assert "@mountainpottery" in chips_text
-            page.click("#wkStep2NextBtn")
-            page.wait_for_selector("#wkStep3:not([hidden])")
-
-            # 4. Step 3: adding competitors by hand is free; Muse suggestions say they use 1 run
-            cost_banner = page.text_content("#wkCompCostBanner") or ""
-            assert "1 run" in cost_banner
-            manual_label = page.text_content("label[for=wkManualCompUrl]") or ""
-            assert "free" in manual_label.lower()
-
-            page.fill("#wkManualCompUrl", "desertceramics.com")
-            page.fill("#wkManualCompReason", "Similar handmade stoneware mugs")
-            page.click("#wkAddCompBtn")
-            comp_list_text = page.text_content("#wkCompList") or ""
-            assert "desertceramics.com" in comp_list_text
-
-            # Check that remaining runs is still 2 before Step 4
-            runs_pill_text = page.text_content("#wkRunsPill") or ""
-            assert "2 runs left" in runs_pill_text
-
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-
-            # 5. Step 4: Discloses free 0-run cost on completion and finishes
-            disclosure_text = page.text_content("#wkRunDisclosureBox") or ""
-            assert "is free." in disclosure_text and "0 runs" not in disclosure_text
-
-            page.select_option("#wkPrefExperience", "new")
-            page.fill("#wkPrefFocus", "Highlight stoneware gift sets under $60")
-            page.click("#wkStep4FinishBtn")
-            page.wait_for_selector("#wkStepDone:not([hidden])")
-            page.wait_for_selector("#wkDoneTitle:has-text('workspace is ready')")
-
-            # 6. Step 5 completion screen: Explains what that run produced
-            done_text = page.text_content("#wkStepDone") or ""
-            assert "Mountain Pottery Studio workspace is ready" in done_text
-            assert "What Muse read" in done_text
-            assert "What it found" in done_text
-            assert "$24 to $180" in done_text
-            assert "What a run is" in done_text
-            assert "2 runs left" in done_text or "runs remaining" in done_text.lower()
-            assert "What is saved" in done_text and "crawl" not in done_text
-            assert "@mountainpottery" in done_text
-
-            # Verify PostHog events
-            events = page.evaluate("window.__trackedEvents")
-
-            completed_ev = next(e for e in events if e["name"] == "onboarding_completed")
-            assert completed_ev["props"] == {{
-                "has_socials": True,
-                "competitor_count": 1,
-                "used_run": False,
-            }}
-
-            explainer_ev = next(e for e in events if e["name"] == "onboarding_explainer_viewed")
-            assert explainer_ev["props"]["used_run"] is False
-
-            # Verify no URLs or social handles leaked into analytics
-            serialized_events = json.dumps(events)
-            assert "mountainpottery.com" not in serialized_events
-            assert "@mountainpottery" not in serialized_events
-
-            # 7. Navigate to home loop (/) and verify user's own data and NO Sarabjit data
+            # 4. Navigate to home (/) and verify own workspace with NO Sarabjit sample data
             page.click("#wkOpenWorkspaceBtn")
             page.wait_for_url(f"{{live_server_url}}/")
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(300)
 
             active_label = page.text_content("#activeWorkspaceLabel") or ""
             assert active_label == "Mountain Pottery Studio", f"Got {{active_label!r}}"
             journey_text = page.text_content("#journey") or ""
             assert "Mountain Pottery Studio" in journey_text
-            assert "$24 to $180" in journey_text
-            assert "desertceramics.com" in journey_text
             assert "SikhiArt" not in journey_text
             assert "Ek Onkar" not in journey_text
 
-            # 8. Opening Sample shop (?workspace=sample) shows the Sarabjit sample shop
+            # 5. Opening Sample shop (?workspace=sample) shows the Sarabjit sample shop
             page.goto(f"{{live_server_url}}/?workspace=sample", wait_until="domcontentloaded")
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(300)
             sample_label = page.text_content("#activeWorkspaceLabel") or ""
             assert "Art of Sarabjit Singh" in sample_label
 

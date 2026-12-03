@@ -205,46 +205,25 @@ with sync_playwright() as p:
     browser = p.chromium.launch()
     try:
         for width in (375, 1440):
-            # 1. Setup (/welcome?edit=1) with legacy collector_gallery
+            # 1. Setup (/welcome?edit=1) with legacy collector_gallery preserves polished_premium
             ctx = browser.new_context(viewport={{"width": width, "height": 900}})
             ctx.add_cookies([{{"name": "muse_e2e_user", "value": "legacy", "url": BASE}}])
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(BASE + "/welcome?edit=1", wait_until="networkidle", timeout=20000)
-            page.wait_for_function(
-                "() => document.getElementById('wkBusinessName')?.value === 'North Star Advisory'",
-                timeout=15000,
-            )
-            page.click("#wkStep1NextBtn")
-            page.click("#wkStep2NextBtn")
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-
-            options = page.evaluate(
-                "() => Array.from(document.querySelectorAll('#wkPrefTone option'))"
-                ".map(o => [o.value, o.textContent.trim()])"
-            )
-            assert options == [
-                ["warm_story", "Warm & story-led"],
-                ["expert_clear", "Expert & clear"],
-                ["polished_premium", "Polished & premium"],
-                ["direct_offer", "Direct & offer-led"],
-            ], options
-            tone_field_text = page.locator("#wkPrefTone").locator("..").inner_text()
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+            profile_text = page.locator("#wkScreenProfile").inner_text()
+            assert "North Star Advisory" in profile_text, profile_text[:400]
             for banned in ("Gallery", "collector", "gift"):
-                assert banned.lower() not in tone_field_text.lower(), (banned, tone_field_text)
-            assert "Shapes the wording of your starter posts and drafts." in tone_field_text
-
-            # Legacy collector_gallery must load as polished_premium
-            assert page.locator("#wkPrefTone").input_value() == "polished_premium"
+                assert banned.lower() not in profile_text.lower(), (banned, profile_text)
             if width == 375:
                 sw, iw = page.evaluate(
                     "[document.documentElement.scrollWidth, window.innerWidth]"
                 )
                 assert sw <= iw + 1, (sw, iw)
 
-            # Save once on 1440 and verify the backend receives polished_premium
+            # Save once on 1440 and verify the backend receives migrated polished_premium
             if width == 1440:
                 saved_bodies = []
                 def _on_build(route):
@@ -252,7 +231,7 @@ with sync_playwright() as p:
                     route.continue_()
                 page.route("**/api/v1/onboarding/build", _on_build)
                 with page.expect_response("**/api/v1/onboarding/build"):
-                    page.click("#wkStep4FinishBtn")
+                    page.click("#wkToRecsBtn")
                 assert saved_bodies, "Expected /api/v1/onboarding/build POST"
                 assert saved_bodies[0]["preferences"]["taste"]["tone"] == "polished_premium"
             assert not errors, errors

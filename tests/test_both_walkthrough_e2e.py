@@ -56,7 +56,7 @@ def test_both_walkthrough_script_versions() -> None:
         assert "account.js?v=20261129-ag2" in html, page
         assert "muse-shell.js?v=20261201-dr1" in html, page
 
-    assert "today.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
@@ -359,11 +359,13 @@ with sync_playwright() as p:
             errors = []
             page.on('pageerror', lambda e: errors.append(str(e)))
 
-            # /welcome?edit=1
+            # /welcome?edit=1 opens profile directly in Setup v2
             page.goto(BASE + '/welcome?edit=1', wait_until='networkidle', timeout=20000)
-            page.wait_for_function(
-                "() => document.getElementById('wkBusinessName')?.value === 'Kiln & Wheel Pottery'"
-            )
+            page.wait_for_selector('#wkScreenProfile:not([hidden])', timeout=15000)
+            welcome_text = page.locator('body').inner_text()
+            assert 'Kiln & Wheel Pottery' in welcome_text, welcome_text[:400]
+            assert 'studio story' not in welcome_text.lower()
+            assert 'featured work' not in welcome_text.lower()
             check_no_overflow(page, '/welcome?edit=1', width)
 
             # /

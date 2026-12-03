@@ -26,6 +26,8 @@
   let ownBusinessType = null;
   let ownCreatorKind = null;
   let ownTone = null;
+  let ownVoiceTraits = [];
+  let ownVoiceSamples = [];
   const offersServices = () => ownBusinessType === 'services';
   const isBooks = () => ownCreatorKind === 'books';
   // Until the seller picks an item, the label says so instead of inventing an item name.
@@ -171,7 +173,11 @@
       const text = sample ? el.dataset[key] : ownText;
       if (attr) el.setAttribute?.(attr, text); else el.textContent = text;
     };
-    swap($('changeItemToggle'), books ? 'Change book' : 'Change item');
+    swap($('changeItemToggle'), books ? 'Change book' : services ? 'Change service' : 'Change item');
+    const ctxToggle = find('#smStudioContextBar .ms-context-toggle');
+    if (ctxToggle && String(ctxToggle.textContent || '').trim() === 'Edit') {
+      ctxToggle.textContent = 'Details';
+    }
     swap($('todaySampleLink'), books ? 'Try sample example' : 'Try sample shop');
     swap(find('#noPhoto span'), books ? 'Add a cover or photo to finish this post.' : 'Add a photo to finish this post.');
     swap(find('label[for="productLink"]'), books ? 'Book page or bookstore link' : 'Link people should visit');
@@ -586,6 +592,29 @@
     note.textContent = message;
     note.hidden = !message;
   }
+  function setImportFailLine(show = false) {
+    const line = $('todayImportFailLine');
+    if (!line) return;
+    if (!show) {
+      line.hidden = true;
+      line.textContent = '';
+      return;
+    }
+    const books = isBooks();
+    const services = offersServices();
+    const prefix = books || services ? "We couldn't read your website." : "We couldn't read your shop.";
+    const actionLabel = books ? 'Add a book yourself' : services ? 'Add a service yourself' : 'Add an item yourself';
+    line.textContent = '';
+    const msg = document.createElement('span');
+    msg.textContent = prefix;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'today-fail-add-btn';
+    btn.textContent = actionLabel;
+    btn.addEventListener('click', () => openSetup());
+    line.append(msg, btn);
+    line.hidden = false;
+  }
   function trackActivation(eventName) {
     window.museTrack?.(eventName, {
       page: 'today',
@@ -766,7 +795,7 @@
     }
     finally { clearTimeout(timer); }
   }
-  function planPayload(live) { return { product: { title: state.product.title, description: state.product.description, price: state.product.price || undefined, destination_url: safeURL(state.product.destination_url) || undefined, seller: state.product.seller, collection: state.product.collection }, channels: [state.channel], goal: state.goal, business_type: isEffectiveSample() ? undefined : (ownBusinessType || 'products'), creator_kind: isEffectiveSample() ? undefined : (ownCreatorKind || undefined), tone: isEffectiveSample() ? undefined : (ownTone || undefined), sales_goal: state.salesGoal || undefined, performance: state.performance || undefined, use_muse: live }; }
+  function planPayload(live) { return { product: { title: state.product.title, description: state.product.description, price: state.product.price || undefined, destination_url: safeURL(state.product.destination_url) || undefined, seller: state.product.seller, collection: state.product.collection }, channels: [state.channel], goal: state.goal, business_type: isEffectiveSample() ? undefined : (ownBusinessType || 'products'), creator_kind: isEffectiveSample() ? undefined : (ownCreatorKind || undefined), tone: isEffectiveSample() ? undefined : (ownTone || undefined), voice_traits: isEffectiveSample() ? [] : ownVoiceTraits, voice_samples: isEffectiveSample() ? [] : ownVoiceSamples, sales_goal: state.salesGoal || undefined, performance: state.performance || undefined, use_muse: live }; }
   async function buildPlan(live = false, force = false) {
     if (state.busy) return;
     if (live && !liveReady()) return;
@@ -1316,10 +1345,12 @@
           : `We could not find listings on ${host} automatically. Paste a product link below, or choose “Enter details manually”.`;
         status(books ? 'No books found automatically. Paste a book link or enter your book below.' : 'No listings found automatically. Paste a product link or enter your item below.');
         setImportNote(missingMsg);
-        setChangeItemOpen(true);
+        setImportFailLine(true);
+        setChangeItemOpen(false);
         return;
       }
       setImportNote('');
+      setImportFailLine(false);
       renderListingChoices(choices);
       if (state.busy || !placeholderDraft(shopName)) {
         // The seller started on something while the scan ran: offer the listings, change nothing.
@@ -1340,19 +1371,21 @@
         tried = true;
         status(`Found ${count(choices.length)} on ${host}. Choose one to use it.`);
         setImportNote(`Found ${count(choices.length)} on ${host}, but could not open the first one. Paste a link below or choose “Enter details manually”.`);
-        setChangeItemOpen(true);
+        setImportFailLine(true);
+        setChangeItemOpen(false);
         return;
       }
       // A workspace refresh can cancel the listing read; try again on the next visit.
       if (placeholderDraft(shopName)) return;
       tried = true;
+      setImportFailLine(false);
       state.source = books ? `From ${host} · check book details` : `From ${host} · check product facts`;
       state.why_this = '';
       render();
       await planAfterImport();
       if (!current()) return;
       persist();
-      setChangeItemOpen(true);
+      setChangeItemOpen(false);
       status(books
         ? `Books loaded from ${host}. Choose an image in “Choose an image” or select another book.`
         : `Listings loaded from ${host}. Choose an image in “Choose an image” or select another listing.`);
@@ -1372,7 +1405,8 @@
       setImportNote(books
         ? `We could not read ${host} automatically. Choose “Find books” below to try again, or enter your book manually.`
         : `We could not read ${host} automatically. Choose “Find products” below to try again, or enter your item manually.`);
-      setChangeItemOpen(true);
+      setImportFailLine(true);
+      setChangeItemOpen(false);
     } finally {
       autoImportRunning = false;
       if (tried) modes.finishAutoImport?.(owner, 'today');
@@ -1753,6 +1787,9 @@
     ownBusinessType = null;
     ownCreatorKind = null;
     ownTone = null;
+    ownVoiceTraits = [];
+    ownVoiceSamples = [];
+    setImportFailLine(false);
     if (s.isSample) {
       // Signed in but setup not finished: say this is demo data and point to the wizard.
       if (s.state === 'account_sample') window.museModes?.checkSetupPending?.(s.ownerId);
@@ -1819,10 +1856,40 @@
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
         const shopName = String(onb.business_name || '').trim();
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
-        ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(onb.creator_kind) ? onb.creator_kind : null;
+        ownCreatorKind = ['art', 'books', 'services', 'mix', 'creator'].includes(onb.creator_kind) ? onb.creator_kind : null;
         const rawTone = String(ws?.document?.preferences?.taste?.tone || '').trim();
         ownTone = rawTone || null;
-        state.shopWebsiteUrl = shopUrls[0] || '';
+        const rawEntries = Array.isArray(ws?.document?.preferences?.memory_entries)
+          ? ws.document.preferences.memory_entries
+          : [];
+        const activeEntries = rawEntries.filter(e => e && typeof e === 'object' && e.status !== 'dismissed');
+        ownVoiceTraits = activeEntries
+          .filter(e => e.status === 'accepted' && String(e.key || '').startsWith('voice.trait.') && String(e.value || '').trim())
+          .map(e => String(e.value).trim())
+          .slice(0, 6);
+        ownVoiceSamples = activeEntries
+          .filter(e => e.status === 'accepted' && String(e.key || '').startsWith('voice.sample.') && String(e.value || '').trim())
+          .map(e => String(e.value).trim())
+          .slice(0, 4);
+        const requestedProfileItemId = (() => {
+          try { return new URLSearchParams(location.search).get('item') || ''; }
+          catch (_) { return ''; }
+        })();
+        const offerEntries = activeEntries.filter(e => /^(offer\.item\.|books\.|services\.)/.test(String(e.key || '')));
+        let chosenProfileItem = null;
+        if (requestedProfileItemId) {
+          chosenProfileItem = activeEntries.find(e => e.id === requestedProfileItemId) || null;
+        }
+        if (!chosenProfileItem && offerEntries.length) {
+          const scoreItem = e =>
+            (e.status === 'accepted' ? 16 : 0) +
+            (e.image ? 8 : 0) +
+            (e.price ? 4 : 0) +
+            ((e.title || e.value) ? 2 : 0) +
+            (e.url ? 1 : 0);
+          chosenProfileItem = [...offerEntries].sort((a, b) => scoreItem(b) - scoreItem(a))[0] || null;
+        }
+        state.shopWebsiteUrl = shopUrls[0] || String(onb.website_url || '').trim() || '';
         savedShop = { name: shopName, workspace: ws };
         if ($('savedShopWebsiteNote')) {
           $('savedShopWebsiteNote').textContent = state.shopWebsiteUrl
@@ -1831,7 +1898,31 @@
         }
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
-        if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType || ownCreatorKind)) {
+        if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
+          const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
+          if (itemTitle) {
+            applyingDraft = true;
+            try {
+              state.product = {
+                title: itemTitle.slice(0, 180),
+                description: String(chosenProfileItem.data?.description || '').trim().slice(0, 1500),
+                seller: shopName || state.product.seller || '',
+                collection: '',
+                price: String(chosenProfileItem.price || '').trim().slice(0, 40),
+                destination_url: safeURL(chosenProfileItem.url || chosenProfileItem.source_url || state.shopWebsiteUrl) || '',
+                destination: 'website',
+                placeholder: false,
+              };
+              state.source = chosenProfileItem.status === 'accepted' ? 'From your profile' : 'From your pages';
+              state.why_this = 'Drafted from your profile. Edit or copy when ready.';
+              state.plans = {};
+              setImportFailLine(false);
+              populateSetup();
+            } finally {
+              applyingDraft = false;
+            }
+          }
+        } else if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType || ownCreatorKind)) {
           applyingDraft = true;
           try {
             resetToNeutralToday(shopName, state.shopWebsiteUrl);

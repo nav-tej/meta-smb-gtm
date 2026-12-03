@@ -38,6 +38,7 @@ KIND_TO_BUSINESS_TYPE: dict[str, Literal["products", "services", "both"]] = {
     "books": "products",
     "services": "services",
     "mix": "both",
+    "creator": "both",
 }
 
 
@@ -53,7 +54,8 @@ class OnboardingBuildRequest(BaseModel):
     crawl_summary: dict[str, Any] | None = None
     business_type: Literal["products", "services", "both"] | None = None
     # What the seller makes (setup step 1). It decides business_type, which every page reads.
-    creator_kind: Literal["art", "books", "services", "mix"] | None = None
+    creator_kind: Literal["art", "books", "services", "mix", "creator"] | None = None
+    goal: str | None = Field(default=None, max_length=40)
     # A seller who already finished setup can come back and change it. Only an explicit edit
     # rewrites a completed setup, so a retried or stale first build stays a no-op.
     edit: bool = False
@@ -81,6 +83,10 @@ def _merged_preferences(
         merged_pref = {**existing, **(body.preferences or {})}
     else:
         merged_pref = dict(body.preferences or existing or {})
+        if "memory_entries" not in merged_pref and isinstance(existing.get("memory_entries"), list):
+            merged_pref["memory_entries"] = existing["memory_entries"]
+        if "profile_meta" not in merged_pref and isinstance(existing.get("profile_meta"), dict):
+            merged_pref["profile_meta"] = existing["profile_meta"]
     if body.memory_entries:
         merged_pref["memory_entries"] = body.memory_entries
     if body.competitors:
@@ -117,7 +123,7 @@ def _merged_preferences(
 def _onboarding_record(
     body: OnboardingBuildRequest, completed_at: str, used_run: bool
 ) -> dict[str, Any]:
-    return {
+    record: dict[str, Any] = {
         "business_name": body.business_name,
         "shop_urls": body.shop_urls,
         "socials": body.socials,
@@ -131,6 +137,11 @@ def _onboarding_record(
         "completed_at": completed_at,
         "used_run": used_run,
     }
+    if body.shop_urls:
+        record["website_url"] = body.shop_urls[0]
+    if body.goal:
+        record["goal"] = body.goal
+    return record
 
 
 def _require_json(request: Request) -> None:
