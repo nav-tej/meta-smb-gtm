@@ -1,0 +1,48 @@
+/* Growth Studio design tokens: style C, "Clear" (DESIGN.md is the source; tests/test_design_tokens.py
+   keeps this file in step with it). Pages adopt these as they are rebuilt; nothing loads this file yet. */
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 400; font-display: swap; src: url("/static/fonts/figtree-latin-400.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 600; font-display: swap; src: url("/static/fonts/figtree-latin-600.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-style: normal; font-weight: 800; font-display: swap; src: url("/static/fonts/figtree-latin-800.woff2") format("woff2"); }
+
+:root {
+  --gs-color-ink: #0f2a1d;
+  --gs-color-muted: #4a5a51;
+  --gs-color-line: #dde3df;
+  --gs-color-surface: #ffffff;
+  --gs-color-stone: #f6f6f4;
+  --gs-color-primary: #0f4d2e;
+  --gs-color-primary-ink: #ffffff;
+  --gs-color-primary-hover: #0b3a22;
+  --gs-color-mint: #eef7ea;
+  --gs-color-selected: #c9efb6;
+  --gs-color-focus: #2f6fd6;
+  --gs-color-success: #0f4d2e;
+  --gs-color-warning: #8a5a00;
+  --gs-color-warning-surface: #fff6e0;
+  --gs-color-error: #b42318;
+  --gs-color-error-surface: #fdecea;
+
+  --gs-font: "Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --gs-text-14: 0.875rem;
+  --gs-text-16: 1rem;
+  --gs-text-18: 1.125rem;
+  --gs-text-22: 1.375rem;
+  --gs-text-28: 1.75rem;
+  --gs-text-36: 2.25rem;
+
+  --gs-rounded-sm: 8px;
+  --gs-rounded-md: 12px;
+  --gs-rounded-card: 16px;
+  --gs-rounded-pill: 999px;
+
+  --gs-space-1: 4px;
+  --gs-space-2: 8px;
+  --gs-space-3: 12px;
+  --gs-space-4: 16px;
+  --gs-space-6: 24px;
+  --gs-space-8: 32px;
+  --gs-space-12: 48px;
+
+  --gs-target: 44px;
+  --gs-target-primary: 48px;
+}
