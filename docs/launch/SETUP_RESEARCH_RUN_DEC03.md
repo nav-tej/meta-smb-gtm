@@ -118,6 +118,75 @@ This replaces the chat interview in plan v2 item 1:
   - logged per run, with the daily trial pool.
 - **A re-run** of steps 2 to 4 uses the seller's runs.
 
+## Sign-up keeps everything (Nav, Dec 3: "save/persist context after user signup email verification")
+
+**Today:**
+- A guest's progress lives only in that browser (`muse.signup_handoff.v1`, 2 hours).
+- The confirmation link always lands on `/account`.
+- If the link opens in a phone's mail app, another browser or the next day, the guest's work is
+  gone.
+- Explee avoids this: it emails a sign-in code that is typed into the same tab.
+
+**Ours:**
+1. **The run is saved on the server from step 1.**
+   - Table `muse_private.setup_runs`:
+     - an unguessable run id;
+     - the website;
+     - each step's cards and the seller's fixes;
+     - the IP hash for limits;
+     - created and expiry times (7 days).
+   - No personal data before sign-up.
+   - New SQL needs Nav's OK to apply, and the same PR updates `account_deletion.sql`.
+   - The browser keeps only the run id.
+2. **Sign-up carries the run:**
+   - **Email:** the run id goes into the new user's metadata at sign-up.
+   - **Google:** it goes into the OAuth `next` target.
+   - **The confirmation link:** it returns to `/welcome?step=2`, not `/account`.
+3. **A code in the same tab.** The confirmation email shows a 6-digit code, typed into the
+   sign-up card, and keeps the link as a fallback.
+   - **Needs:** a change to the Supabase email template and a `verify` endpoint (Nav's OK for the
+     auth setting).
+4. **On the first verified sign-in, by any path, the server attaches the run to the account.**
+   - It writes the profile entries, the onboarding fields and the competitors.
+   - Then the run continues at step 2 by itself.
+   - **One claim per run:**
+     - only the account that signed up with it, or the signed-in guest who started it;
+     - never another account.
+5. **Tests:**
+   - a guest finishes step 1, signs up and verifies in a *new* browser context: the run is
+     attached and step 2 starts;
+   - an expired or unknown run starts fresh with a plain note;
+   - a second account cannot claim the run;
+   - the Google path keeps the run.
+
+## The app after setup: the same rail (Nav: "our onboarding and application")
+
+**Explee's app keeps the onboarding rail as its navigation:**
+- research;
+- competitors;
+- the campaigns list with "New campaign";
+- customers;
+- people;
+- emails;
+- one banner for the paid step and "What happens next".
+
+**Ours, after setup:**
+- **The rail items:**
+  1. Your business (the profile);
+  2. Similar businesses;
+  3. Who buys: the audiences list, with "Add audience";
+  4. Posts: this week's drafts for the chosen audience;
+  5. Results.
+- **One banner:** runs left, or the trial, and "What happens next: post it yourself, log how it
+  did, we suggest the next one".
+- **What it replaces:**
+  - the Home / Create / Digest / Progress / First ad header (D3 is superseded);
+  - `/today`, `/create`, `/digest` and `/progress` become rail views over the same workspace.
+  - First ad moves under Posts.
+- **Order:**
+  1. **Phase 1:** the research run and the home page.
+  2. **Phase 2:** the rail app, migrating one page at a time, each with its existing tests.
+
 ## What we don't copy
 
 - **Pressure tactics:** countdown timers and "only 9 trial spots left this hour" (false scarcity).
@@ -252,10 +321,13 @@ sellers, for example:
   - `/welcome` becomes the rail and main layout, with `tokens.css` (style C).
   - The guest home hero becomes the website box that starts step 1.
 - **Owners:**
-  - **Antigravity** pivots setup v2 to this. Keep what fits from the uncommitted setup v2 work:
-    the offer guess and the welcome rebuild.
-  - **Claude** reviews and merges, and wires the home "Your context" prefill from the saved
-    entries.
+  - **Antigravity** pivots setup v2 to this: the rail UI, the three step endpoints, and the home
+    page. Keep what fits from the uncommitted setup v2 work: the offer guess and the welcome
+    rebuild.
+  - **Claude** owns:
+    - sign-up persistence (`setup_runs`, the claim on verification, the email code);
+    - review and merge;
+    - the home "Your context" prefill from the saved entries.
 
 ## Acceptance
 
