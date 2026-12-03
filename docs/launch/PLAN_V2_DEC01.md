@@ -297,6 +297,25 @@ The recommended defaults stand:
 
 **Builder:** Antigravity, while Codex is out: `antigravity-plan-v2-build-dec01.md`.
 
+## Dec 3 updates
+
+- **The Vercel plan: stay on Pro.**
+  - **Why:** Vercel's fair-use guidelines restrict Hobby to non-commercial personal use, and
+    all commercial use needs Pro or Enterprise (vercel.com/docs/limits/fair-use-guidelines).
+    Muse takes Stripe payments, so it's commercial.
+  - **Cost:** Pro is about $20 a month for one seat.
+  - **Ways to cut cost without breaking the terms:** keep one seat, keep functions short, use the
+    CDN cache. If the cost ever matters more than the convenience, a commercial-OK free tier
+    elsewhere would mean a migration.
+- **The 10-creator test:** the first invite is Nav's mom (the art shop). She signs up with her
+  own account; her own workspace is separate from the built-in sample shop, and the own
+  workspace never shows the sample.
+- **Step 0:**
+  - **Claude:** applies the SQL through the Supabase connector Nav authorizes, sets the
+    non-secret switches and redeploys.
+  - **Nav:** sets the secrets (`CRON_SECRET`, `RESEND_API_KEY`) and the postal address, and
+    verifies the Resend domain.
+
 ## Nav decides (open)
 
 - **Step 0:** production safety (SQL and env).
