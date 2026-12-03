@@ -61,6 +61,30 @@ collect personal contact data.
 - **Domain warm-up is a different product.** Explee buys lookalike domains, sets up mailboxes and
   warms them up. Resend offers none of that, and building it is months of work.
 
+**What Explee itself uses (public DNS, Dec 3).** They publish no list of subprocessors: their
+privacy policy and compliance FAQ name no providers.
+- **Their own product mail** (for example the sign-in code Nav received) goes through **Resend**:
+  - `resend._domainkey.explee.com`;
+  - `send.explee.com` with SPF `include:amazonses.com` and the Amazon SES feedback MX, which is
+    Resend's standard setup.
+- **Company mail:** Google Workspace and Zoho.
+- **Cold outreach does not go through Resend.** Their API has `domain-suggestions` ("suggest free
+  .com domains and the package to order"), `domain-availability` and `mailboxes`, and their page
+  says "pre-warmed domains".
+- **So they buy separate domains for each customer** and send from real mailboxes on them. The
+  mailbox vendor isn't public.
+- **"Extend Resend" therefore can't copy their outbound.** That would be a domain-and-mailbox
+  business:
+  - buying domains;
+  - DNS;
+  - mailbox seats per customer;
+  - warm-up;
+  - rotation;
+  - reply sync;
+  - suppression.
+- **If parity is ever needed,** integrate the seller's own outbound tool account through its API
+  (they connect their account; we push approved drafts). Don't build the infrastructure.
+
 **What fits instead:**
 1. **Quick (about a day; Phase 1 or 2): outreach the seller sends from their own inbox.**
    - Each pitch or collaboration draft gets "Copy" and "Open in Gmail / Outlook".
