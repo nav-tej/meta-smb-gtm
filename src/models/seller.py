@@ -146,7 +146,7 @@ class SellerMemoryEntry(BaseModel):
     id: str = Field(min_length=1, max_length=100)
     key: str = Field(min_length=1, max_length=80)
     label: str = Field(min_length=1, max_length=120)
-    value: str = Field(max_length=320)
+    value: str = Field(max_length=800)
     kind: MemoryKind = "preference"
     scope: MemoryScope = "shop_default"
     product_key: str | None = Field(default=None, max_length=120)
@@ -159,6 +159,12 @@ class SellerMemoryEntry(BaseModel):
     status: Literal["proposed", "accepted", "dismissed"] = "accepted"
     seller_edited: bool = False
     updated_at: str | None = Field(default=None, max_length=40)
+    # Optional structured fields for rich profile cards (offer.item.*, books.*, services.*, etc.).
+    title: str | None = Field(default=None, max_length=200)
+    price: str | None = Field(default=None, max_length=60)
+    image: str | None = Field(default=None, max_length=500)
+    url: str | None = Field(default=None, max_length=500)
+    data: dict[str, Any] = Field(default_factory=dict)
 
 
 class SellerMemoryDiffItem(BaseModel):

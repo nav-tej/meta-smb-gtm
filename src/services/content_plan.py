@@ -436,12 +436,32 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
         )
         title = product.title[:95] if channel == "x" else product.title
         words = _starter_words(request, title)
+        accepted_sample = (
+            next((s.strip() for s in request.voice_samples if s.strip()), "")
+            if request.business_type is not None
+            else ""
+        )
+        accepted_traits = (
+            [t.strip() for t in request.voice_traits if t.strip()][:3]
+            if request.business_type is not None
+            else []
+        )
         body = product.description[:300] if product.description else words.body
+        if accepted_sample and channel != "x":
+            if not product.description:
+                body = accepted_sample[:300]
+            elif index == 2 and accepted_sample[:80].lower() not in body.lower():
+                body = f"{body} {accepted_sample}"[:400]
         if channel == "x":
             body = words.body
         if product.price and channel != "x":
             body += f" Listed price for this destination: {product.price}."
         visual = words.visuals[content_format]
+        posting_tip = _tip(request, channel)
+        if accepted_traits and index == 0:
+            posting_tip = (
+                f"{posting_tip} Keep your confirmed voice ({', '.join(accepted_traits)})."
+            )[:400]
         posts.append(
             ContentPost(
                 day_offset=offset,
@@ -451,7 +471,7 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
                 caption=body,
                 cta=_cta(request, channel),
                 visual_direction=visual,
-                posting_tip=_tip(request, channel),
+                posting_tip=posting_tip,
             )
         )
     return ContentPlan(

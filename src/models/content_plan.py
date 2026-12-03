@@ -50,6 +50,8 @@ class ContentPlanRequest(BaseModel):
     # Finer kind from setup ("art", "books", "services", "mix"); only "books" changes wording.
     creator_kind: str | None = Field(default=None, max_length=40)
     tone: str | None = Field(default=None, max_length=40)
+    voice_traits: list[str] = Field(default_factory=list, max_length=6)
+    voice_samples: list[str] = Field(default_factory=list, max_length=4)
     sales_goal: int | None = Field(default=None, ge=1, le=1_000_000)
     performance: EnteredPerformance | None = None
     use_muse: bool = False

@@ -29,6 +29,7 @@ from src.api import (
     outcomes,
     preferences,
     product_reference,
+    profile,
     research_targets,
     seller_memory,
     voice,
@@ -362,6 +363,7 @@ app.include_router(directives.router, prefix=API_PREFIX)
 app.include_router(onboarding.router, prefix=API_PREFIX)
 app.include_router(preferences.router, prefix=API_PREFIX)
 app.include_router(outcomes.router, prefix=API_PREFIX)
+app.include_router(profile.router, prefix=API_PREFIX)
 app.include_router(seller_memory.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
 app.include_router(youtube_purge.router, prefix=API_PREFIX)
