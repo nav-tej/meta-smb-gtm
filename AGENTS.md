@@ -38,7 +38,16 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
-- Production (`meta-smb-gtm.vercel.app`) runs `5211fec`, deployment `dpl_7F7Bnny9AaDydsHrcGMwRR5b9kzc` (`meta-smb-2rhn4esff`), auto-released Dec 2 as PR #13.
+- Production (`meta-smb-gtm.vercel.app`) runs `33c426e`, deployment `dpl_Ekq2SbRxnuWLdnHZTJZ7HsjZpm3B` (`meta-smb-g4ae80o8h`), auto-released Dec 3 as PR #14.
+  - **Before:** gate 1204, both audits, 8/8 contracts, preview 13/13.
+  - **After:** `release_check.py --logs` 14/14.
+  - **Contents:**
+    - `DESIGN.md` and `tokens.css` (style C);
+    - self-hosted Figtree with `OFL.txt` (served as `application/octet-stream`; register `font/woff2` when pages adopt the tokens);
+    - playbook v1 (`data/playbooks`, `src/services/playbooks.py`);
+    - `/create` keeps edits made while the workspace loads (the handoff-test flake's root cause).
+  - **Rollback:** `vercel rollback meta-smb-2rhn4esff-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `5211fec`, deployment `dpl_7F7Bnny9AaDydsHrcGMwRR5b9kzc` (`meta-smb-2rhn4esff`), auto-released Dec 2 as PR #13.
   - **Before:** gate 1195, both audits, 8/8 contracts, preview 13/13.
   - **After:** `release_check.py --logs` 14/14.
   - **Contents:** Antigravity's author walkthrough (PR #10) and Phase A seller profile (PR #11, `/api/v1/profile`; the summary is behind `PROFILE_SUMMARY_LIVE`, off), plus Claude's verified-only gate on the paid summary.
