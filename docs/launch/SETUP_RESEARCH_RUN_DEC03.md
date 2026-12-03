@@ -309,6 +309,10 @@ sellers, for example:
 
 **Recommendation:** after the 10-creator test, as step 5 for sellers whose buyers are businesses.
 
+## Parity with Explee's API
+
+The capability-by-capability map, mapped to organic distribution, is in `docs/launch/EXPLEE_PARITY_DEC03.md`. Its Phase 1 list (run API, audiences as campaigns, fit scores, the "what's next" state, usage, feedback) is part of this build.
+
 ## The build
 
 - **Backend:** three step endpoints that return `{cards, log}` and save their results as
