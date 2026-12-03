@@ -239,9 +239,10 @@ def test_editors_scan_only_on_the_server_signal_and_without_a_muse_call() -> Non
         assert "isEffectiveSample()" in body
         for paid in ("live=true", "use_muse", "generate-ads", "liveReady"):
             assert paid not in body
-    # Only with the workspace this account just loaded, and never over a recommendation handoff.
+    # Only with the workspace this account just loaded, and never over a recommendation handoff
+    # or an accepted Setup Research Run profile offer.
     assert (
-        "if (savedShop && !handoff) "
+        "if (savedShop && !handoff && !usedProfileItem) "
         "autoImportSavedShop(s.ownerId, savedShop.name, savedShop.workspace);" in today
     )
     assert (
@@ -766,6 +767,129 @@ def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
                     "runs_remaining": 3, "completed_at": "2026-11-16T18:00:00Z",
                     "workspace": store,
                 }})
+            if url.endswith("/api/v1/setup/runs") and method == "POST":
+                return reply(route, {{
+                    "run_id": "run-fv-1",
+                    "owner_id": USER["id"],
+                    "status": "site_ready",
+                    "current_step": 2,
+                    "progress_pct": 25,
+                    "eta_seconds": 12,
+                    "steps": [
+                        {{"key": "site", "number": 1, "label": "Read your site",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": ["Reading mountainpottery.example"]}},
+                        {{"key": "market", "number": 2, "label": "Your offer",
+                          "status": "pending", "progress_pct": 0, "eta_seconds": 8, "logs": []}},
+                        {{"key": "audiences", "number": 3, "label": "Who buys",
+                          "status": "pending", "progress_pct": 0, "eta_seconds": 4, "logs": []}},
+                        {{"key": "posts", "number": 4, "label": "Your first posts",
+                          "status": "pending", "progress_pct": 0, "eta_seconds": 6, "logs": []}},
+                    ],
+                    "cards": {{"site": {{
+                        "business_name": "Mountain Pottery Studio",
+                        "domain": "mountainpottery.example",
+                        "website_url": "https://mountainpottery.example/",
+                        "offers": [], "channels": [], "photos": [], "pages_read": 18,
+                    }}}},
+                    "similar_businesses": [], "audiences": [], "first_posts": [],
+                    "log": [], "logs": [],
+                }})
+            if url.endswith("/api/v1/setup/runs/run-fv-1/steps/market"):
+                return reply(route, {{
+                    "run_id": "run-fv-1", "owner_id": USER["id"], "status": "market_ready",
+                    "current_step": 3, "progress_pct": 75, "eta_seconds": 6,
+                    "steps": [
+                        {{"key": "site", "number": 1, "label": "Read your site",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                        {{"key": "market", "number": 2, "label": "Your offer",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                        {{"key": "audiences", "number": 3, "label": "Who buys",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                        {{"key": "posts", "number": 4, "label": "Your first posts",
+                          "status": "pending", "progress_pct": 0, "eta_seconds": 6, "logs": []}},
+                    ],
+                    "cards": {{
+                        "site": {{"business_name": "Mountain Pottery Studio",
+                                  "domain": "mountainpottery.example",
+                                  "offers": [], "channels": [], "photos": []}},
+                        "offer": {{"title": "Stoneware Mugs", "bullets": [],
+                                   "search_phrases": ["stoneware mugs"]}},
+                    }},
+                    "similar_businesses": [],
+                    "audiences": [{{
+                        "id": "aud-1", "name": "Gift buyers", "brief": "Styled mugs",
+                        "channel": "instagram", "cadence": "2 posts/week", "due_day": "Thursday",
+                        "playbook_cell": {{"id": "instagram.feed.sales"}}, "selected": True,
+                        "week_approved": False, "is_guess": False,
+                        "whats_next": {{"state": "needs_approval", "label": "Approve this week",
+                                        "next_action": "Approve",
+                                        "allowed_actions": ["approve_week"]}},
+                    }}],
+                    "first_posts": [], "log": [], "logs": [],
+                }})
+            if url.endswith("/api/v1/setup/runs/run-fv-1/steps/posts"):
+                return reply(route, {{
+                    "run_id": "run-fv-1", "owner_id": USER["id"], "status": "posts_ready",
+                    "current_step": 4, "progress_pct": 100, "eta_seconds": 0,
+                    "steps": [
+                        {{"key": "site", "number": 1, "label": "Read your site",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                        {{"key": "market", "number": 2, "label": "Your offer",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                        {{"key": "audiences", "number": 3, "label": "Who buys",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                        {{"key": "posts", "number": 4, "label": "Your first posts",
+                          "status": "completed", "progress_pct": 100, "eta_seconds": 0,
+                          "logs": []}},
+                    ],
+                    "cards": {{"site": {{"business_name": "Mountain Pottery Studio",
+                                         "domain": "mountainpottery.example",
+                                         "offers": [], "channels": [], "photos": []}}}},
+                    "similar_businesses": [],
+                    "audiences": [{{
+                        "id": "aud-1", "name": "Gift buyers", "brief": "Styled mugs",
+                        "channel": "instagram", "cadence": "2 posts/week", "due_day": "Thursday",
+                        "playbook_cell": {{"id": "instagram.feed.sales"}}, "selected": True,
+                        "week_approved": False, "is_guess": False,
+                        "whats_next": {{"state": "needs_approval", "label": "Approve this week",
+                                        "next_action": "Approve",
+                                        "allowed_actions": ["approve_week"]}},
+                        "variants": [{{
+                            "id": "p-1", "variant_index": 1, "structure_id": "scene-detail-cta",
+                            "structure_name": "Scene", "channel": "instagram", "format": "feed",
+                            "hook": "Mug", "caption": "Handmade.", "cta": "Shop",
+                            "offer_ref": "Stoneware Mug", "why_this_post": "instagram.feed.sales",
+                            "lineage_tag": {{"playbook_version": "v1",
+                                             "cell_id": "instagram.feed.sales"}},
+                        }}],
+                    }}],
+                    "first_posts": [], "log": [], "logs": [],
+                }})
+            if url.endswith("/api/v1/setup/runs/run-fv-1/approve-week"):
+                store["document"]["onboarding"] = {{
+                    "business_name": "Mountain Pottery Studio",
+                    "shop_urls": ["https://mountainpottery.example/"],
+                    "completed": True,
+                    "completed_at": "2026-11-16T18:00:00Z",
+                    "used_run": False,
+                }}
+                store["version"] += 1
+                return reply(route, {{
+                    "approved": True, "run_id": "run-fv-1", "owner_id": USER["id"],
+                    "status": "approved", "current_step": 4, "progress_pct": 100, "eta_seconds": 0,
+                    "steps": [], "cards": {{"site": {{"business_name": "Mountain Pottery Studio",
+                                                       "offers": [], "channels": [],
+                                                       "photos": []}}}},
+                    "similar_businesses": [], "audiences": [], "first_posts": [],
+                    "log": [], "logs": [],
+                }})
             if url.endswith("/api/v1/ingest-storefront"):
                 calls["ingest"] += 1
                 return reply(route, LISTINGS)
@@ -798,19 +922,18 @@ def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
             assert page.evaluate("localStorage.getItem(" + json.dumps(TRIED) + ")") is None
 
             page.goto(BASE + "/welcome")
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
-            page.fill("#wkShopUrl", "mountainpottery.example")
-            page.fill("#wkBusinessName", "Mountain Pottery Studio")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#wkShopProof:not([hidden])")
-            page.click("#wkStep1NextBtn")
-            page.wait_for_selector("#wkStep2:not([hidden])")
-            page.click("#wkStep2NextBtn")
-            page.wait_for_selector("#wkStep3:not([hidden])")
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-            page.click("#wkStep4FinishBtn")
-            page.wait_for_selector("#wkStepDone:not([hidden])")
+            page.wait_for_selector("#rrStartPanel:not([hidden])", timeout=10000)
+            page.fill("#rrWebsiteInput", "mountainpottery.example")
+            page.click("#rrStartBtn")
+            page.wait_for_selector("#rrRunMarketBtn:visible", timeout=10000)
+            page.click("#rrRunMarketBtn")
+            page.wait_for_selector("#rrGoAudiencesBtn:visible", timeout=10000)
+            page.click("#rrGoAudiencesBtn")
+            page.wait_for_selector("#rrRunPostsBtn:visible", timeout=10000)
+            page.click("#rrRunPostsBtn")
+            page.wait_for_selector("#rrApproveWeekBtn:visible", timeout=10000)
+            page.click("#rrApproveWeekBtn")
+            page.wait_for_selector("#rrOpenWorkspaceBtn:visible", timeout=10000)
             saved_urls = store["document"]["onboarding"]["shop_urls"]
             assert saved_urls == ["https://mountainpottery.example/"], saved_urls
             # The wizard itself leaves nothing on the device for the editors.

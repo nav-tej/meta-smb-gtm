@@ -24,6 +24,7 @@ from src.services.accounts import (
     snapshot,
     verify_workspace_owner,
 )
+from src.services.brand_tone import normalize_tone
 from src.services.saved_competitors import keep_saved_context
 
 logger = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ KIND_TO_BUSINESS_TYPE: dict[str, Literal["products", "services", "both"]] = {
     "books": "products",
     "services": "services",
     "mix": "both",
+    "creator": "both",
 }
 
 
@@ -53,7 +55,8 @@ class OnboardingBuildRequest(BaseModel):
     crawl_summary: dict[str, Any] | None = None
     business_type: Literal["products", "services", "both"] | None = None
     # What the seller makes (setup step 1). It decides business_type, which every page reads.
-    creator_kind: Literal["art", "books", "services", "mix"] | None = None
+    creator_kind: Literal["art", "books", "services", "mix", "creator"] | None = None
+    goal: str | None = Field(default=None, max_length=40)
     # A seller who already finished setup can come back and change it. Only an explicit edit
     # rewrites a completed setup, so a retried or stale first build stays a no-op.
     edit: bool = False
@@ -64,6 +67,19 @@ class OnboardingBuildRequest(BaseModel):
         if self.creator_kind:
             self.business_type = KIND_TO_BUSINESS_TYPE[self.creator_kind]
         return self
+
+
+def _normalize_pref_tone(pref: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(pref, dict):
+        return pref
+    taste = pref.get("taste")
+    if isinstance(taste, dict) and isinstance(taste.get("tone"), str):
+        norm = normalize_tone(taste.get("tone"))
+        if norm and norm != taste.get("tone"):
+            out = dict(pref)
+            out["taste"] = {**taste, "tone": norm}
+            return out
+    return pref
 
 
 def _merged_preferences(
@@ -77,10 +93,15 @@ def _merged_preferences(
     if not (body.preferences or body.memory_entries or body.competitors):
         return None
     existing = doc.get("preferences") if isinstance(doc.get("preferences"), dict) else {}
+    body_pref = _normalize_pref_tone(body.preferences)
     if keep_existing:
-        merged_pref = {**existing, **(body.preferences or {})}
+        merged_pref = {**existing, **(body_pref or {})}
     else:
-        merged_pref = dict(body.preferences or existing or {})
+        merged_pref = dict(body_pref or existing or {})
+        for keep_key in ("memory_entries", "profile_meta", "audience_campaigns", "setup_run_id"):
+            if keep_key not in merged_pref and keep_key in existing:
+                merged_pref[keep_key] = existing[keep_key]
+    merged_pref = _normalize_pref_tone(merged_pref) or merged_pref
     if body.memory_entries:
         merged_pref["memory_entries"] = body.memory_entries
     if body.competitors:
@@ -117,12 +138,12 @@ def _merged_preferences(
 def _onboarding_record(
     body: OnboardingBuildRequest, completed_at: str, used_run: bool
 ) -> dict[str, Any]:
-    return {
+    record: dict[str, Any] = {
         "business_name": body.business_name,
         "shop_urls": body.shop_urls,
         "socials": body.socials,
         "competitors": body.competitors,
-        "preferences": body.preferences,
+        "preferences": _normalize_pref_tone(body.preferences),
         "skipped": body.skipped,
         "crawl_summary": body.crawl_summary,
         "business_type": body.business_type,
@@ -131,6 +152,11 @@ def _onboarding_record(
         "completed_at": completed_at,
         "used_run": used_run,
     }
+    if body.shop_urls:
+        record["website_url"] = body.shop_urls[0]
+    if body.goal:
+        record["goal"] = body.goal
+    return record
 
 
 def _require_json(request: Request) -> None:

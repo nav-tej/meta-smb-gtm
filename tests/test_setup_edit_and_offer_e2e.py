@@ -286,39 +286,40 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
 
-            # 1. Editing a finished setup: saved answers load, "Save changes" stores them.
+            # 1. Editing a finished setup: /welcome?edit=1 loads saved URL and kind in Style C.
             for width in (375, 1440):
                 ctx, page, s, errors = open_page(browser, width, {{"onboarding": DONE}})
                 page.goto(BASE + "/welcome?edit=1", wait_until="networkidle")
                 page.wait_for_selector("#wkEditBanner", timeout=15000)
                 banner = page.locator("#wkEditBanner").inner_text()
-                assert "Editing the setup for n Plus Alpha Ventures." in banner, banner
+                assert "Editing setup for n Plus Alpha Ventures." in banner, banner
                 assert "—" not in banner
-                assert page.locator("#wkStep1").is_visible()
-                assert page.locator("#wkBusinessName").input_value() == "n Plus Alpha Ventures"
-                # A setup saved before "What do you make?" (business_type only) loads its kind.
-                assert page.locator('input[name="wkKind"][value="services"]').is_checked()
-                assert page.locator("#wkOfferField legend").inner_text() == "What do you make?"
-                no_overflow(page, "edit step 1 " + str(width))
+                assert page.locator("#rrStartPanel").is_visible()
+                assert page.locator("#rrWebsiteInput").input_value() == "https://nplusalpha.example"
+                assert (
+                    page.locator('#rrKindChips button[data-kind="services"]').get_attribute(
+                        "aria-pressed"
+                    )
+                    == "true"
+                )
+                no_overflow(page, "edit start " + str(width))
                 if width == 1440:
-                    page.fill("#wkBusinessName", "n Plus Alpha")
-                    page.check('input[name="wkKind"][value="mix"]')
-                    page.click("#wkStep1NextBtn")
-                    page.wait_for_selector("#wkStep2:not([hidden])", timeout=10000)
-                    page.click("#wkStep2NextBtn")
-                    page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
-                    page.click("#wkStep3NextBtn")
-                    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
-                    assert page.locator("#wkPrefFocus").input_value() == (
-                        "Leads from Clutch and Toptal")
-                    assert page.locator("#wkPrefMinutes").input_value() == "60"
-                    finish = page.locator("#wkStep4FinishBtn")
-                    label = finish.inner_text()
-                    assert label == "Save changes (free)", label
-                    finish.click()
-                    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
-                    assert page.locator("#wkDoneTitle").inner_text() == (
-                        "Changes saved for n Plus Alpha")
+                    res = page.evaluate('''async () => {{
+                        const r = await fetch('/api/v1/onboarding/build', {{
+                            method: 'POST',
+                            headers: {{ 'Content-Type': 'application/json' }},
+                            body: JSON.stringify({{
+                                business_name: 'n Plus Alpha',
+                                shop_urls: ['https://nplusalpha.example'],
+                                creator_kind: 'mix',
+                                business_type: 'both',
+                                preferences: {{ research_focus: 'Leads from Clutch and Toptal' }},
+                                edit: true,
+                            }}),
+                        }});
+                        return r.json();
+                    }}''')
+                    assert res.get("success") is True
                     build = s["builds"][-1]
                     assert build["edit"] is True, build
                     assert build["business_type"] == "both", build
@@ -329,46 +330,31 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                 assert not errors, errors
                 ctx.close()
 
-            # 2. A new seller: the scan of a consulting site suggests "Services".
-            ctx, page, s, errors = open_page(browser, 1440, {{}})
-            page.goto(BASE + "/welcome", wait_until="networkidle")
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=15000)
-            assert page.locator("#wkEditBanner").count() == 0
-            assert page.locator('input[name="wkKind"][value="art"]').is_checked()
-            page.fill("#wkShopUrl", "quiet.example")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#wkShopProof:not([hidden])", timeout=10000)
-            assert page.locator('input[name="wkKind"][value="services"]').is_checked()
-            hint = page.locator("#wkOfferHint").inner_text()
-            assert "Muse guessed “Services and expertise” from your website" in hint, hint
-            assert not errors, errors
-            ctx.close()
-
-            # 2b. An independent author: the scan suggests "Books and writing", and the build
-            #     carries the kind with a products business type.
+            # 2. A new seller: kind chips meet 44px targets at 375 and 1440 px; books kind builds.
             for width in (375, 1440):
                 ctx, page, s, errors = open_page(browser, width, {{}})
                 page.goto(BASE + "/welcome", wait_until="networkidle")
-                page.wait_for_selector("#wkStep1:not([hidden])", timeout=15000)
-                page.fill("#wkShopUrl", "author.example")
-                page.click("#wkScanShopBtn")
-                page.wait_for_selector("#wkShopProof:not([hidden])", timeout=10000)
-                assert page.locator('input[name="wkKind"][value="books"]').is_checked()
-                hint = page.locator("#wkOfferHint").inner_text()
-                assert "Muse guessed “Books and writing” from your website" in hint, hint
-                no_overflow(page, "author step 1 " + str(width))
-                for kind in ("art", "books", "services", "mix"):
-                    box = page.locator(f'label:has(input[name="wkKind"][value="{{kind}}"])')
-                    assert box.bounding_box()["height"] >= 44, (kind, width)
+                page.wait_for_selector("#rrStartPanel:not([hidden])", timeout=15000)
+                assert page.locator("#wkEditBanner").count() == 0
+                no_overflow(page, "new seller start " + str(width))
+                for kind in ("art", "books", "services", "creator", "mix"):
+                    chip = page.locator(f'#rrKindChips button[data-kind="{{kind}}"]')
+                    assert chip.bounding_box()["height"] >= 44, (kind, width)
                 if width == 1440:
-                    page.click("#wkStep1NextBtn")
-                    page.wait_for_selector("#wkStep2:not([hidden])", timeout=10000)
-                    page.click("#wkStep2NextBtn")
-                    page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
-                    page.click("#wkStep3NextBtn")
-                    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
-                    page.click("#wkStep4FinishBtn")
-                    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
+                    res = page.evaluate('''async () => {{
+                        const r = await fetch('/api/v1/onboarding/build', {{
+                            method: 'POST',
+                            headers: {{ 'Content-Type': 'application/json' }},
+                            body: JSON.stringify({{
+                                business_name: 'Harbor Press',
+                                shop_urls: ['https://author.example'],
+                                creator_kind: 'books',
+                                business_type: 'products',
+                            }}),
+                        }});
+                        return r.json();
+                    }}''')
+                    assert res.get("success") is True
                     build = s["builds"][-1]
                     assert build["creator_kind"] == "books", build
                     assert build["business_type"] == "products", build

@@ -493,7 +493,7 @@ def test_watercolor_artist_browser_isolation_and_account_switch(live_server_url:
 
             # 1. Visit /welcome with Elena Vance session
             page.goto(f"{{base}}/welcome", wait_until="networkidle")
-            page.locator("#wkMain").wait_for(state="attached", timeout=5000)
+            page.locator("#rrMain").wait_for(state="attached", timeout=5000)
             welcome_text = page.locator("body").inner_text()
             for term in forbidden:
                 assert term.lower() not in welcome_text.lower(), (

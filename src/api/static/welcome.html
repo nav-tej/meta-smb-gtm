@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Set Up Your Business | Muse Growth Studio</title>
+  <title>Set Up Your Business | Growth Studio</title>
   <meta name="robots" content="noindex" />
-  <link rel="stylesheet" href="/static/welcome.css?v=20261130-uxgap33" />
+  <link rel="stylesheet" href="/static/tokens.css?v=20261203-rr1" />
+  <link rel="stylesheet" href="/static/welcome.css?v=20261203-rr1" />
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1" />
@@ -15,276 +16,206 @@
   <script src="/static/muse-shell.js?v=20261201-dr1" defer></script>
   <script src="/static/welcome.js?v=20261130-uxgap35" defer></script>
   <script src="/static/seller-memory.js?v=20261203-cl2" defer></script>
+  <script src="/static/research-run.js?v=20261203-rr1" defer></script>
 </head>
-<body class="wk-body">
+<body class="rr-body">
   <header class="topbar ms-topbar" data-shell-header="setup" data-shell-page="setup">
-    <span class="wk-runs-pill" id="wkRunsPill" aria-live="polite" hidden></span>
+    <span class="rr-runs-pill" id="wkRunsPill" aria-live="polite" hidden></span>
   </header>
 
-  <main class="wk-main" id="wkMain">
-    <ol class="wk-stepper" aria-label="Onboarding steps">
-      <li class="wk-step-indicator is-active" data-step-ind="1">
-        <span class="wk-step-num">1</span>
-        <span>Your business</span>
-      </li>
-      <li class="wk-step-indicator" data-step-ind="2">
-        <span class="wk-step-num">2</span>
-        <span>Your socials</span>
-      </li>
-      <li class="wk-step-indicator" data-step-ind="3">
-        <span class="wk-step-num">3</span>
-        <span>Competitors</span>
-      </li>
-      <li class="wk-step-indicator" data-step-ind="4">
-        <span class="wk-step-num">4</span>
-        <span>How you work</span>
-      </li>
-    </ol>
-
-    <!-- STEP 1: YOUR SHOP -->
-    <section class="wk-card" id="wkStep1" aria-labelledby="wkStep1Title">
-      <span class="wk-eyebrow">Step 1 of 4 · Free</span>
-      <h1 class="wk-title" id="wkStep1Title">Your business</h1>
-      <p class="wk-subtitle">Paste your website or your shop page (Etsy, Amazon, Shopify…). Muse reads your public pages to learn what you make. It’s free.</p>
-
-      <div class="wk-field">
-        <label class="wk-label" for="wkShopUrl">Your website or shop page</label>
-        <input class="wk-input" id="wkShopUrl" type="text" inputmode="url" placeholder="e.g. mountainpottery.com or https://your-shop.com" maxlength="300" />
-        <span class="wk-hint">For example: yourshop.com</span>
+  <main class="rr-shell" id="rrMain">
+    <!-- START VIEW: One link, one sentence, or 3 honest questions -->
+    <section class="rr-start" id="rrStartPanel" aria-labelledby="rrStartTitle">
+      <div class="rr-start-head">
+        <span class="rr-pill rr-pill-mint">Free site check · no card required</span>
+        <h1 class="rr-h1" id="rrStartTitle">Let’s research your business and draft your first week of posts.</h1>
+        <p class="rr-lead">Paste your website link. We read your public pages, find who buys from you, verify similar businesses, and write posts you share yourself.</p>
       </div>
 
-      <div class="wk-field">
-        <label class="wk-label" for="wkBusinessName">Business or artist name (optional)</label>
-        <input class="wk-input" id="wkBusinessName" type="text" placeholder="e.g. Mountain Pottery Studio" maxlength="140" />
-      </div>
-
-      <fieldset class="wk-field wk-offer" id="wkOfferField">
-        <legend class="wk-label">What do you make?</legend>
-        <div class="wk-offer-options">
-          <label class="wk-offer-option"><input type="radio" name="wkKind" value="art" checked><span><strong>Art and handmade</strong><small>Prints, paintings, pottery</small></span></label>
-          <label class="wk-offer-option"><input type="radio" name="wkKind" value="books"><span><strong>Books and writing</strong><small>Novels, poetry, nonfiction</small></span></label>
-          <label class="wk-offer-option"><input type="radio" name="wkKind" value="services"><span><strong>Services and expertise</strong><small>Coaching, consulting, design</small></span></label>
-          <label class="wk-offer-option"><input type="radio" name="wkKind" value="mix"><span><strong>A mix</strong><small>Some of each</small></span></label>
+      <form class="rr-start-form" id="rrStartForm" novalidate>
+        <div class="rr-url-row">
+          <label class="rr-sr-only" for="rrWebsiteInput">Your website address</label>
+          <input
+            class="rr-input rr-url-input"
+            id="rrWebsiteInput"
+            name="website_url"
+            type="text"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="Paste your website, Shopify, or Bookshop link (e.g. yourshop.com)"
+            maxlength="300"
+          />
+          <button type="submit" class="rr-btn rr-btn-primary" id="rrStartBtn">Check my site (free)</button>
         </div>
-        <span class="wk-hint" id="wkOfferHint">Muse words its research and post ideas for what you make. You can change this later in Edit setup.</span>
-      </fieldset>
 
-      <div class="wk-field">
-        <label class="wk-label" for="wkMoreShopUrls">Additional marketplace shop pages (optional, comma-separated)</label>
-        <input class="wk-input" id="wkMoreShopUrls" type="text" placeholder="e.g. your-shop.etsy.com, your-store.myshopify.com" maxlength="500" />
-      </div>
+        <fieldset class="rr-kind-field">
+          <legend class="rr-label">What do you make or offer? <span class="rr-muted">(optional, we also detect this from your site)</span></legend>
+          <div class="rr-chip-group" id="rrKindChips" role="radiogroup" aria-label="Business kind">
+            <button type="button" class="rr-chip" data-kind="art" aria-pressed="false">Art &amp; handmade</button>
+            <button type="button" class="rr-chip" data-kind="books" aria-pressed="false">Books &amp; writing</button>
+            <button type="button" class="rr-chip" data-kind="services" aria-pressed="false">Services &amp; consulting</button>
+            <button type="button" class="rr-chip" data-kind="creator" aria-pressed="false">Creator</button>
+            <button type="button" class="rr-chip" data-kind="mix" aria-pressed="false">A mix</button>
+          </div>
+        </fieldset>
 
-      <div>
-        <button type="button" class="wk-btn wk-btn-outline" id="wkScanShopBtn">Scan my website (free)</button>
-      </div>
-
-      <p class="wk-error" id="wkStep1Error" role="alert" hidden></p>
-
-      <div class="wk-proof-box" id="wkShopProof" role="status" aria-live="polite" hidden></div>
-
-      <div class="wk-actions">
-        <button type="button" class="wk-btn wk-btn-ghost" id="wkStep1SkipBtn">Skip this step →</button>
-        <div class="wk-actions-right">
-          <button type="button" class="wk-btn wk-btn-primary" id="wkStep1NextBtn">Continue to socials →</button>
+        <div class="rr-alt-links">
+          <button type="button" class="rr-btn-text" id="rrSentenceToggle" aria-expanded="false">Describe your business in one sentence instead</button>
+          <span aria-hidden="true">·</span>
+          <button type="button" class="rr-btn-text" id="rrNoWebsiteToggle" aria-expanded="false">I don’t have a website</button>
         </div>
+
+        <p class="rr-error" id="rrStartError" role="alert" hidden></p>
+      </form>
+
+      <!-- Parity Item 2: One-sentence description -> editable structured profile -->
+      <section class="rr-card rr-subpanel" id="rrSentencePanel" aria-labelledby="rrSentenceHeading" hidden>
+        <h2 class="rr-h2" id="rrSentenceHeading">Describe your business in one sentence</h2>
+        <p class="rr-sub">We turn your sentence into an editable profile (kind, offer, audiences, and goal) for free.</p>
+        <div class="rr-field">
+          <label class="rr-label" for="rrSentenceInput">One sentence about what you sell and who buys it</label>
+          <textarea
+            class="rr-textarea"
+            id="rrSentenceInput"
+            rows="2"
+            maxlength="500"
+            placeholder="e.g. I paint Sikh spiritual art prints ($45 to $140) for families gifting for Gurpurab and housewarmings."
+          ></textarea>
+        </div>
+        <div class="rr-row-actions">
+          <button type="button" class="rr-btn rr-btn-outline" id="rrDescribeBtn">Turn into profile (free)</button>
+        </div>
+        <div class="rr-desc-preview" id="rrDescPreview" aria-live="polite" hidden></div>
+      </section>
+
+      <!-- No-website path: 3 honest questions -->
+      <section class="rr-card rr-subpanel" id="rrNoWebsitePanel" aria-labelledby="rrNoSiteHeading" hidden>
+        <h2 class="rr-h2" id="rrNoSiteHeading">No website? Answer three quick questions.</h2>
+        <p class="rr-sub">Etsy, Instagram, and Amazon pages are not read automatically, so we build your profile straight from your answers.</p>
+        <div class="rr-grid-2">
+          <div class="rr-field">
+            <label class="rr-label" for="rrNoSiteName">Business or creator name</label>
+            <input class="rr-input" id="rrNoSiteName" type="text" maxlength="160" placeholder="e.g. Mountain Pottery Studio" />
+          </div>
+          <div class="rr-field">
+            <label class="rr-label" for="rrNoSiteMake">1. What do you make or offer?</label>
+            <input class="rr-input" id="rrNoSiteMake" type="text" maxlength="300" placeholder="e.g. Hand-thrown stoneware mugs and bowls ($38 to $95)" />
+          </div>
+        </div>
+        <div class="rr-field">
+          <label class="rr-label" for="rrNoSiteWho">2. Who is it for?</label>
+          <input class="rr-input" id="rrNoSiteWho" type="text" maxlength="260" placeholder="e.g. Home cooks and thoughtful housewarming gift buyers" />
+        </div>
+        <div class="rr-field">
+          <label class="rr-label" for="rrNoSitePhoto">3. Optional photo link or note (you can add photos in Create too)</label>
+          <input class="rr-input" id="rrNoSitePhoto" type="text" maxlength="300" placeholder="Optional link to a product photo or leave blank" />
+        </div>
+        <div class="rr-row-actions">
+          <button type="button" class="rr-btn rr-btn-outline" id="rrNoSiteSubmitBtn">Build my starting profile (free)</button>
+        </div>
+      </section>
+
+      <!-- Three honest promise cards -->
+      <div class="rr-promises" aria-label="What happens next">
+        <article class="rr-promise-card">
+          <span class="rr-promise-num">1</span>
+          <h3>We read your site</h3>
+          <p>Real offers, prices, photos, and linked channels from your own pages, with source links.</p>
+        </article>
+        <article class="rr-promise-card">
+          <span class="rr-promise-num">2</span>
+          <h3>We map who buys</h3>
+          <p>Audiences as weekly plans, plus verified similar businesses scored on three fit criteria.</p>
+        </article>
+        <article class="rr-promise-card">
+          <span class="rr-promise-num">3</span>
+          <h3>You share the posts</h3>
+          <p>Three playbook variants using your own photos. We prepare drafts; you publish them yourself.</p>
+        </article>
       </div>
     </section>
 
-    <!-- STEP 2: YOUR SOCIALS -->
-    <section class="wk-card" id="wkStep2" aria-labelledby="wkStep2Title" hidden>
-      <span class="wk-eyebrow">Step 2 of 4 · Free</span>
-      <h1 class="wk-title" id="wkStep2Title">Your socials</h1>
-      <p class="wk-subtitle">Confirm social handles found on your shop pages, edit them, or add yours below. Muse never guesses a handle that wasn’t linked on your pages.</p>
-
-      <div id="wkSocialEmptyNotice" class="wk-proof-box is-warn" hidden>
-        No social links were found on your website. Add your handles below if you promote on social media.
-      </div>
-
-      <div class="wk-chip-list" id="wkSocialChips" aria-live="polite"></div>
-
-      <div class="wk-field" style="margin-top:18px;">
-        <label class="wk-label" for="wkSocialHandleInput">Add a social page or handle</label>
-        <div class="wk-row-inline">
-          <select class="wk-select" id="wkSocialPlatform" aria-label="Social platform" style="max-width:170px;">
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-            <option value="pinterest">Pinterest</option>
-            <option value="tiktok">TikTok</option>
-          </select>
-          <input class="wk-input" id="wkSocialHandleInput" type="text" placeholder="@yourhandle or https://instagram.com/yourhandle" maxlength="200" />
-          <button type="button" class="wk-btn wk-btn-outline" id="wkAddSocialBtn">Add handle</button>
+    <!-- ACTIVE RESEARCH RUN: Rail + Main Area -->
+    <section class="rr-workspace" id="rrWorkspace" hidden>
+      <!-- Mobile 375px sticky top progress bar -->
+      <div class="rr-mobile-bar" id="rrMobileBar" aria-live="polite">
+        <div class="rr-mobile-bar-top">
+          <strong id="rrMobileStepText">Step 1 of 4 · Read your site</strong>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <span class="rr-pill rr-pill-mint" id="rrMobilePct">25%</span>
+            <button type="button" class="rr-btn-text" id="rrMobileRailToggle" aria-expanded="false" style="min-height:44px;padding:4px 8px;">Steps</button>
+          </div>
+        </div>
+        <div class="rr-progress-track" aria-hidden="true">
+          <div class="rr-progress-fill" id="rrMobileProgressFill" style="width: 25%"></div>
         </div>
       </div>
 
-      <p class="wk-error" id="wkStep2Error" role="alert" hidden></p>
+      <div class="rr-layout">
+        <!-- Left Rail -->
+        <aside class="rr-rail" id="rrRail" aria-label="Research progress">
+          <div class="rr-rail-biz">
+            <div class="rr-rail-biz-row">
+              <strong class="rr-rail-name" id="rrRailBizName">Your business</strong>
+              <span class="rr-pill rr-pill-mint" id="rrRailBadge">Free check</span>
+            </div>
+            <p class="rr-rail-domain" id="rrRailDomain"></p>
+            <div class="rr-rail-progress">
+              <div class="rr-progress-row">
+                <span id="rrProgressLabel">25% complete</span>
+                <span id="rrEtaLabel">About 20s left</span>
+              </div>
+              <div class="rr-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25" id="rrProgressBar">
+                <div class="rr-progress-fill" id="rrProgressFill" style="width: 25%"></div>
+              </div>
+            </div>
+            <div class="rr-rail-controls">
+              <button type="button" class="rr-btn rr-btn-outline rr-btn-sm" id="rrRailFixBtn">Fix business details</button>
+              <button type="button" class="rr-btn-text rr-btn-sm" id="rrStartOverBtn">Start new check</button>
+            </div>
+          </div>
 
-      <div class="wk-actions">
-        <button type="button" class="wk-btn wk-btn-outline" id="wkStep2BackBtn">← Back</button>
-        <div class="wk-actions-right">
-          <button type="button" class="wk-btn wk-btn-ghost" id="wkStep2SkipBtn">Skip this step →</button>
-          <button type="button" class="wk-btn wk-btn-primary" id="wkStep2NextBtn">Continue to competitors →</button>
-        </div>
-      </div>
-    </section>
+          <ol class="rr-steps" id="rrStepList"></ol>
+        </aside>
 
-    <!-- STEP 3: YOUR COMPETITORS -->
-    <section class="wk-card" id="wkStep3" aria-labelledby="wkStep3Title" hidden>
-      <span class="wk-eyebrow">Step 3 of 4 · Competitor watchlist</span>
-      <h1 class="wk-title" id="wkStep3Title">Your competitors</h1>
-      <p class="wk-subtitle">Choose 1 to 6 similar businesses to watch for price changes and new pages. Adding shops by hand is free. Muse can also suggest some from your website for 1 run.</p>
+        <!-- Main Area: one focused result per step -->
+        <div class="rr-main-col" id="rrMainCol">
+          <p class="rr-notice" id="rrResumeNotice" role="status" aria-live="polite" hidden></p>
+          <p class="rr-error" id="rrGlobalError" role="alert" hidden></p>
 
-      <div class="wk-proof-box" id="wkCompCostBanner">
-        <strong id="wkCompCostTitle">Let Muse suggest similar shops</strong>
-        <span id="wkCompCostDetail">Muse reads your shop website and suggests up to 4 shops that sell to the same buyers. Suggestions are unverified, so tick only the ones you want to watch.</span>
-        <div style="margin-top:10px;">
-          <button type="button" class="wk-btn wk-btn-outline" id="wkDiscoverCompBtn">Suggest similar shops (1 run)</button>
-        </div>
-        <p id="wkSuggestNote" role="status" style="margin:8px 0 0;font-size:0.85rem;" hidden></p>
-      </div>
+          <!-- Honest running state card (shown while a step runs) -->
+          <section class="rr-card rr-running-card" id="rrRunningCard" aria-live="polite" hidden>
+            <div class="rr-running-head">
+              <span class="rr-spinner" aria-hidden="true"></span>
+              <div>
+                <h2 class="rr-h2" id="rrRunningTitle">Reading your public pages…</h2>
+                <p class="rr-sub" id="rrRunningSub">Checking your site directly. Real findings appear as we read them.</p>
+              </div>
+            </div>
+            <ul class="rr-live-log" id="rrRunningLogs"></ul>
+            <div class="rr-honest-notes">
+              <span>Free: 3 runs a month, no card</span>
+              <span>You post it yourself; we never post or email for you</span>
+              <a href="/?workspace=sample" target="_blank" rel="noopener noreferrer">See a finished artist example</a>
+            </div>
+          </section>
 
-      <ul class="wk-comp-list" id="wkCompList" aria-live="polite"></ul>
+          <!-- Step 1: Read your site -->
+          <section class="rr-step-view" id="rrViewSite" aria-labelledby="rrSiteHeading" hidden></section>
 
-      <div class="wk-field" style="margin-top:18px;">
-        <label class="wk-label" for="wkManualCompUrl">Add a competitor shop by hand (free)</label>
-        <div class="wk-row-inline">
-          <input class="wk-input" id="wkManualCompUrl" type="text" inputmode="url" placeholder="e.g. rivalpottery.com or https://their-shop.com" maxlength="300" />
-          <input class="wk-input" id="wkManualCompReason" type="text" placeholder="Why watch them? (optional)" maxlength="140" />
-          <button type="button" class="wk-btn wk-btn-outline" id="wkAddCompBtn">Add competitor</button>
-        </div>
-      </div>
+          <!-- Step 2: Your offer, buyer searches & similar businesses (fit scores) -->
+          <section class="rr-step-view" id="rrViewMarket" aria-labelledby="rrMarketHeading" hidden></section>
 
-      <p class="wk-error" id="wkStep3Error" role="alert" hidden></p>
+          <!-- Step 3: Who buys from you (Audiences as campaigns + what's next) -->
+          <section class="rr-step-view" id="rrViewAudiences" aria-labelledby="rrAudiencesHeading" hidden></section>
 
-      <div class="wk-actions">
-        <button type="button" class="wk-btn wk-btn-outline" id="wkStep3BackBtn">← Back</button>
-        <div class="wk-actions-right">
-          <button type="button" class="wk-btn wk-btn-ghost" id="wkStep3SkipBtn">Skip this step →</button>
-          <button type="button" class="wk-btn wk-btn-primary" id="wkStep3NextBtn">Continue to preferences →</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- STEP 4: HOW YOU WORK -->
-    <section class="wk-card" id="wkStep4" aria-labelledby="wkStep4Title" hidden>
-      <span class="wk-eyebrow">Step 4 of 4 · Free</span>
-      <h1 class="wk-title" id="wkStep4Title">How you work</h1>
-      <p class="wk-subtitle">Tell Muse about your experience, channel access, and taste so recommendations fit how you actually sell.</p>
-
-      <div class="wk-grid-2">
-        <div class="wk-field">
-          <label class="wk-label" for="wkPrefExperience">1. Marketing &amp; ads experience</label>
-          <select class="wk-select" id="wkPrefExperience">
-            <option value="new">New to marketing (keep steps simple, no ad budget math first)</option>
-            <option value="some" selected>Some experience (organic posts &amp; marketplace listings)</option>
-            <option value="runs_ads">Already running Meta Ads (include budget &amp; ROAS moves)</option>
-          </select>
-        </div>
-
-        <div class="wk-field">
-          <label class="wk-label" for="wkPrefPriceControl">2. Can you change your own prices?</label>
-          <select class="wk-select" id="wkPrefPriceControl">
-            <option value="yes" selected>Yes — I control my listing prices</option>
-            <option value="no">No — fixed marketplace or gallery pricing</option>
-          </select>
-        </div>
-
-        <div class="wk-field">
-          <label class="wk-label" for="wkPrefMinutes">3. Time available per week</label>
-          <select class="wk-select" id="wkPrefMinutes">
-            <option value="15">~15 minutes / week (1 quick move)</option>
-            <option value="30" selected>~30 minutes / week (2–3 moves)</option>
-            <option value="60">~1 hour / week</option>
-            <option value="120">2+ hours / week</option>
-          </select>
-        </div>
-
-        <div class="wk-field">
-          <label class="wk-label" for="wkPrefBudget">4. Monthly ad budget band</label>
-          <select class="wk-select" id="wkPrefBudget">
-            <option value="none" selected>$0 — organic posts &amp; listings only</option>
-            <option value="under_100">Under $100 / month</option>
-            <option value="100_to_500">$100–$500 / month</option>
-            <option value="500_plus">$500+ / month</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="wk-field">
-        <span class="wk-label">Channels you can edit right now</span>
-        <div class="wk-check-pills" id="wkPrefChannels">
-          <label class="wk-check-pill"><input type="checkbox" value="website" checked /> Own website</label>
-          <label class="wk-check-pill"><input type="checkbox" value="marketplace" checked /> Marketplace shop</label>
-          <label class="wk-check-pill"><input type="checkbox" value="instagram" checked /> Instagram</label>
-          <label class="wk-check-pill"><input type="checkbox" value="facebook" /> Facebook</label>
-        </div>
-      </div>
-
-      <div class="wk-grid-2">
-        <div class="wk-field">
-          <label class="wk-label" for="wkPrefTone">Brand tone</label>
-          <select class="wk-select" id="wkPrefTone">
-            <option value="warm_story" selected>Warm &amp; story-led</option>
-            <option value="expert_clear">Expert &amp; clear</option>
-            <option value="polished_premium">Polished &amp; premium</option>
-            <option value="direct_offer">Direct &amp; offer-led</option>
-          </select>
-          <span class="wk-hint">Shapes the wording of your starter posts and drafts.</span>
-        </div>
-        <div class="wk-field">
-          <label class="wk-label" for="wkPrefAvoid">Subjects or channels to avoid (optional)</label>
-          <input class="wk-input" id="wkPrefAvoid" type="text" placeholder="e.g. No discount codes, no Etsy" maxlength="160" />
-        </div>
-      </div>
-
-      <div class="wk-field">
-        <label class="wk-label" for="wkPrefFocus">What should Muse focus on first? (max 300 chars)</label>
-        <textarea class="wk-textarea" id="wkPrefFocus" maxlength="300" placeholder="e.g. Focus on client inquiries, seasonal offers, or our signature product."></textarea>
-      </div>
-
-      <div class="wk-proof-box is-warn" id="wkRunDisclosureBox">
-        <strong id="wkRunDisclosureTitle">Building your workspace is free.</strong>
-        <p id="wkRunDisclosureDetail" style="margin:4px 0 0;font-size:0.86rem;">Muse will save your shop details and competitor watchlist so your workspace is ready.</p>
-      </div>
-
-      <p class="wk-error-text" id="wkStep4Error" role="alert" style="color:#b3261e;font-size:0.9rem;margin-top:10px;" hidden></p>
-
-      <div class="wk-actions">
-        <button type="button" class="wk-btn wk-btn-outline" id="wkStep4BackBtn">← Back</button>
-        <div class="wk-actions-right">
-          <button type="button" class="wk-btn wk-btn-ghost" id="wkStep4SkipBtn">Skip and build my workspace →</button>
-          <button type="button" class="wk-btn wk-btn-primary" id="wkStep4FinishBtn">Build my workspace (free)</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- BUILDING / COMPLETION SCREEN -->
-    <section class="wk-card" id="wkStepDone" aria-labelledby="wkDoneTitle" hidden>
-      <span class="wk-eyebrow">Workspace ready</span>
-      <h1 class="wk-title" id="wkDoneTitle">Building your workspace…</h1>
-      <p class="wk-subtitle" id="wkDoneSubtitle">Here is what Muse built from your setup:</p>
-
-      <div class="wk-explainer-box" id="wkExplainerBox">
-        <ul class="wk-progress-list" id="wkSummaryList"></ul>
-      </div>
-
-      <div class="wk-digest-offer" id="wkDigestOfferBox">
-        <h2 style="margin:0 0 6px;font-size:1.05rem;">Get your Monday competitor &amp; post digest</h2>
-        <p style="margin:0 0 12px;font-size:0.86rem;color:#5c3d09;" id="wkDigestWatchDesc">We’ll watch your chosen competitors and send one ready-to-post idea every Monday.</p>
-        <div class="wk-row-inline">
-          <input class="wk-input" id="wkDigestEmail" type="email" placeholder="you@your-shop.com" aria-label="Email for weekly digest" maxlength="254" />
-          <button type="button" class="wk-btn wk-btn-primary" id="wkDigestSubscribeBtn">Send me the Monday digest</button>
-        </div>
-        <p id="wkDigestStatus" role="status" aria-live="polite" style="margin:8px 0 0;font-size:0.82rem;font-weight:600;" hidden></p>
-      </div>
-
-      <div class="wk-actions">
-        <a class="wk-btn wk-btn-outline" href="/?workspace=sample">View Sample shop</a>
-        <div class="wk-actions-right">
-          <a class="wk-btn wk-btn-primary" href="/" id="wkOpenWorkspaceBtn">Open my workspace →</a>
+          <!-- Step 4: Your first posts + 3 playbook variants + approve week -->
+          <section class="rr-step-view" id="rrViewPosts" aria-labelledby="rrPostsHeading" hidden></section>
         </div>
       </div>
     </section>
   </main>
-  <footer class="site-footer" style="max-width:1160px;margin:28px auto;padding:18px 20px;border-top:1px solid rgba(38,61,53,.14);color:#536259;font-size:12.5px;line-height:1.6;display:block;text-align:center;overflow-wrap:anywhere;">Muse Growth Studio is operated by n Plus Alpha LLC · <a href="mailto:help@nplusalpha.com">help@nplusalpha.com</a> · <a href="/static/legal/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="/static/legal/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="/static/legal/refunds.html" target="_blank" rel="noopener noreferrer">Refunds</a></footer>
+
+  <footer class="site-footer" style="max-width:1160px;margin:28px auto;padding:18px 20px;border-top:1px solid #dde3df;color:#4a5a51;font-size:14px;line-height:1.6;display:block;text-align:center;overflow-wrap:anywhere;">Powered by Muse · Operated by n Plus Alpha LLC · <a href="mailto:help@nplusalpha.com">help@nplusalpha.com</a> · <a href="/static/legal/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="/static/legal/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="/static/legal/refunds.html" target="_blank" rel="noopener noreferrer">Refunds</a></footer>
 </body>
 </html>

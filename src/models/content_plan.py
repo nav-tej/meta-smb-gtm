@@ -71,6 +71,7 @@ class ContentPost(BaseModel):
     cta: str = Field(min_length=1, max_length=220)
     visual_direction: str = Field(min_length=1, max_length=500)
     posting_tip: str = Field(min_length=1, max_length=400)
+    lineage_tag: dict[str, str] | None = None
 
     @model_validator(mode="after")
     def supported_format(self) -> ContentPost:

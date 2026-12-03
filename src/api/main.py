@@ -32,6 +32,7 @@ from src.api import (
     profile,
     research_targets,
     seller_memory,
+    setup_runs,
     voice,
     youtube_purge,
 )
@@ -44,8 +45,9 @@ from src.services.credits import CreditsExhaustedError, CreditsUnavailableError
 from src.services.usage_meter import UsageLimitError
 from src.utils.sitemap import SitemapError
 
-# Ensure .webp files are served with image/webp Content-Type on serverless environments
+# Ensure .webp and .woff2 files are served with explicit Content-Types on serverless environments
 mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
 
 logging.basicConfig(
     level=get_settings().log_level.upper(),
@@ -365,6 +367,7 @@ app.include_router(preferences.router, prefix=API_PREFIX)
 app.include_router(outcomes.router, prefix=API_PREFIX)
 app.include_router(profile.router, prefix=API_PREFIX)
 app.include_router(seller_memory.router, prefix=API_PREFIX)
+app.include_router(setup_runs.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
 app.include_router(youtube_purge.router, prefix=API_PREFIX)
 app.include_router(

@@ -292,7 +292,7 @@ def test_dashboard_before_setup_is_an_explicit_demo_e2e(live_server_url: str) ->
 
                 page.locator("#museModeBanner button").click()
                 page.wait_for_url("**/welcome", wait_until="domcontentloaded")
-                page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
+                page.wait_for_selector("#rrStartPanel:not([hidden])", timeout=10000)
                 assert not errors, errors
                 assert not session["outside"], session["outside"]
                 ctx.close()

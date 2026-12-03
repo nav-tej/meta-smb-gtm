@@ -86,6 +86,13 @@ class ProfileAnswersRequest(BaseModel):
     expected_owner: str | None = None
 
 
+class ProfileBatchAcceptRequest(BaseModel):
+    entry_ids: list[str] = Field(default_factory=list, max_length=60)
+    accept_all_proposed: bool = False
+    expected_version: int | None = None
+    expected_owner: str | None = None
+
+
 def _profile_meta_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
     raw_prefs = doc.get("preferences")
     if isinstance(raw_prefs, dict) and isinstance(raw_prefs.get("profile_meta"), dict):
@@ -495,5 +502,66 @@ async def save_profile_answers(
     return {
         "success": True,
         "saved_entries": [e.model_dump(mode="json") for e in saved_entries],
+        **profile_payload,
+    }
+
+
+@router.post("/accept")
+async def batch_accept_profile_entries(
+    body: ProfileBatchAcceptRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Batch-accept profile entries in one CAS write (zero per-card version conflicts)."""
+    response.headers["Cache-Control"] = "no-store"
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)
+
+    ws, cur_pref, cur_voice, cur_comps, _signals = await _load_account_state(account)
+    ws_version = int(ws.get("version") or 0)
+    if body.expected_version is not None and body.expected_version != ws_version:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Your profile changed in another tab. Reload before saving.",
+                "server_version": ws_version,
+            },
+        )
+
+    next_pref = cur_pref.model_copy(deep=True)
+    next_voice = cur_voice.model_copy(deep=True)
+    target_ids = set(body.entry_ids)
+    today = _today_iso()
+    accepted_ids: list[str] = []
+
+    for idx, entry in enumerate(next_pref.memory_entries):
+        if entry.status == "dismissed":
+            continue
+        if (body.accept_all_proposed and entry.status == "proposed") or entry.id in target_ids:
+            updated = entry.model_copy(update={"status": "accepted", "updated_at": today})
+            next_pref.memory_entries[idx] = updated
+            _sync_accepted_entry_to_prefs(updated, next_pref, next_voice)
+            accepted_ids.append(entry.id)
+
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
+    doc = dict(ws.get("document") or {})
+    doc["preferences"] = merged_pref
+    doc["voice_profile"] = merged_voice
+    saved = await save_workspace(
+        account,
+        doc,
+        expected_version=ws.get("version"),
+        expected_owner=account.user_id,
+    )
+    saved_ws = {**ws, "document": doc, "version": int(saved.get("version") or ws_version + 1)}
+    profile_payload = _build_from_workspace(
+        ws=saved_ws, pref=next_pref, comps=cur_comps, owner_id=account.user_id
+    )
+    return {
+        "success": True,
+        "accepted_ids": accepted_ids,
+        "accepted_count": len(accepted_ids),
         **profile_payload,
     }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import socket
 import subprocess
@@ -61,12 +62,11 @@ def test_welcome_route_serves_onboarding_page() -> None:
     resp = client.get("/welcome")
     assert resp.status_code == 200
     assert "Set Up Your Business" in resp.text
-    assert 'id="wkStep1"' in resp.text
-    assert 'id="wkStep2"' in resp.text
-    assert 'id="wkStep3"' in resp.text
-    assert 'id="wkStep4"' in resp.text
-    assert 'id="wkStepDone"' in resp.text
-    assert "Sample shop" in resp.text
+    assert 'id="rrMain"' in resp.text
+    assert 'id="rrStartPanel"' in resp.text
+    assert 'id="rrRail"' in resp.text
+    assert "tokens.css" in resp.text
+    assert "research-run.js" in resp.text
 
 
 @pytest.mark.parametrize("viewport_width", [375, 1440])
@@ -77,6 +77,304 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
     if pw_python is None:
         pytest.skip("Playwright Python runtime unavailable")
 
+    def _mock_steps(s1: str, s2: str, s3: str, s4: str) -> list[dict]:
+        return [
+            {
+                "key": "site",
+                "number": 1,
+                "label": "Read your site",
+                "status": s1,
+                "progress_pct": 100 if s1 == "completed" else 0,
+                "eta_seconds": 0,
+                "logs": ["Reading mountainpottery.com", "Found 12 pages"],
+            },
+            {
+                "key": "market",
+                "number": 2,
+                "label": "Your offer & similar businesses",
+                "status": s2,
+                "progress_pct": 100 if s2 == "completed" else 0,
+                "eta_seconds": 0 if s2 == "completed" else 12,
+                "logs": ["Checked 1, keeping 1 closest"] if s2 == "completed" else [],
+            },
+            {
+                "key": "audiences",
+                "number": 3,
+                "label": "Who buys from you",
+                "status": s3,
+                "progress_pct": 100 if s3 == "completed" else 0,
+                "eta_seconds": 0 if s3 == "completed" else 5,
+                "logs": ["Mapped 1 audience"] if s3 == "completed" else [],
+            },
+            {
+                "key": "posts",
+                "number": 4,
+                "label": "Your first posts",
+                "status": s4,
+                "progress_pct": 100 if s4 == "completed" else 0,
+                "eta_seconds": 0 if s4 == "completed" else 8,
+                "logs": [],
+            },
+        ]
+
+    def _variant(idx: int, sid: str, sname: str, hook: str, caption: str) -> dict:
+        return {
+            "id": f"p-{idx}",
+            "variant_index": idx,
+            "structure_id": sid,
+            "structure_name": sname,
+            "channel": "instagram",
+            "format": "feed",
+            "hook": hook,
+            "caption": caption,
+            "cta": "Shop link in bio",
+            "offer_ref": "Stoneware Mug",
+            "why_this_post": "Built using instagram.feed.sales.",
+            "lineage_tag": {
+                "playbook_version": "v1",
+                "cell_id": "instagram.feed.sales",
+                "variant_id": sid,
+            },
+        }
+
+    base_site = {
+        "business_name": "Mountain Pottery Studio",
+        "domain": "mountainpottery.com",
+        "website_url": "https://mountainpottery.com/",
+        "one_line_description": "Handmade stoneware mugs ($24 to $180).",
+        "one_line_source_url": "https://mountainpottery.com/",
+        "creator_kind": "art",
+        "business_type": "products",
+        "offers": [
+            {
+                "id": "o-1",
+                "title": "Stoneware Mug",
+                "price": "$42",
+                "source_url": "https://mountainpottery.com/mug",
+                "status": "proposed",
+            }
+        ],
+        "channels": [{"id": "instagram", "label": "Instagram", "value": "@mountainpottery"}],
+        "photos": [],
+        "blocked": False,
+        "pages_read": 12,
+    }
+    three_variants = [
+        _variant(
+            1,
+            "scene-detail-cta",
+            "Scene, detail, call to action",
+            "Stoneware Mug ($42)",
+            "Handmade mug.",
+        ),
+        _variant(
+            2,
+            "story-proof-cta",
+            "Story, proof, call to action",
+            "Made by hand",
+            "Kiln fired.",
+        ),
+        _variant(3, "gift-idea-cta", "Gift idea", "Thoughtful gift", "Ready to wrap."),
+    ]
+    mock_runs = {
+        "create": {
+            "run_id": "run-welcome-e2e-1",
+            "owner_id": "u-new-1",
+            "status": "site_ready",
+            "current_step": 2,
+            "progress_pct": 25,
+            "eta_seconds": 20,
+            "steps": _mock_steps("completed", "pending", "pending", "pending"),
+            "cards": {"site": base_site},
+            "similar_businesses": [],
+            "audiences": [],
+            "first_posts": [],
+            "log": ["Reading mountainpottery.com", "Found 12 pages"],
+            "logs": [],
+        },
+        "market": {
+            "run_id": "run-welcome-e2e-1",
+            "owner_id": "u-new-1",
+            "status": "market_ready",
+            "current_step": 3,
+            "progress_pct": 75,
+            "eta_seconds": 8,
+            "steps": _mock_steps("completed", "completed", "completed", "pending"),
+            "cards": {
+                "site": base_site,
+                "offer": {
+                    "title": "Mountain Pottery Studio: Stoneware Mug",
+                    "bullets": [
+                        {
+                            "text": "Stoneware Mug ($42)",
+                            "source_url": "https://mountainpottery.com/mug",
+                            "is_guess": False,
+                        }
+                    ],
+                    "search_phrases": ["handmade stoneware mug"],
+                },
+            },
+            "similar_businesses": [
+                {
+                    "id": "sim-1",
+                    "name": "Desert Ceramics",
+                    "domain": "desertceramics.com",
+                    "url": "https://desertceramics.com",
+                    "verified": True,
+                    "overall_fit_score": 4.3,
+                    "fit_scores": [
+                        {
+                            "criterion": "offer_match",
+                            "label": "Offer match",
+                            "score": 5,
+                            "reason": "Shared offer terms: stoneware, mug.",
+                        },
+                        {
+                            "criterion": "audience_overlap",
+                            "label": "Buyer overlap",
+                            "score": 4,
+                            "reason": "Targets handmade gift buyers.",
+                        },
+                        {
+                            "criterion": "channel_and_price_fit",
+                            "label": "Channel & price fit",
+                            "score": 4,
+                            "reason": "Shares instagram; comparable pricing.",
+                        },
+                    ],
+                    "selected": True,
+                    "status": "proposed",
+                }
+            ],
+            "audiences": [
+                {
+                    "id": "aud-1",
+                    "name": "Gift buyers",
+                    "brief": "Styled mugs with price.",
+                    "what_to_make": "Room photo",
+                    "why_they_buy": "Meaningful gifts",
+                    "fit_signs": ["Shops for gifts"],
+                    "example_types": ["Housewarming buyers"],
+                    "channel": "instagram",
+                    "cadence": "2 posts a week",
+                    "due_day": "Thursday",
+                    "playbook_cell": {"id": "instagram.feed.sales"},
+                    "selected": True,
+                    "week_approved": False,
+                    "is_guess": True,
+                    "whats_next": {
+                        "state": "needs_approval",
+                        "label": "Approve this week",
+                        "next_action": "Approve plan",
+                        "allowed_actions": ["approve_week"],
+                    },
+                }
+            ],
+            "first_posts": [],
+            "log": [],
+            "logs": [],
+        },
+        "posts": {
+            "run_id": "run-welcome-e2e-1",
+            "owner_id": "u-new-1",
+            "status": "posts_ready",
+            "current_step": 4,
+            "progress_pct": 100,
+            "eta_seconds": 0,
+            "steps": _mock_steps("completed", "completed", "completed", "completed"),
+            "cards": {"site": base_site},
+            "similar_businesses": [],
+            "audiences": [
+                {
+                    "id": "aud-1",
+                    "name": "Gift buyers",
+                    "brief": "Styled mugs.",
+                    "channel": "instagram",
+                    "cadence": "2 posts a week",
+                    "due_day": "Thursday",
+                    "playbook_cell": {"id": "instagram.feed.sales"},
+                    "selected": True,
+                    "week_approved": False,
+                    "is_guess": False,
+                    "whats_next": {
+                        "state": "needs_approval",
+                        "label": "Approve this week",
+                        "next_action": "Approve plan",
+                        "allowed_actions": ["approve_week"],
+                    },
+                    "variants": three_variants,
+                }
+            ],
+            "first_posts": [],
+            "log": [],
+            "logs": [],
+        },
+        "approve": {
+            "approved": True,
+            "run_id": "run-welcome-e2e-1",
+            "owner_id": "u-new-1",
+            "status": "approved",
+            "current_step": 4,
+            "progress_pct": 100,
+            "eta_seconds": 0,
+            "steps": _mock_steps("completed", "completed", "completed", "completed"),
+            "cards": {"site": base_site},
+            "similar_businesses": [],
+            "audiences": [
+                {
+                    "id": "aud-1",
+                    "name": "Gift buyers",
+                    "brief": "Styled mugs.",
+                    "channel": "instagram",
+                    "cadence": "2 posts a week",
+                    "due_day": "Thursday",
+                    "playbook_cell": {"id": "instagram.feed.sales"},
+                    "selected": True,
+                    "week_approved": True,
+                    "is_guess": False,
+                    "whats_next": {
+                        "state": "post_due",
+                        "label": "Post due Thursday",
+                        "next_action": "Copy and post",
+                        "allowed_actions": ["copy_post"],
+                    },
+                    "variants": three_variants[:1],
+                }
+            ],
+            "first_posts": [],
+            "log": [],
+            "logs": [],
+        },
+        "saved_doc": {
+            "onboarding": {
+                "business_name": "Mountain Pottery Studio",
+                "business_type": "products",
+                "creator_kind": "art",
+                "website_url": "https://mountainpottery.com/",
+                "shop_urls": ["https://mountainpottery.com/"],
+                "competitors": [
+                    {
+                        "name": "Desert Ceramics",
+                        "url": "https://desertceramics.com",
+                        "selected": True,
+                    }
+                ],
+                "crawl_summary": {"price_range": "$24 to $180"},
+                "completed": True,
+                "completed_at": "2026-12-03T12:00:00Z",
+            },
+            "preferences": {
+                "competitor_entries": [
+                    {
+                        "name": "Desert Ceramics",
+                        "url": "https://desertceramics.com",
+                        "selected": True,
+                    }
+                ]
+            },
+        },
+    }
+
     runner_code = textwrap.dedent(
         f"""
         import json
@@ -84,6 +382,7 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
 
         live_server_url = {live_server_url!r}
         viewport_width = {viewport_width}
+        MOCK_RUNS = json.loads({json.dumps(mock_runs)!r})
         workspace_store = {{"document": {{}}, "version": 1, "owner_id": "u-new-1"}}
         model_api_called = False
         remaining_runs = 2
@@ -243,119 +542,85 @@ def test_welcome_onboarding_full_flow_and_honest_workspace(
             page.route("**/api/v1/**", handle_route)
 
             # 1. Visiting /account as a brand-new signed-in user redirects to /welcome
-            page.goto(f"{{live_server_url}}/account")
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
-            assert "/welcome" in page.url, f"Expected /welcome in url but got {{page.url}}"
+            def handle_setup_runs(route):
+                url = route.request.url
+                method = route.request.method
+                if url.endswith("/api/v1/setup/runs") and method == "POST":
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(MOCK_RUNS["create"]),
+                    )
+                    return
+                if "/steps/market" in url and method == "POST":
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(MOCK_RUNS["market"]),
+                    )
+                    return
+                if "/steps/posts" in url and method == "POST":
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(MOCK_RUNS["posts"]),
+                    )
+                    return
+                if "/approve-week" in url and method == "POST":
+                    workspace_store["document"] = MOCK_RUNS["saved_doc"]
+                    workspace_store["version"] += 1
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps(MOCK_RUNS["approve"]),
+                    )
+                    return
+                route.fallback()
 
-            page.evaluate(
-                "window.__trackedEvents = []; "
-                "window.museTrack = (n, p) => window.__trackedEvents.push({{name: n, props: p}});"
-            )
+            page.route("**/api/v1/setup/runs**", handle_setup_runs)
+
+            page.goto(f"{{live_server_url}}/account")
+            page.wait_for_selector("#rrStartPanel:not([hidden])", timeout=10000)
+            assert "/welcome" in page.url, f"Expected /welcome in url but got {{page.url}}"
 
             overflow = page.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth"
             )
             assert overflow is False, f"Horizontal overflow at {{viewport_width}}px"
 
-            # 2. Step 1: Enter bare domain + business name and scan shop (free · 0 runs)
-            page.fill("#wkShopUrl", "mountainpottery.com")
-            page.fill("#wkBusinessName", "Mountain Pottery Studio")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#wkShopProof:not([hidden])")
-            proof_text = page.text_content("#wkShopProof") or ""
-            assert "Mountain Pottery Studio" in proof_text
-            assert "$24 to $180" in proof_text
-            assert "Sarabjit" not in proof_text
+            # 2. Step 1: Enter domain and start free site check
+            page.fill("#rrWebsiteInput", "mountainpottery.com")
+            page.click("#rrStartBtn")
+            page.wait_for_selector("#rrSiteCard:visible", timeout=10000)
+            site_text = page.locator("#rrSiteCard").inner_text()
+            assert "Mountain Pottery Studio" in site_text
+            assert "Sarabjit" not in site_text
 
-            page.click("#wkStep1NextBtn")
-            page.wait_for_selector("#wkStep2:not([hidden])")
+            # 3. Steps 2 -> 3 -> 4 -> Approve week
+            page.click("#rrRunMarketBtn")
+            page.wait_for_selector("#rrSimilarSection:visible", timeout=10000)
+            assert "desertceramics.com" in page.locator("#rrSimilarSection").inner_text()
+            page.click("#rrGoAudiencesBtn")
+            page.wait_for_selector("#rrAudiencesGrid:visible", timeout=10000)
+            page.click("#rrRunPostsBtn")
+            page.wait_for_selector("#rrApproveWeekBtn:visible", timeout=10000)
+            page.click("#rrApproveWeekBtn")
+            page.wait_for_selector("#rrOpenWorkspaceBtn:visible", timeout=10000)
 
-            # 3. Verify resume across reload and socials chip detection (free · 0 runs)
-            page.reload(wait_until="domcontentloaded")
-            page.evaluate(
-                "window.__trackedEvents = window.__trackedEvents || []; "
-                "window.museTrack = (n, p) => window.__trackedEvents.push({{name: n, props: p}});"
-            )
-            page.wait_for_selector("#wkStep2:not([hidden])")
-
-            chips_text = page.text_content("#wkSocialChips") or ""
-            assert "@mountainpottery" in chips_text
-            page.click("#wkStep2NextBtn")
-            page.wait_for_selector("#wkStep3:not([hidden])")
-
-            # 4. Step 3: adding competitors by hand is free; Muse suggestions say they use 1 run
-            cost_banner = page.text_content("#wkCompCostBanner") or ""
-            assert "1 run" in cost_banner
-            manual_label = page.text_content("label[for=wkManualCompUrl]") or ""
-            assert "free" in manual_label.lower()
-
-            page.fill("#wkManualCompUrl", "desertceramics.com")
-            page.fill("#wkManualCompReason", "Similar handmade stoneware mugs")
-            page.click("#wkAddCompBtn")
-            comp_list_text = page.text_content("#wkCompList") or ""
-            assert "desertceramics.com" in comp_list_text
-
-            # Check that remaining runs is still 2 before Step 4
-            runs_pill_text = page.text_content("#wkRunsPill") or ""
-            assert "2 runs left" in runs_pill_text
-
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-
-            # 5. Step 4: Discloses free 0-run cost on completion and finishes
-            disclosure_text = page.text_content("#wkRunDisclosureBox") or ""
-            assert "is free." in disclosure_text and "0 runs" not in disclosure_text
-
-            page.select_option("#wkPrefExperience", "new")
-            page.fill("#wkPrefFocus", "Highlight stoneware gift sets under $60")
-            page.click("#wkStep4FinishBtn")
-            page.wait_for_selector("#wkStepDone:not([hidden])")
-            page.wait_for_selector("#wkDoneTitle:has-text('workspace is ready')")
-
-            # 6. Step 5 completion screen: Explains what that run produced
-            done_text = page.text_content("#wkStepDone") or ""
-            assert "Mountain Pottery Studio workspace is ready" in done_text
-            assert "What Muse read" in done_text
-            assert "What it found" in done_text
-            assert "$24 to $180" in done_text
-            assert "What a run is" in done_text
-            assert "2 runs left" in done_text or "runs remaining" in done_text.lower()
-            assert "What is saved" in done_text and "crawl" not in done_text
-            assert "@mountainpottery" in done_text
-
-            # Verify PostHog events
-            events = page.evaluate("window.__trackedEvents")
-
-            completed_ev = next(e for e in events if e["name"] == "onboarding_completed")
-            assert completed_ev["props"] == {{
-                "has_socials": True,
-                "competitor_count": 1,
-                "used_run": False,
-            }}
-
-            explainer_ev = next(e for e in events if e["name"] == "onboarding_explainer_viewed")
-            assert explainer_ev["props"]["used_run"] is False
-
-            # Verify no URLs or social handles leaked into analytics
-            serialized_events = json.dumps(events)
-            assert "mountainpottery.com" not in serialized_events
-            assert "@mountainpottery" not in serialized_events
-
-            # 7. Navigate to home loop (/) and verify user's own data and NO Sarabjit data
-            page.click("#wkOpenWorkspaceBtn")
+            # 4. Navigate to home loop (/) and verify user's own data and NO Sarabjit data
+            page.click("#rrOpenWorkspaceBtn")
             page.wait_for_url(f"{{live_server_url}}/")
-            page.wait_for_timeout(200)
+            page.wait_for_timeout(300)
 
             active_label = page.text_content("#activeWorkspaceLabel") or ""
             assert active_label == "Mountain Pottery Studio", f"Got {{active_label!r}}"
             journey_text = page.text_content("#journey") or ""
             assert "Mountain Pottery Studio" in journey_text
-            assert "$24 to $180" in journey_text
             assert "desertceramics.com" in journey_text
             assert "SikhiArt" not in journey_text
             assert "Ek Onkar" not in journey_text
 
-            # 8. Opening Sample shop (?workspace=sample) shows the Sarabjit sample shop
+            # 5. Opening Sample shop (?workspace=sample) shows the Sarabjit sample shop
             page.goto(f"{{live_server_url}}/?workspace=sample", wait_until="domcontentloaded")
             page.wait_for_timeout(200)
             sample_label = page.text_content("#activeWorkspaceLabel") or ""

@@ -1809,6 +1809,7 @@
     draftReady = true;
 
     let savedShop = null;
+    let usedProfileItem = false;
     if (s.state === 'account_own' && s.ownerId && window.museAccount?.loadWorkspace) {
       const guard = window.museModes?.bindAsyncGuard?.() || { isCurrent: () => true };
       try {
@@ -1819,9 +1820,44 @@
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
         const shopName = String(onb.business_name || '').trim();
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
-        ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(onb.creator_kind) ? onb.creator_kind : null;
+        ownCreatorKind = ['art', 'books', 'services', 'mix', 'creator'].includes(onb.creator_kind) ? onb.creator_kind : null;
         const rawTone = String(ws?.document?.preferences?.taste?.tone || '').trim();
         ownTone = rawTone || null;
+        const rawEntries = Array.isArray(ws?.document?.preferences?.memory_entries)
+          ? ws.document.preferences.memory_entries
+          : [];
+        const activeEntries = rawEntries.filter((e) => e && typeof e === 'object' && e.status !== 'dismissed');
+        const campaigns = Array.isArray(ws?.document?.preferences?.audience_campaigns)
+          ? ws.document.preferences.audience_campaigns.filter((c) => c && c.status !== 'dismissed')
+          : [];
+        const qsParams = (() => {
+          try { return new URLSearchParams(location.search); }
+          catch (_) { return new URLSearchParams(); }
+        })();
+        const requestedProfileItemId = qsParams.get('item') || '';
+        const requestedAudienceId = qsParams.get('audience') || '';
+        const activeCampaign =
+          (requestedAudienceId && campaigns.find((c) => c.id === requestedAudienceId)) ||
+          campaigns.find((c) => c.selected) ||
+          campaigns[0] ||
+          null;
+        const offerEntries = activeEntries.filter((e) =>
+          /^(offer\.item\.|books\.|services\.)/.test(String(e.key || ''))
+        );
+        let chosenProfileItem = null;
+        if (requestedProfileItemId) {
+          chosenProfileItem = activeEntries.find((e) => e.id === requestedProfileItemId) || null;
+        }
+        if (!chosenProfileItem && offerEntries.length) {
+          const scoreItem = (e) =>
+            (e.seller_edited ? 32 : 0) +
+            (e.status === 'accepted' ? 16 : 0) +
+            (e.image ? 8 : 0) +
+            (e.price ? 4 : 0) +
+            (e.title || e.value ? 2 : 0) +
+            (e.url ? 1 : 0);
+          chosenProfileItem = [...offerEntries].sort((a, b) => scoreItem(b) - scoreItem(a))[0] || null;
+        }
         state.shopWebsiteUrl = shopUrls[0] || '';
         savedShop = { name: shopName, workspace: ws };
         if ($('savedShopWebsiteNote')) {
@@ -1831,7 +1867,35 @@
         }
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
-        if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType || ownCreatorKind)) {
+        if (chosenProfileItem && (requestedProfileItemId || requestedAudienceId || !recovered)) {
+          const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
+          if (itemTitle) {
+            applyingDraft = true;
+            try {
+              const cellId = activeCampaign?.playbook_cell?.id || '';
+              const audName = activeCampaign?.name || '';
+              state.product = {
+                title: itemTitle.slice(0, 180),
+                description: String(chosenProfileItem.data?.description || '').trim().slice(0, 1500),
+                seller: shopName || state.product.seller || '',
+                collection: '',
+                price: String(chosenProfileItem.price || '').trim().slice(0, 40),
+                destination_url: safeURL(chosenProfileItem.url || chosenProfileItem.source_url || state.shopWebsiteUrl) || '',
+                destination: 'website',
+                placeholder: false,
+              };
+              state.source = chosenProfileItem.status === 'accepted' ? 'From your profile' : 'From your pages';
+              state.why_this = cellId
+                ? `Drafted for ${audName || 'your top audience'} using playbook cell ${cellId}.`
+                : 'Drafted from your profile. Edit or copy when ready.';
+              state.plans = {};
+              usedProfileItem = true;
+              populateSetup();
+            } finally {
+              applyingDraft = false;
+            }
+          }
+        } else if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType || ownCreatorKind)) {
           applyingDraft = true;
           try {
             resetToNeutralToday(shopName, state.shopWebsiteUrl);
@@ -1864,8 +1928,8 @@
     renderTodayImagePicker();
     syncChangeItemDisclosure();
     buildPlan();
-    // Only after this account's workspace loaded, and never over a recommendation handoff.
-    if (savedShop && !handoff) autoImportSavedShop(s.ownerId, savedShop.name, savedShop.workspace);
+    // Only after this account's workspace loaded, and never over a recommendation handoff or profile item.
+    if (savedShop && !handoff && !usedProfileItem) autoImportSavedShop(s.ownerId, savedShop.name, savedShop.workspace);
   }
 
   if ($('todayImgSrcWebsiteBtn')) $('todayImgSrcWebsiteBtn').addEventListener('click', () => { todayImageSource = 'website'; renderTodayImagePicker(); });

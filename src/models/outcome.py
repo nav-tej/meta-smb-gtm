@@ -21,6 +21,7 @@ class Outcome(BaseModel):
     orders: int = Field(default=0, ge=0)
     revenue: float = Field(default=0.0, ge=0.0)
     notes: str | None = Field(default=None, max_length=500)
+    lineage_tag: dict[str, str] | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 

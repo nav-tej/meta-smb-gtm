@@ -104,6 +104,11 @@ class Settings(BaseModel):
     watchlist_auto_check_accounts_per_run: int = 10
     # Seller profile Muse Spark summary (one call per account; off until Phase A passes checks).
     profile_summary_live: bool = False
+    # Server-side setup research runs (resumable, idempotent, 7-day TTL; /tmp on Vercel).
+    setup_runs_dir: str = "data/setup_runs"
+    onboarding_daily_pool_usd: float = 5.0
+    onboarding_target_usd: float = 0.25
+    onboarding_ceiling_usd: float = 0.50
 
 
 @lru_cache
@@ -126,6 +131,8 @@ def get_settings() -> Settings:
         values["credits_dir"] = "/tmp/muse-credits"
     if os.environ.get("VERCEL") and "monitor_dir" not in values:
         values["monitor_dir"] = "/tmp/muse-monitor"
+    if os.environ.get("VERCEL") and "setup_runs_dir" not in values:
+        values["setup_runs_dir"] = "/tmp/muse-setup-runs"
     if os.environ.get("VERCEL"):
         values["hosted_environment"] = True
     # Each preview deployment has its own URL; send Stripe redirects back to it, not production.

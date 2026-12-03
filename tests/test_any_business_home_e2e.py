@@ -595,19 +595,18 @@ with sync_playwright() as p:
     assert len(page.evaluate(VISIBLE_STATS)) == 4
     assert page.locator(".jr-loop li em").first.is_visible()
     assert page.get_attribute("#jrSteerInput", "aria-label") == "Ask Muse what to do next"
-    # Guest hero (Nov 30 critique): one promise, two actions, and the sample's watchlist bar
-    # says it is the sample shop. Plans open from the Starter step.
+    # Guest hero (Dec 3 research run): creator promise, inline website box, and plans on Starter.
     for width in (375, 1440):
         page.set_viewport_size({{"width": width, "height": 900}})
         assert page.locator("#loggedOutHeroTitle").inner_text() == (
-            "Your week’s marketing, drafted for you.")
-        ctas = page.locator("#loggedOutHero .logged-out-hero-ctas > :is(a, button)")
-        assert ctas.count() == 2, ctas.all_inner_texts()
+            "Your first week of posts, from your website, in about 2 minutes. Free.")
+        assert page.locator("#homeHeroSiteUrl").is_visible(), width
+        assert page.locator("#homeHeroStartBtn").is_visible(), width
         # Design review, Dec 1: the guest meets the promise first; the sample's watchlist strip
         # no longer sits above it, and the hosted subtitle survives the account check.
         assert not page.locator(".monitoring-bar").is_visible(), width
         assert page.locator("[data-hero-subtitle]").inner_text().startswith(
-            "Muse checks what similar sellers changed"), width
+            "We read your site, find who buys from you"), width
         plans = page.locator(".hero-path [data-open-pricing]")
         assert plans.inner_text() == "See plans"
         assert plans.bounding_box()["height"] >= 44, width
@@ -777,7 +776,7 @@ with sync_playwright() as p:
         "document.documentElement.dataset.museMode === 'guest_entry'", timeout=20000)
     page.wait_for_timeout(800)
     text = page.locator("[data-hero-subtitle]").inner_text()
-    assert text.startswith("Muse checks what similar sellers changed"), text
+    assert text.startswith("We read your site, find who buys from you"), text
     browser.close()
 print("SUBTITLE_OK")
 """
@@ -1081,20 +1080,36 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"), lambda r: r.abort())
-    page.goto(BASE + "/welcome?step=3", wait_until="domcontentloaded")
-    page.wait_for_selector("#wkStep3:not([hidden])", timeout=20000)
-    notes = page.locator("#wkStep3 .sm-comp-rationale")
-    page.wait_for_function(
-        "document.querySelectorAll('#wkStep3 .sm-comp-rationale').length === 3", timeout=10000
-    )
-    assert [notes.nth(i).input_value() for i in range(3)] == [
-        "They undercut us on retainers", "Similar offer", "Great webinars"]
-    assert page.locator("#wkStep3 .sm-comp-role").first.input_value() == "price_reference"
-    page.click("#wkStep3NextBtn")
-    page.wait_for_selector("#wkStep4:not([hidden])", timeout=10000)
-    assert page.locator("#wkPrefMinutes").input_value() == "60"
-    page.click("#wkStep4FinishBtn")
-    page.wait_for_selector("#wkStepDone:not([hidden])", timeout=10000)
+    page.goto(BASE + "/welcome?edit=1", wait_until="domcontentloaded")
+    page.wait_for_selector("#wkEditBanner", timeout=20000)
+    assert "Editing setup for" in page.locator("#wkEditBanner").inner_text()
+    # Saving an edit through /api/v1/onboarding/build preserves each competitor's Ad Library page,
+    # saved analysis, seller note, role, and weekly time budget.
+    build_res = page.evaluate('''async () => {{
+        const ws = await fetch(
+            '/api/v1/account/workspace', {{ credentials: 'same-origin' }}
+        ).then(r => r.json());
+        const doc = ws.workspace ? ws.workspace.document : ws.document;
+        const comps = doc.preferences.competitor_entries || [];
+        const res = await fetch('/api/v1/onboarding/build', {{
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {{ 'Content-Type': 'application/json', 'X-Muse-Owner': 'keep' }},
+            body: JSON.stringify({{
+                business_name: doc.onboarding.business_name,
+                shop_urls: doc.onboarding.shop_urls || [],
+                competitors: comps.map(c => ({{
+                    name: c.name, url: c.url, role: c.role,
+                    rationale: c.rationale, selected: c.selected !== false,
+                }})),
+                preferences: doc.preferences,
+                business_type: doc.onboarding.business_type,
+                edit: true,
+            }}),
+        }});
+        return res.json();
+    }}''')
+    assert build_res.get("success") is True, build_res
     ws = page.evaluate("fetch('/api/v1/account/workspace', {{credentials: 'same-origin'}})"
                        ".then((r) => r.json())")
     doc = ws["workspace"]["document"] if "workspace" in ws else ws["document"]

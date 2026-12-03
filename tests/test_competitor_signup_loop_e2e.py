@@ -9,6 +9,7 @@ after sign-in the setup wizard keeps their progress and the shops they added.
 
 from __future__ import annotations
 
+import json
 import shutil
 import socket
 import subprocess
@@ -60,21 +61,17 @@ def _find_playwright_python() -> str | None:
 
 
 def test_setup_suggestions_are_real_and_honest_about_cost() -> None:
-    wizard = (STATIC_DIR / "welcome.js").read_text(encoding="utf-8")
-    start = wizard.index("const suggestBtnLabel")
-    handler = wizard[start : wizard.index("getElementById('wkAddCompBtn')", start)]
-    assert "/api/v1/research-targets?live=true" in handler
-    assert "body: JSON.stringify({ website: shopUrl })" in handler
-    assert "selected: false" in handler
+    rr = (STATIC_DIR / "research-run.js").read_text(encoding="utf-8")
+    assert "/api/v1/setup/runs" in rr
+    assert "/steps/market" in rr
+    assert "window.museAccount?.open" in rr
     for gone in ("research-example", "desertceramics", "earthandclay", "artisankiln", "clutch"):
-        assert gone not in handler, gone
-    assert "window.museAccount?.open?.('signup'" in handler
+        assert gone not in rr, gone
 
     page = (STATIC_DIR / "welcome.html").read_text(encoding="utf-8")
-    step3 = page[page.index('id="wkStep3"') : page.index('id="wkStep4"')]
-    assert "Suggest similar shops (1 run)" in step3
-    assert "0 runs" not in step3 and "completely free" not in step3
-    assert "—" not in step3
+    main_html = page[page.index("<main") : page.index("</main>")]
+    assert "—" not in main_html
+    assert "no card required" in main_html.lower()
 
     home = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     # A guest no longer gets a silent no-op from "Request analysis".
@@ -88,6 +85,152 @@ def test_signup_loop_and_real_suggestions_e2e(live_server_url: str) -> None:
     if not python_bin:
         pytest.skip("Playwright runtime not installed")
 
+    shop_url = "https://mountainpottery.example/"
+    site_card = {
+        "business_name": "Mountain Pottery Studio",
+        "domain": "mountainpottery.example",
+        "website_url": shop_url,
+        "offers": [],
+        "channels": [],
+        "photos": [],
+        "pages_read": 4,
+    }
+
+    def _steps(s1: str, s2: str, s3: str, s4: str, mlog: list[str] | None = None) -> list[dict]:
+        return [
+            {
+                "key": "site",
+                "number": 1,
+                "label": "Read your site",
+                "status": s1,
+                "progress_pct": 100 if s1 == "completed" else 0,
+                "eta_seconds": 0,
+                "logs": ["Reading mountainpottery.example"],
+            },
+            {
+                "key": "market",
+                "number": 2,
+                "label": "Your offer & similar businesses",
+                "status": s2,
+                "progress_pct": 100 if s2 == "completed" else 0,
+                "eta_seconds": 0 if s2 == "completed" else 12,
+                "logs": mlog or [],
+            },
+            {
+                "key": "audiences",
+                "number": 3,
+                "label": "Who buys from you",
+                "status": s3,
+                "progress_pct": 100 if s3 == "completed" else 0,
+                "eta_seconds": 0 if s3 == "completed" else 5,
+                "logs": [],
+            },
+            {
+                "key": "posts",
+                "number": 4,
+                "label": "Your first posts",
+                "status": s4,
+                "progress_pct": 0,
+                "eta_seconds": 8,
+                "logs": [],
+            },
+        ]
+
+    mock_runs = {
+        "create": {
+            "run_id": "run-loop-1",
+            "owner_id": None,
+            "status": "needs_account",
+            "current_step": 1,
+            "progress_pct": 25,
+            "eta_seconds": 20,
+            "steps": _steps("completed", "needs_account", "pending", "pending"),
+            "cards": {"site": site_card},
+            "similar_businesses": [],
+            "audiences": [],
+            "first_posts": [],
+            "log": ["Reading mountainpottery.example"],
+            "logs": [],
+        },
+        "claim": {
+            "claimed": True,
+            "run_id": "run-loop-1",
+            "owner_id": "u-loop-1",
+            "status": "site_ready",
+            "current_step": 2,
+            "progress_pct": 25,
+            "eta_seconds": 20,
+            "steps": _steps("completed", "pending", "pending", "pending"),
+            "cards": {"site": site_card},
+            "similar_businesses": [],
+            "audiences": [],
+            "first_posts": [],
+            "log": [],
+            "logs": [],
+        },
+        "market": {
+            "run_id": "run-loop-1",
+            "owner_id": "u-loop-1",
+            "status": "market_ready",
+            "current_step": 2,
+            "progress_pct": 75,
+            "eta_seconds": 8,
+            "steps": _steps(
+                "completed",
+                "completed",
+                "completed",
+                "pending",
+                ["Checked 2, keeping 2 closest"],
+            ),
+            "cards": {
+                "site": site_card,
+                "offer": {
+                    "title": "Handmade stoneware mugs",
+                    "bullets": [
+                        {"text": "Stoneware mugs", "source_url": shop_url, "is_guess": False}
+                    ],
+                    "search_phrases": ["handmade stoneware mugs"],
+                },
+            },
+            "similar_businesses": [
+                {
+                    "id": "sim-1",
+                    "name": "Kiln Row Ceramics",
+                    "domain": "kilnrow.example",
+                    "url": "https://kilnrow.example",
+                    "verified": True,
+                    "overall_fit_score": 4.3,
+                    "fit_scores": [
+                        {
+                            "criterion": "offer_match",
+                            "label": "Offer match",
+                            "score": 5,
+                            "reason": "Shared mugs",
+                        },
+                        {
+                            "criterion": "audience_overlap",
+                            "label": "Buyer overlap",
+                            "score": 4,
+                            "reason": "Gift buyers",
+                        },
+                        {
+                            "criterion": "channel_and_price_fit",
+                            "label": "Channel & price fit",
+                            "score": 4,
+                            "reason": "Same channels",
+                        },
+                    ],
+                    "selected": True,
+                    "status": "proposed",
+                }
+            ],
+            "audiences": [],
+            "first_posts": [],
+            "log": [],
+            "logs": [],
+        },
+    }
+
     runner_script = textwrap.dedent(
         f"""
         import json
@@ -96,29 +239,13 @@ def test_signup_loop_and_real_suggestions_e2e(live_server_url: str) -> None:
         BASE = "{live_server_url}"
         USER = {{"id": "u-loop-1", "email": "maker@mountainpottery.example",
                 "email_verified": True}}
-        SHOP = "https://mountainpottery.example/"
-        GUEST_SETUP = {{
-            "step": 3, "business_name": "Mountain Pottery Studio", "shop_urls": [SHOP],
-            "competitors": [{{"name": "Rival Clay", "url": "https://rivalclay.example/",
-                             "role": "similar_audience", "reason": "Same mugs",
-                             "selected": True}}],
-        }}
-        TARGETS = {{
-            "business_summary": "Handmade stoneware mugs and vases.",
-            "targets": [
-                {{"name": "Kiln Row Ceramics", "url": "https://kilnrow.example",
-                 "reason": "Sells stoneware mugs at similar prices"}},
-                {{"name": "Glaze Lab", "url": "https://glazelab.example",
-                 "reason": "Same gift buyers"}},
-            ],
-            "next_move": "Compare mug prices.", "evidence_urls": [],
-            "provenance": "Muse suggestions from your website snapshot.",
-        }}
+        SHOP = "{shop_url}"
+        MOCK = json.loads({json.dumps(mock_runs)!r})
 
         def open_page(browser, width=1440):
             ctx = browser.new_context(viewport={{"width": width, "height": 900}})
             page = ctx.new_page()
-            s = {{"signed_in": False, "targets_status": 200, "asked": [], "example": 0}}
+            s = {{"signed_in": False, "claimed": 0, "market_calls": 0, "example": 0}}
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
 
@@ -137,12 +264,14 @@ def test_signup_loop_and_real_suggestions_e2e(live_server_url: str) -> None:
                                                    "remaining": 3, "resets_at": None}}}})
                 if "/api/v1/account/workspace" in url and s["signed_in"]:
                     return reply(route, {{"document": {{}}, "version": 1, "owner_id": USER["id"]}})
-                if url.endswith("/api/v1/research-targets"):
-                    s["asked"].append(json.loads(route.request.post_data or "{{}}"))
-                    if s["targets_status"] != 200:
-                        return reply(route, {{"detail": "Your 3 free Muse runs are used. "
-                                             "Pick a plan for more runs."}}, 429)
-                    return reply(route, TARGETS)
+                if url.endswith("/api/v1/setup/runs") and route.request.method == "POST":
+                    return reply(route, MOCK["create"])
+                if url.endswith("/api/v1/setup/runs/run-loop-1/claim"):
+                    s["claimed"] += 1
+                    return reply(route, MOCK["claim"])
+                if url.endswith("/api/v1/setup/runs/run-loop-1/steps/market"):
+                    s["market_calls"] += 1
+                    return reply(route, MOCK["market"])
                 if url.endswith("/api/v1/research-example"):
                     s["example"] += 1
                 return route.continue_()
@@ -156,70 +285,35 @@ def test_signup_loop_and_real_suggestions_e2e(live_server_url: str) -> None:
             page.wait_for_selector("dialog.ma-dialog[open]", timeout=8000)
             return page.locator("dialog.ma-dialog[open]").inner_text()
 
-        def comp_names(page):
-            return page.locator("#wkCompList li strong").all_inner_texts()
-
         def handoff(page):
             return page.evaluate("JSON.parse(localStorage.getItem('muse.signup_handoff.v1'))")
 
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
 
-            # 1. A guest in setup asks for suggestions: a free-account prompt, and after sign-in
-            #    the wizard is back on step 3 with everything they entered.
+            # 1. Guest runs Step 1 on /welcome -> sign-in gate -> signs in -> claimed & Step 2 runs
             ctx, page, s, errors = open_page(browser, width=375)
-            # Seed the guest's progress once, before any page script runs.
-            page.add_init_script(
-                "if (!sessionStorage.getItem('seeded')) {{"
-                " localStorage.setItem('muse_onboarding_anon', "
-                + json.dumps(json.dumps(GUEST_SETUP))
-                + "); sessionStorage.setItem('seeded', '1'); }}"
-            )
             page.goto(BASE + "/welcome", wait_until="domcontentloaded")
-            page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
-            assert "free account" in page.locator("#wkSuggestNote").inner_text()
-            page.click("#wkDiscoverCompBtn")
-            assert "suggest shops like yours" in dialog_text(page)
-            assert handoff(page)["from"] == "wizard" and handoff(page)["step"] == 3
-            assert not s["asked"] and not s["example"]
+            page.wait_for_selector("#rrWebsiteInput:visible", timeout=10000)
+            page.fill("#rrWebsiteInput", SHOP)
+            page.click("#rrStartBtn")
+            page.wait_for_selector("#rrSignInGate:visible", timeout=10000)
+            page.click("#rrSignInContinueBtn")
+            assert "see who buys from you" in dialog_text(page).lower()
+            assert s["market_calls"] == 0 and s["example"] == 0
+            page.keyboard.press("Escape")
 
             s["signed_in"] = True
-            with page.expect_navigation(timeout=15000):
-                page.evaluate("window.museAccount.refresh()")
-            page.wait_for_selector("#wkStep3:not([hidden])", timeout=10000)
-            assert "Rival Clay" in comp_names(page), comp_names(page)
-            assert page.evaluate("localStorage.getItem('muse_onboarding_anon')") is None
-            assert handoff(page) is None
-            saved = page.evaluate("JSON.parse(localStorage.getItem('muse_onboarding_u-loop-1'))")
-            assert saved["shop_urls"] == [SHOP], saved
-
-            # 2. Signed in: Muse suggests from their own website, 1 run, results unticked.
-            page.click("#wkDiscoverCompBtn")
-            page.wait_for_function(
-                "document.getElementById('wkSuggestNote').textContent.includes('suggested 2')",
-                timeout=10000)
-            assert s["asked"] == [{{"website": SHOP}}], s["asked"]
-            names = comp_names(page)
-            assert names == ["Rival Clay", "Kiln Row Ceramics", "Glaze Lab"], names
-            ticks = page.locator("#wkCompList li input[type=checkbox]").evaluate_all(
-                "(els) => els.map((e) => e.checked)")
-            assert ticks == [True, False, False], ticks
+            page.evaluate("window.museAccount.refresh()")
+            page.wait_for_selector("#rrSimilarSection:visible", timeout=10000)
+            assert s["claimed"] == 1 and s["market_calls"] == 1
+            assert "Kiln Row Ceramics" in page.locator("#rrSimilarSection").inner_text()
             assert not page.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth")
-
-            #    No runs left: the reason is shown and the button works again.
-            s["targets_status"] = 429
-            page.click("#wkDiscoverCompBtn")
-            page.wait_for_selector("#wkStep3Error:not([hidden])", timeout=10000)
-            assert "runs are used" in page.locator("#wkStep3Error").inner_text()
-            label = page.locator("#wkDiscoverCompBtn").inner_text()
-            assert label == "Suggest similar shops (1 run)", label
-            assert not s["example"]
             assert not errors, errors
             ctx.close()
 
-            # 3. A guest on home adds a shop: a free-account prompt instead of "needs a live
-            #    server", and the shop is waiting in setup after sign-in.
+            # 2. Guest on home adds a shop: free-account prompt, then /welcome after sign-in.
             ctx, page, s, errors = open_page(browser)
             page.goto(BASE + "/", wait_until="networkidle")
             page.fill("#addCompetitorInput", "https://rival-shop.example")
@@ -230,25 +324,10 @@ def test_signup_loop_and_real_suggestions_e2e(live_server_url: str) -> None:
             assert handoff(page)["competitors"] == ["https://rival-shop.example/"], handoff(page)
             page.keyboard.press("Escape")
 
-            #    A sample shop's "Request analysis" prompts too, without carrying it into setup.
-            page.locator("#sellerList li:not(.added) .js-live-brief",
-                         has_text="Request analysis").first.click()
-            assert "analyze shops you choose" in dialog_text(page)
-            assert handoff(page)["competitors"] == ["https://rival-shop.example/"]
-            page.keyboard.press("Escape")
-
             s["signed_in"] = True
             page.evaluate("window.museAccount.refresh()")
             page.wait_for_url("**/welcome", timeout=15000)
-            page.wait_for_selector("#wkStep1:not([hidden])", timeout=10000)
-            # Step 1 is visible in the page's HTML before welcome.js runs; wait for the wizard
-            # to adopt the handoff and save it (under load it lands after the panel shows).
-            page.wait_for_function(
-                "localStorage.getItem('muse_onboarding_u-loop-1') !== null", timeout=15000
-            )
-            saved = page.evaluate("JSON.parse(localStorage.getItem('muse_onboarding_u-loop-1'))")
-            urls = [c["url"] for c in saved["competitors"]]
-            assert urls == ["https://rival-shop.example/"], saved["competitors"]
+            page.wait_for_selector("#rrStartPanel:not([hidden])", timeout=10000)
             assert not errors, errors
             ctx.close()
             browser.close()

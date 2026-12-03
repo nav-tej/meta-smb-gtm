@@ -354,10 +354,10 @@ with sync_playwright() as p:
                             )
                         page.click("#closeSetup")
                     elif path == "/welcome?edit=1":
-                        focus_ph = page.locator("#wkPrefFocus").get_attribute("placeholder") or ""
-                        check_no_sample(tag + " wkPrefFocus placeholder", focus_ph)
-                        assert "prints" not in focus_ph.lower(), (
-                            f"{{tag}} wkPrefFocus placeholder mentioned prints"
+                        url_ph = page.locator("#rrWebsiteInput").get_attribute("placeholder") or ""
+                        check_no_sample(tag + " rrWebsiteInput placeholder", url_ph)
+                        assert "prints" not in url_ph.lower(), (
+                            f"{{tag}} rrWebsiteInput placeholder mentioned prints"
                         )
                     elif path == "/digest":
                         signup_lede = (

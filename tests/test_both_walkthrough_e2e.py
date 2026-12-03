@@ -362,7 +362,8 @@ with sync_playwright() as p:
             # /welcome?edit=1
             page.goto(BASE + '/welcome?edit=1', wait_until='networkidle', timeout=20000)
             page.wait_for_function(
-                "() => document.getElementById('wkBusinessName')?.value === 'Kiln & Wheel Pottery'"
+                "() => (document.getElementById('wkEditBanner')?.textContent || '')"
+                ".includes('Kiln & Wheel Pottery')"
             )
             check_no_overflow(page, '/welcome?edit=1', width)
 

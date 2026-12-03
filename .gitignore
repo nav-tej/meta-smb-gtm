@@ -25,7 +25,8 @@ outputs/
 .vercel
 .env*
 
-# Cached live Muse results (24h TTL), server credit ledger, monitor change log
+# Cached live Muse results (24h TTL), server credit ledger, monitor change log, setup runs
 data/cache/
 data/credits/
 data/monitor/
+data/setup_runs/

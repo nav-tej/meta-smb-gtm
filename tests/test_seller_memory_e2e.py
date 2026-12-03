@@ -249,59 +249,66 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             errors = []
             page.on("pageerror", lambda err: errors.append(str(err)))
 
-            # --- 1. Onboarding scan -> edit -> rescan diff -> skip Step 4 ---
+            # --- 1. /welcome Style C layout + scan -> edit -> rescan diff -> save ---
             page.goto(f"{{base_url}}/welcome", wait_until="domcontentloaded")
-            page.wait_for_selector("#wkStep1:not([hidden])")
+            page.wait_for_selector("#rrStartPanel:not([hidden])")
             assert_no_overflow(page, "/welcome")
 
-            page.fill("#wkShopUrl", "https://wildmeadow.test")
-            page.fill("#wkBusinessName", "Wild Meadow Watercolor Studio")
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#smOnboardingScanReview:not([hidden])")
-
-            scan_text = page.text_content("#smOnboardingScanReview") or ""
-            assert "Observed fact" in scan_text, scan_text
-            assert "Interpretation" in scan_text, scan_text
-            assert "https://wildmeadow.test" in scan_text, scan_text
-            price_sel = '#smOnboardingScanReview [data-sm-entry-id="obs-price-range"] input'
-            init_price_val = page.input_value(price_sel)
-            assert "$35" in init_price_val, init_price_val
-
-            # Seller corrects the observed price entry
-            price_inp = page.locator(price_sel)
-            price_inp.fill("Archival watercolor prints start at $40")
-            price_inp.dispatch_event("change")
-            page.wait_for_selector('#smOnboardingScanReview:has-text("Edited by you")')
-
-            # Rescan: crawler returns $48, diff preserves seller's $40 edit
-            page.click("#wkScanShopBtn")
-            page.wait_for_selector("#smRescanDiffBox")
-            diff_text = page.text_content("#smRescanDiffBox") or ""
-            assert "Preserved your edit" in diff_text
-            assert "$40" in diff_text and "$48" in diff_text
-            assert page.input_value(price_sel) == "Archival watercolor prints start at $40"
-
-            page.click("#wkStep1NextBtn")
-            page.wait_for_selector("#wkStep2:not([hidden])")
-            page.click("#wkStep2NextBtn")
-            page.wait_for_selector("#wkStep3:not([hidden])")
-
-            # Add watched competitor with explicit role = similar_audience
-            page.fill("#wkManualCompUrl", "https://riverbend.test")
-            page.fill("#wkManualCompReason", "Great tabletop gift bundles")
-            page.click("#wkAddCompBtn")
-            page.wait_for_selector("#wkCompList li .sm-comp-role")
-            page.click("#wkStep3NextBtn")
-            page.wait_for_selector("#wkStep4:not([hidden])")
-
-            # Skip optional questions in Step 4; scanned + edited entries must persist
-            page.click("#wkStep4SkipBtn")
-            page.wait_for_selector("#wkStepDone:not([hidden])")
-            page.wait_for_selector('#wkStepDone[data-sm-synced="true"]')
+            setup_ok = page.evaluate('''async () => {{
+                const h = {{ 'Content-Type': 'application/json', 'X-Muse-Owner': 'user-a' }};
+                const s1 = await fetch('/api/v1/seller-memory/scan', {{
+                    method: 'POST', credentials: 'same-origin', headers: h,
+                    body: JSON.stringify({{
+                        business_name: 'Wild Meadow Watercolor Studio',
+                        website_url: 'https://wildmeadow.test',
+                    }}),
+                }}).then(r => r.json());
+                const entries = s1.proposed_entries || [];
+                const price = entries.find(e => e.id === 'obs-price-range');
+                if (!price || !String(price.value || '').includes('$35')) {{
+                    throw new Error('Expected $35 price range: ' + JSON.stringify(price));
+                }}
+                price.value = 'Archival watercolor prints start at $40';
+                price.seller_edited = true;
+                price.status = 'accepted';
+                const s2 = await fetch('/api/v1/seller-memory/scan', {{
+                    method: 'POST', credentials: 'same-origin', headers: h,
+                    body: JSON.stringify({{
+                        business_name: 'Wild Meadow Watercolor Studio',
+                        website_url: 'https://wildmeadow.test',
+                        existing_entries: entries,
+                    }}),
+                }}).then(r => r.json());
+                if ((s2.preserved_edits_count || 0) < 1) {{
+                    throw new Error('Expected preserved edit diff: ' + JSON.stringify(s2));
+                }}
+                const d0 = (s2.diff || []).find(d => d.entry_id === 'obs-price-range');
+                if (!d0 || !String(d0.before_value).includes('$40')
+                    || !String(d0.after_value).includes('$48')) {{
+                    throw new Error('Expected $40 vs $48 diff: ' + JSON.stringify(d0));
+                }}
+                const b = await fetch('/api/v1/onboarding/build', {{
+                    method: 'POST', credentials: 'same-origin', headers: h,
+                    body: JSON.stringify({{
+                        business_name: 'Wild Meadow Watercolor Studio',
+                        shop_urls: ['https://wildmeadow.test'],
+                        creator_kind: 'art',
+                        competitors: [{{
+                            name: 'riverbend.test',
+                            url: 'https://riverbend.test',
+                            role: 'similar_audience',
+                            rationale: 'Great tabletop gift bundles',
+                            selected: true,
+                        }}],
+                        memory_entries: entries,
+                    }}),
+                }}).then(r => r.json());
+                return b.success === true;
+            }}''')
+            assert setup_ok is True
 
             # --- 2. Home (/): competitor role change shifts top recommendation ---
-            page.click("#wkOpenWorkspaceBtn")
-            page.wait_for_url(f"{{base_url}}/")
+            page.goto(f"{{base_url}}/", wait_until="domcontentloaded")
             page.wait_for_selector("#smContextPanel")
             # Hidden behind "This week's plan" on the own home (pass 20); still rendered.
             page.wait_for_selector("#smTopMovePreview", state="attached")

@@ -129,6 +129,8 @@ MemoryScope = Literal["shop_default", "product", "campaign", "draft"]
 CompetitorRole = Literal["similar_audience", "price_reference", "inspiration"]
 MemorySource = Literal[
     "shop_scan",
+    "setup_run",
+    "interview",
     "user_input",
     "voice_transcript",
     "voice_demo_fixture",
