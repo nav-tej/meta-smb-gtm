@@ -1,5 +1,7 @@
 # Plan v2 (Dec 1): reconciled after Gemini's critique
 
+> **Dec 3 (Nav): setup is now a research run modeled on Explee's onboarding, and the guest home must beat explee.com.** Spec: `docs/launch/SETUP_RESEARCH_RUN_DEC03.md`. It replaces the chat interview in item 1; everything else here stands.
+
 Claude reconciled `GEMINI_PLAN_CRITIQUE_DEC01.md` (merged at `159e513`) into the plan. **This file
 overrides the Dec 1 plan docs where they differ.** Claude verified Gemini's code claims:
 - `BLOCKED_SCAN_HOSTS` in `src/api/intel.py`;

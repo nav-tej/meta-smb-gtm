@@ -42,6 +42,32 @@ wording.
 - **Setup v2 (step 3):** if you started it on the earlier brief, keep going, but follow plan v2:
   insight first, as the interview.
 
+## Dec 3 pivot: build setup v2 as the research run
+
+Nav ran Explee's onboarding on his mom's site and asked us to model ours on it. **Build setup v2 from `docs/launch/SETUP_RESEARCH_RUN_DEC03.md`**: rail and main layout, four steps (read your site, your offer and similar businesses, who buys, first posts), real log lines, Fix on every card, sign-in between steps 1 and 2. Keep what fits from your uncommitted setup v2 work. The chat interview is dropped.
+
+## Nav's Dec 3 test of his own workspace (acceptance for setup v2)
+
+Nav signed in to his consulting workspace (nplusalpha.com, `services`). Nothing used his website.
+- **Before:**
+  - "Your context" was empty;
+  - the post he was offered was not one of his offers.
+- **Claude fixed (`seller-memory.js` 20261203-cl1):**
+  - the artist examples ("autumn gift prints", "Meadow Mist 8x10 Print", Etsy);
+  - the greyed-out YouTube channel import.
+- **Setup v2 must close the rest.** For a services seller who finishes the interview:
+  - **`/today`:**
+    - opens on their top offer from the profile (for example a consulting call or growth
+      evaluation), not "choose a service or offer";
+    - "why this post" names the playbook cell.
+  - **Home "Your context":**
+    - goal, target buyer and featured offer come pre-filled from the accepted profile entries;
+    - each field shows "From your website" with Change.
+    - Claude wires this in `seller-memory.js` once your profile entries land; tell Claude the
+      entry keys.
+  - **No Muse call is needed for any of this:** the profile scan is deterministic and free.
+- **Test it:** use a services fixture site with two service pages and an about page.
+
 ## Order: one branch and one PR per step, each from the integration tip after the last merges
 
 1. **`DESIGN.md` and tokens** (`gemini/design-md-dec01`). Plan v2 item 10, style C.
