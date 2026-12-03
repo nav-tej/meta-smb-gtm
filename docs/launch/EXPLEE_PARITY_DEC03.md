@@ -46,6 +46,41 @@ collect personal contact data.
 | People search, email and phone lookup, find-and-enrich | Out for organic. A later "places to pitch" step needs a licensed data source and sends nothing | skip | – |
 | Sending infrastructure (domains, mailboxes, warm-up) and cold sending | Out: the seller publishes on their own channels | skip | – |
 
+## Email sending: what Resend allows (checked Dec 3)
+
+**Resend's acceptable use policy:**
+- bans unsolicited messages "including cold outreach";
+- bans purchased or scraped lists;
+- mail only to recipients who explicitly opted in;
+- complaints must stay under 0.08% and bounces under 4%, or the account "may be shut down
+  without warning".
+
+**Consequences:**
+- **Cold sending through Resend is out.** One seller's cold list could also shut down the Resend
+  account that nplusalpha.com mail would share.
+- **Domain warm-up is a different product.** Explee buys lookalike domains, sets up mailboxes and
+  warms them up. Resend offers none of that, and building it is months of work.
+
+**What fits instead:**
+1. **Quick (about a day; Phase 1 or 2): outreach the seller sends from their own inbox.**
+   - Each pitch or collaboration draft gets "Copy" and "Open in Gmail / Outlook".
+   - Newsletter drafts export to the tools sellers already use (Kit, Mailchimp, Substack,
+     Beehiiv).
+   - Low volume, from a warmed personal inbox: it delivers.
+   - The seller remains the sender, so CAN-SPAM and GDPR duties stay theirs; we show a one-line
+     reminder.
+2. **Medium (1 to 2 weeks, needs Nav's approvals): email to the seller's own opted-in list,
+   through Resend Broadcasts.**
+   - **Isolation:** a separate Resend account from our transactional mail.
+   - **The seller's side:**
+     - a consent statement on import;
+     - their postal address;
+     - unsubscribe handled.
+   - **Limits:**
+     - small caps at first;
+     - sending pauses automatically near the complaint limit.
+3. **Not planned:** cold sending, bought mailboxes, warm-up networks.
+
 ## The organic counterparts Explee lacks (our edge)
 
 - **Where your buyers gather.** Public places only (hashtags, communities, newsletters, podcasts,
