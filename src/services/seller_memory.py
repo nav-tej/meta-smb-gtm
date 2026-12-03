@@ -259,6 +259,83 @@ def _item_key_prefix(
     return "offer.item", "Item"
 
 
+def _services_signal_entries(
+    signals: dict[str, Any] | None, source_url: str | None, when: str
+) -> list[SellerMemoryEntry]:
+    """Entries for a services site's main offer, free resources, buyer line and results.
+
+    Read from its buttons and headings (``seller_profile.services_signals``). The buyer line
+    is an interpretation the seller confirms; the rest is what the site says.
+    """
+    if not signals:
+        return []
+    out: list[SellerMemoryEntry] = []
+
+    def add(entry_id: str, key: str, label: str, value: str, url: str | None, **extra: Any) -> None:
+        link = (url or source_url or "").strip()[:500] or None
+        out.append(
+            SellerMemoryEntry(
+                id=entry_id,
+                key=key,
+                label=label[:120],
+                value=value[:300],
+                kind=extra.pop("kind", "observation"),
+                scope="shop_default",
+                source="shop_scan",
+                source_url=link,
+                scan_date=when,
+                confidence=extra.pop("confidence", "observed"),
+                status="proposed",
+                url=link,
+                **extra,
+            )
+        )
+
+    entry = signals.get("entry_offer") or {}
+    if entry.get("text"):
+        add(
+            "scan-offer-entry",
+            "offer.entry",
+            "Main offer",
+            entry["text"],
+            entry.get("url"),
+            title=entry["text"],
+            data={"cta": entry["text"]},
+        )
+    for idx, free in enumerate(signals.get("free_resources") or [], start=1):
+        if free.get("text"):
+            add(
+                f"scan-offer-free-{idx}",
+                f"offer.free.{idx}",
+                f"Free resource {idx}",
+                free["text"],
+                free.get("url"),
+                title=free["text"],
+            )
+    hint = signals.get("audience_hint") or {}
+    if hint.get("text"):
+        add(
+            "interp-audience-hint",
+            "audience.hint",
+            "Who it's for (from your headline)",
+            hint["text"],
+            hint.get("url"),
+            kind="interpretation",
+            confidence="inferred",
+            uncertainty="Read from your headline. Confirm or change who hires you.",
+        )
+    for idx, result in enumerate(signals.get("result_headlines") or [], start=1):
+        if result.get("text"):
+            add(
+                f"scan-proof-result-{idx}",
+                f"proof.result.{idx}",
+                f"Result {idx}",
+                result["text"],
+                result.get("url"),
+            )
+    return out
+
+
 def extract_scan_proposals(
     *,
     business_name: str,
@@ -276,6 +353,7 @@ def extract_scan_proposals(
     testimonials: list[dict[str, str]] | None = None,
     social_links: list[dict[str, str]] | None = None,
     policy_links: list[dict[str, str]] | None = None,
+    services_signals: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Turn a shop scan into separate observed facts, interpretations, and missing questions."""
     when = scan_date or _today_iso()
@@ -481,6 +559,8 @@ def extract_scan_proposals(
             )
         )
 
+    proposals.extend(_services_signal_entries(services_signals, source_url, when))
+
     titles = [
         str(item.get("title") or "").strip() for item in discovered_items if item.get("title")
     ]
@@ -610,7 +690,11 @@ def extract_scan_proposals(
                 id="interp-catalog-focus",
                 key="catalog_focus_hypothesis",
                 label="Catalog focus (interpretation)",
-                value=f"Your shop highlights {titles[0][:80]}",
+                value=(
+                    f"Your services include {titles[0][:80]}"
+                    if business_type == "services"
+                    else f"Your shop highlights {titles[0][:80]}"
+                ),
                 kind="interpretation",
                 scope="shop_default",
                 source="shop_scan",

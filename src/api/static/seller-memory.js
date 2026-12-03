@@ -1558,13 +1558,21 @@
     panel.appendChild(scopeBar);
 
     const showingDraft = state.scope === 'draft';
-    const goalVal = showingDraft ? (draft.goal ?? pref.goal ?? '') : (pref.goal ?? '');
+    const fromSite = guestDemo ? {} : contextFromProfile();
+    const filledFromSite = [];
+    const orFromSite = (value, field) => {
+      if (value) return value;
+      if (!fromSite[field]) return '';
+      filledFromSite.push(field);
+      return fromSite[field];
+    };
+    const goalVal = orFromSite(showingDraft ? (draft.goal ?? pref.goal ?? '') : (pref.goal ?? ''), 'goal');
     const minVal = showingDraft
       ? (draft.minutes_per_week ?? pref.access?.minutes_per_week ?? 30)
       : (pref.access?.minutes_per_week ?? 30);
-    const audienceVal = showingDraft ? (draft.audience ?? pref.audience ?? '') : (pref.audience ?? '');
-    const productVal = showingDraft ? (draft.product_name ?? '') : '';
-    const destinationVal = showingDraft ? (draft.destination ?? '') : '';
+    const audienceVal = orFromSite(showingDraft ? (draft.audience ?? pref.audience ?? '') : (pref.audience ?? ''), 'audience');
+    const productVal = orFromSite(showingDraft ? (draft.product_name ?? '') : '', 'product');
+    const destinationVal = orFromSite(showingDraft ? (draft.destination ?? '') : '', 'destination');
 
     const examples = contextExamples(guestDemo);
     const destDatalist = el('datalist', { id: 'smDestDatalist' },
@@ -1627,6 +1635,10 @@
       )
     );
     panel.appendChild(grid);
+    if (filledFromSite.length) {
+      panel.appendChild(el('p', { class: 'sm-sub', id: 'smCtxFromSite', 'data-fields': filledFromSite.join(' ') },
+        'Filled in from your website. Change anything, then apply it or save it as your default.'));
+    }
 
     const actions = el('div', { class: 'sm-btn-row', style: 'margin-top:10px;' });
     const applyDraftBtn = el('button', {
@@ -2221,6 +2233,31 @@
 
   // Examples under "Your context" follow the business (Nav, Dec 3: a consulting site was shown
   // "autumn gift prints" and "Meadow Mist 8x10 Print"). Only the sample shop keeps the artist's.
+  // What the profile already knows fills empty "Your context" fields (Nav, Dec 3: his
+  // consulting workspace showed empty fields although his site offers "Book a GTM audit").
+  // Saved answers always win; dismissed entries are never used; accepted beats proposed.
+  function contextFromProfile() {
+    const live = (state.memoryEntries || []).filter((e) => e && typeof e.key === 'string'
+      && e.status !== 'dismissed' && typeof e.value === 'string' && e.value.trim());
+    const first = (test) => live.filter((e) => test(e.key))
+      .sort((a, b) => (a.status === 'accepted' ? 0 : 1) - (b.status === 'accepted' ? 0 : 1))[0];
+    const out = {};
+    const main = first((k) => k === 'offer.entry');
+    if (main) {
+      const noun = main.value.trim()
+        .replace(/^(?:book|request|schedule|claim|get|start|reserve|apply\s+for)\s+(?:(?:a|an|your|my|the|our)\s+)?/i, '')
+        .replace(/[\s→›»]+$/, '');
+      if (noun) {
+        out.product = (noun.charAt(0).toUpperCase() + noun.slice(1)).slice(0, 80);
+        out.goal = `Get more ${noun} requests`.slice(0, 120);
+        out.destination = 'website';
+      }
+    }
+    const who = first((k) => k.startsWith('audience.'));
+    if (who) out.audience = who.value.trim().slice(0, 120);
+    return out;
+  }
+
   function contextExamples(sample) {
     const examples = {
       sample: {

@@ -33,6 +33,7 @@ from src.services.seller_memory import (
 )
 from src.utils.sitemap import (
     DEFAULT_REQUEST_TIMEOUT,
+    FREE_RESOURCE_RE,
     MAX_PRODUCT_PAGE_BYTES,
     HostRateLimiter,
     PageMetadata,
@@ -87,6 +88,7 @@ class ProfileScanResult:
     signals: dict[str, Any] = field(default_factory=dict)
     proposed_entries: list[SellerMemoryEntry] = field(default_factory=list)
     source_urls: list[str] = field(default_factory=list)
+    services: dict[str, Any] = field(default_factory=dict)
 
 
 def normalize_creator_kind(raw: object) -> CreatorKind | None:
@@ -109,12 +111,124 @@ def _is_item_candidate(entry: SitemapEntry, *, creator_kind: str | None) -> bool
     )
 
 
+_GENERIC_TITLE_PARTS = frozenset({"home", "homepage", "welcome", "index", "official site", "shop"})
+
+# --- Services signals (Dec 3: a consulting site's offers, entry offer and buyers, from its pages)
+_OFFER_GROUP_RE = re.compile(
+    r"\b(?:ways?\s+to\s+work|work\s+(?:with\s+(?:me|us)|together)|services|packages|offerings"
+    r"|engagements|how\s+(?:we|i)\s+(?:can\s+)?help|what\s+(?:we|i)\s+offer)\b",
+    re.IGNORECASE,
+)
+_ENTRY_OFFER_RE = re.compile(
+    r"^(?:book|request|schedule|claim|get|start|reserve|apply\s+for)\b.*\b(?:call|audit"
+    r"|consult\w*|session|review|evaluation|assessment|demo|quote|strategy|chat|meeting"
+    r"|discovery|appointment)\b",
+    re.IGNORECASE,
+)
+_AUDIENCE_FOR_RE = re.compile(r"\bfor\s+([^.?!|:]{3,120})", re.IGNORECASE)
+_RESULT_NUMBER_RE = re.compile(r"(?:\d+(?:\.\d+)?\s?(?:×|x\b|%)|\$\s?\d)", re.IGNORECASE)
+_RESULT_WORD_RE = re.compile(
+    r"\b(?:arr|revenue|growth|leads|pipeline|customers|clients|sales|signups|sign-ups"
+    r"|traffic|bookings|users|conversion)\b",
+    re.IGNORECASE,
+)
+MAX_SERVICE_OFFERS = 6
+MAX_FREE_RESOURCES = 3
+MAX_RESULT_HEADLINES = 3
+
+
+def _offer_group(headings: list[tuple[int, str]]) -> list[str]:
+    """Names listed under a "ways to work together" style heading, e.g. three engagement types.
+
+    After the trigger heading, one intermediate heading may sit between it and the list
+    ("Pick the shape of the work."). The list is a run of 2-8 headings at one deeper level.
+    """
+    for i, (level, text) in enumerate(headings):
+        if not _OFFER_GROUP_RE.search(text):
+            continue
+        for start in (i + 1, i + 2):
+            if start >= len(headings) or headings[start][0] <= level:
+                break
+            run_level = headings[start][0]
+            run: list[str] = []
+            j = start
+            while j < len(headings) and headings[j][0] == run_level:
+                run.append(headings[j][1])
+                j += 1
+            names = [t.rstrip(".") for t in run if len(t) <= 80 and "?" not in t]
+            if 2 <= len(names) == len(run) <= 8:
+                return names
+    return []
+
+
+def services_signals(
+    page_headings: list[tuple[str, str, list[tuple[int, str]]]],
+    cta_counts: dict[str, dict[str, Any]],
+    root_title: str | None,
+) -> dict[str, Any]:
+    """Offers, the entry offer, free resources, the buyer line and result headlines of a
+    services site, read from its headings and buttons only (no Muse call)."""
+    offers: list[dict[str, str]] = []
+    seen_offers: set[str] = set()
+    for url, _bucket, headings in sorted(
+        page_headings, key=lambda p: 0 if p[1] == "services" else 1
+    ):
+        for name in _offer_group(headings):
+            if name.lower() not in seen_offers and len(offers) < MAX_SERVICE_OFFERS:
+                seen_offers.add(name.lower())
+                offers.append({"title": name, "url": url})
+
+    ranked = sorted(cta_counts.values(), key=lambda c: -int(c.get("pages", 0)))
+    entry = next((c for c in ranked if _ENTRY_OFFER_RE.match(c["text"])), None)
+    free = [
+        c
+        for c in ranked
+        if FREE_RESOURCE_RE.search(c["text"]) and not (entry and c["text"] == entry["text"])
+    ][:MAX_FREE_RESOURCES]
+
+    root = page_headings[0][2] if page_headings else []
+    lines = [t for level, t in root if level == 1][:1] + [str(root_title or "")]
+    audience = ""
+    for line in lines:
+        m = _AUDIENCE_FOR_RE.search(line)
+        if m:
+            audience = m.group(1).strip().rstrip(".")
+            break
+    hint_source = next((line for line in lines if audience and audience in line), "")
+
+    results: list[dict[str, str]] = []
+    seen_results: set[str] = set()
+    for url, _bucket, headings in page_headings:
+        for _level, text in headings:
+            if text == hint_source or text.lower() in seen_results:
+                continue
+            if _RESULT_NUMBER_RE.search(text) and _RESULT_WORD_RE.search(text):
+                seen_results.add(text.lower())
+                if len(results) < MAX_RESULT_HEADLINES:
+                    results.append({"text": text.rstrip("."), "url": url})
+    return {
+        "offers": offers,
+        "entry_offer": {"text": entry["text"], "url": entry.get("url", "")} if entry else None,
+        "free_resources": [{"text": c["text"], "url": c.get("url", "")} for c in free],
+        "audience_hint": {"text": audience[:120], "url": page_headings[0][0]}
+        if audience and page_headings
+        else None,
+        "result_headlines": results,
+    }
+
+
 def _clean_business_title(raw_title: str | None, fallback_host: str) -> str:
     text = str(raw_title or "").strip()
     if text:
-        # Take the concise brand side if separated by " | " or " - "
-        parts = re.split(r"\s+[|\u2013\u2014-]\s+", text)
-        candidate = parts[0].strip() if parts else text
+        # Take the concise brand side if separated by " | " or " - ". "Person | What | Brand"
+        # puts the brand last, and "Home | Brand" starts with a generic word.
+        parts = [p.strip() for p in re.split(r"\s+[|\u2013\u2014-]\s+", text) if p.strip()]
+        if len(parts) >= 3:
+            candidate = parts[-1]
+        elif len(parts) == 2 and parts[0].lower() in _GENERIC_TITLE_PARTS:
+            candidate = parts[1]
+        else:
+            candidate = parts[0] if parts else text
         if candidate:
             return candidate[:140]
     host = fallback_host.removeprefix("www.").split(".")[0]
@@ -320,7 +434,13 @@ async def scan_site_for_profile(
             await client.aclose()
 
     # Aggregate facts across fetched pages (with strict per-scan caps).
-    resolved_biz = business_name.strip() or _clean_business_title(root_meta.title, host)
+    resolved_biz = (
+        business_name.strip()
+        or (root_meta.site_name or "").strip()[:140]
+        or _clean_business_title(root_meta.title, host)
+    )
+    page_headings: list[tuple[str, str, list[tuple[int, str]]]] = []  # (url, bucket, headings)
+    cta_counts: dict[str, dict[str, Any]] = {}
     discovered_items: list[dict[str, Any]] = []
     price_hints: list[str] = []
     story_about: dict[str, str] | None = None
@@ -363,8 +483,18 @@ async def scan_site_for_profile(
         if meta.story_excerpt and story_about is None:
             story_about = {"text": meta.story_excerpt, "source_url": page_url}
 
+        if meta.headings:
+            page_headings.append((page_url, bucket, list(meta.headings)))
+        for cta in meta.ctas:
+            c_key = cta.get("text", "").strip().lower()
+            if c_key:
+                slot = cta_counts.setdefault(c_key, {"text": cta["text"], "url": "", "pages": 0})
+                slot["pages"] += 1
+                slot["url"] = slot["url"] or cta.get("url", "")
+
         for q in meta.testimonials:
-            q_key = q.get("quote", "").strip().lower()
+            # The same quote often appears on several pages with different spacing or quotes.
+            q_key = re.sub(r"[\W_]+", " ", q.get("quote", "").lower()).strip()[:120]
             if q_key and q_key not in seen_quotes and len(testimonials) < 5:
                 seen_quotes.add(q_key)
                 testimonials.append(
@@ -436,6 +566,35 @@ async def scan_site_for_profile(
         "services" if kind == "services" else ("both" if kind == "mix" else "products")
     )
 
+    services: dict[str, Any] = {}
+    if inferred_biz_type in {"services", "both"}:
+        services = services_signals(page_headings, cta_counts, root_meta.title)
+        offer_pages = {o["url"] for o in services["offers"]}
+        if offer_pages:
+            discovered_items = [
+                i
+                for i in discovered_items
+                if not (i.get("bucket") == "services" and i.get("url") in offer_pages)
+            ]
+            for offer in services["offers"]:
+                if len(discovered_items) >= 12:
+                    break
+                slug = re.sub(r"[^a-z0-9]+", "-", offer["title"].lower()).strip("-")[:60]
+                discovered_items.append(
+                    {
+                        "url": f"{offer['url']}#{slug}",
+                        "title": offer["title"],
+                        "bucket": "services",
+                        "price_hint": None,
+                        "image_url": None,
+                        "schema_type": "Service",
+                        "availability": None,
+                        "isbn": None,
+                        "author": None,
+                        "description": None,
+                    }
+                )
+
     channel_results = [
         {
             "kind": "storefront",
@@ -460,6 +619,7 @@ async def scan_site_for_profile(
         testimonials=testimonials,
         social_links=social_links,
         policy_links=policy_links,
+        services_signals=services or None,
     )
 
     # Plain line-by-line progress summary (for Setup v2 Screen 2).
@@ -473,6 +633,13 @@ async def scan_site_for_profile(
             status_lines.append(f"Found {len(discovered_items)} {noun}")
     else:
         status_lines.append(f"Read {pages_read} page(s) on {host}")
+    if services.get("entry_offer"):
+        status_lines.append(f"Found your main offer: {services['entry_offer']['text']}")
+    if services.get("audience_hint"):
+        status_lines.append(f"Found who it's for: {services['audience_hint']['text']}")
+    if services.get("result_headlines"):
+        n = len(services["result_headlines"])
+        status_lines.append(f"Found {n} result{'s' if n > 1 else ''} with numbers")
     if story_about:
         status_lines.append("Found your About page")
     if testimonials:
@@ -516,6 +683,7 @@ async def scan_site_for_profile(
         signals=signals,
         proposed_entries=proposal_pack["proposed_entries"],
         source_urls=source_urls,
+        services=services,
     )
 
 
@@ -574,8 +742,14 @@ def build_profile_cards(
         "policies": [],
     }
 
+    # The site's main call to action and free resources sit beside the offers, not among them.
+    main_offer = next((e for e in active if e.key == "offer.entry"), None)
+    free_resources = [e for e in active if e.key.startswith("offer.free.")]
+
     for entry in active:
         k = entry.key
+        if k == "offer.entry" or k.startswith("offer.free."):
+            continue
         if k.startswith(("offer.", "books.", "services.")):
             buckets["what_you_sell"].append(entry)
         elif k.startswith("audience.") or k in {"audience", "audience_hypothesis"}:
@@ -606,6 +780,8 @@ def build_profile_cards(
             "hidden": False,
             "is_guess": False,
             "entries": _serialize(buckets["what_you_sell"]),
+            "main_offer": main_offer.model_dump(mode="json") if main_offer else None,
+            "free_resources": _serialize(free_resources),
         },
         {
             "id": "who_its_for",

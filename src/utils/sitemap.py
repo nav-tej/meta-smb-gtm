@@ -1158,11 +1158,22 @@ def _extract_links_and_signals(
             if any(link_host == bh or link_host.endswith(f".{bh}") for bh in _BOOKING_HOSTS):
                 matched_kind = "booking"
             else:
-                haystack = f"{path_lower.replace('-', ' ').replace('_', ' ')} {anchor_text}"
+                path_words = path_lower.replace("-", " ").replace("_", " ")
+                haystack = f"{path_words} {anchor_text}"
+                # "Start Shipping" on a consultant's site is a call to action, not a shipping
+                # policy: a policy named only by a button's words needs a non-action label.
+                action_label = bool(CTA_START_RE.match(anchor_text.strip()))
                 for kind, pat in _POLICY_PATTERNS:
-                    if pat.search(haystack):
-                        matched_kind = kind
-                        break
+                    if not pat.search(haystack):
+                        continue
+                    if (
+                        kind in {"shipping", "returns"}
+                        and action_label
+                        and not pat.search(path_words)
+                    ):
+                        continue
+                    matched_kind = kind
+                    break
             if matched_kind:
                 key = (matched_kind, resolved)
                 if key not in seen_policy:
@@ -1195,6 +1206,71 @@ class PageMetadata:
     has_cart: bool = False
     has_media_kit: bool = False
     has_address: bool = False
+    site_name: str | None = None
+    headings: list[tuple[int, str]] = field(default_factory=list)
+    ctas: list[dict[str, str]] = field(default_factory=list)
+
+
+_HEADING_RE = re.compile(r"<h([1-3])\b[^>]*>([\s\S]*?)</h\1\s*>", re.IGNORECASE)
+_CLICKABLE_RE = re.compile(r"<(a|button)\b([^>]*)>([\s\S]*?)</\1\s*>", re.IGNORECASE)
+_HREF_RE = re.compile(r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+# Buttons and links that ask the visitor to act ("Book a GTM audit", "Get the playbook").
+CTA_START_RE = re.compile(
+    r"^(?:book|request|schedule|claim|get|start|try|download|grab|join|apply|reserve|order|buy"
+    r"|shop|see|explore|learn|read|watch|subscribe|sign\s+up)\b",
+    re.IGNORECASE,
+)
+FREE_RESOURCE_RE = re.compile(
+    r"\b(?:playbook|guide|template|checklist|e-?book|toolkit|calculator|worksheet|workbook"
+    r"|webinar|course|report|framework)s?\b",
+    re.IGNORECASE,
+)
+MAX_HEADINGS_PER_PAGE = 40
+MAX_CTAS_PER_PAGE = 15
+
+
+def _visible_text(fragment: str) -> str:
+    return " ".join(html.unescape(_TAG_RE.sub(" ", fragment)).split())
+
+
+def _extract_headings(clean_html: str) -> list[tuple[int, str]]:
+    """h1-h3 headings in page order, as (level, text)."""
+    headings: list[tuple[int, str]] = []
+    for match in _HEADING_RE.finditer(clean_html):
+        text = _visible_text(match.group(2))
+        if text:
+            headings.append((int(match.group(1)), text[:160]))
+        if len(headings) >= MAX_HEADINGS_PER_PAGE:
+            break
+    return headings
+
+
+def _extract_ctas(clean_html: str, page_url: str | None) -> list[dict[str, str]]:
+    """Short links and buttons that invite an action or offer a free resource."""
+    ctas: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for match in _CLICKABLE_RE.finditer(clean_html):
+        text = _visible_text(match.group(3)).strip(" →›»>-")
+        if FREE_RESOURCE_RE.search(text) and not CTA_START_RE.match(text):
+            # A resource card links its title and a subtitle; keep the title part.
+            parts = [_visible_text(p) for p in _TAG_RE.split(match.group(3))]
+            text = next((p for p in parts if FREE_RESOURCE_RE.search(p)), text).strip(" →›»>-")
+        if not (3 <= len(text) <= 60) or not (
+            CTA_START_RE.match(text) or FREE_RESOURCE_RE.search(text)
+        ):
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        href_match = _HREF_RE.search(match.group(2))
+        raw_href = next((g for g in href_match.groups() if g), "") if href_match else ""
+        url = _resolve_http_url(html.unescape(raw_href), page_url) if raw_href else None
+        ctas.append({"text": text, "url": url or ""})
+        if len(ctas) >= MAX_CTAS_PER_PAGE:
+            break
+    return ctas
 
 
 def extract_html_metadata(html_text: str) -> tuple[str | None, str | None]:
@@ -1225,6 +1301,7 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
     og_image: str | None = None
     meta_desc: str | None = None
     og_desc: str | None = None
+    og_site_name: str | None = None
 
     for tag_match in _META_TAG_RE.finditer(clean_html):
         attrs: dict[str, str] = {}
@@ -1251,6 +1328,8 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
             meta_desc = " ".join(content.split())[:300]
         elif prop == "og:description" and not og_desc:
             og_desc = " ".join(content.split())[:300]
+        elif prop == "og:site_name" and not og_site_name:
+            og_site_name = " ".join(content.split())[:120]
 
     final_title = title or og_title or ld_details["schema_name"]
     if meta_amount and not meta_currency:
@@ -1299,6 +1378,9 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         has_cart=has_cart,
         has_media_kit=has_media_kit,
         has_address=has_address,
+        site_name=og_site_name,
+        headings=_extract_headings(clean_html),
+        ctas=_extract_ctas(clean_html, page_url),
     )
 
 

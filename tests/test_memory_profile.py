@@ -979,3 +979,89 @@ async def _empty_state(_account: Any) -> tuple[Any, ...]:
     from src.models.voice import VoiceProfile
 
     return None, SellerPreferences(), VoiceProfile(), [], None
+
+
+# --- Dec 3: a services site's offers, main offer, buyers and results (Nav's nplusalpha.com scan
+# returned "Nav Singh", one service, doubled quotes and a "Start Shipping" shipping policy).
+
+
+@pytest.mark.asyncio
+async def test_services_site_yields_named_offers_main_offer_buyers_and_results() -> None:
+    result = await _scan_fixture(
+        "fractional_services",
+        "https://ridgeline-advisory.test/",
+        creator_kind="services",
+        business_type="services",
+    )
+    assert result.business_name == "Ridgeline Advisory"  # og:site_name, not the person
+    keys = {e.key: e for e in result.proposed_entries}
+    assert [keys[f"services.{i}"].value for i in (1, 2, 3)] == [
+        "Fractional CMO",
+        "Launch sprint",
+        "Advisory",
+    ]
+    assert "services.4" not in keys  # no page-title item, no pricing headings
+    assert keys["offer.entry"].value == "Book a growth audit"
+    assert keys["offer.entry"].url == "https://ridgeline-advisory.test/contact"
+    assert keys["offer.free.1"].value == "Launch Guide"
+    hint = keys["audience.hint"]
+    assert hint.value == "climate startups raising their Series A"
+    assert hint.kind == "interpretation" and hint.confidence == "inferred"
+    results = [e.value for k, e in keys.items() if k.startswith("proof.result.")]
+    assert "3× pipeline growth in six months at a solar marketplace" in results
+    assert "40% more qualified leads for a grid-storage startup" in results
+    assert len([k for k in keys if k.startswith("proof.quote.")]) == 1  # same quote, two pages
+    assert "policy.shipping" not in keys  # "Start Shipping" is a button, not a policy
+    assert "Found your main offer: Book a growth audit" in result.status_lines
+
+    payload = build_profile_payload(
+        entries=result.proposed_entries,
+        business_name=result.business_name,
+        business_type=result.business_type,
+        creator_kind=result.creator_kind,
+        website_url=result.primary_url,
+        profile_meta={"signals": result.signals},
+    )
+    sell = _card_by_id(payload, "what_you_sell")
+    assert [e["value"] for e in sell["entries"]] == ["Fractional CMO", "Launch sprint", "Advisory"]
+    assert sell["main_offer"]["value"] == "Book a growth audit"
+    assert [e["value"] for e in sell["free_resources"]] == ["Launch Guide"]
+    who = _card_by_id(payload, "who_its_for")
+    assert who["is_guess"] and who["entries"][0]["value"].startswith("climate startups")
+
+
+@pytest.mark.asyncio
+async def test_product_shops_get_no_services_signals() -> None:
+    result = await _scan_fixture(
+        "art_shop",
+        "https://cedar-ridge-prints.test/",
+        creator_kind="art",
+        business_type="products",
+    )
+    assert result.services == {}
+    assert not any(
+        e.key in {"offer.entry", "audience.hint"}
+        or e.key.startswith(("offer.free.", "proof.result."))
+        for e in result.proposed_entries
+    )
+
+
+def test_a_call_to_action_is_never_a_shipping_or_returns_policy() -> None:
+    meta = extract_page_metadata(
+        '<a href="/contact">Start Shipping</a><a href="/policies/shipping">Shipping</a>'
+        '<a href="/contact">Get a refund-free audit</a>',
+        page_url="https://shop.test/",
+    )
+    kinds = {p["kind"]: p["url"] for p in meta.policy_links}
+    assert kinds.get("shipping") == "https://shop.test/policies/shipping"
+    assert "returns" not in kinds
+
+
+def test_business_name_prefers_the_brand_part_of_the_title() -> None:
+    from src.services.seller_profile import _clean_business_title
+
+    assert _clean_business_title("Dana Reyes | Fractional CMO | Ridgeline", "x.test") == "Ridgeline"
+    assert _clean_business_title("Home | Cedar Ridge Prints", "x.test") == "Cedar Ridge Prints"
+    assert (
+        _clean_business_title("Cedar Ridge Prints | Coastal art", "x.test") == "Cedar Ridge Prints"
+    )

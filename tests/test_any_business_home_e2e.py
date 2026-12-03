@@ -132,7 +132,25 @@ def _saved_context_document() -> dict[str, Any]:
     return doc
 
 
+def _profile_scanned_document() -> dict[str, Any]:
+    """A services account whose profile scan found its main offer and buyer line (Dec 3), with no
+    saved goal yet, plus a dismissed buyer line that must never come back."""
+    doc = _document("Ridge Line Advisory", "services", "", ["linkedin"])
+    scanned = {"kind": "observation", "source": "shop_scan", "status": "proposed"}
+    doc["preferences"]["memory_entries"] = [
+        {**scanned, "id": "scan-offer-entry", "key": "offer.entry", "label": "Main offer",
+         "value": "Book a GTM audit", "url": "https://ridge.test/contact"},
+        {**scanned, "id": "old-who", "key": "audience.who", "label": "Who",
+         "value": "Gift buyers", "status": "dismissed"},
+        {**scanned, "id": "interp-audience-hint", "key": "audience.hint", "kind": "interpretation",
+         "label": "Who it's for", "value": "B2B SaaS scaling to $100M+ ARR",
+         "confidence": "inferred"},
+    ]  # fmt: skip
+    return doc
+
+
 USERS = {
+    "svcmem": _profile_scanned_document(),
     "svc": _document(
         "North Star Advisory", "services", "More client inquiries", ["linkedin", "website"]
     ),
@@ -1097,5 +1115,65 @@ print("SETUP_KEEPS_CONTEXT_OK")
         [python_bin, "-c", script], capture_output=True, text=True, timeout=180, check=False
     )
     assert proc.returncode == 0 and "SETUP_KEEPS_CONTEXT_OK" in proc.stdout, (
+        f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    )
+
+
+def test_context_fields_fill_in_from_the_scanned_profile_e2e(any_business_server: str) -> None:
+    """Dec 3 (Nav): "we should have more personalized prefilled recommendations ... for a services
+    shop like mine". Empty "Your context" fields fill in from the saved profile entries."""
+    python_bin = _find_playwright_python()
+    if not python_bin:
+        pytest.skip("Playwright runtime not installed")
+    script = f"""
+from playwright.sync_api import sync_playwright
+
+BASE = {any_business_server!r}
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    for width in (1440, 375):
+        ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+        ctx.add_cookies([{{"name": "muse_e2e_user", "value": "svcmem", "url": BASE}}])
+        page = ctx.new_page()
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#toggleWorkspace", timeout=20000)
+        page.locator("#toggleWorkspace").click()
+        # With remembered entries the full form shows at once (as Nav saw it).
+        page.wait_for_selector("#smCtxGoal", state="attached", timeout=20000)
+        values = page.evaluate(
+            "['smCtxGoal', 'smCtxAudience', 'smCtxProduct', 'smCtxDestination']"
+            ".map((id) => document.getElementById(id).value)"
+        )
+        assert values == [
+            "Get more GTM audit requests", "B2B SaaS scaling to $100M+ ARR",
+            "GTM audit", "website",
+        ], values
+        note = page.locator("#smCtxFromSite")
+        assert note.is_visible() and "from your website" in note.inner_text()
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+        assert not errors, errors
+        ctx.close()
+
+    # A saved answer always wins over the profile.
+    ctx = browser.new_context(viewport={{"width": 1440, "height": 900}})
+    ctx.add_cookies([{{"name": "muse_e2e_user", "value": "svc", "url": BASE}}])
+    page = ctx.new_page()
+    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.wait_for_selector("#toggleWorkspace", timeout=20000)
+    page.locator("#toggleWorkspace").click()
+    page.wait_for_selector("#smExpandContextBtn", timeout=20000)
+    page.locator("#smExpandContextBtn").click()
+    page.wait_for_selector("#smCtxGoal", state="attached", timeout=10000)
+    assert page.locator("#smCtxGoal").input_value() == "More client inquiries"
+    assert page.locator("#smCtxFromSite").count() == 0
+    browser.close()
+print("CONTEXT_FROM_PROFILE_OK")
+"""
+    proc = subprocess.run(
+        [python_bin, "-c", script], capture_output=True, text=True, timeout=240, check=False
+    )
+    assert proc.returncode == 0 and "CONTEXT_FROM_PROFILE_OK" in proc.stdout, (
         f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     )

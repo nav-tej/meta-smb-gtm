@@ -64,6 +64,35 @@ This replaces the chat interview in plan v2 item 1:
   Etsy, Instagram and Amazon pages are not read.
 - **No traffic chart:** we have no traffic data, and we never invent one.
 
+**Built Dec 3 for services sites (Claude).** `POST /api/v1/profile/scan` (free) now returns
+`services` and saves these as profile entries:
+- the named offers under a "ways to work together" heading (`services.N`);
+- the main call to action (`offer.entry`, for example "Book a GTM audit");
+- free resources (`offer.free.N`);
+- the "for whom" line in the headline (`audience.hint`, a guess the seller confirms);
+- headlines with results (`proof.result.N`).
+
+It also fixes four problems:
+- the business name now comes from `og:site_name`;
+- repeated quotes are de-duplicated;
+- a button is never read as a shipping or returns policy;
+- services wording no longer says "shop".
+
+On nplusalpha.com this gives:
+- **name:** n+α Ventures;
+- **offers:** Fractional VP Marketing + RevOps, System build, Advisory;
+- **main offer:** Book a GTM audit;
+- **free resources:** Outbound Playbook, Velocity Calculator, GTM Framework;
+- **for:** "B2B SaaS scaling to $100M+ ARR";
+- **results:** three, including the HeyGen 5× ARR headline.
+
+The home "Your context" fills its empty fields from these entries ("Get more GTM audit requests",
+the buyer line, "GTM audit", "website"):
+- saved answers always win;
+- dismissed entries never come back.
+
+**Step 1 calls this scan, and call 1 builds on its entries.**
+
 ### 2. Your offer, how buyers search, businesses like yours (onboarding Muse call 1)
 
 - **Your offer:** a title and three bullets, each citing the page it came from.

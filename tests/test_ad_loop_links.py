@@ -123,10 +123,10 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
 
     assert "welcome.js?v=20261130-uxgap35" in index_html
     assert "welcome.js?v=20261130-uxgap35" in welcome_html
-    assert "seller-memory.js?v=20261203-cl1" in index_html
-    assert "seller-memory.js?v=20261203-cl1" in welcome_html
-    assert "seller-memory.js?v=20261203-cl1" in today_html
-    assert "seller-memory.js?v=20261203-cl1" in creator_html
+    assert "seller-memory.js?v=20261203-cl2" in index_html
+    assert "seller-memory.js?v=20261203-cl2" in welcome_html
+    assert "seller-memory.js?v=20261203-cl2" in today_html
+    assert "seller-memory.js?v=20261203-cl2" in creator_html
     assert "first-ad.js?v=20261201-ag1" in first_ad_html
     for link_id in ("improveFirstAdLink", "iterateFirstAdLink", "bidsFirstAdLink"):
         assert link_id in index_html

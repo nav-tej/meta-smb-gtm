@@ -41,19 +41,19 @@ def test_claude_files_a11y_versions_and_css_guards() -> None:
             "portal-journey.css?v=20261130-a11y1",
             "reco-actions.css?v=20261130-a11y1",
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl1",
+            "seller-memory.js?v=20261203-cl2",
         ),
         "welcome.html": (
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl1",
+            "seller-memory.js?v=20261203-cl2",
         ),
         "today.html": (
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl1",
+            "seller-memory.js?v=20261203-cl2",
         ),
         "creator.html": (
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl1",
+            "seller-memory.js?v=20261203-cl2",
         ),
         "digest.html": ("portal-journey.css?v=20261130-a11y1",),
         "progress.html": ("reco-actions.css?v=20261130-a11y1",),
