@@ -5,6 +5,33 @@ Coordinator: Claude. Nav approved plan v2 on Dec 1 ("approving the plan changes 
 author walkthrough is deferred: plan v2 starts with visual makers, and authors keep neutral
 wording.
 
+## Status (Claude, Dec 2)
+
+- **Merged into integration:**
+  - **PR #10:** the author walkthrough.
+  - **PR #11:** Phase A, the profile:
+    - extraction v2;
+    - `/api/v1/profile` with `scan`, `entries/<id>` and `answers`;
+    - completeness and gaps with suggestions;
+    - recommendations;
+    - goal inference;
+    - the summary behind `PROFILE_SUMMARY_LIVE`.
+- **Claude's fix on top (`7176981`):** the paid summary now runs only for a signed-in, verified
+  seller.
+- **Step 2 is therefore only what's still missing:**
+  - **`POST /api/v1/profile/accept`:** batch accept.
+  - **The interview API:** a scripted adaptive question plan by kind and goal; each question
+    carries the pre-analysis guess with evidence and 2 alternatives; answers become entries with
+    `source: interview`.
+  - **The competitor snapshot:** verified suggestions and progressive free checks.
+  - **Lineage tags** on drafts and outcomes.
+  - **Cost:** logging per onboarding call, the daily trial pool, the $0.25 target and $0.50
+    ceiling.
+  - **Deploy:** `vercel.json` `includeFiles` gains `data/playbooks/**`.
+  - **The per-account spend SQL:** not applied, and it updates `account_deletion.sql`.
+- **Setup v2 (step 3):** if you started it on the earlier brief, keep going, but follow plan v2:
+  insight first, as the interview.
+
 ## Order: one branch and one PR per step, each from the integration tip after the last merges
 
 1. **`DESIGN.md` and tokens** (`gemini/design-md-dec01`). Plan v2 item 10, style C.
