@@ -61,7 +61,31 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `5beca01`, deployment `dpl_GiCNALUkQmhPEtwQaMNat5QqsJFN` (`meta-smb-q9vsik4hz`), auto-released Dec 3 (night PT) as PR #21.
+- Production (`meta-smb-gtm.vercel.app`) runs `b774836`, deployment `dpl_2FhUhbHS1Sg9u4NVui94b15HGfy2` (`meta-smb-iaf2mr1jt`), auto-released Dec 4 (midday PT) as PR #22.
+  - **Before:**
+    - gate 1251;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: 7 for the research run plus the telemetry shim;
+    - preview 15/15 (`meta-smb-nlgzxapw4`, checked with cron off).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+    - The first logs read failed on 5xx from the broken first preview; the checker read every environment.
+    - On a rerun outside that window there were no production 5xx.
+  - **Contents:**
+    - **Antigravity's setup research run (steps 2 to 4)**, behind `RESEARCH_RUN_LIVE` (off). With it off, `/api/v1/setup/market` and `/api/v1/setup/posts` answer 404, and `/welcome` keeps the step-1 flow. Every profile response carries `research_run`; `welcome.js` is `20261204-rr3`.
+    - **Claude's review:**
+      - setup's free Muse calls now open a run-ledger operation; without one, production would have refused them with "sign in to use live Muse";
+      - free calls finish `refunded`, re-runs `completed`;
+      - plain post wording;
+      - the `setup_research` checker check.
+    - **The build fix:**
+      - Builds from Dec 4 vendor a Vercel Python runtime that registers its own OpenTelemetry logger provider.
+      - FastAPI's native telemetry then raised a TypeError on every request.
+      - `src/api/main.py` turns that telemetry off, and the FastAPI floor is now 0.162.2. Guard: `tests/test_host_telemetry_shim.py`.
+      - **Any rollback target older than this release lacks the fix, but its runtime is already vendored, so it still runs.**
+    - **Docs:** `NAV_GO_LIVE.md` step 7, which lists what must land before the research flag goes on, and `REVIEW_LOGGED_OUT_DEMO_DEC04.md`. That branch is not merged.
+  - **Rollback:** `vercel rollback meta-smb-q9vsik4hz-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `5beca01`, deployment `dpl_GiCNALUkQmhPEtwQaMNat5QqsJFN` (`meta-smb-q9vsik4hz`), auto-released Dec 3 (night PT) as PR #21.
   - **Before:** on `8a27e2e` (later commits are docs only):
     - gate 1235;
     - audits 27/27 and 20/20;
