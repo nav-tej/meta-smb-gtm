@@ -1,0 +1,44 @@
+# Antigravity Report: Research Run Steps 2 to 4 (Dec 3)
+
+- **Brief:** `docs/launch/antigravity-research-run-dec03.md`
+- **Spec:** `docs/launch/SETUP_RESEARCH_RUN_DEC03.md`
+- **Integration target:** `claude/ux-gap-ad-loop-nov17` (never `main`)
+
+---
+
+## Step A — Server for Steps 2 and 3 (Call 1)
+
+- **Branch:** `gemini/research-run-step-a-dec03` (branched from `origin/claude/ux-gap-ad-loop-nov17` @ `484a46a`)
+- **PR Compare URL:** `https://github.com/nav-tej/meta-smb-gtm/compare/claude/ux-gap-ad-loop-nov17...gemini/research-run-step-a-dec03?expand=1`
+
+### Files Added / Updated
+- `src/models/research_run.py` (new): Pydantic v2 schemas for Call 1 LLM output (matching `tests/fixtures/research_run/nplusalpha_call1.json`), verified presets, offer card, buyer searches, verified similar businesses, verified audience cards, and `/api/v1/setup/market` request/response models.
+- `src/services/research_run.py` (new):
+  - `run_market_research(...)`: Call 1 over non-dismissed saved profile entries wrapped in `<untrusted_seller_data>`, preserving the seller's and buyers' own domain vocabulary in plain sentences, using `CALL1_MAX_OUTPUT_TOKENS = 6000`.
+  - Strict citation validation (`filter_presets`, `filter_offer`, `filter_audiences`): drops any preset (`business_type`, `goal` in `VALID_GOALS`, `main_channel`), offer bullet, or audience card whose `source_url` is missing, `javascript:`, or not in the scanned URL pool.
+  - `verify_similar_businesses(...)`: free robots- and SSRF-guarded crawl of candidate sites, dropping marketplaces, directories, social networks, and the seller's own domain, keeping at most 8 live sites with real log lines.
+  - Plain-language error handling for `MetaAPIError` (including `empty message content`) charging 0 runs, per-run cost logging (`ONBOARDING_COST_CEILING_USD = 0.25`), and 2-call onboarding cap (`MAX_ONBOARDING_MUSE_CALLS = 2`).
+- `src/api/setup_steps.py` (new): `POST /api/v1/setup/market` (verified accounts only, CAS version check, owner binding), persisting proposed `source="setup_run"` entries via `merge_rescan_proposals` without overwriting seller edits/dismissals, saving research details under `preferences.profile_meta.research`, and filling `onboarding.business_type` / `onboarding.goal` only where empty.
+- `src/models/seller.py`: added `"setup_run"` to `MemorySource`.
+- `src/api/main.py`: mounted `setup_steps.router` under `/api/v1`.
+- `tests/test_research_run_step_a.py` (new): offline tests using `tests/fixtures/research_run/nplusalpha_call1.json` (zero live Muse calls).
+
+### Step A Verification Results
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Ruff lint | `/Users/nav/meta-smb-gtm/.venv/bin/ruff check .` | **0 errors** (`All checks passed!`) |
+| Ruff format | `/Users/nav/meta-smb-gtm/.venv/bin/ruff format --check .` | **466 files already formatted** |
+| Full pytest (`make check`) | `BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite NO_PROXY=127.0.0.1,localhost make PY=/Users/nav/meta-smb-gtm/.venv/bin check` | **1,181 passed, 0 failed, 34 skipped** (9m 43s) |
+| Step A tests | `pytest -q tests/test_research_run_step_a.py` | **4 passed, 0 failed** |
+| Launch browser audit | `NO_PROXY=127.0.0.1,localhost /usr/bin/python3 tests/launch_browser_audit.py` | **20 passed, 0 failed** |
+| Launch account audit | `NO_PROXY=127.0.0.1,localhost /usr/bin/python3 tests/launch_account_audit.py` | **27 passed, 0 failed** |
+| Node contracts | 10 standalone `tests/*.cjs` (+ 2 pytest-invoked) | **12/12 passed** |
+
+### Step A Mutation Checks (3/3 caught and restored)
+
+| # | Injected Mutation | Catching Test & Assertion | Status |
+| --- | --- | --- | --- |
+| 1 | `src/services/research_run.py` (`filter_presets`): allowed `main_channel` preset without a cited `source_url` | `test_call1_uses_nplusalpha_fixture_filters_citations_and_verifies_sites` & `test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap`: `AssertionError: assert VerifiedPreset(...) is None` | Caught & restored |
+| 2 | `src/services/research_run.py` (`run_market_research`): removed `if e.status != "dismissed"` filter | `test_call1_uses_nplusalpha_fixture_filters_citations_and_verifies_sites`: `AssertionError: assert 'DISMISSED_OFFER_DO_NOT_SEND' not in user_prompt` | Caught & restored |
+| 3 | `src/services/research_run.py` (`check_onboarding_budget`): bypassed `calls_used >= MAX_ONBOARDING_MUSE_CALLS` | `test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap`: `AssertionError: assert 200 == 429` | Caught & restored |
