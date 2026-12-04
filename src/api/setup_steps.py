@@ -25,6 +25,7 @@ from src.models.research_posts import (
     SetupPostsResponse,
 )
 from src.models.research_run import SetupMarketRequest, SetupMarketResponse
+from src.models.seller import SellerMemoryEntry
 from src.services import usage_meter
 from src.services.accounts import (
     request_ip_hash,
@@ -38,11 +39,44 @@ from src.services.research_posts import (
     run_first_posts,
 )
 from src.services.research_run import ResearchRunError, run_market_research
-from src.services.seller_memory import merge_rescan_proposals
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/setup", tags=["setup"])
+
+
+def _merge_setup_run_cards(
+    existing_entries: list[SellerMemoryEntry],
+    new_cards: list[SellerMemoryEntry],
+) -> list[SellerMemoryEntry]:
+    """Merge `setup_run` cards while preserving all Step 1 `shop_scan` entries and seller edits."""
+    incoming_ids = {c.id for c in new_cards}
+    merged: list[SellerMemoryEntry] = []
+    protected_ids: set[str] = set()
+
+    for entry in existing_entries:
+        is_protected = (
+            entry.status in {"dismissed", "accepted"}
+            or entry.seller_edited
+            or entry.source == "user_input"
+        )
+        if is_protected:
+            merged.append(entry)
+            protected_ids.add(entry.id)
+        elif entry.source == "setup_run" and entry.id in incoming_ids:
+            # Replace unconfirmed previous setup_run proposal with the fresh one.
+            continue
+        else:
+            # Preserve all Step 1 `shop_scan` entries (offers, photos, voice, testimonials).
+            merged.append(entry)
+
+    seen_ids = {e.id for e in merged}
+    for cand in new_cards:
+        if cand.id in protected_ids or cand.id in seen_ids:
+            continue
+        seen_ids.add(cand.id)
+        merged.append(cand)
+    return merged
 
 
 def _profile_meta_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
@@ -135,7 +169,7 @@ async def setup_market_step(
         if operation_id is not None:
             await usage_meter.finish_operation(outcome, operation_id=operation_id)
 
-    merged_entries, _diff = merge_rescan_proposals(cur_pref.memory_entries, result.cards)
+    merged_entries = _merge_setup_run_cards(entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)
     next_pref.memory_entries = merged_entries
 
@@ -266,7 +300,7 @@ async def setup_posts_step(
         if operation_id is not None:
             await usage_meter.finish_operation(outcome, operation_id=operation_id)
 
-    merged_entries, _diff = merge_rescan_proposals(cur_pref.memory_entries, result.cards)
+    merged_entries = _merge_setup_run_cards(cur_pref.memory_entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)
     next_pref.memory_entries = merged_entries
 
