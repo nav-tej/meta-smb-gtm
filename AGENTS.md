@@ -42,7 +42,27 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
+- Production (`meta-smb-gtm.vercel.app`) runs `b0623ee`, deployment `dpl_9yXnebMkfML7ukNvAAYJ6BMt155N` (`meta-smb-dz55yw467`), auto-released Dec 3 (evening PT) as PR #20.
+  - **Before:**
+    - gate 1219;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 4/4 mutations;
+    - preview 13/13.
+  - **After:**
+    - `release_check.py --logs --cron on` 14/14;
+    - a signed-out production scan of nplusalpha.com returns `services` with `kind_reason` "Your site's main button is "Book a GTM audit"" and `runs_used` 0.
+  - **Contents (Nav, Dec 3: "we should be more opinionated similar to the explee flow"):**
+    - Setup no longer preselects "Art and handmade". The old default told every scan "art/products", so services sites were saved as products.
+    - With no answer from the seller, `guess_business_kind` in `seller_profile.py` decides from evidence and returns `kind_reason` `{text, source_url}`:
+      - services: a main "Book a …" button, a listed offer, a services page, a booking link or case studies;
+      - products: product pages or a cart;
+      - books: a book page.
+    - With no evidence, the type is `None` and setup asks.
+    - `#wkKindGuess` (profile screen) and `#wkGapsKindGuess` (gaps screen) say "We think you offer X. <reason>. See the page · Change". The seller's pick saves through the onboarding build and always wins.
+    - `welcome.js` and `welcome.css` are at `20261203-kg1`.
+  - **Rollback:** `vercel rollback meta-smb-o0z01q6l7-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
   - **Before:** gate 1211, both audits, 8/8 contracts, 3/3 mutations, preview 13/13.
   - **After:** `release_check.py --logs --cron on` 14/14.
   - **Contents:** Antigravity's setup v2 (PR #16):
