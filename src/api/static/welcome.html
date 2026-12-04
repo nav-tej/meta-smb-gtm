@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Set Up Your Business | Muse Growth Studio</title>
   <meta name="robots" content="noindex" />
-  <link rel="stylesheet" href="/static/welcome.css?v=20261203-kg1" />
+  <link rel="stylesheet" href="/static/welcome.css?v=20261203-rr2" />
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1" />
@@ -13,7 +13,7 @@
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261201-dr1" defer></script>
-  <script src="/static/welcome.js?v=20261203-kg1" defer></script>
+  <script src="/static/welcome.js?v=20261203-rr2" defer></script>
   <script src="/static/seller-memory.js?v=20261203-cl2" defer></script>
 </head>
 <body class="wk-body">
@@ -22,6 +22,49 @@
   </header>
 
   <main class="wk-main" id="wkMain">
+    <div class="wk-shell" id="wkShell">
+      <!-- RESEARCH RAIL (hidden on link start; desktop left rail, mobile compact top bar) -->
+      <aside class="wk-rail" id="wkResearchRail" aria-label="Setup steps" hidden>
+        <div class="wk-rail-mobile-bar" id="wkRailMobileBar">
+          <span class="wk-rail-mobile-step" id="wkRailMobileLabel">1 of 4 · Your business</span>
+          <button type="button" class="wk-btn wk-btn-quiet wk-btn-sm" id="wkRailMobileFixBtn">Fix</button>
+        </div>
+        <div class="wk-rail-desktop">
+          <div class="wk-rail-head">
+            <strong class="wk-rail-biz" id="wkRailBizName">Your business</strong>
+            <button type="button" class="wk-btn wk-btn-quiet wk-btn-sm" id="wkRailFixBtn">Fix</button>
+          </div>
+          <ol class="wk-rail-steps" id="wkRailSteps">
+            <li class="wk-rail-step" data-rail-step="profile">
+              <button type="button" class="wk-rail-step-btn" data-rail-target="profile">
+                <span class="wk-rail-num" aria-hidden="true">1</span>
+                <span>Your business</span>
+              </button>
+            </li>
+            <li class="wk-rail-step" data-rail-step="market">
+              <button type="button" class="wk-rail-step-btn" data-rail-target="market" disabled>
+                <span class="wk-rail-num" aria-hidden="true">2</span>
+                <span>Similar businesses</span>
+              </button>
+            </li>
+            <li class="wk-rail-step" data-rail-step="audiences">
+              <button type="button" class="wk-rail-step-btn" data-rail-target="audiences" disabled>
+                <span class="wk-rail-num" aria-hidden="true">3</span>
+                <span>Who buys</span>
+              </button>
+            </li>
+            <li class="wk-rail-step" data-rail-step="posts">
+              <button type="button" class="wk-rail-step-btn" data-rail-target="posts" disabled>
+                <span class="wk-rail-num" aria-hidden="true">4</span>
+                <span>Posts</span>
+              </button>
+            </li>
+          </ol>
+          <ul class="wk-rail-logs" id="wkRailLogs" role="status" aria-live="polite" hidden></ul>
+        </div>
+      </aside>
+
+      <div class="wk-stage">
     <!-- SCREEN 1: ONE LINK + WHAT DO YOU MAKE -->
     <section class="wk-screen" id="wkScreenLink" aria-labelledby="wkLinkTitle">
       <p class="wk-kicker">Free</p>
@@ -142,13 +185,90 @@
 
       <p class="wk-error" id="wkProfileError" role="alert" hidden></p>
 
+      <!-- GUEST SIGN-IN GATE BETWEEN STEP 1 AND STEP 2 -->
+      <section class="wk-guest-gate" id="wkGuestResearchGate" aria-labelledby="wkGuestGateTitle" hidden>
+        <h2 class="wk-guest-gate-title" id="wkGuestGateTitle">Create your free account to see who buys from you and your first posts</h2>
+        <p class="wk-guest-gate-sub">Your website notes stay ready. Sign in with Google or email and we continue right at step 2.</p>
+        <div class="wk-entry-actions">
+          <button type="button" class="wk-btn wk-btn-primary" id="wkGuestGateSignupBtn">Create free account</button>
+        </div>
+      </section>
+
       <div class="wk-actions wk-profile-actions">
         <div class="wk-actions-left">
           <button type="button" class="wk-btn wk-btn-outline" id="wkReadAnotherBtn">Read another link</button>
           <button type="button" class="wk-btn wk-btn-quiet" id="wkOpenGapsBtn">Fill in gaps</button>
         </div>
         <div class="wk-actions-right">
+          <button type="button" class="wk-btn wk-btn-primary" id="wkStartMarketBtn" hidden>Find who buys &amp; similar businesses</button>
           <button type="button" class="wk-btn wk-btn-primary" id="wkToRecsBtn">See what to do first</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2: YOUR OFFER, PRESETS, BUYER SEARCHES & SIMILAR BUSINESSES -->
+    <section class="wk-screen" id="wkScreenMarket" aria-labelledby="wkMarketTitle" hidden>
+      <p class="wk-kicker">Step 2 · Research</p>
+      <h1 class="wk-title" id="wkMarketTitle">Your offer &amp; similar businesses</h1>
+      <p class="wk-subtitle" id="wkMarketSubtitle">Checked from your public pages. Confirm, fix, or drop any card before we write your posts.</p>
+
+      <ul class="wk-progress-lines" id="wkMarketBusyLogs" role="status" aria-live="polite" hidden></ul>
+      <p class="wk-error" id="wkMarketError" role="alert" hidden></p>
+
+      <div class="wk-presets-wrap" id="wkResearchPresets" hidden></div>
+      <div class="wk-research-section" id="wkOfferCard" aria-live="polite"></div>
+      <div class="wk-research-section" id="wkBuyerSearches" aria-live="polite"></div>
+      <div class="wk-research-section" id="wkSimilarSection" aria-live="polite">
+        <h2 class="wk-section-title">Businesses like yours</h2>
+        <div class="wk-similar-grid" id="wkSimilarGrid"></div>
+      </div>
+
+      <div class="wk-actions">
+        <button type="button" class="wk-btn wk-btn-outline" id="wkMarketBackBtn">Back to your business</button>
+        <div class="wk-actions-right">
+          <button type="button" class="wk-btn wk-btn-primary" id="wkToAudiencesBtn">See who buys from you</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 3: WHO BUYS FROM YOU -->
+    <section class="wk-screen" id="wkScreenAudiences" aria-labelledby="wkAudiencesTitle" hidden>
+      <p class="wk-kicker">Step 3 · Who buys</p>
+      <h1 class="wk-title" id="wkAudiencesTitle">Who buys from you</h1>
+      <p class="wk-subtitle">Pick the audience you want to start with. Remove any group that does not fit so it never shapes your posts.</p>
+
+      <p class="wk-error" id="wkAudiencesError" role="alert" hidden></p>
+      <div class="wk-audience-grid" id="wkAudiencesGrid" aria-live="polite"></div>
+
+      <div class="wk-actions">
+        <button type="button" class="wk-btn wk-btn-outline" id="wkAudiencesBackBtn">Back to similar businesses</button>
+        <div class="wk-actions-right">
+          <button type="button" class="wk-btn wk-btn-primary" id="wkStartPostsBtn">Write my first 3 posts</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 4: YOUR FIRST POSTS -->
+    <section class="wk-screen" id="wkScreenPosts" aria-labelledby="wkPostsTitle" hidden>
+      <p class="wk-kicker">Step 4 · Your first posts</p>
+      <h1 class="wk-title" id="wkPostsTitle">Your first 3 posts</h1>
+      <p class="wk-subtitle" id="wkPostsSubtitle">Written from your real offer and your own photos. Copy, download, and share them yourself.</p>
+
+      <ul class="wk-progress-lines" id="wkPostsBusyLogs" role="status" aria-live="polite" hidden></ul>
+      <p class="wk-error" id="wkPostsError" role="alert" hidden></p>
+
+      <div class="wk-posts-list" id="wkPostsList" aria-live="polite"></div>
+
+      <div class="wk-next-banner" id="wkPostsNextBanner" hidden>
+        <strong>What happens next: </strong>
+        <span id="wkPostsNextText">Post it yourself, log how it did, and we will suggest the next one from what worked.</span>
+      </div>
+
+      <div class="wk-actions">
+        <button type="button" class="wk-btn wk-btn-outline" id="wkPostsBackBtn">Back to who buys</button>
+        <div class="wk-actions-right">
+          <a class="wk-btn wk-btn-outline" href="/today" id="wkPostsOpenCreateBtn">Open Create</a>
+          <a class="wk-btn wk-btn-primary" href="/" id="wkPostsOpenHomeBtn">Open Home</a>
         </div>
       </div>
     </section>
@@ -174,6 +294,8 @@
         </div>
       </div>
     </section>
+      </div>
+    </div>
   </main>
 
   <footer class="site-footer" style="max-width:1160px;margin:28px auto;padding:18px 20px;border-top:1px solid rgba(15,42,29,.12);color:#42564a;font-size:13px;line-height:1.6;display:block;text-align:center;overflow-wrap:anywhere;">Muse Growth Studio is operated by n Plus Alpha LLC · <a href="mailto:help@nplusalpha.com">help@nplusalpha.com</a> · <a href="/static/legal/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="/static/legal/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="/static/legal/refunds.html" target="_blank" rel="noopener noreferrer">Refunds</a></footer>
