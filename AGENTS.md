@@ -41,7 +41,7 @@
 - **Hosted SQL, Dec 3 (evening PT; Nav: "go ahead on the supabase stuff"):** `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql` are applied, recorded as migrations `20261203230001` to `…03`. Production still runs `0c02536`; `release_check.py --logs --cron on` after the SQL: 14/14.
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
-  - **Nav's account seeded** (`navtejs@gmail.com`, workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
+  - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
 - Production (`meta-smb-gtm.vercel.app`) runs `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
   - **Before:** gate 1211, both audits, 8/8 contracts, 3/3 mutations, preview 13/13.
   - **After:** `release_check.py --logs --cron on` 14/14.
