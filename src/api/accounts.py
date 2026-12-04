@@ -18,7 +18,9 @@ from src.services.accounts import (
     bind_signup,
     clear_cookies,
     complete_google_oauth,
+    email_hash,
     load_workspace,
+    request_ip_hash,
     resolve_account,
     save_workspace,
     set_cookies,
@@ -55,6 +57,10 @@ class EmailRequest(BaseModel):
         if value.count("@") != 1 or any(char.isspace() for char in value):
             raise ValueError("Enter a valid email address.")
         return value
+
+
+class VerifyCodeRequest(EmailRequest):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^[0-9]{6}$")
 
 
 class SigninRequest(EmailRequest):
@@ -111,6 +117,19 @@ CONFIRMATION_RESENT = (
     "If that email is waiting for confirmation, a new link is on its way. "
     "Check spam too; the link opens Muse signed in."
 )
+CODE_SENT = (
+    "We emailed you a 6-digit code and a link. Enter the code here, or tap the link. "
+    "Already have an account? Sign in or reset your password."
+)
+CODE_RESENT = (
+    "If that email is waiting for confirmation, a new code and link are on their way. "
+    "Check spam too."
+)
+CODE_FAILED = "That code didn't work. Check the newest email, or ask for a new code."
+
+
+def _code_enabled() -> bool:
+    return bool(getattr(get_settings(), "email_code_enabled", False))
 
 
 @router.post("/signup")
@@ -146,11 +165,13 @@ async def signup(
             set_cookies(response, result)
             return snap
     await bind_signup(response, result, body.email, body.password)
+    if _code_enabled():
+        return {"message": CODE_SENT, "authenticated": False, "code_enabled": True}
     return {"message": CONFIRMATION_SENT, "authenticated": False}
 
 
 @router.post("/resend")
-async def resend(body: EmailRequest, request: Request, _: Mutation) -> dict[str, str]:
+async def resend(body: EmailRequest, request: Request, _: Mutation) -> dict[str, Any]:
     """Send a fresh signup confirmation link, without revealing whether the account exists."""
     throttle_email_send(request, body.email)
     await authorize_email_send(request, body.email)
@@ -161,7 +182,51 @@ async def resend(body: EmailRequest, request: Request, _: Mutation) -> dict[str,
     except SupabaseError as err:
         if err.status_code != 401:
             raise
+    if _code_enabled():
+        return {"message": CODE_RESENT, "code_enabled": True}
     return {"message": CONFIRMATION_RESENT}
+
+
+@router.post("/verify-code")
+async def verify_code(
+    body: VerifyCodeRequest, request: Request, response: Response, _: Mutation
+) -> dict[str, Any]:
+    """Confirm a sign-up with the 6-digit code from the email, in the same tab (Explee-style).
+
+    Each guess first passes the durable cap shared by every instance (fails closed without it).
+    A right code counts as the confirmation link landing here: the sign-up password survives only
+    in the browser holding the latest sign-up binding, exactly as for the link.
+    """
+    if not _code_enabled():
+        raise HTTPException(404, "Not found")
+    response.headers["Cache-Control"] = "no-store"
+    from src.services.usage_meter import reserve_code_attempt
+
+    await reserve_code_attempt(request_ip_hash(request), email_hash(body.email))
+    try:
+        tokens = await get_supabase_client().auth(
+            "verify", "POST", {"type": "email", "email": body.email, "token": body.code}
+        )
+    except SupabaseError as err:
+        if 400 <= err.status_code < 500 and err.status_code != 429:
+            raise HTTPException(400, CODE_FAILED) from err
+        raise
+    access = tokens.get("access_token", "") if isinstance(tokens, dict) else ""
+    if not access:
+        raise HTTPException(400, CODE_FAILED)
+    reset = await settle_signup_binding(request, response, access, from_link=True)
+    account = await verify_token(access)
+    result = await snapshot(account)
+    if reset:
+        result["password_reset_required"] = True
+    set_cookies(response, tokens)
+    try:
+        ws = await load_workspace(account)
+        onb = ws.get("document", {}).get("onboarding") if ws.get("document") else None
+        result["next_path"] = "/" if onb and onb.get("completed_at") else "/welcome"
+    except Exception:
+        result["next_path"] = "/welcome"
+    return result
 
 
 @router.post("/oauth")

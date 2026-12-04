@@ -193,7 +193,10 @@ async def test_apply_deletes_every_item_keeps_billing_and_other_owner(
             assert rows[0]["operation_id"] in other_ops
         elif table == "muse_private.digest_subscribers":
             assert rows[0]["email"] == "b@fixture.invalid"
-        elif table == "muse_private.public_work_reservations":
+        elif table in {
+            "muse_private.public_work_reservations",
+            "muse_private.email_code_attempts",
+        }:
             assert rows[0]["address_hash"] == deletion.identity_hash("b@fixture.invalid")
         else:
             assert rows[0].get("user_id", rows[0].get("account_id")) == B
@@ -587,7 +590,7 @@ async def test_optional_feature_tables_can_be_absent(backend: FakeBackend, tmp_p
         sql=(
             "drop table muse_private.watchlist_checks,muse_private.watchlist_schedule,"
             "muse_private.ad_account_connections,muse_private.research_cache,"
-            "muse_private.public_work_reservations cascade"
+            "muse_private.public_work_reservations,muse_private.email_code_attempts cascade"
         ),
     )
     result = await deletion.execute(args(tmp_path, "--apply", "--confirm", A), backend)

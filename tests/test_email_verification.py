@@ -537,6 +537,9 @@ class FakeGoTrue:
         self.sessions: set[str] = set()
         self.fail_admin_put = False
         self.logouts: list[str] = []
+        self.code = ""  # the newest 6-digit code in the confirmation email
+        self.sends = 0
+        self.verifies: list[dict[str, Any]] = []
 
     def _public(self) -> dict[str, Any]:
         assert self.user is not None
@@ -568,6 +571,8 @@ class FakeGoTrue:
                 self.password = body["password"]
             elif self.user.get("email_confirmed_at"):
                 return {"id": OTHER_ID, "email": body["email"]}
+            self.sends += 1
+            self.code = str(246800 + self.sends)  # each email carries a new code
             return self._public()  # unconfirmed: password unchanged, link re-sent
         if base == f"admin/users/{USER_ID}" and secret:
             if self.user is None:
@@ -586,6 +591,23 @@ class FakeGoTrue:
             return self._public()
         if base.startswith("admin/users/") and secret:
             raise NOT_FOUND
+        if base == "resend":
+            if self.user is not None and not self.user.get("email_confirmed_at"):
+                self.sends += 1
+                self.code = str(246800 + self.sends)
+            return {}
+        if base == "verify":
+            self.verifies.append(dict(body))
+            if (
+                self.user is None
+                or self.user.get("email_confirmed_at")
+                or body.get("type") != "email"
+                or body.get("email") != self.user["email"]
+                or body.get("token") != self.code
+            ):
+                raise SupabaseError(403, "Token has expired or is invalid")
+            token = self.click_confirmation_link()
+            return {"access_token": token, "refresh_token": "r" + token, "expires_in": 3600}
         if base == "token":
             confirmed = self.user and self.user.get("email_confirmed_at")
             if not confirmed or body.get("password") != self.password:
@@ -764,3 +786,215 @@ def test_accounts_without_a_binding_are_unaffected(gotrue: FakeGoTrue) -> None:
     gotrue.password = VICTIM_PASSWORD
     assert _signin(browser_client(), VICTIM_PASSWORD).status_code == 200
     assert gotrue.logouts == []
+
+
+# --- the 6-digit code in the same tab (Dec 3; off until Nav approves the SQL and the template) ----
+
+
+CODE_SENT_REPLY = (
+    "We emailed you a 6-digit code and a link. Enter the code here, or tap the link. "
+    "Already have an account? Sign in or reset your password."
+)
+
+
+@pytest.fixture
+def code_on(monkeypatch: pytest.MonkeyPatch, gotrue: FakeGoTrue) -> list[dict[str, Any]]:
+    """Turn the flag on and stand in for the durable guess cap (its SQL is tested in PGlite)."""
+    from src.config import get_settings
+
+    monkeypatch.setenv("EMAIL_CODE_ENABLED", "true")
+    get_settings.cache_clear()
+    calls: list[dict[str, Any]] = []
+
+    async def fake_rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
+        calls.append({"name": name, **params})
+        return {"allowed": True}
+
+    monkeypatch.setattr("src.services.usage_meter._rpc", fake_rpc)
+    yield calls
+    get_settings.cache_clear()
+
+
+def _code(browser: TestClient, code: str, email: str = VICTIM) -> Any:
+    return browser.post(
+        "/api/v1/account/verify-code", headers=ORIGIN, json={"email": email, "code": code}
+    )
+
+
+def test_code_route_is_off_until_nav_turns_it_on(gotrue: FakeGoTrue) -> None:
+    browser = browser_client()
+    _signup(browser, VICTIM_PASSWORD)  # the reply is the link-only message
+    assert _code(browser, gotrue.code).status_code == 404
+    assert gotrue.verifies == []
+    assert gotrue.user and not gotrue.user.get("email_confirmed_at")
+
+
+def test_signup_and_resend_offer_the_code_when_on(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]]
+) -> None:
+    browser = browser_client()
+    res = browser.post(
+        "/api/v1/account/signup", headers=ORIGIN, json={"email": VICTIM, "password": PASSWORD}
+    )
+    assert res.json() == {"message": CODE_SENT_REPLY, "authenticated": False, "code_enabled": True}
+    resent = browser.post("/api/v1/account/resend", headers=ORIGIN, json={"email": VICTIM})
+    assert resent.json()["code_enabled"] is True
+    assert "new code and link" in resent.json()["message"]
+
+
+def test_right_code_in_the_signup_browser_keeps_the_password(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]]
+) -> None:
+    browser = browser_client()
+    browser.post(
+        "/api/v1/account/signup",
+        headers=ORIGIN,
+        json={"email": VICTIM, "password": VICTIM_PASSWORD},
+    )
+    res = _code(browser, gotrue.code)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert "password_reset_required" not in body
+    assert body["user"]["email_verified"] is True
+    assert body["next_path"] in {"/", "/welcome"}
+    assert "muse_access" in res.cookies
+    assert gotrue.password == VICTIM_PASSWORD and gotrue.logouts == []
+    assert gotrue.verifies == [{"type": "email", "email": VICTIM, "token": gotrue.code}]
+    assert code_on == [
+        {
+            "name": "muse_reserve_code_attempt",
+            "p_ip_hash": code_on[0]["p_ip_hash"],
+            "p_address_hash": accounts_service.email_hash(VICTIM),
+        }
+    ]
+
+
+def test_a_squatter_who_signed_up_later_still_loses_their_password(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]]
+) -> None:
+    attacker, victim = browser_client(), browser_client()
+    victim.post(
+        "/api/v1/account/signup",
+        headers=ORIGIN,
+        json={"email": VICTIM, "password": VICTIM_PASSWORD},
+    )
+    attacker.post(
+        "/api/v1/account/signup",
+        headers=ORIGIN,
+        json={"email": VICTIM, "password": ATTACKER_PASSWORD},
+    )
+    res = _code(victim, gotrue.code)  # the owner reads the newest email
+    assert res.status_code == 200
+    assert res.json()["password_reset_required"] is True
+    assert gotrue.password not in (ATTACKER_PASSWORD, VICTIM_PASSWORD)
+    assert _signin(attacker, ATTACKER_PASSWORD).status_code == 401
+
+
+def test_code_typed_on_another_device_asks_for_a_new_password(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]]
+) -> None:
+    laptop, phone = browser_client(), browser_client()
+    laptop.post(
+        "/api/v1/account/signup",
+        headers=ORIGIN,
+        json={"email": VICTIM, "password": VICTIM_PASSWORD},
+    )
+    res = _code(phone, gotrue.code)
+    assert res.status_code == 200
+    assert res.json()["password_reset_required"] is True
+    assert "muse_access" in res.cookies
+
+
+def test_wrong_code_is_refused_and_confirms_nothing(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]]
+) -> None:
+    browser = browser_client()
+    browser.post(
+        "/api/v1/account/signup",
+        headers=ORIGIN,
+        json={"email": VICTIM, "password": VICTIM_PASSWORD},
+    )
+    wrong = "000000" if gotrue.code != "000000" else "111111"
+    res = _code(browser, wrong)
+    assert res.status_code == 400
+    assert res.json()["detail"] == (
+        "That code didn't work. Check the newest email, or ask for a new code."
+    )
+    assert "muse_access" not in res.cookies
+    assert gotrue.user and not gotrue.user.get("email_confirmed_at")
+    assert len(code_on) == 1  # the wrong guess still counted against the cap
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        (429, "Too many tries. Wait a few minutes, then use the newest code or the email link."),
+        (503, "Codes aren't available right now. Use the link in the email instead."),
+    ],
+)
+def test_the_guess_cap_is_checked_first_and_fails_closed(
+    gotrue: FakeGoTrue,
+    code_on: list[dict[str, Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+    expected: str,
+) -> None:
+    from src.services.usage_meter import UsageLimitError
+
+    async def refused(name: str, params: dict[str, Any]) -> dict[str, Any]:
+        raise UsageLimitError(status, "x", retry_after=900 if status == 429 else None)
+
+    monkeypatch.setattr("src.services.usage_meter._rpc", refused)
+    browser = browser_client()
+    browser.post(
+        "/api/v1/account/signup",
+        headers=ORIGIN,
+        json={"email": VICTIM, "password": VICTIM_PASSWORD},
+    )
+    res = _code(browser, gotrue.code)
+    assert res.status_code == status
+    assert res.json()["detail"] == expected
+    if status == 429:
+        assert res.headers["Retry-After"] == "900"
+    assert gotrue.verifies == []  # no code was tried at all
+    assert gotrue.user and not gotrue.user.get("email_confirmed_at")
+
+
+@pytest.mark.parametrize("bad", ["12a456", "1234567", "12345", " 123456"])
+def test_code_must_be_six_digits(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]], bad: str
+) -> None:
+    assert _code(browser_client(), bad).status_code == 422
+    assert code_on == [] and gotrue.verifies == []
+
+
+def test_code_route_requires_same_origin_json(
+    gotrue: FakeGoTrue, code_on: list[dict[str, Any]]
+) -> None:
+    res = browser_client().post(
+        "/api/v1/account/verify-code", json={"email": VICTIM, "code": "123456"}
+    )
+    assert res.status_code in {400, 403}
+    assert code_on == [] and gotrue.verifies == []
+
+
+def test_email_code_cap_sql_on_disposable_pglite() -> None:
+    import os
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    base = os.environ.get("BILLING_PGLITE_DIR", "")
+    node = shutil.which("node")
+    if not node or not Path(base, "dist/index.js").is_file():
+        pytest.skip("Set BILLING_PGLITE_DIR to local PGlite")
+    root = Path(__file__).resolve().parents[1]
+    result = subprocess.run(
+        [node, str(root / "tests/email_code_attempts_sql.mjs")],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr[-4000:]
+    assert "email code SQL: 8 checks passed" in result.stdout

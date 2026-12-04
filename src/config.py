@@ -61,6 +61,10 @@ class Settings(BaseModel):
     scans_per_visitor_per_10_min: int = 0
     # Opt in only after Nav approves/applies supabase/migrations/abuse_controls.sql.
     abuse_controls_db_enabled: bool = False
+    # A 6-digit code in the confirmation email, typed into the sign-up dialog (Dec 3). Turn on only
+    # after Nav approves both email_code_attempts.sql (applied) and the Supabase "Confirm signup"
+    # template showing {{ .Token }}; until then /account/verify-code answers 404.
+    email_code_enabled: bool = False
 
     # Freemium accounts: verified users spend runs from a Supabase-tracked quota
     # instead of the shared demo key. 1 run = one live action; the trial is 3 runs,
