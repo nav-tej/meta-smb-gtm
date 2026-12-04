@@ -61,7 +61,31 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `b774836`, deployment `dpl_2FhUhbHS1Sg9u4NVui94b15HGfy2` (`meta-smb-iaf2mr1jt`), auto-released Dec 4 (midday PT) as PR #22.
+- Production (`meta-smb-gtm.vercel.app`) runs `afab57e`, deployment `dpl_3GPAAo1HWGZtZ26oJG72Ncx1Hf4J` (`meta-smb-gc1yoh6f0`), auto-released Dec 4 (afternoon PT) as PR #23.
+  - **Before:**
+    - gate 1253;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 6/6 mutations;
+    - preview 15/15.
+  - **After:** `release_check.py --logs --cron on` 16/16. The logs check now reads production only.
+  - **Contents (Nav, Dec 4: "still stale content and dead sections here"):**
+    - **Own home "Ad results" (`#tab-bids`):**
+      - The sample caption, the empty table and banner, and the advice cards stay hidden until the seller's own CSV is in (`data-bids-results`, `data-has-results`). "Review sample advice" is sample only.
+      - **An own CSV is sent with `competitor_brief: null` and `deterministic_only: true`, under the seller's name.** Before, it carried the sample brief, and without a live run the server answered with the sample's saved advice.
+      - It renders through `ownResultsFromMetrics`; empty cards are hidden.
+    - **Plain words in both modes.** Flags go through `BID_FLAG_LABELS`.
+    - **Dead buttons and filler:**
+      - in own mode, budget moves link to Ads Manager and audiences to Create (`OWN_CONTAINER_DEFAULTS` in `muse-shell.js`);
+      - `.finding-item[data-empty]` gets no button;
+      - own cards get no "No data yet" filler.
+    - **Versions:** `welcome.js` and `muse-shell.js` are `20261204-oh1`.
+    - **Guards:**
+      - `tests/test_own_home_full_workspace_e2e.py` walks `/` and every full-workspace tab for 4 own accounts at 375 and 1440 px (sample terms, dev words, filler, dead buttons, empty boxes) and uploads an own CSV;
+      - extend it to every page the D3 restructure adds.
+  - **Next:** `docs/launch/antigravity-own-workspace-d3-dec04.md` (D3: Home, Create, Results, Profile; the full workspace leaves own mode).
+  - **Rollback:** `vercel rollback meta-smb-iaf2mr1jt-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `b774836`, deployment `dpl_2FhUhbHS1Sg9u4NVui94b15HGfy2` (`meta-smb-iaf2mr1jt`), auto-released Dec 4 (midday PT) as PR #22.
   - **Before:**
     - gate 1251;
     - audits 27/27 and 20/20;
