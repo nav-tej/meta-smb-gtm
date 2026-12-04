@@ -42,3 +42,41 @@
 | 1 | `src/services/research_run.py` (`filter_presets`): allowed `main_channel` preset without a cited `source_url` | `test_call1_uses_nplusalpha_fixture_filters_citations_and_verifies_sites` & `test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap`: `AssertionError: assert VerifiedPreset(...) is None` | Caught & restored |
 | 2 | `src/services/research_run.py` (`run_market_research`): removed `if e.status != "dismissed"` filter | `test_call1_uses_nplusalpha_fixture_filters_citations_and_verifies_sites`: `AssertionError: assert 'DISMISSED_OFFER_DO_NOT_SEND' not in user_prompt` | Caught & restored |
 | 3 | `src/services/research_run.py` (`check_onboarding_budget`): bypassed `calls_used >= MAX_ONBOARDING_MUSE_CALLS` | `test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap`: `AssertionError: assert 200 == 429` | Caught & restored |
+
+---
+
+## Step B — Step 4: Your First Posts (Call 2)
+
+- **Branch:** `gemini/research-run-step-b-dec03` (stacked on Step A `cebb961`)
+- **PR Compare URL:** `https://github.com/nav-tej/meta-smb-gtm/compare/claude/ux-gap-ad-loop-nov17...gemini/research-run-step-b-dec03?expand=1`
+
+### Files Added / Updated
+- `src/models/research_posts.py` (new): Pydantic v2 schemas for Call 2 LLM output (`PostDraftLLM`, `FirstPostsLLMOutput`), `VerifiedPostDraft`, `/api/v1/setup/posts` request/response, and `/api/v1/setup/posts/{post_id}/posted`.
+- `src/services/research_posts.py` (new):
+  - `run_first_posts(...)`: Call 2 generating 3 drafts for the chosen audience on the main channel from a curated cell in `data/playbooks/*.json`.
+  - Attaches the seller's own Step 1 photos (`http(s)` only, rejecting `javascript:` and dismissed photos; zero AI image generation at setup).
+  - Strictly excludes dismissed offers, dismissed audiences, and unconfirmed voice traits (`status != "accepted"`).
+  - Stamps every draft with `"why_this_post"` (naming playbook cell ID, structure name, and audience) and the 5-field `playbooks.lineage_tag(...)`.
+  - Shares the strict 2-call / `$0.25` onboarding cap with Call 1 and logs per-run cost; catches `MetaAPIError` (including `empty message content`) with a plain-language seller message and 0 runs charged.
+- `src/api/setup_steps.py`: added `POST /api/v1/setup/posts` and `POST /api/v1/setup/posts/{post_id}/posted` (verified accounts only, CAS version check, owner binding).
+- `tests/test_research_run_step_b.py` (new): offline unit & API tests for Call 2, Call 1 -> Call 2 two-call cap, dismissed-card & unconfirmed-trait exclusion, Step 1 photos, 5-field lineage tags, empty-reply handling, and mark-posted persistence.
+
+### Step B Verification Results
+
+| Gate | Command | Result |
+| --- | --- | --- |
+| Ruff lint | `/Users/nav/meta-smb-gtm/.venv/bin/ruff check .` | **0 errors** (`All checks passed!`) |
+| Ruff format | `/Users/nav/meta-smb-gtm/.venv/bin/ruff format --check .` | **470 files already formatted** |
+| Full pytest (`make check`) | `BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite NO_PROXY=127.0.0.1,localhost make PY=/Users/nav/meta-smb-gtm/.venv/bin check` | **1,183 passed, 0 failed, 34 skipped** (9m 37s) |
+| Step A + Step B tests | `pytest -q tests/test_research_run_step_a.py tests/test_research_run_step_b.py` | **6 passed, 0 failed** |
+| Launch browser audit | `NO_PROXY=127.0.0.1,localhost /usr/bin/python3 tests/launch_browser_audit.py` | **20 passed, 0 failed** |
+| Launch account audit | `NO_PROXY=127.0.0.1,localhost /usr/bin/python3 tests/launch_account_audit.py` | **27 passed, 0 failed** |
+| Node contracts | 10 standalone `tests/*.cjs` (+ 2 pytest-invoked) | **12/12 passed** |
+
+### Step B Mutation Checks (3/3 caught and restored)
+
+| # | Injected Mutation | Catching Test & Assertion | Status |
+| --- | --- | --- | --- |
+| 1 | `src/services/research_posts.py`: removed `e.status != "dismissed"` filter in `run_first_posts` and `_extract_active_offers` | `test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags`: `AssertionError: assert 'DISMISSED_TOP_SERVICE' not in user_prompt` | Caught & restored |
+| 2 | `src/services/research_run.py`: bypassed `calls_used >= MAX_ONBOARDING_MUSE_CALLS` across Call 1 + Call 2 | `test_setup_posts_route_two_call_cap_empty_reply_and_mark_posted`: `AssertionError: assert 200 == 429` | Caught & restored |
+| 3 | `src/services/research_posts.py`: relaxed `_extract_confirmed_voice_traits` from `status == "accepted"` to `status != "dismissed"` | `test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags`: `AssertionError: assert 'UNCONFIRMED_TRAIT_DO_NOT_SEND' not in user_prompt` | Caught & restored |
