@@ -1,0 +1,130 @@
+{
+  "business_type": "services",
+  "business_type_evidence": {
+    "text": "Site lists part time marketing and build services.",
+    "source_url": "https://nplusalpha.com/services"
+  },
+  "goal": "leads",
+  "goal_why": {
+    "text": "Site shares free tools to start talks with buyers.",
+    "source_url": "https://nplusalpha.com/tools/funnel-velocity"
+  },
+  "main_channel": "linkedin",
+  "main_channel_why": "Buyers are work leaders who live on LinkedIn.",
+  "offer": {
+    "title": "Part time marketing leader for software firms",
+    "source_url": "https://nplusalpha.com/services",
+    "bullets": [
+      {
+        "text": "Helps software teams grow to big scale.",
+        "source_url": "https://nplusalpha.com/"
+      },
+      {
+        "text": "Builds clear plans for new market launches.",
+        "source_url": "https://nplusalpha.com/about"
+      },
+      {
+        "text": "Fixes sales tools and reports for leaders.",
+        "source_url": "https://nplusalpha.com/about"
+      }
+    ]
+  },
+  "buyer_searches": [
+    {
+      "phrase": "part time marketing leader for startup",
+      "why": "Founder wants senior help without full hire."
+    },
+    {
+      "phrase": "startup marketing consultant",
+      "why": "Team needs a clear plan to grow."
+    },
+    {
+      "phrase": "help with sales tools setup",
+      "why": "Tools are messy and reports are unclear."
+    },
+    {
+      "phrase": "new market launch help for software",
+      "why": "Team wants more buyers in new places."
+    }
+  ],
+  "similar_businesses": [
+    {
+      "name": "Kalungi",
+      "website": "kalungi.com",
+      "why_similar": "Helps software firms with part time marketing help."
+    },
+    {
+      "name": "GTM Partners",
+      "website": "gtmpartners.com",
+      "why_similar": "Sells growth help for tech firms."
+    },
+    {
+      "name": "Winning by Design",
+      "website": "winningbydesign.com",
+      "why_similar": "Helps software teams with sales and growth."
+    },
+    {
+      "name": "CS2 Marketing",
+      "website": "cs2marketing.com",
+      "why_similar": "Helps work teams fix tools and reports."
+    },
+    {
+      "name": "OpFocus",
+      "website": "opfocus.com",
+      "why_similar": "Sets up sales tools for software teams."
+    }
+  ],
+  "audiences": [
+    {
+      "name": "Software founders",
+      "what_to_make": "Post on how to plan a new market launch step by step.",
+      "why_they_buy": "They want fast growth without bad hires.",
+      "fit_signs": [
+        "Runs a software firm",
+        "Team is growing fast",
+        "Needs senior marketing help"
+      ],
+      "where_they_are": "LinkedIn, YouTube, startup events",
+      "example_types": [
+        "software startup founders",
+        "tech chiefs",
+        "co founders"
+      ],
+      "source_url": "https://nplusalpha.com/"
+    },
+    {
+      "name": "Marketing and sales heads",
+      "what_to_make": "Post on how to fix messy sales tools and reports.",
+      "why_they_buy": "They need clear facts to lead the team.",
+      "fit_signs": [
+        "Leads sales or marketing",
+        "Uses sales tools daily",
+        "Reports feel unclear"
+      ],
+      "where_they_are": "LinkedIn, Slack groups, webinars",
+      "example_types": [
+        "marketing heads",
+        "sales heads",
+        "growth heads"
+      ],
+      "source_url": "https://nplusalpha.com/services"
+    },
+    {
+      "name": "Teams entering new markets",
+      "what_to_make": "Post on how to pick first buyers in a new place.",
+      "why_they_buy": "They want a clear plan for launch.",
+      "fit_signs": [
+        "Plans a new launch soon",
+        "Has a few early buyers",
+        "Needs help with outreach"
+      ],
+      "where_they_are": "LinkedIn, YouTube, founder groups",
+      "example_types": [
+        "AI tool startups",
+        "cloud software firms",
+        "data startups"
+      ],
+      "source_url": "https://nplusalpha.com/resources/agentic-outbound"
+    }
+  ]
+}
