@@ -61,7 +61,22 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `b0623ee`, deployment `dpl_9yXnebMkfML7ukNvAAYJ6BMt155N` (`meta-smb-dz55yw467`), auto-released Dec 3 (evening PT) as PR #20.
+- Production (`meta-smb-gtm.vercel.app`) runs `5beca01`, deployment `dpl_GiCNALUkQmhPEtwQaMNat5QqsJFN` (`meta-smb-q9vsik4hz`), auto-released Dec 3 (night PT) as PR #21.
+  - **Before:** on `8a27e2e` (later commits are docs only):
+    - gate 1235;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 5/5 mutations;
+    - preview 14/14.
+  - **After:**
+    - `release_check.py --logs --cron on` 15/15;
+    - a same-origin `POST /api/v1/account/verify-code` answers 404 (flag off).
+  - **Contents:**
+    - the email code at sign-up, built and off (see "Email code at sign-up" above);
+    - `account.js` `20261203-ec1`;
+    - PR #19's audit `docs/launch/AGENT_ACCOUNT_READINESS_DEC03.md`.
+  - **Rollback:** `vercel rollback meta-smb-dz55yw467-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `b0623ee`, deployment `dpl_9yXnebMkfML7ukNvAAYJ6BMt155N` (`meta-smb-dz55yw467`), auto-released Dec 3 (evening PT) as PR #20.
   - **Before:**
     - gate 1219;
     - audits 27/27 and 20/20;
