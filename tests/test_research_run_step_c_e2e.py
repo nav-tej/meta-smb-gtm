@@ -447,6 +447,7 @@ def step_c_server(
 
     monkeypatch.setenv("DEMO_MODE", "true")
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
+    monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
     monkeypatch.setenv("META_MODEL_API_KEY", "")
     monkeypatch.setenv("DEMO_KEY", "")
 
@@ -467,6 +468,15 @@ def step_c_server(
         if hasattr(mod, "snapshot"):
             monkeypatch.setattr(mod, "snapshot", _fake_snapshot)
 
+    # Setup's free calls open and close a run-ledger operation (no Supabase in tests).
+    async def _fake_authorize(*_args: Any, **_kwargs: Any) -> str:
+        return "op-step-c"
+
+    async def _fake_finish(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr("src.services.usage_meter.authorize_operation", _fake_authorize)
+    monkeypatch.setattr("src.services.usage_meter.finish_operation", _fake_finish)
     monkeypatch.setattr("src.api.profile.scan_site_for_profile", _fake_scan)
     monkeypatch.setattr("src.services.research_run.verify_similar_businesses", _fake_verify_similar)
     monkeypatch.setattr("src.api.setup_steps.run_market_research", _wrapped_run_market)

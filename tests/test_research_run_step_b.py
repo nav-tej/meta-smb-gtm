@@ -301,7 +301,10 @@ async def test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags
         assert "DISMISSED_TOP_SERVICE" not in draft.caption
         # Uses seller's own Step 1 photo; javascript: image URL is never used
         assert draft.photo_url == "https://nplusalpha.com/img/gtm-architecture.png"
-        assert "linkedin.post.leads" in draft.why_this_post
+        # Sellers see plain words; the playbook cell id stays in the lineage tag only.
+        assert "linkedin.post.leads" not in draft.why_this_post
+        assert "playbook" not in draft.why_this_post.lower()
+        assert "on LinkedIn" in draft.why_this_post
         assert "Marketing and sales heads" in draft.why_this_post
         assert set(draft.lineage_tag.keys()) == {
             "playbook_version",
@@ -396,6 +399,7 @@ def test_setup_posts_route_two_call_cap_empty_reply_and_mark_posted(
     monkeypatch.setattr("src.services.usage_meter.finish_operation", fake_finish)
     monkeypatch.setattr("src.services.research_run.verify_similar_businesses", fake_verify)
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
+    monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
 
     fake_client = _FakeCall1AndCall2Client()
     monkeypatch.setattr("src.services.research_run.get_meta_client", lambda: fake_client)
@@ -429,7 +433,8 @@ def test_setup_posts_route_two_call_cap_empty_reply_and_mark_posted(
     assert r_err.json()["runs_used"] == 0
     assert "muse" not in r_err.json()["detail"].lower()
     assert "\u2014" not in r_err.json()["detail"]
-    assert finish_outcomes == ["failed"]
+    # Call 1 was free (refunded: no run charged); the failed re-run charges nothing either.
+    assert finish_outcomes == ["refunded", "failed"]
     assert (
         store["document"]["preferences"]["profile_meta"]["research"]["onboarding_calls_used"] == 1
     )

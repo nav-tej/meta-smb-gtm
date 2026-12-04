@@ -108,6 +108,10 @@ class Settings(BaseModel):
     watchlist_auto_check_accounts_per_run: int = 10
     # Seller profile Muse Spark summary (one call per account; off until Phase A passes checks).
     profile_summary_live: bool = False
+    # Setup research run, steps 2 to 4 (two Muse calls per onboarding). Off until Nav approves
+    # the paid calls; while off, /setup/market and /setup/posts answer 404 and /welcome keeps
+    # the step-1 flow.
+    research_run_live: bool = False
 
 
 @lru_cache

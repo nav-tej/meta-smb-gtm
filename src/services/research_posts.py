@@ -76,6 +76,34 @@ class FirstPostsResult:
     model_id: str
 
 
+CHANNEL_LABELS: dict[str, str] = {
+    "instagram": "Instagram",
+    "linkedin": "LinkedIn",
+    "pinterest": "Pinterest",
+    "email": "your email newsletter",
+    "google_business": "your Google Business Profile",
+    "youtube": "YouTube",
+    "facebook": "Facebook",
+    "tiktok": "TikTok",
+    "website": "your website",
+}
+
+
+def channel_label(channel: str) -> str:
+    """Seller wording for a channel id (playbook cell ids stay in the lineage tag only)."""
+    return CHANNEL_LABELS.get(channel, channel.replace("_", " "))
+
+
+def _clean_caption(value: str | None, max_len: int = 2200) -> str:
+    """Like _clean_text, but keeps the caption's paragraph breaks (they matter on every channel)."""
+    raw = (value or "").replace("—", ", ").replace("–", "-").replace("\r\n", "\n")
+    lines = [" ".join(line.split()) for line in raw.split("\n")]
+    text = "\n".join(lines).strip()
+    while "\n\n\n" in text:
+        text = text.replace("\n\n\n", "\n\n")
+    return text[:max_len]
+
+
 def _safe_http_url(url: str | None) -> str | None:
     if not isinstance(url, str):
         return None
@@ -389,9 +417,10 @@ async def run_first_posts(
         },
     ]
 
+    where = channel_label(cell.channel)
     log_lines = [
-        f"Picked {cell.id} for {aud_name}",
-        f"Drafting 3 {cell.channel.replace('_', ' ')} posts from {offer_title}",
+        f"Picked a post plan for {aud_name} on {where}",
+        f"Drafting 3 posts about {offer_title}",
     ]
     active_client = client or get_meta_client()
     model_id = getattr(active_client, "spark_model", get_settings().muse_spark_model)
@@ -448,8 +477,8 @@ async def run_first_posts(
             photo_url, photo_alt = photos[idx % len(photos)]
 
         why = _clean_text(
-            f"Built for {aud_name} on {cell.channel.replace('_', ' ').title()} "
-            f"using playbook cell {cell.id} ({chosen_struct.name}): {cell.strategy}",
+            f"Written for {aud_name} on {where}. It goes: {chosen_struct.name.lower()}. "
+            f"{cell.strategy}",
             380,
         )
         drafts.append(
@@ -461,7 +490,7 @@ async def run_first_posts(
                 channel=cell.channel,
                 format=cell.format,
                 hook=_clean_text(raw_item.hook, 240) or offer_title,
-                caption=_clean_text(raw_item.caption, 2200) or offer_title,
+                caption=_clean_caption(raw_item.caption) or offer_title,
                 cta=_clean_text(raw_item.cta, 240) or cell.cta[0].text,
                 photo_url=photo_url,
                 photo_alt=photo_alt,
@@ -481,8 +510,8 @@ async def run_first_posts(
         id="setup-run-first-posts",
         key="posts.first_week",
         label="Your first posts",
-        title=f"3 {cell.channel.replace('_', ' ').title()} drafts for {aud_name}"[:200],
-        value=f"3 drafts using {cell.id} for {offer_title}"[:800],
+        title=f"3 drafts for {aud_name} on {where}"[:200],
+        value=f"3 drafts about {offer_title}"[:800],
         kind="interpretation",
         scope="campaign",
         source="setup_run",
@@ -499,7 +528,7 @@ async def run_first_posts(
             "draft_ids": [d.id for d in drafts],
         },
     )
-    log_lines.append(f"Ready: 3 drafts for {offer_title} ({cell.id})")
+    log_lines.append(f"Ready: 3 drafts about {offer_title}")
 
     return FirstPostsResult(
         drafts=drafts,

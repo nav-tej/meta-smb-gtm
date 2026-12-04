@@ -485,6 +485,11 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 assert page.locator("[data-entry-id='scan-offer-item-1']").get_attribute("data-entry-status") == "accepted"
                 assert "Framed Edition" in page.locator("[data-entry-id='scan-offer-item-2']").inner_text()
                 assert page.locator("[data-entry-id='scan-offer-item-3']").count() == 0
+                # RESEARCH_RUN_LIVE is off here: setup stays the step-1 flow (no rail, no steps 2-4).
+                assert page.locator("#wkResearchRail").is_hidden()
+                assert page.locator("#wkStartMarketBtn").is_hidden()
+                assert page.locator("#wkGuestResearchGate").is_hidden()
+                assert "wk-btn-primary" in (page.locator("#wkToRecsBtn").get_attribute("class") or "")
 
                 # Proceed to Screen 4: Three things to start with -> Make this post -> Create (/today)
                 page.click("#wkToRecsBtn")
@@ -610,6 +615,9 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             ps.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
             assert "wood kiln" in ps.locator("#wkProfileCards").inner_text()
             assert ps.locator("#wkKindGuess").inner_text().startswith("You offer services.")
+            # Guest with RESEARCH_RUN_LIVE off: no sign-up gate for steps that don't exist yet.
+            assert ps.locator("#wkGuestResearchGate").is_hidden()
+            assert ps.locator("#wkResearchRail").is_hidden()
             ps.click("#wkToRecsBtn")
             ps.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=15000)
             ctx_s.close()

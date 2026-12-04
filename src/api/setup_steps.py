@@ -38,7 +38,11 @@ from src.services.research_posts import (
     WHAT_HAPPENS_NEXT_POST,
     run_first_posts,
 )
-from src.services.research_run import ResearchRunError, run_market_research
+from src.services.research_run import (
+    ResearchRunError,
+    check_onboarding_budget,
+    run_market_research,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +90,34 @@ def _profile_meta_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _require_research_live() -> None:
+    """Both Muse calls stay unreachable until Nav turns RESEARCH_RUN_LIVE on."""
+    if not get_settings().research_run_live:
+        raise HTTPException(404, "Setup research isn't switched on yet.")
+
+
+async def _open_operation(account: Any, request: Request) -> str | None:
+    """Open a run-ledger operation for every live call, setup's free ones included.
+
+    The Meta client refuses any live call without one when accounts are required, and the
+    operation is what applies the per-account and overall hourly caps and the shared cost pool.
+    """
+    if not get_settings().accounts_required:
+        return None
+    return await usage_meter.authorize_operation(
+        account.user_id, request_ip_hash(request), str(uuid4()), account.session_id
+    )
+
+
+def _finish_status(*, succeeded: bool, rerun: bool) -> str:
+    # Setup's two first calls are free (spec: "A re-run of steps 2 to 4 uses the seller's
+    # runs"), so they finish as refunded: no run is charged, while the provider reservation
+    # stays against the shared pool and the attempt still counts toward the hourly caps.
+    if not succeeded:
+        return "failed"
+    return "completed" if rerun else "refunded"
+
+
 @router.post("/market", response_model=SetupMarketResponse)
 async def setup_market_step(
     body: SetupMarketRequest,
@@ -96,6 +128,7 @@ async def setup_market_step(
     """Run onboarding Call 1 (Steps 2 & 3): offer, buyer searches, verified similar sites,
     audiences, and cited presets. Verified accounts only."""
     response.headers["Cache-Control"] = "no-store"
+    _require_research_live()
     account = await resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, body.expected_owner)
@@ -139,15 +172,17 @@ async def setup_market_step(
                 entries.append(incoming)
                 seen_ids.add(incoming.id)
 
-    # Re-runs spend a seller run; initial onboarding uses the 2-call / $0.25 free setup cap.
-    operation_id: str | None = None
-    runs_used = 0
-    if body.rerun and get_settings().accounts_required:
-        operation_id = await usage_meter.authorize_operation(
-            account.user_id, request_ip_hash(request), str(uuid4()), account.session_id
+    # Re-runs spend a seller run; initial onboarding uses the 2-call / $0.25 free setup cap,
+    # checked before an operation opens so a refused call never counts toward the hourly caps.
+    try:
+        check_onboarding_budget(research_meta, rerun=body.rerun)
+    except ResearchRunError as err:
+        return JSONResponse(
+            status_code=err.status_code, content={"detail": err.detail, "runs_used": 0}
         )
-
-    outcome = "failed"
+    operation_id = await _open_operation(account, request)
+    runs_used = 0
+    succeeded = False
     try:
         result = await run_market_research(
             entries,
@@ -157,8 +192,8 @@ async def setup_market_step(
             rerun=body.rerun,
             user_id=account.user_id,
         )
-        outcome = "completed"
-        if operation_id is not None:
+        succeeded = True
+        if operation_id is not None and body.rerun:
             runs_used = 1
     except ResearchRunError as err:
         return JSONResponse(
@@ -167,7 +202,9 @@ async def setup_market_step(
         )
     finally:
         if operation_id is not None:
-            await usage_meter.finish_operation(outcome, operation_id=operation_id)
+            await usage_meter.finish_operation(
+                _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
+            )
 
     merged_entries = _merge_setup_run_cards(entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)
@@ -236,6 +273,7 @@ async def setup_posts_step(
 ) -> SetupPostsResponse | JSONResponse:
     """Run onboarding Call 2 (Step 4): three first post drafts from the curated playbook."""
     response.headers["Cache-Control"] = "no-store"
+    _require_research_live()
     account = await resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, body.expected_owner)
@@ -268,14 +306,15 @@ async def setup_posts_step(
         creator_kind = "services"
     goal = (body.goal or str(onb.get("goal") or cur_pref.goal or "")).strip() or None
 
-    operation_id: str | None = None
-    runs_used = 0
-    if body.rerun and get_settings().accounts_required:
-        operation_id = await usage_meter.authorize_operation(
-            account.user_id, request_ip_hash(request), str(uuid4()), account.session_id
+    try:
+        check_onboarding_budget(research_meta, rerun=body.rerun)
+    except ResearchRunError as err:
+        return JSONResponse(
+            status_code=err.status_code, content={"detail": err.detail, "runs_used": 0}
         )
-
-    outcome = "failed"
+    operation_id = await _open_operation(account, request)
+    runs_used = 0
+    succeeded = False
     try:
         result = await run_first_posts(
             list(cur_pref.memory_entries),
@@ -288,8 +327,8 @@ async def setup_posts_step(
             rerun=body.rerun,
             user_id=account.user_id,
         )
-        outcome = "completed"
-        if operation_id is not None:
+        succeeded = True
+        if operation_id is not None and body.rerun:
             runs_used = 1
     except ResearchRunError as err:
         return JSONResponse(
@@ -298,7 +337,9 @@ async def setup_posts_step(
         )
     finally:
         if operation_id is not None:
-            await usage_meter.finish_operation(outcome, operation_id=operation_id)
+            await usage_meter.finish_operation(
+                _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
+            )
 
     merged_entries = _merge_setup_run_cards(cur_pref.memory_entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)

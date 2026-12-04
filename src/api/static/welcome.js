@@ -711,10 +711,19 @@
       return Boolean(user && user.id && user.email_verified !== false);
     }
 
+    // Steps 2 to 4 exist only while the server says RESEARCH_RUN_LIVE is on (every profile
+    // response carries `research_run`). Off, setup stays the step-1 flow it was before.
+    let researchRunLive = false;
+    function researchOn() {
+      if (typeof profileData?.research_run === 'boolean') researchRunLive = profileData.research_run;
+      return researchRunLive;
+    }
+
     function updateRail(activeName) {
       const rail = document.getElementById('wkResearchRail');
       const mainEl = document.getElementById('wkMain');
-      const showRail = ['profile', 'market', 'audiences', 'posts'].includes(activeName);
+      const showRail =
+        researchOn() && ['profile', 'market', 'audiences', 'posts'].includes(activeName);
       if (rail) rail.hidden = !showRail;
       if (mainEl) mainEl.classList.toggle('has-rail', showRail);
       if (!showRail) return;
@@ -1389,11 +1398,12 @@
       const startMarketBtn = document.getElementById('wkStartMarketBtn');
       const toRecsBtn = document.getElementById('wkToRecsBtn');
       const verified = isVerifiedUser(currentUser);
-      if (guestGate) guestGate.hidden = verified;
-      if (startMarketBtn) startMarketBtn.hidden = !verified;
+      const research = researchOn();
+      if (guestGate) guestGate.hidden = !research || verified;
+      if (startMarketBtn) startMarketBtn.hidden = !research || !verified;
       if (toRecsBtn) {
-        toRecsBtn.classList.toggle('wk-btn-primary', false);
-        toRecsBtn.classList.toggle('wk-btn-outline', true);
+        toRecsBtn.classList.toggle('wk-btn-primary', !research);
+        toRecsBtn.classList.toggle('wk-btn-outline', research);
       }
       renderGoalBanner(document.getElementById('wkProfileGoalBanner'));
       renderScanStrip(document.getElementById('wkProfileScanSummary'));
@@ -2669,6 +2679,7 @@
     }
 
     async function startStep2(verifiedAccount) {
+      if (!researchOn()) return null;
       const targetUser = verifiedAccount || currentUser || window.museAccount?.current?.() || null;
       if (!isVerifiedUser(targetUser)) {
         saveSignupHandoff({

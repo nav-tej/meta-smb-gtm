@@ -418,6 +418,7 @@ def test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap(
     monkeypatch.setattr("src.services.usage_meter.authorize_operation", fake_authorize)
     monkeypatch.setattr("src.services.usage_meter.finish_operation", fake_finish)
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
+    monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
 
     real_verify = research_run.verify_similar_businesses
 
@@ -476,6 +477,8 @@ def test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap(
     assert data["presets"]["business_type"]["value"] == "services"
     assert data["presets"]["goal"]["value"] == "leads"
     assert data["presets"]["main_channel"] is None
+    # The free setup call still goes through the run ledger, and finishes without charging a run.
+    assert finish_outcomes == ["failed", "refunded"]
 
     # Saved onboarding.business_type ("both") WINS; empty onboarding.goal gets filled ("leads")!
     saved_onb = store["document"]["onboarding"]

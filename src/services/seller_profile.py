@@ -1732,6 +1732,8 @@ def build_profile_payload(
         "completeness": completeness,
         "goal_inference": goal_inference,
         "dismissed_count": sum(1 for e in entries if e.status == "dismissed"),
+        # Setup steps 2 to 4 (RESEARCH_RUN_LIVE): /welcome offers them only when this is true.
+        "research_run": bool(get_settings().research_run_live),
     }
 
 
