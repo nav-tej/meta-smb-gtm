@@ -101,6 +101,42 @@ codes for it, never the link.
 
 **Rollback:** set the flag off, then run `email_code_attempts_rollback.sql`.
 
+## 7. Setup research, steps 2 to 4 (Dec 4, built, off)
+
+After the free scan, a verified seller gets:
+- similar businesses, each checked by a free crawl;
+- who buys, each with a cited page;
+- three first posts.
+
+The guest sees "Create your free account to see who buys from you and your first posts".
+Antigravity built it (Dec 3). Claude's review added:
+- the off switch;
+- the run-ledger fix: without it, every verified seller got "sign in to use live Muse" in
+  production.
+
+**Cost:** two Muse Spark calls per onboarding, about $0.03 to $0.05 together.
+- **Limits:**
+  - capped at 2 free calls and $0.25;
+  - each call counts toward the existing 10-per-account and 120-overall hourly limits and the
+    shared cost pool.
+- **Runs:** the free calls charge no run; a re-run uses one.
+
+**Before switching it on (Claude, then your OK):**
+1. Reloading `/welcome` after step 2 loses the steps 2 to 4 view. Pressing the button again then
+   spends the second free call on step 2 again, leaving none for posts. Fix: load the saved
+   research back.
+2. The free-call count lives in the workspace document, where a seller's own save can reset it.
+   Move it to the `setup_runs` record (with the sign-up carry-over; new SQL, your OK).
+3. Route the similar-business check through the public scan guard, like every other crawl.
+4. One live test on your own account: call 1 and call 2, about $0.05 (your OK).
+
+Then:
+- **You, or Claude with your OK:** set `RESEARCH_RUN_LIVE=true` for Production.
+- **Claude:** redeploy and run the checker with `--research on` (`setup_research` expects a
+  signed-out 401).
+
+**Rollback:** set the flag off. Nothing to undo in the database.
+
 ## Decisions waiting on you
 
 - **The homepage title** says "AI marketing help for makers and artists". The product now
