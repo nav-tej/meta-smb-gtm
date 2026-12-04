@@ -38,6 +38,25 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
+- **Email code at sign-up (Claude, Dec 3 night; built, off behind `EMAIL_CODE_ENABLED`):** the confirmation email can carry a 6-digit code typed into the sign-up dialog, so setup continues in the same tab (Explee-style). The link stays as a fallback.
+  - **Route:** `POST /api/v1/account/verify-code` `{email, code}` (`src/api/accounts.py`).
+    - With the flag off it answers 404.
+    - With it on, every guess first calls `reserve_code_attempt` (`src/services/usage_meter.py`) → `muse_reserve_code_attempt`.
+    - **The cap:** 5 per address per 15 minutes, 20 a day, 20 per network per 15 minutes, 2,000 an hour.
+    - It fails closed: 503 "Use the link in the email instead".
+    - Then Supabase `verify {type: "email", email, token}`.
+  - **The binding is unchanged:** a right code counts as the link landing (`settle_signup_binding(from_link=True)`). The sign-up password survives only in the browser holding the latest `muse_signup` nonce; anywhere else it is replaced and the dialog asks for a new password.
+    - **Why the cap:** a 6-digit code is guessable where the link token is not. Without a shared cap, a squatter holding the latest nonce could guess the owner's code and keep their own password. Never relax the cap or the binding without re-reading `tests/test_email_verification.py`.
+  - **Replies with the flag on:**
+    - sign-up and resend return `code_enabled: true`;
+    - `account.js` (`20261203-ec1`) then shows the "Check your email." code step: `autocomplete="one-time-code"`, numeric, malformed codes never sent, "Resend confirmation email" kept.
+  - **SQL:** `supabase/migrations/email_code_attempts.sql` (+ rollback), NOT applied. `account_deletion.sql` and `scripts/delete_account.py` delete an owner's attempts by address hash.
+  - **Tests:**
+    - `tests/test_email_verification.py` (squatter, other device, wrong code, cap first, fails closed, format, origin);
+    - `tests/email_code_attempts_sql.mjs` (PGlite, 8 checks);
+    - `tests/account_ui_contract.cjs`.
+  - **Release checker:** `cross_site_code` (a cross-site POST must get 403), so the checker has 14 checks on a preview and 15 with `--logs`.
+  - **Go-live order:** `NAV_GO_LIVE.md` step 6 (SQL, then the template line, then the flag).
 - **Hosted SQL, Dec 3 (evening PT; Nav: "go ahead on the supabase stuff"):** `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql` are applied, recorded as migrations `20261203230001` to `…03`. Production still runs `0c02536`; `release_check.py --logs --cron on` after the SQL: 14/14.
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
