@@ -95,6 +95,10 @@ app = FastAPI(
     title="Meta SMB GTM",
     description="AI growth-ops copilot for SMB sellers, built on Meta's Muse models.",
     version="0.1.0",
+    # FastAPI's native OpenTelemetry is unused here. Vercel's runtime (builds from Dec 4)
+    # registers its own logger provider, and FastAPI's call into it failed every request with
+    # a TypeError (tests/test_host_telemetry_shim.py).
+    telemetry={"tracing": False, "metrics": False, "logs": False},
 )
 
 health_router = APIRouter(tags=["health"])

@@ -1,4 +1,5 @@
-fastapi>=0.115
+# 0.162.2+ for FastAPI(telemetry=...), which src/api/main.py uses to turn native telemetry off.
+fastapi>=0.162.2
 uvicorn[standard]>=0.30
 httpx>=0.27
 openai>=1.50

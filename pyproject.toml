@@ -6,7 +6,7 @@ license = { text = "AGPL-3.0-only" }
 requires-python = ">=3.11"
 # Mirrors requirements.txt so hosts that install from pyproject (e.g. Vercel) get the same deps
 dependencies = [
-    "fastapi>=0.115",
+    "fastapi>=0.162.2",  # FastAPI(telemetry=...) in src/api/main.py
     "uvicorn[standard]>=0.30",
     "httpx>=0.27",
     "openai>=1.50",
