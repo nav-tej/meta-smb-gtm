@@ -27,6 +27,10 @@
     html[data-muse-mode="account_own"] [data-sample-only] { display: none !important; }
     html:not([data-muse-mode="account_own"]) [data-own-only] { display: none !important; }
     html[data-muse-mode="account_own"] #tab-intel > .grid-2 { grid-template-columns: 1fr; }
+    /* Ad results (Dec 4): an own workspace shows the table and advice only once its own CSV is in. */
+    html[data-muse-mode="account_own"] #tab-bids:not([data-has-results]) [data-bids-results] { display: none !important; }
+    #bidSummaryBanner:empty { display: none; }
+    #tab-bids .card[hidden] { display: none !important; }
     :root {
       --bg: #faf8f5;
       --surface: #ffffff;
@@ -1075,8 +1079,8 @@
   <script src="/static/reco-actions.js?v=20261121-uxgap19" defer></script>
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261201-dr1" defer></script>
-  <script src="/static/welcome.js?v=20261204-rr3" defer></script>
+  <script src="/static/muse-shell.js?v=20261204-oh1" defer></script>
+  <script src="/static/welcome.js?v=20261204-oh1" defer></script>
   <script src="/static/seller-memory.js?v=20261203-cl2" defer></script>
 </head>
 <body>
@@ -1643,8 +1647,8 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Evidence-Cited Competitor Research Brief</h2>
-                <p class="card-sub">Every claim is verified against crawled competitor URLs or deterministic Python signals before reaching downstream creative & bid modules.</p>
+                <h2 class="card-title">Competitor brief</h2>
+                <p class="card-sub">What a competitor is putting effort into, read from their public pages. Each point links to the page it came from.</p>
               </div>
               <span class="badge green" id="compDomainBadge">www.sikhiart.com · 300 URLs</span>
             </div>
@@ -1674,7 +1678,7 @@
           <div class="card">
             <div class="card-header">
               <div>
-                <h2 class="card-title">Meta Ad Library Signals</h2>
+                <h2 class="card-title">Their Meta ads</h2>
                 <p class="card-sub" id="metaAdsSub">Sample competitor ads illustrate the analysis workflow for the demo shop. Real accounts show verified live ads or direct public search links.</p>
               </div>
               <span class="badge gold">Instagram + Facebook Feed/Reels</span>
@@ -1705,8 +1709,8 @@
           </div>
 
           <div class="card">
-            <div class="ms-card-head"><h2 class="card-title" id="diagTitle" style="margin-bottom:0.4rem;">Storefront Channel Diagnostics (Deterministic Python)</h2><button type="button" class="btn btn-outline ms-rerun" id="rerunDiagBtn">↻ Re-run</button></div>
-            <p class="card-sub" id="diagSub" style="margin-bottom:0.9rem;">Computed in Python without LLM guesswork across 72 artworks & 7 channels.</p>
+            <div class="ms-card-head"><h2 class="card-title" id="diagTitle" style="margin-bottom:0.4rem;">Shop checkup</h2><button type="button" class="btn btn-outline ms-rerun" id="rerunDiagBtn">↻ Re-run</button></div>
+            <p class="card-sub" id="diagSub" style="margin-bottom:0.9rem;">Counted from the saved shop snapshot: 72 artworks across 7 channels.</p>
             <div class="finding-list" id="diagnosticsContainer"></div>
           </div>
         </div>
@@ -1856,16 +1860,16 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h2 class="card-title">Campaign Performance & Deterministic Anomaly Detection</h2>
-            <p class="card-sub">All ROAS, CPA, pacing, and 7-day trend percentages are calculated in Python (`src/services/bid_advisor.py`) before Muse Spark recommends budget shifts.</p>
+            <h2 class="card-title">Ad results and budget advice</h2>
+            <p class="card-sub">Upload a CSV export from Meta Ads Manager. We work out spend, sales, return on ad spend and the 7-day trend for each ad set. We never change your ads.</p>
           </div>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
             <label for="csvFileInput" id="csvUploadLabel" class="btn btn-outline" style="cursor:pointer;margin:0;">
-              📂 Upload Meta Ads CSV Export
+              📂 Upload Meta Ads CSV export
             </label>
             <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none;" />
-            <button type="button" class="btn btn-primary" id="runBidsBtn">
-              📈 Review Sample Bid Advice
+            <button type="button" class="btn btn-primary" id="runBidsBtn" data-sample-only>
+              📈 Review sample advice
             </button>
           </div>
         </div>
@@ -1889,21 +1893,21 @@
         </div>
         <p class="card-sub" style="margin:0 0 0.75rem 0;">No ad running yet? <a id="bidsFirstAdLink" href="/first-ad" data-mode-link="/first-ad">Prepare your first ad →</a></p>
 
-        <p id="bidSummaryBanner" style="font-size:0.9rem;background:var(--surface-subtle);padding:0.85rem 1rem;border-radius:var(--radius-sm);border-left:3px solid var(--success);margin:0 0 1rem 0;"></p>
+        <p id="bidSummaryBanner" data-bids-results style="font-size:0.9rem;background:var(--surface-subtle);padding:0.85rem 1rem;border-radius:var(--radius-sm);border-left:3px solid var(--success);margin:0 0 1rem 0;"></p>
 
         <!-- Modern Web Guidance: Responsive Table -->
-        <div tabindex="0" role="region" aria-labelledby="campaign-table-caption" class="table-wrapper">
+        <div tabindex="0" role="region" aria-labelledby="campaign-table-caption" class="table-wrapper" data-bids-results>
           <table>
-            <caption id="campaign-table-caption">14-Day Meta Ads Performance — Art of Sarabjit Singh ($749.00 Spend · 50 Sales · 3.80x ROAS)</caption>
+            <caption id="campaign-table-caption">Sample shop: 14 days of Meta ads for Art of Sarabjit Singh ($749.00 spent · 50 sales · 3.80x return)</caption>
             <thead>
               <tr>
-                <th scope="col">Ad Set</th>
+                <th scope="col">Ad set</th>
                 <th scope="col">Spend</th>
                 <th scope="col">Sales</th>
-                <th scope="col">ROAS</th>
-                <th scope="col">CPA</th>
-                <th scope="col">7d ROAS Trend</th>
-                <th scope="col">Muse Action & Flags</th>
+                <th scope="col">Return (ROAS)</th>
+                <th scope="col">Cost per sale</th>
+                <th scope="col">7-day trend</th>
+                <th scope="col">What to do</th>
               </tr>
             </thead>
             <tbody id="campaignTableBody"></tbody>
@@ -1911,25 +1915,25 @@
         </div>
       </div>
 
-      <div class="grid-equal">
-        <div class="card">
+      <div class="grid-equal" data-bids-results>
+        <div class="card" id="reallocationsCard">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Zero-Net-Spend Budget Reallocations</h2>
-              <p class="card-sub">Moves daily budget from fatigued/underperforming ad sets to budget-capped winners without raising total spend.</p>
+              <h2 class="card-title">Budget moves</h2>
+              <p class="card-sub">Move daily budget from tired or weaker ad sets to ones that are winning but held back by their budget.</p>
             </div>
-            <span class="badge green">Total Spend Unchanged</span>
+            <span class="badge green">Same total spend</span>
           </div>
           <div class="finding-list" id="reallocationsContainer"></div>
         </div>
 
-        <div class="card">
+        <div class="card" id="audiencesCard">
           <div class="card-header">
             <div>
-              <h2 class="card-title">Cited Audience Expansion Plays</h2>
-              <p class="card-sub">New audience tests grounded directly in competitor gaps `F1`–`F4`.</p>
+              <h2 class="card-title">Audiences to test next</h2>
+              <p class="card-sub">Each idea comes from a gap in the competitor research.</p>
             </div>
-            <span class="badge gold">Traces to ResearchBrief</span>
+            <span class="badge gold">From competitor research</span>
           </div>
           <div class="finding-list" id="audiencesContainer"></div>
         </div>
@@ -2337,7 +2341,7 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       };
       swap('metaAdsSub', "Active Instagram and Facebook ads from the shops you watch, with a link to each shop's public Ad Library page.");
       swap('diagTitle', 'Your website');
-      swap('diagSub', 'What Muse knows about your own site so far.');
+      swap('diagSub', 'What we know about your site so far.');
     }
 
     // Cards the own-workspace ad check filled carry the seller's id (see loadOwnCompetitorAdSignals);
@@ -2542,9 +2546,53 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       }
     }
 
+    // Plain words for the flags bid_advisor.py computes (never show the raw ids to a seller).
+    const BID_FLAG_LABELS = {
+      low_volume: 'Few results yet',
+      spend_without_conversions: 'Spending, no sales',
+      low_roas_material_spend: 'Low return for its spend',
+      high_roas: 'Strong return',
+      creative_fatigue: 'Ad looks tired',
+      underspending_budget: 'Not using its budget',
+      budget_limited_winner: 'Winning, held back by budget',
+      below_target_roas: 'Below your target return',
+      above_target_cpa: 'Cost per sale above target',
+    };
+    const BID_ACTION_LABELS = {
+      increase: 'Raise budget', decrease: 'Lower budget', hold: 'Keep as is',
+      pause: 'Pause', refresh_creative: 'Refresh the ad',
+    };
+    const money = (n) => (Number.isFinite(Number(n)) && n !== null ? `$${Number(n).toFixed(2)}` : '—');
+    const times = (n) => (Number.isFinite(Number(n)) && n !== null ? `${Number(n).toFixed(2)}x` : '—');
+
+    // Ad results from the seller's own CSV: the free numbers only, no sample brief or advice.
+    function ownResultsFromMetrics(metrics) {
+      const t = metrics.account_totals || {};
+      const sets = (metrics.ad_sets || []).length;
+      const parts = [
+        `${sets} ad set${sets === 1 ? '' : 's'} over ${metrics.days} day${metrics.days === 1 ? '' : 's'}`,
+        `${money(t.spend)} spent`,
+        `${Number(t.conversions || 0)} sale${Number(t.conversions) === 1 ? '' : 's'}`,
+      ];
+      if (t.roas !== null && t.roas !== undefined) parts.push(`${times(t.roas)} return on ad spend`);
+      return {
+        metrics,
+        performance_summary: `From your file: ${parts.join(', ')}.`,
+        bid_adjustments: [],
+        budget_reallocations: [],
+        audience_suggestions: [],
+        caption: `${metrics.account_name || 'Your ads'}: ${metrics.start_date} to ${metrics.end_date}`,
+      };
+    }
+
     function renderBidAdvisor(bidAdvice) {
       if (!bidAdvice) return;
+      document.getElementById('tab-bids')?.setAttribute('data-has-results', '');
       document.getElementById('bidSummaryBanner').textContent = bidAdvice.performance_summary || '';
+      if (bidAdvice.caption) {
+        const caption = document.getElementById('campaign-table-caption');
+        if (caption) caption.textContent = bidAdvice.caption;
+      }
       const tbody = document.getElementById('campaignTableBody');
       tbody.innerHTML = '';
       const adSets = (bidAdvice.metrics && bidAdvice.metrics.ad_sets) || [];
@@ -2554,21 +2602,24 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       });
 
       adSets.forEach((s) => {
-        const adj = adjMap[s.ad_set_name] || { action: 'hold', reasoning: '' };
-        const actionBadge = adj.action === 'decrease' ? 'red' : (adj.action === 'increase' ? 'green' : 'gold');
+        const adj = adjMap[s.ad_set_name];
+        const totals = s.totals || {};
+        const trend = s.roas_trend_pct;
+        const hasTrend = trend !== null && trend !== undefined && Number.isFinite(Number(trend));
+        const actionBadge = adj ? (adj.action === 'decrease' || adj.action === 'pause' ? 'red' : (adj.action === 'increase' ? 'green' : 'gold')) : '';
         const tr = document.createElement('tr');
         tr.innerHTML = `
           <th scope="row">${esc(s.ad_set_name)}<div style="font-size:0.72rem;color:var(--text-muted);font-weight:400;">${esc(s.campaign_name)}</div></th>
-          <td>$${esc(s.totals.spend.toFixed(2))}</td>
-          <td>${esc(s.totals.conversions)}</td>
-          <td><strong>${esc(s.totals.roas.toFixed(2))}x</strong></td>
-          <td>$${esc(s.totals.cpa.toFixed(2))}</td>
-          <td style="color:${esc(s.roas_trend_pct < 0 ? 'var(--danger)' : (s.roas_trend_pct > 0 ? 'var(--success)' : 'var(--text-muted)'))};font-weight:700;">
-            ${esc(s.roas_trend_pct > 0 ? '+' : '')}${esc(s.roas_trend_pct.toFixed(1))}%
+          <td>${esc(money(totals.spend))}</td>
+          <td>${esc(totals.conversions ?? 0)}</td>
+          <td><strong>${esc(times(totals.roas))}</strong></td>
+          <td>${esc(money(totals.cpa))}</td>
+          <td style="color:${esc(!hasTrend ? 'var(--text-muted)' : (trend < 0 ? 'var(--danger)' : (trend > 0 ? 'var(--success)' : 'var(--text-muted)')))};font-weight:700;">
+            ${hasTrend ? `${esc(trend > 0 ? '+' : '')}${esc(Number(trend).toFixed(1))}%` : '—'}
           </td>
           <td>
-            <span class="badge ${esc(actionBadge)}">${esc(adj.action.toUpperCase())}</span>
-            ${(s.flags || []).map((fl) => `<span class="badge">${esc(fl)}</span>`).join(' ')}
+            ${adj ? `<span class="badge ${esc(actionBadge)}">${esc(BID_ACTION_LABELS[adj.action] || adj.action)}</span>` : ''}
+            ${(s.flags || []).map((fl) => `<span class="badge">${esc(BID_FLAG_LABELS[fl] || String(fl).replace(/_/g, ' '))}</span>`).join(' ')}
           </td>
         `;
         tbody.appendChild(tr);
@@ -2581,10 +2632,9 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
         div.className = 'finding-item';
         div.innerHTML = `
           <div class="finding-head">
-            <strong>Shift ${esc(r.shift_percent)}% ($${esc((r.daily_amount || 0).toFixed(2))}/day)</strong>
-            <span class="badge green"> Cited: F1 · F4</span>
+            <strong>Move ${esc(r.shift_percent)}% (${esc(money(r.daily_amount || 0))} a day)</strong>
           </div>
-          <div style="font-size:0.85rem;">From <code>${esc(r.from_ad_set)}</code> → To <code>${esc(r.to_ad_set)}</code></div>
+          <div style="font-size:0.85rem;">From <strong>${esc(r.from_ad_set)}</strong> to <strong>${esc(r.to_ad_set)}</strong></div>
           <div style="font-size:0.79rem;color:var(--text-muted);margin-top:0.25rem;">${esc(r.reasoning)}</div>
         `;
         reallocEl.appendChild(div);
@@ -2592,19 +2642,23 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
 
       const audEl = document.getElementById('audiencesContainer');
       audEl.innerHTML = '';
-      (bidAdvice.audience_suggestions || []).forEach((aud, i) => {
+      (bidAdvice.audience_suggestions || []).forEach((aud) => {
         const div = document.createElement('div');
         div.className = 'finding-item';
         div.innerHTML = `
           <div class="finding-head">
             <strong style="font-size:0.88rem;">${esc(aud.audience)}</strong>
-            <span class="badge gold">${esc((aud.finding_ids || []).join(', ') || 'Competitor')} Gap</span>
           </div>
-          <div style="font-size:0.82rem;"><strong>Gap:</strong> ${esc(aud.competitor_gap)}</div>
-          <div style="font-size:0.79rem;color:var(--text-muted);margin-top:0.25rem;"><strong>How to Test:</strong> ${esc(aud.how_to_test)}</div>
+          <div style="font-size:0.82rem;"><strong>The gap:</strong> ${esc(aud.competitor_gap)}</div>
+          <div style="font-size:0.79rem;color:var(--text-muted);margin-top:0.25rem;"><strong>How to test it:</strong> ${esc(aud.how_to_test)}</div>
         `;
         audEl.appendChild(div);
       });
+      // A card with nothing in it is hidden, never shown with filler.
+      const reallocCard = document.getElementById('reallocationsCard');
+      if (reallocCard) reallocCard.hidden = !(bidAdvice.budget_reallocations || []).length;
+      const audCard = document.getElementById('audiencesCard');
+      if (audCard) audCard.hidden = !(bidAdvice.audience_suggestions || []).length;
     }
 
     function openStep(tabId, focusId) {
@@ -3591,15 +3645,25 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       if (!file) return;
       const label = document.getElementById('csvUploadLabel');
       setButtonBusy(label, true);
-      if (label) label.textContent = '⏳ Analyzing CSV export...';
-      showToast('⏳ Parsing Meta Ads CSV & computing anomalies...');
+      if (label) label.textContent = '⏳ Reading your CSV export...';
+      showToast('⏳ Reading your CSV export...');
+      // A seller's own file is read on its own: never with the sample artist's brief or name,
+      // and never answered with the sample's saved advice (Dec 4).
+      const ownFile = document.documentElement.dataset.museMode === 'account_own';
       try {
         const csvText = await file.text();
         const ws = state.presets.workspaces[state.activeWorkspace] || state.presets.workspaces.sarabjit_singh;
+        const ownName = String((ownOnboarding && ownOnboarding.business_name) || '').trim() || 'Your ads';
         const resp = await portalFetch('/api/v1/bid-advice/csv', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+          body: JSON.stringify(ownFile ? {
+            csv_text: csvText,
+            competitor_brief: null,
+            deterministic_only: true,
+            account_name: ownName.slice(0, 120),
+            currency: 'USD'
+          } : {
             csv_text: csvText,
             competitor_brief: ws.competitor_brief,
             account_name: ws.name,
@@ -3608,18 +3672,24 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const result = await resp.json();
-        if (result.metrics) {
-          renderBidAdvisor(result);
-        } else if (result.ad_sets) {
-          ws.bid_advice_live.metrics = result;
-          renderBidAdvisor(ws.bid_advice_live);
+        if (ownFile) {
+          if (!result.ad_sets) throw new Error('unexpected');
+          renderBidAdvisor(ownResultsFromMetrics(result));
+          showToast('✓ Your ad results are in, worked out from your file.');
+        } else {
+          if (result.metrics) {
+            renderBidAdvisor(result);
+          } else if (result.ad_sets) {
+            ws.bid_advice_live.metrics = result;
+            renderBidAdvisor(ws.bid_advice_live);
+          }
+          showToast('✓ Sample table and advice updated from the uploaded CSV.');
         }
-        showToast('✓ Campaign table & bid recommendations updated from uploaded CSV!');
       } catch (err) {
         showToast(`CSV upload error: ${friendlyPortalError(err)}`);
       } finally {
         setButtonBusy(label, false);
-        if (label) label.textContent = '📂 Upload Meta Ads CSV Export';
+        if (label) label.textContent = '📂 Upload Meta Ads CSV export';
       }
     });
 

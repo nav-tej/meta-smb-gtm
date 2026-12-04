@@ -478,6 +478,8 @@ def test_logs_fail_closed_and_redact(
             "15m",
             "--query",
             "httpStatus >= 500",
+            "--environment",
+            "production",
             "--limit",
             "1000",
             "--json",
@@ -584,6 +586,7 @@ def test_logs_pages_follow_cursor(
         assert command[command.index("--limit") + 1] == "1000"
         if len(commands) == 1:
             assert command[command.index("--query") + 1] == "httpStatus >= 500"
+            assert command[command.index("--environment") + 1] == "production"
             assert "--next" not in command
             records = [
                 {

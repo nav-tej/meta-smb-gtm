@@ -397,6 +397,9 @@ def check_logs() -> Check:
         "15m",
         "--query",
         "httpStatus >= 500",
+        # Production only: a broken preview's 5xx must not fail a healthy release (Dec 4).
+        "--environment",
+        "production",
         "--limit",
         "1000",
         "--json",

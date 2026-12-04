@@ -3508,19 +3508,19 @@
       // The dashboard's competitor ad check may already have filled this card for this seller.
       if (el && user?.id && el.dataset.ownSignalsOwner === user.id) return;
       if (el) {
+        // Clear the sample's items. Only the ads card gets a line (a real public search link);
+        // the others stay empty, never "No data yet" filler (Nav, Dec 4: "dead sections").
         el.textContent = '';
+        if (id !== 'metaAdsContainer') return;
         const div = document.createElement('div');
         div.className = 'finding-item';
-        if (id === 'metaAdsContainer') {
-          const firstComp = competitors[0] ? adLibraryQuery(competitors[0].name, competitors[0].url) : 'competitors';
-          const pubUrl = adLibraryUrl(firstComp);
-          div.innerHTML = `
-            <div style="font-size:0.85rem;color:var(--text-muted);">Competitor ads have not been checked yet.</div>
-            <div style="margin-top:6px;"><a class="jr-meta-ad-link" href="${safeUrl(pubUrl)}" target="_blank" rel="noopener noreferrer">Search public Meta Ad Library for ${esc(firstComp)} ↗</a></div>
-          `;
-        } else {
-          div.textContent = `No data yet for ${shopName}. Complete an analysis or log your first campaign to populate this section.`;
-        }
+        div.setAttribute('data-empty', '');
+        const firstComp = competitors[0] ? adLibraryQuery(competitors[0].name, competitors[0].url) : 'competitors';
+        const pubUrl = adLibraryUrl(firstComp);
+        div.innerHTML = `
+          <div style="font-size:0.85rem;color:var(--text-muted);">Competitor ads have not been checked yet.</div>
+          <div style="margin-top:6px;"><a class="jr-meta-ad-link" href="${safeUrl(pubUrl)}" target="_blank" rel="noopener noreferrer">Search public Meta Ad Library for ${esc(firstComp)} ↗</a></div>
+        `;
         el.appendChild(div);
       }
     });

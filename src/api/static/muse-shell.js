@@ -2022,7 +2022,13 @@
     reallocationsContainer: { label: 'Add to campaign pack →', to: 'tab:tab-export', first: true },
     audiencesContainer: { label: 'Export for Ads Manager →', to: 'tab:tab-export', first: true },
   };
+  // An own workspace has no campaign pack tab (sample only), so these never point at it (Dec 4).
+  const OWN_CONTAINER_DEFAULTS = {
+    reallocationsContainer: { label: 'Open Ads Manager ↗', to: 'https://adsmanager.facebook.com/' },
+    audiencesContainer: { label: 'Make a post for this audience →', to: '/create' },
+  };
   function routeFor(containerId, text) {
+    if (!isSampleShopMode() && OWN_CONTAINER_DEFAULTS[containerId]) return OWN_CONTAINER_DEFAULTS[containerId];
     const fixed = CONTAINER_DEFAULTS[containerId];
     if (fixed?.first) return fixed;
     if (!isSampleShopMode()) return { label: 'Create a post for this →', to: '/create' };
@@ -2043,6 +2049,8 @@
   function decorate(container) {
     container.querySelectorAll(':scope > .finding-item').forEach((item) => {
       if (item.querySelector('.ms-do')) return;
+      // An empty-state line is not a finding: no "do this" button under it.
+      if (item.hasAttribute('data-empty')) return;
       const head = item.querySelector('.finding-head strong, strong');
       const route = routeFor(container.id, `${head ? head.textContent : ''}\n${item.textContent || ''}`);
       const row = el('div', { class: 'ms-do-row' });
