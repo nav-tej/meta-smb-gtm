@@ -254,7 +254,11 @@ def check_oauth(transport: Transport) -> Check:
 
 
 def check_api(
-    transport: Transport, watchlist: str, skip_oauth: bool, cron: str = "off"
+    transport: Transport,
+    watchlist: str,
+    skip_oauth: bool,
+    cron: str = "off",
+    research: str = "off",
 ) -> list[Check]:
     checks = []
     for name in (
@@ -268,6 +272,8 @@ def check_api(
         "saved_competitor",
         "remove_competitor",
         "youtube_channel",
+        "cross_site_code",
+        "setup_research",
     ):
         try:
             if name == "account":
@@ -348,6 +354,24 @@ def check_api(
                     },
                 ).status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "cross_site_code":
+                # The email-code sign-in must refuse a request from another site, flag on or off.
+                status = transport.request(
+                    "/api/v1/account/verify-code",
+                    "POST",
+                    {"email": "release-check@example.invalid", "code": "000000"},
+                ).status
+                check = Check(name, status == 403, f"HTTP {status}; expected cross-site 403")
+            elif name == "setup_research":
+                # Setup steps 2 to 4 make paid Muse calls: 404 until RESEARCH_RUN_LIVE is on,
+                # then signed-out 401. Never a 200 for a signed-out request.
+                expected = 401 if research == "on" else 404
+                status = transport.request("/api/v1/setup/market", "POST", {}).status
+                check = Check(
+                    name,
+                    status == expected,
+                    f"HTTP {status}; expected {expected} (research {research})",
+                )
             else:
                 status = transport.request(
                     "/api/v1/competitors/saved/remove", "POST", {"urls": ["https://example.com"]}
@@ -373,6 +397,9 @@ def check_logs() -> Check:
         "15m",
         "--query",
         "httpStatus >= 500",
+        # Production only: a broken preview's 5xx must not fail a healthy release (Dec 4).
+        "--environment",
+        "production",
         "--limit",
         "1000",
         "--json",
@@ -471,6 +498,7 @@ def main() -> int:
     parser.add_argument("--skip-oauth", action="store_true")
     parser.add_argument("--watchlist", choices=("on", "off"), default="off")
     parser.add_argument("--cron", choices=("off", "on"), default="off")
+    parser.add_argument("--research", choices=("off", "on"), default="off")
     parser.add_argument("--transport", choices=("http", "vercel"), default="http")
     args = parser.parse_args()
     base = args.base.rstrip("/")
@@ -491,7 +519,7 @@ def main() -> int:
         parser.error("--skip-oauth is only allowed on loopback")
     transport = Transport(base, args.transport)
     checks = check_surfaces(transport) + check_api(
-        transport, args.watchlist, args.skip_oauth, args.cron
+        transport, args.watchlist, args.skip_oauth, args.cron, args.research
     )
     if args.logs:
         checks.append(check_logs())

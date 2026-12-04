@@ -37,6 +37,8 @@ CHECKS = {
     "saved_competitor",
     "remove_competitor",
     "youtube_channel",
+    "cross_site_code",
+    "setup_research",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -168,6 +170,13 @@ def release_server(
             ):
                 assert request.method == "POST"
                 return Response(status_code=int(mutation.removeprefix("youtube_")))
+            if mutation.startswith("research_") and path == "/api/v1/setup/market":
+                assert request.method == "POST"
+                return Response(status_code=int(mutation.removeprefix("research_")))
+            if mutation.startswith("code_") and path == "/api/v1/account/verify-code":
+                assert request.method == "POST"
+                assert not request.headers.get("origin")
+                return Response(status_code=int(mutation.removeprefix("code_")))
             if mutation.startswith("remove_") and path == "/api/v1/competitors/saved/remove":
                 assert request.method == "POST"
                 assert await request.json() == {"urls": ["https://example.com"]}
@@ -319,6 +328,10 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("remove_500", "remove_competitor"),
         ("youtube_200", "youtube_channel"),
         ("youtube_500", "youtube_channel"),
+        ("code_200", "cross_site_code"),
+        ("code_500", "cross_site_code"),
+        ("research_200", "setup_research"),
+        ("research_401", "setup_research"),
     ],
 )
 def test_release_mutations_fail_correct_check(
@@ -465,6 +478,8 @@ def test_logs_fail_closed_and_redact(
             "15m",
             "--query",
             "httpStatus >= 500",
+            "--environment",
+            "production",
             "--limit",
             "1000",
             "--json",
@@ -571,6 +586,7 @@ def test_logs_pages_follow_cursor(
         assert command[command.index("--limit") + 1] == "1000"
         if len(commands) == 1:
             assert command[command.index("--query") + 1] == "httpStatus >= 500"
+            assert command[command.index("--environment") + 1] == "production"
             assert "--next" not in command
             records = [
                 {

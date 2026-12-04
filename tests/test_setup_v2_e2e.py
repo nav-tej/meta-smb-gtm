@@ -367,7 +367,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
     if pw_python is None:
         pytest.skip("Playwright Python runtime unavailable")
 
-    base_url, _stores = setup_v2_server
+    base_url, stores = setup_v2_server
     shots_dir = ""
     if os.environ.get("CAPTURE_SETUP_V2_SHOTS") == "1":
         out = (
@@ -382,7 +382,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
 
     script = textwrap.dedent(
         f"""
-        import os, re
+        import json, os, re
         from playwright.sync_api import sync_playwright
 
         BASE = {base_url!r}
@@ -436,9 +436,20 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                     page.screenshot(path=os.path.join(SHOTS, "screen1-link-375.png"), full_page=True)
 
                 page.fill("#wkWorkLink", "https://cedar-ridge-prints.test/")
+                # Dec 3: nothing is preselected, so the scan decides from evidence on the site.
+                assert page.locator("input[name='wkKind']:checked").count() == 0, "No chip may be preselected"
                 # Click 1: Read my pages (free) -> reaches profile!
-                page.click("#wkReadPagesBtn")
+                with page.expect_request(lambda r: "/api/v1/profile/scan" in r.url) as scan_req:
+                    page.click("#wkReadPagesBtn")
+                scan_body = json.loads(scan_req.value.post_data or "{{}}")
+                assert scan_body.get("creator_kind") is None and scan_body.get("business_type") is None, scan_body
                 page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+                guess = page.locator("#wkKindGuess").inner_text()
+                assert "We think you offer products." in guess and "Misty Harbor" in guess, guess
+                guess_href = page.locator("#wkKindGuess a.wk-source-link").get_attribute("href") or ""
+                assert guess_href.startswith("https://cedar-ridge-prints.test/"), guess_href
+                assert page.locator("#wkKindGuess .wk-kind-guess-options").is_hidden()
+                assert page.locator("input[name='wkKind'][value='art']").is_checked()
                 check_no_banned_on_setup(page, f"art-profile-{{width}}")
                 check_no_overflow(page, f"art-profile-{{width}}")
                 check_every_card_has_source_link(page, f"art-profile-{{width}}")
@@ -474,6 +485,11 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 assert page.locator("[data-entry-id='scan-offer-item-1']").get_attribute("data-entry-status") == "accepted"
                 assert "Framed Edition" in page.locator("[data-entry-id='scan-offer-item-2']").inner_text()
                 assert page.locator("[data-entry-id='scan-offer-item-3']").count() == 0
+                # RESEARCH_RUN_LIVE is off here: setup stays the step-1 flow (no rail, no steps 2-4).
+                assert page.locator("#wkResearchRail").is_hidden()
+                assert page.locator("#wkStartMarketBtn").is_hidden()
+                assert page.locator("#wkGuestResearchGate").is_hidden()
+                assert "wk-btn-primary" in (page.locator("#wkToRecsBtn").get_attribute("class") or "")
 
                 # Proceed to Screen 4: Three things to start with -> Make this post -> Create (/today)
                 page.click("#wkToRecsBtn")
@@ -525,6 +541,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 pc.locator("input[name='wkKind'][value='services']").check(force=True)
                 pc.click("#wkReadPagesBtn")
                 pc.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+                assert pc.locator("#wkKindGuess").inner_text().startswith("You offer services."), pc.locator("#wkKindGuess").inner_text()
                 check_no_banned_on_setup(pc, f"consultant-profile-{{width}}")
                 check_every_card_has_source_link(pc, f"consultant-profile-{{width}}")
                 assert pc.locator("#wkProfileCards [data-card-id='what_people_say']").count() == 0
@@ -584,6 +601,12 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             assert "Help us fill in the gaps" in ps.locator("#wkGapsTitle").inner_text()
             preselected = ps.locator("#wkGapsList .wk-chip[aria-pressed='true']").count()
             assert preselected >= 3, f"Expected pre-selected chips on sparse site, got {{preselected}}"
+            # No evidence on the site: we ask, with nothing chosen, and the seller's pick sticks.
+            kind_box = ps.locator("#wkGapsKindGuess")
+            assert "What do you offer?" in kind_box.inner_text(), kind_box.inner_text()
+            assert ps.locator("#wkGapsKindGuess input:checked").count() == 0
+            ps.locator("#wkGapsKindGuess input[value='services']").check(force=True)
+            assert kind_box.inner_text().startswith("You offer services."), kind_box.inner_text()
             check_no_banned_on_setup(ps, "sparse-gaps-375")
             if SHOTS:
                 ps.screenshot(path=os.path.join(SHOTS, "screen3a-gaps-375.png"), full_page=True)
@@ -591,6 +614,12 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             ps.click("#wkSaveGapsBtn")
             ps.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
             assert "wood kiln" in ps.locator("#wkProfileCards").inner_text()
+            assert ps.locator("#wkKindGuess").inner_text().startswith("You offer services.")
+            # Guest with RESEARCH_RUN_LIVE off: no sign-up gate for steps that don't exist yet.
+            assert ps.locator("#wkGuestResearchGate").is_hidden()
+            assert ps.locator("#wkResearchRail").is_hidden()
+            ps.click("#wkToRecsBtn")
+            ps.wait_for_selector("#wkScreenRecs:not([hidden])", timeout=15000)
             ctx_s.close()
 
             # --- 6. Mutation #2 guard: Create NEVER uses a dismissed entry; uses accepted item + voice ---
@@ -652,3 +681,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
     )
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "SETUP_V2_E2E_OK" in proc.stdout
+    # The sparse seller picked "Services and expertise" on the gaps screen; setup saved that.
+    sparse_onb = stores["u-sparse"]["document"].get("onboarding") or {}
+    assert sparse_onb.get("business_type") == "services", sparse_onb
+    assert sparse_onb.get("creator_kind") == "services", sparse_onb

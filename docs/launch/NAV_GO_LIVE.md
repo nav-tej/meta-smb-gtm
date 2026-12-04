@@ -73,6 +73,70 @@ signed-in, verified checks and raising the public cap before step 2.
 2. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true`.
 3. **Claude, with your OK:** redeploy, then run the checker with `--cron on --watchlist on`.
 
+## 6. A 6-digit code in the sign-up email (Dec 3, built, off)
+
+New sign-ups can type the code into the box that's still open, so setup carries on in the same tab.
+The link stays in the email as a backup.
+
+**Why the order matters:** a code is guessable where the link's token is not, so codes are only
+checked through a guess cap every server shares. Without the cap, every code is refused (fails
+closed).
+
+1. **Claude, with your OK:** apply `supabase/migrations/email_code_attempts.sql`, then re-apply
+   `account_deletion.sql` (it now also deletes an owner's code attempts). Hosted SQL.
+2. **You, or Claude with your OK:** in Supabase → Authentication → Emails → "Confirm signup", add
+   one line under the existing link. The exact text:
+   `<p>Or enter this code in the sign-up box: <strong>{{ .Token }}</strong></p>`
+   Until step 3, people just see a code they don't need; the link works as before.
+3. **Claude, with your OK:** set `EMAIL_CODE_ENABLED=true` for Production, redeploy, and run the
+   checker (`cross_site_code` stays 403).
+
+**What it limits:**
+- 5 tries per address per 15 minutes and 20 a day;
+- 20 per network per 15 minutes;
+- 2,000 an hour overall.
+
+So a guesser's odds stay near 1 in 50,000 a day. Someone burning an address's tries only blocks
+codes for it, never the link.
+
+**Rollback:** set the flag off, then run `email_code_attempts_rollback.sql`.
+
+## 7. Setup research, steps 2 to 4 (Dec 4, built, off)
+
+After the free scan, a verified seller gets:
+- similar businesses, each checked by a free crawl;
+- who buys, each with a cited page;
+- three first posts.
+
+The guest sees "Create your free account to see who buys from you and your first posts".
+Antigravity built it (Dec 3). Claude's review added:
+- the off switch;
+- the run-ledger fix: without it, every verified seller got "sign in to use live Muse" in
+  production.
+
+**Cost:** two Muse Spark calls per onboarding, about $0.03 to $0.05 together.
+- **Limits:**
+  - capped at 2 free calls and $0.25;
+  - each call counts toward the existing 10-per-account and 120-overall hourly limits and the
+    shared cost pool.
+- **Runs:** the free calls charge no run; a re-run uses one.
+
+**Before switching it on (Claude, then your OK):**
+1. Reloading `/welcome` after step 2 loses the steps 2 to 4 view. Pressing the button again then
+   spends the second free call on step 2 again, leaving none for posts. Fix: load the saved
+   research back.
+2. The free-call count lives in the workspace document, where a seller's own save can reset it.
+   Move it to the `setup_runs` record (with the sign-up carry-over; new SQL, your OK).
+3. Route the similar-business check through the public scan guard, like every other crawl.
+4. One live test on your own account: call 1 and call 2, about $0.05 (your OK).
+
+Then:
+- **You, or Claude with your OK:** set `RESEARCH_RUN_LIVE=true` for Production.
+- **Claude:** redeploy and run the checker with `--research on` (`setup_research` expects a
+  signed-out 401).
+
+**Rollback:** set the flag off. Nothing to undo in the database.
+
 ## Decisions waiting on you
 
 - **The homepage title** says "AI marketing help for makers and artists". The product now

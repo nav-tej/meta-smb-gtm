@@ -1,0 +1,462 @@
+"""Setup Research Run API endpoints (Steps 2-4, Dec 3).
+
+Exposes:
+- POST /api/v1/setup/market                 : Call 1 (Steps 2 & 3) for verified accounts only.
+- POST /api/v1/setup/posts                  : Call 2 (Step 4: 3 first posts) for verified accounts.
+- POST /api/v1/setup/posts/{post_id}/posted : Mark one setup post draft as posted.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from typing import Annotated, Any
+from uuid import uuid4
+
+from fastapi import APIRouter, Header, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
+
+from src.api.seller_memory import _dump_preserving_workspace_extras, _load_account_state
+from src.config import get_settings
+from src.models.research_posts import (
+    MarkPostedRequest,
+    MarkPostedResponse,
+    SetupPostsRequest,
+    SetupPostsResponse,
+)
+from src.models.research_run import SetupMarketRequest, SetupMarketResponse
+from src.models.seller import SellerMemoryEntry
+from src.services import usage_meter
+from src.services.accounts import (
+    request_ip_hash,
+    resolve_account,
+    save_workspace,
+    verify_workspace_owner,
+)
+from src.services.research_posts import (
+    WHAT_HAPPENS_NEXT_LOG,
+    WHAT_HAPPENS_NEXT_POST,
+    run_first_posts,
+)
+from src.services.research_run import (
+    ResearchRunError,
+    check_onboarding_budget,
+    run_market_research,
+)
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/setup", tags=["setup"])
+
+
+def _merge_setup_run_cards(
+    existing_entries: list[SellerMemoryEntry],
+    new_cards: list[SellerMemoryEntry],
+) -> list[SellerMemoryEntry]:
+    """Merge `setup_run` cards while preserving all Step 1 `shop_scan` entries and seller edits."""
+    incoming_ids = {c.id for c in new_cards}
+    merged: list[SellerMemoryEntry] = []
+    protected_ids: set[str] = set()
+
+    for entry in existing_entries:
+        is_protected = (
+            entry.status in {"dismissed", "accepted"}
+            or entry.seller_edited
+            or entry.source == "user_input"
+        )
+        if is_protected:
+            merged.append(entry)
+            protected_ids.add(entry.id)
+        elif entry.source == "setup_run" and entry.id in incoming_ids:
+            # Replace unconfirmed previous setup_run proposal with the fresh one.
+            continue
+        else:
+            # Preserve all Step 1 `shop_scan` entries (offers, photos, voice, testimonials).
+            merged.append(entry)
+
+    seen_ids = {e.id for e in merged}
+    for cand in new_cards:
+        if cand.id in protected_ids or cand.id in seen_ids:
+            continue
+        seen_ids.add(cand.id)
+        merged.append(cand)
+    return merged
+
+
+def _profile_meta_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
+    raw_prefs = doc.get("preferences")
+    if isinstance(raw_prefs, dict) and isinstance(raw_prefs.get("profile_meta"), dict):
+        return dict(raw_prefs["profile_meta"])
+    return {}
+
+
+def _require_research_live() -> None:
+    """Both Muse calls stay unreachable until Nav turns RESEARCH_RUN_LIVE on."""
+    if not get_settings().research_run_live:
+        raise HTTPException(404, "Setup research isn't switched on yet.")
+
+
+async def _open_operation(account: Any, request: Request) -> str | None:
+    """Open a run-ledger operation for every live call, setup's free ones included.
+
+    The Meta client refuses any live call without one when accounts are required, and the
+    operation is what applies the per-account and overall hourly caps and the shared cost pool.
+    """
+    if not get_settings().accounts_required:
+        return None
+    return await usage_meter.authorize_operation(
+        account.user_id, request_ip_hash(request), str(uuid4()), account.session_id
+    )
+
+
+def _finish_status(*, succeeded: bool, rerun: bool) -> str:
+    # Setup's two first calls are free (spec: "A re-run of steps 2 to 4 uses the seller's
+    # runs"), so they finish as refunded: no run is charged, while the provider reservation
+    # stays against the shared pool and the attempt still counts toward the hourly caps.
+    if not succeeded:
+        return "failed"
+    return "completed" if rerun else "refunded"
+
+
+@router.post("/market", response_model=SetupMarketResponse)
+async def setup_market_step(
+    body: SetupMarketRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> SetupMarketResponse | JSONResponse:
+    """Run onboarding Call 1 (Steps 2 & 3): offer, buyer searches, verified similar sites,
+    audiences, and cited presets. Verified accounts only."""
+    response.headers["Cache-Control"] = "no-store"
+    _require_research_live()
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner)
+
+    ws, cur_pref, cur_voice, _cur_comps, _signals = await _load_account_state(account)
+    ws_version = int(ws.get("version") or 0)
+    if body.expected_version is not None and body.expected_version != ws_version:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": (
+                    "Your profile changed in another tab. Reload before running research again."
+                ),
+                "server_version": ws_version,
+            },
+        )
+
+    doc = dict(ws.get("document") or {})
+    onb = dict(doc.get("onboarding") or {}) if isinstance(doc.get("onboarding"), dict) else {}
+    existing_meta = _profile_meta_from_doc(doc)
+    research_meta = (
+        dict(existing_meta.get("research"))
+        if isinstance(existing_meta.get("research"), dict)
+        else {}
+    )
+
+    website_url = (body.website_url or str(onb.get("website_url") or "")).strip()
+    if not website_url and isinstance(onb.get("shop_urls"), list) and onb["shop_urls"]:
+        website_url = str(onb["shop_urls"][0] or "").strip()
+    business_name = (body.business_name or str(onb.get("business_name") or "")).strip()
+
+    # Combine saved workspace entries with any supplied entries, keeping dismissed items excluded.
+    entries = list(cur_pref.memory_entries)
+    if body.entries:
+        dismissed_ids = {e.id for e in entries if e.status == "dismissed"}
+        seen_ids = {e.id for e in entries}
+        for incoming in body.entries:
+            if incoming.id in dismissed_ids or incoming.status == "dismissed":
+                continue
+            if incoming.id not in seen_ids:
+                entries.append(incoming)
+                seen_ids.add(incoming.id)
+
+    # Re-runs spend a seller run; initial onboarding uses the 2-call / $0.25 free setup cap,
+    # checked before an operation opens so a refused call never counts toward the hourly caps.
+    try:
+        check_onboarding_budget(research_meta, rerun=body.rerun)
+    except ResearchRunError as err:
+        return JSONResponse(
+            status_code=err.status_code, content={"detail": err.detail, "runs_used": 0}
+        )
+    operation_id = await _open_operation(account, request)
+    runs_used = 0
+    succeeded = False
+    try:
+        result = await run_market_research(
+            entries,
+            website_url=website_url,
+            business_name=business_name,
+            research_meta=research_meta,
+            rerun=body.rerun,
+            user_id=account.user_id,
+        )
+        succeeded = True
+        if operation_id is not None and body.rerun:
+            runs_used = 1
+    except ResearchRunError as err:
+        return JSONResponse(
+            status_code=err.status_code,
+            content={"detail": err.detail, "runs_used": 0},
+        )
+    finally:
+        if operation_id is not None:
+            await usage_meter.finish_operation(
+                _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
+            )
+
+    merged_entries = _merge_setup_run_cards(entries, result.cards)
+    next_pref = cur_pref.model_copy(deep=True)
+    next_pref.memory_entries = merged_entries
+
+    calls_used = int(research_meta.get("onboarding_calls_used") or 0)
+    total_cost = round(float(research_meta.get("onboarding_cost_usd") or 0.0) + result.cost_usd, 5)
+    if not body.rerun:
+        calls_used += 1
+
+    next_research = {
+        **research_meta,
+        "offer": result.offer.model_dump(mode="json"),
+        "buyer_searches": [p.model_dump(mode="json") for p in result.buyer_searches],
+        "similar_businesses": [s.model_dump(mode="json") for s in result.similar_businesses],
+        "presets": result.presets.model_dump(mode="json"),
+        "audiences": [a.model_dump(mode="json") for a in result.audiences],
+        "onboarding_calls_used": calls_used,
+        "onboarding_cost_usd": total_cost,
+        "market_completed_at": datetime.now(UTC).isoformat(),
+        "model_id": result.model_id,
+    }
+    next_meta = {**existing_meta, "research": next_research}
+
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, cur_voice)
+    merged_pref["profile_meta"] = next_meta
+    doc["preferences"] = merged_pref
+    doc["voice_profile"] = merged_voice
+
+    # Saved answers ALWAYS win: only fill business_type and goal where currently empty.
+    if result.presets.business_type and not onb.get("business_type"):
+        onb["business_type"] = result.presets.business_type.value
+    if result.presets.goal and not onb.get("goal"):
+        onb["goal"] = result.presets.goal.value
+    doc["onboarding"] = onb
+
+    saved = await save_workspace(
+        account,
+        doc,
+        expected_version=ws.get("version"),
+        expected_owner=account.user_id,
+    )
+    new_version = int(saved.get("version") or ws_version + 1)
+
+    return SetupMarketResponse(
+        cards=[e.model_dump(mode="json") for e in result.cards],
+        log=result.log,
+        presets=result.presets,
+        offer=result.offer,
+        buyer_searches=result.buyer_searches,
+        similar_businesses=result.similar_businesses,
+        audiences=result.audiences,
+        cost_usd=result.cost_usd,
+        onboarding_calls_used=calls_used,
+        runs_used=runs_used,
+        version=new_version,
+    )
+
+
+@router.post("/posts", response_model=SetupPostsResponse)
+async def setup_posts_step(
+    body: SetupPostsRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> SetupPostsResponse | JSONResponse:
+    """Run onboarding Call 2 (Step 4): three first post drafts from the curated playbook."""
+    response.headers["Cache-Control"] = "no-store"
+    _require_research_live()
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner)
+
+    ws, cur_pref, cur_voice, _cur_comps, _signals = await _load_account_state(account)
+    ws_version = int(ws.get("version") or 0)
+    if body.expected_version is not None and body.expected_version != ws_version:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": (
+                    "Your profile changed in another tab. Reload before drafting posts again."
+                ),
+                "server_version": ws_version,
+            },
+        )
+
+    doc = dict(ws.get("document") or {})
+    onb = dict(doc.get("onboarding") or {}) if isinstance(doc.get("onboarding"), dict) else {}
+    existing_meta = _profile_meta_from_doc(doc)
+    research_meta = (
+        dict(existing_meta.get("research"))
+        if isinstance(existing_meta.get("research"), dict)
+        else {}
+    )
+
+    business_name = str(onb.get("business_name") or "").strip()
+    creator_kind = str(onb.get("creator_kind") or "").strip() or None
+    if not creator_kind and onb.get("business_type") == "services":
+        creator_kind = "services"
+    goal = (body.goal or str(onb.get("goal") or cur_pref.goal or "")).strip() or None
+
+    try:
+        check_onboarding_budget(research_meta, rerun=body.rerun)
+    except ResearchRunError as err:
+        return JSONResponse(
+            status_code=err.status_code, content={"detail": err.detail, "runs_used": 0}
+        )
+    operation_id = await _open_operation(account, request)
+    runs_used = 0
+    succeeded = False
+    try:
+        result = await run_first_posts(
+            list(cur_pref.memory_entries),
+            research_meta=research_meta,
+            business_name=business_name,
+            creator_kind=creator_kind,
+            goal=goal,
+            channel=body.channel,
+            audience_id=body.audience_id,
+            rerun=body.rerun,
+            user_id=account.user_id,
+        )
+        succeeded = True
+        if operation_id is not None and body.rerun:
+            runs_used = 1
+    except ResearchRunError as err:
+        return JSONResponse(
+            status_code=err.status_code,
+            content={"detail": err.detail, "runs_used": 0},
+        )
+    finally:
+        if operation_id is not None:
+            await usage_meter.finish_operation(
+                _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
+            )
+
+    merged_entries = _merge_setup_run_cards(cur_pref.memory_entries, result.cards)
+    next_pref = cur_pref.model_copy(deep=True)
+    next_pref.memory_entries = merged_entries
+
+    calls_used = int(research_meta.get("onboarding_calls_used") or 0)
+    total_cost = round(float(research_meta.get("onboarding_cost_usd") or 0.0) + result.cost_usd, 5)
+    if not body.rerun:
+        calls_used += 1
+
+    next_research = {
+        **research_meta,
+        "first_posts": [d.model_dump(mode="json") for d in result.drafts],
+        "selected_audience_id": result.audience_id,
+        "playbook_cell_id": result.playbook_cell_id,
+        "onboarding_calls_used": calls_used,
+        "onboarding_cost_usd": total_cost,
+        "posts_completed_at": datetime.now(UTC).isoformat(),
+    }
+    next_meta = {**existing_meta, "research": next_research}
+
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, cur_voice)
+    merged_pref["profile_meta"] = next_meta
+    doc["preferences"] = merged_pref
+    doc["voice_profile"] = merged_voice
+
+    saved = await save_workspace(
+        account,
+        doc,
+        expected_version=ws.get("version"),
+        expected_owner=account.user_id,
+    )
+    new_version = int(saved.get("version") or ws_version + 1)
+
+    return SetupPostsResponse(
+        drafts=result.drafts,
+        cards=[e.model_dump(mode="json") for e in result.cards],
+        log=result.log,
+        playbook_cell_id=result.playbook_cell_id,
+        audience_id=result.audience_id,
+        audience_name=result.audience_name,
+        channel=result.channel,
+        what_happens_next=WHAT_HAPPENS_NEXT_POST,
+        cost_usd=result.cost_usd,
+        onboarding_calls_used=calls_used,
+        runs_used=runs_used,
+        version=new_version,
+    )
+
+
+@router.post("/posts/{post_id}/posted", response_model=MarkPostedResponse)
+async def mark_setup_post_posted(
+    post_id: str,
+    body: MarkPostedRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> MarkPostedResponse | JSONResponse:
+    """Mark one Step 4 setup post draft as posted by the seller."""
+    response.headers["Cache-Control"] = "no-store"
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner)
+
+    ws, cur_pref, cur_voice, _cur_comps, _signals = await _load_account_state(account)
+    ws_version = int(ws.get("version") or 0)
+    if body.expected_version is not None and body.expected_version != ws_version:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Your profile changed in another tab. Reload before updating this post.",
+                "server_version": ws_version,
+            },
+        )
+
+    doc = dict(ws.get("document") or {})
+    existing_meta = _profile_meta_from_doc(doc)
+    research_meta = (
+        dict(existing_meta.get("research"))
+        if isinstance(existing_meta.get("research"), dict)
+        else {}
+    )
+    raw_posts = research_meta.get("first_posts")
+    if not isinstance(raw_posts, list):
+        raise HTTPException(404, "We could not find that draft post.")
+
+    now = datetime.now(UTC).isoformat()
+    found = False
+    updated_posts: list[dict[str, Any]] = []
+    for item in raw_posts:
+        if isinstance(item, dict) and str(item.get("id") or "") == post_id:
+            updated_posts.append({**item, "posted": True, "posted_at": now})
+            found = True
+        elif isinstance(item, dict):
+            updated_posts.append(item)
+
+    if not found:
+        raise HTTPException(404, "We could not find that draft post.")
+
+    next_meta = {**existing_meta, "research": {**research_meta, "first_posts": updated_posts}}
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, cur_pref, cur_voice)
+    merged_pref["profile_meta"] = next_meta
+    doc["preferences"] = merged_pref
+    doc["voice_profile"] = merged_voice
+
+    saved = await save_workspace(
+        account,
+        doc,
+        expected_version=ws.get("version"),
+        expected_owner=account.user_id,
+    )
+    new_version = int(saved.get("version") or ws_version + 1)
+
+    return MarkPostedResponse(
+        post_id=post_id,
+        posted=True,
+        posted_at=now,
+        what_happens_next=WHAT_HAPPENS_NEXT_LOG,
+        version=new_version,
+    )

@@ -312,6 +312,7 @@ async def scan_profile(
         **profile_payload,
         "blocked": scan_result.blocked,
         "blocked_reason": scan_result.blocked_reason,
+        "kind_reason": scan_result.kind_reason,
         "status_lines": scan_result.status_lines,
         "pages_read": scan_result.pages_read,
         "diff": [d.model_dump(mode="json") for d in diff_data["diff"]],

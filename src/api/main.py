@@ -32,6 +32,7 @@ from src.api import (
     profile,
     research_targets,
     seller_memory,
+    setup_steps,
     voice,
     youtube_purge,
 )
@@ -94,6 +95,10 @@ app = FastAPI(
     title="Meta SMB GTM",
     description="AI growth-ops copilot for SMB sellers, built on Meta's Muse models.",
     version="0.1.0",
+    # FastAPI's native OpenTelemetry is unused here. Vercel's runtime (builds from Dec 4)
+    # registers its own logger provider, and FastAPI's call into it failed every request with
+    # a TypeError (tests/test_host_telemetry_shim.py).
+    telemetry={"tracing": False, "metrics": False, "logs": False},
 )
 
 health_router = APIRouter(tags=["health"])
@@ -365,6 +370,7 @@ app.include_router(preferences.router, prefix=API_PREFIX)
 app.include_router(outcomes.router, prefix=API_PREFIX)
 app.include_router(profile.router, prefix=API_PREFIX)
 app.include_router(seller_memory.router, prefix=API_PREFIX)
+app.include_router(setup_steps.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
 app.include_router(youtube_purge.router, prefix=API_PREFIX)
 app.include_router(

@@ -440,7 +440,8 @@ def test_own_workspace_diagnostics_honest_ads_and_business_type_e2e(
                 )
                 assert "artofsarabjitsingh.com" in ps.locator("#diagnosticsContainer").inner_text()
                 assert "Sample competitor ads" in ps.locator("#metaAdsSub").inner_text()
-                assert "Storefront Channel Diagnostics" in ps.locator("#diagTitle").inner_text()
+                assert ps.locator("#diagTitle").inner_text() == "Shop checkup"
+                assert "Python" not in ps.locator("#diagSub").inner_text()
                 assert not ps.evaluate("document.documentElement.scrollWidth > window.innerWidth")
                 cs.close()
 

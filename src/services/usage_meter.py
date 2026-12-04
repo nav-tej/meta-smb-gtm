@@ -203,6 +203,31 @@ async def finish_operation(status: str = "completed", *, operation_id: str | Non
         clear_request_context()
 
 
+CODE_TRIES_EXCEEDED = (
+    "Too many tries. Wait a few minutes, then use the newest code or the email link."
+)
+CODES_UNAVAILABLE = "Codes aren't available right now. Use the link in the email instead."
+
+
+async def reserve_code_attempt(ip_hash: str, address_hash: str) -> None:
+    """Count one email-code guess against the durable cap every server instance shares.
+
+    Fails closed: without the cap (SQL not applied, database down) no code is checked at all,
+    because an unlimited 6-digit guess could confirm someone else's sign-up. The link still works.
+    """
+    try:
+        await _rpc(
+            "muse_reserve_code_attempt", {"p_ip_hash": ip_hash, "p_address_hash": address_hash}
+        )
+    except UsageLimitError as err:
+        if err.status_code == 429:
+            retry = err.retry_after or 900
+            raise HTTPException(
+                429, CODE_TRIES_EXCEEDED, headers={"Retry-After": str(retry)}
+            ) from err
+        raise HTTPException(503, CODES_UNAVAILABLE) from err
+
+
 async def reserve_public_work(
     kind: str, ip_hash: str, count: int, address_hash: str | None = None
 ) -> None:

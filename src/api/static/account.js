@@ -19,6 +19,8 @@
   let password;
   let passwordLabel;
   let emailLabel;
+  let codeLabel;
+  let codeInput;
   let submit;
   let message;
   let tabs;
@@ -188,29 +190,35 @@
   }
   function setMode(next, text = '', isError = false, options = {}) {
     const previousMode = mode;
-    mode = ['signin', 'signup', 'recover', 'resend', 'password', 'account'].includes(next) ? next : 'signin';
+    mode = ['signin', 'signup', 'recover', 'resend', 'password', 'account', 'code'].includes(next) ? next : 'signin';
     if (!options.keepRetry && previousMode !== mode) retryCount = 0;
     const signedIn = mode === 'account';
     const passwordOnly = mode === 'password';
     const emailOnly = mode === 'recover' || mode === 'resend';
-    const showGoogle = !signedIn && !passwordOnly && !emailOnly;
-    title.textContent = { signin: 'Welcome back.', signup: 'Make it your studio.', recover: 'Reset your password.', resend: 'Confirm your email.', password: 'Choose a new password.', account: 'Your Muse account' }[mode];
-    description.textContent = signedIn ? `${snapshot.user?.email || ''}${snapshot.user?.email_verified ? ' · email confirmed' : ' · confirm your email to generate'}` : mode === 'signup' ? 'Save your work and unlock 3 free Muse runs.' : mode === 'recover' ? 'We’ll send a password reset link if an account exists.' : mode === 'resend' ? 'We’ll send a new confirmation link if this email is waiting to be confirmed.' : passwordOnly ? 'Use at least 12 characters. Your draft stays here.' : 'Sign in to generate with Muse and save your work.';
+    // The 6-digit code from the confirmation email, typed in this tab (the link still works).
+    const codeOnly = mode === 'code';
+    const showGoogle = !signedIn && !passwordOnly && !emailOnly && !codeOnly;
+    title.textContent = { signin: 'Welcome back.', signup: 'Make it your studio.', recover: 'Reset your password.', resend: 'Confirm your email.', password: 'Choose a new password.', account: 'Your Muse account', code: 'Check your email.' }[mode];
+    description.textContent = signedIn ? `${snapshot.user?.email || ''}${snapshot.user?.email_verified ? ' · email confirmed' : ' · confirm your email to generate'}` : codeOnly ? `Enter the 6-digit code we sent to ${email.value.trim() || 'your email'}. The link in the email works too.` : mode === 'signup' ? 'Save your work and unlock 3 free Muse runs.' : mode === 'recover' ? 'We’ll send a password reset link if an account exists.' : mode === 'resend' ? 'We’ll send a new confirmation link if this email is waiting to be confirmed.' : passwordOnly ? 'Use at least 12 characters. Your draft stays here.' : 'Sign in to generate with Muse and save your work.';
     if (googleButton) googleButton.hidden = !showGoogle;
     if (divider) divider.hidden = !showGoogle;
-    emailLabel.hidden = passwordOnly || signedIn;
-    email.hidden = passwordOnly || signedIn;
-    email.required = !passwordOnly && !signedIn;
+    emailLabel.hidden = passwordOnly || signedIn || codeOnly;
+    email.hidden = passwordOnly || signedIn || codeOnly;
+    email.required = !passwordOnly && !signedIn && !codeOnly;
     if (!options.preserveEmail && signedIn) email.value = '';
-    passwordLabel.hidden = emailOnly || signedIn;
-    password.hidden = emailOnly || signedIn;
-    password.required = !emailOnly && !signedIn;
+    passwordLabel.hidden = emailOnly || signedIn || codeOnly;
+    password.hidden = emailOnly || signedIn || codeOnly;
+    password.required = !emailOnly && !signedIn && !codeOnly;
+    codeLabel.hidden = !codeOnly;
+    codeInput.hidden = !codeOnly;
+    codeInput.required = codeOnly;
+    codeInput.value = '';
     password.autocomplete = mode === 'signin' ? 'current-password' : 'new-password';
     password.minLength = mode === 'signin' ? 1 : 12;
     password.value = '';
     submit.hidden = signedIn;
-    submit.textContent = { signin: 'Sign in', signup: 'Create account', recover: 'Send reset link', resend: 'Send confirmation link', password: 'Update password' }[mode] || 'Continue';
-    tabs.hidden = signedIn || passwordOnly;
+    submit.textContent = { signin: 'Sign in', signup: 'Create account', recover: 'Send reset link', resend: 'Send confirmation link', password: 'Update password', code: 'Confirm email' }[mode] || 'Continue';
+    tabs.hidden = signedIn || passwordOnly || codeOnly;
     if (signinTab) {
       const signinActive = mode === 'signin' || mode === 'recover' || mode === 'resend';
       if (signinTab.classList?.toggle) signinTab.classList.toggle('ma-tab-active', signinActive);
@@ -225,7 +233,7 @@
     }
     recover.textContent = 'Forgot password?';
     recover.hidden = !['signin', 'signup'].includes(mode);
-    resend.hidden = mode !== 'signin';
+    resend.hidden = mode !== 'signin' && !codeOnly;
     if (accountSignoutButton) accountSignoutButton.hidden = !signedIn;
     if (setupLink) setupLink.hidden = !signedIn;
     if (signupTerms) signupTerms.hidden = mode !== 'signup';
@@ -236,7 +244,8 @@
   const track = (name, props) => { try { window.museTrack?.(name, props); } catch {} };
   function focusInitialField() {
     try {
-      if (email && !email.hidden && !email.value.trim()) email.focus();
+      if (codeInput && !codeInput.hidden) codeInput.focus();
+      else if (email && !email.hidden && !email.value.trim()) email.focus();
       else if (password && !password.hidden) password.focus();
       else if (accountSignoutButton && !accountSignoutButton.hidden) accountSignoutButton.focus();
       else if (refreshButton && !refreshButton.hidden) refreshButton.focus();
@@ -291,6 +300,13 @@
       password.focus();
       return;
     }
+    const codeValue = selectedMode === 'code' ? String(codeInput.value || '').replace(/\s+/g, '') : '';
+    if (selectedMode === 'code' && !/^[0-9]{6}$/.test(codeValue)) {
+      retryCount += 1;
+      say('Enter the 6 digits from the email.', true);
+      codeInput.focus();
+      return;
+    }
     if (['signup', 'password'].includes(selectedMode) && passwordValue.length < 12) {
       retryCount += 1;
       say(`Use a password with at least 12 characters (${passwordValue.length}/12 entered). Your email stayed filled in.`, true);
@@ -312,6 +328,9 @@
           update(result);
           track('signed_in');
           password.value = ''; dialog.close();
+        } else if (result?.code_enabled) {
+          setMode('code', result.message || 'We emailed you a 6-digit code and a link.', false, { preserveEmail: true });
+          focusInitialField();
         } else {
           setMode('signin', result.message || 'Check your inbox to confirm your email, then sign in.', false, { preserveEmail: true });
         }
@@ -319,7 +338,15 @@
         const result = await request('/resend', 'POST', { email: emailValue });
         retryCount = 0;
         track('confirmation_resent');
-        setMode('signin', result.message || 'If that email is waiting for confirmation, a new link is on its way.', false, { preserveEmail: true });
+        if (result?.code_enabled) { setMode('code', result.message || 'A new code and link are on their way.', false, { preserveEmail: true }); focusInitialField(); }
+        else setMode('signin', result.message || 'If that email is waiting for confirmation, a new link is on its way.', false, { preserveEmail: true });
+      } else if (selectedMode === 'code') {
+        const confirmed = await request('/verify-code', 'POST', { email: emailValue, code: codeValue });
+        retryCount = 0;
+        update(confirmed);
+        track('email_confirmed', { method: 'code' });
+        if (confirmed.password_reset_required) setMode('password', 'Email confirmed. For your security, choose a new password for this account.');
+        else { password.value = ''; dialog.close(); }
       } else if (selectedMode === 'recover') {
         const result = await request('/recover', 'POST', { email: emailValue });
         retryCount = 0;
@@ -522,7 +549,8 @@
     message = node('p', { class: 'ma-message', role: 'status', 'aria-live': 'polite' });
     recover = node('button', { type: 'button', class: 'ma-recover' }, 'Forgot password?'); recover.addEventListener('click', () => { if (!busy) { setMode('recover', '', false, { preserveEmail: true }); focusInitialField(); } });
     resend = node('button', { type: 'button', class: 'ma-resend' }, 'Resend confirmation email'); resend.addEventListener('click', () => { if (!busy) { setMode('resend', '', false, { preserveEmail: true }); focusInitialField(); } });
-    form.append(emailLabel, email, passwordLabel, password, submit); form.addEventListener('submit', onSubmit);
+    codeLabel = node('label', { for: 'ma-code', hidden: '' }, '6-digit code'); codeInput = node('input', { id: 'ma-code', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', pattern: '[0-9]{6}', maxlength: '7', hidden: '' });
+    form.append(emailLabel, email, passwordLabel, password, codeLabel, codeInput, submit); form.addEventListener('submit', onSubmit);
     // Settings for the business itself: what Muse knows about it, editable any time (free).
     setupLink = node('a', { href: '/welcome?edit=1', class: 'ma-primary ma-setup-link', style: 'box-sizing:border-box;text-align:center;text-decoration:none', 'data-track': 'account_edit_setup', hidden: '' }, 'Edit setup');
     manageSubButton = node('button', { type: 'button', class: 'ma-secondary ma-manage-sub', 'data-track': 'account_manage_subscription', hidden: '' }, 'Manage subscription');

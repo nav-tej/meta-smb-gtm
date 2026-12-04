@@ -1065,3 +1065,129 @@ def test_business_name_prefers_the_brand_part_of_the_title() -> None:
     assert (
         _clean_business_title("Cedar Ridge Prints | Coastal art", "x.test") == "Cedar Ridge Prints"
     )
+
+
+# --- Dec 3: setup guesses what a site offers from evidence (Nav: "we should be more opinionated
+# similar to the explee flow"). Before this, setup preselected "Art and handmade" and the scan
+# called any site an art shop unless every page it read was a service page.
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("site", "url", "kind", "biz_type", "reason_has"),
+    [
+        (
+            "fractional_services",
+            "https://ridgeline-advisory.test/",
+            "services",
+            "services",
+            "Book a growth audit",
+        ),
+        ("consultant", "https://northstar-ops.test/", "services", "services", "Book a discovery"),
+        ("art_shop", "https://cedar-ridge-prints.test/", "art", "products", "Misty Harbor"),
+        ("author", "https://claire-bennett-books.test/", "books", "products", "Lanterns"),
+    ],
+)
+async def test_scan_guesses_what_a_site_offers_with_its_reason(
+    site: str, url: str, kind: str, biz_type: str, reason_has: str
+) -> None:
+    result = await _scan_fixture(site, url)
+    assert (result.creator_kind, result.business_type) == (kind, biz_type)
+    assert result.kind_reason is not None
+    assert reason_has in result.kind_reason["text"]
+    assert result.kind_reason["source_url"].startswith("https://")
+    assert "—" not in result.kind_reason["text"]
+
+
+@pytest.mark.asyncio
+async def test_a_site_with_no_evidence_is_unknown_so_setup_asks() -> None:
+    result = await _scan_fixture("sparse_site", "https://pinecone-ceramics.test/")
+    assert result.creator_kind is None
+    assert result.business_type is None
+    assert result.kind_reason is None
+
+
+@pytest.mark.asyncio
+async def test_the_sellers_own_answer_always_beats_the_guess() -> None:
+    chosen = await _scan_fixture(
+        "fractional_services", "https://ridgeline-advisory.test/", creator_kind="art"
+    )
+    assert chosen.creator_kind == "art"
+    assert chosen.kind_reason is None
+    typed = await _scan_fixture(
+        "art_shop", "https://cedar-ridge-prints.test/", business_type="services"
+    )
+    assert typed.creator_kind == "services"
+    assert typed.kind_reason is None
+
+
+def test_one_stray_product_page_does_not_make_a_services_site_a_shop() -> None:
+    from src.services.seller_profile import guess_business_kind
+
+    common: dict[str, Any] = {
+        "social_links": [],
+        "policy_links": [],
+        "page_headings": [],
+        "root_title": "Ridgeline",
+        "case_study_pages": [],
+        "fallback_url": "https://r.test/",
+    }
+    cta = {"book a call": {"text": "Book a call", "url": "https://r.test/book", "pages": 3}}
+    one_product = [{"url": "https://r.test/products/guide", "title": "Guide", "bucket": "products"}]
+    kind, reason = guess_business_kind(
+        discovered_items=one_product, cta_counts=cta, has_cart=False, **common
+    )
+    assert kind == "services"
+    assert reason == {
+        "text": "Your site’s main button is “Book a call”.",
+        "source_url": "https://r.test/book",
+    }
+
+    shop = one_product + [
+        {"url": "https://r.test/products/mug", "title": "Mug", "bucket": "products"}
+    ]
+    kind, _ = guess_business_kind(discovered_items=shop, cta_counts=cta, has_cart=True, **common)
+    assert kind == "art"  # one service hint on a real shop stays a shop
+
+    both = {**common, "case_study_pages": ["https://r.test/case-studies"]}
+    kind, reason = guess_business_kind(discovered_items=shop, cta_counts=cta, has_cart=True, **both)
+    assert kind == "mix"
+    assert "Guide" in reason["text"] and "Book a call" in reason["text"]
+
+    kind, reason = guess_business_kind(discovered_items=[], cta_counts={}, has_cart=False, **common)
+    assert (kind, reason) == (None, None)
+
+
+def test_the_scan_route_returns_why_it_guessed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import src.api.profile as profile_api
+    from src.services.seller_profile import ProfileScanResult
+
+    reason = {
+        "text": "Your site’s main button is “Book a GTM audit”.",
+        "source_url": "https://n.test/book",
+    }
+
+    async def fake_scan(*_args: Any, **kwargs: Any) -> Any:
+        assert kwargs.get("creator_kind") is None and kwargs.get("business_type") is None
+        return ProfileScanResult(
+            primary_url="https://n.test/",
+            business_name="N",
+            creator_kind="services",
+            business_type="services",
+            kind_reason=reason,
+        )
+
+    async def no_account(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(profile_api, "scan_site_for_profile", fake_scan)
+    monkeypatch.setattr(profile_api, "reserve_scan_crawls", lambda *a, **k: None)
+    monkeypatch.setattr(profile_api, "resolve_account", no_account)
+    resp = TestClient(app).post(
+        "/api/v1/profile/scan",
+        json={"website_url": "https://n.test/", "creator_kind": None, "business_type": None},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["business_type"] == "services"
+    assert body["kind_reason"] == reason

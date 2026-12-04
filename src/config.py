@@ -61,6 +61,10 @@ class Settings(BaseModel):
     scans_per_visitor_per_10_min: int = 0
     # Opt in only after Nav approves/applies supabase/migrations/abuse_controls.sql.
     abuse_controls_db_enabled: bool = False
+    # A 6-digit code in the confirmation email, typed into the sign-up dialog (Dec 3). Turn on only
+    # after Nav approves both email_code_attempts.sql (applied) and the Supabase "Confirm signup"
+    # template showing {{ .Token }}; until then /account/verify-code answers 404.
+    email_code_enabled: bool = False
 
     # Freemium accounts: verified users spend runs from a Supabase-tracked quota
     # instead of the shared demo key. 1 run = one live action; the trial is 3 runs,
@@ -104,6 +108,10 @@ class Settings(BaseModel):
     watchlist_auto_check_accounts_per_run: int = 10
     # Seller profile Muse Spark summary (one call per account; off until Phase A passes checks).
     profile_summary_live: bool = False
+    # Setup research run, steps 2 to 4 (two Muse calls per onboarding). Off until Nav approves
+    # the paid calls; while off, /setup/market and /setup/posts answer 404 and /welcome keeps
+    # the step-1 flow.
+    research_run_live: bool = False
 
 
 @lru_cache

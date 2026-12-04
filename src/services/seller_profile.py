@@ -89,6 +89,8 @@ class ProfileScanResult:
     proposed_entries: list[SellerMemoryEntry] = field(default_factory=list)
     source_urls: list[str] = field(default_factory=list)
     services: dict[str, Any] = field(default_factory=dict)
+    # Why the scan guessed creator_kind ({"text", "source_url"}); None when the seller chose it.
+    kind_reason: dict[str, str] | None = None
 
 
 def normalize_creator_kind(raw: object) -> CreatorKind | None:
@@ -215,6 +217,104 @@ def services_signals(
         else None,
         "result_headlines": results,
     }
+
+
+def _is_product_item(item: dict[str, Any]) -> bool:
+    return item.get("bucket") in {"products", "listings"} or (
+        str(item.get("schema_type") or "").lower() == "product"
+    )
+
+
+def guess_business_kind(
+    *,
+    discovered_items: list[dict[str, Any]],
+    social_links: list[dict[str, str]],
+    policy_links: list[dict[str, str]],
+    page_headings: list[tuple[str, str, list[tuple[int, str]]]],
+    cta_counts: dict[str, dict[str, Any]],
+    root_title: str | None,
+    has_cart: bool,
+    case_study_pages: list[str],
+    fallback_url: str,
+) -> tuple[CreatorKind | None, dict[str, str] | None]:
+    """What the site offers, from evidence on its pages, with the reason we show the seller.
+
+    Used only when the seller hasn't chosen. A services site is no longer an "art" shop just
+    because one of its pages isn't a service page; no evidence at all returns (None, None) so
+    setup asks instead of guessing.
+    """
+    book = next(
+        (i for i in discovered_items if str(i.get("schema_type") or "").lower() == "book"), None
+    )
+    if book:
+        return "books", {
+            "text": f"Your site lists the book “{book['title']}”.",
+            "source_url": book["url"],
+        }
+    if any(s.get("platform") in {"goodreads", "amazon_author"} for s in social_links):
+        return "books", {"text": "Your site links to your author page.", "source_url": fallback_url}
+
+    signals = services_signals(page_headings, cta_counts, root_title)
+    service_evidence: list[dict[str, str]] = []
+    if signals["entry_offer"]:
+        service_evidence.append(
+            {
+                "text": f"Your site’s main button is “{signals['entry_offer']['text']}”.",
+                "source_url": signals["entry_offer"]["url"] or fallback_url,
+            }
+        )
+    if signals["offers"]:
+        first = signals["offers"][0]
+        service_evidence.append(
+            {
+                "text": f"Your site lists “{first['title']}” as a way to work with you.",
+                "source_url": first["url"],
+            }
+        )
+    service_page = next(
+        (
+            i
+            for i in discovered_items
+            if i.get("bucket") == "services" or str(i.get("schema_type") or "").lower() == "service"
+        ),
+        None,
+    )
+    if service_page:
+        service_evidence.append(
+            {
+                "text": f"Your site has a services page, “{service_page['title']}”.",
+                "source_url": service_page["url"],
+            }
+        )
+    if any(p.get("kind") == "booking" for p in policy_links):
+        service_evidence.append(
+            {"text": "Your site links to a booking calendar.", "source_url": fallback_url}
+        )
+    if case_study_pages:
+        service_evidence.append(
+            {"text": "Your site has case studies.", "source_url": case_study_pages[0]}
+        )
+
+    products = [i for i in discovered_items if _is_product_item(i)]
+    product_score = len(products) + (1 if has_cart else 0)
+    if products:
+        product_reason = {
+            "text": f"Your site lists items like “{products[0]['title']}”.",
+            "source_url": products[0]["url"],
+        }
+    else:
+        product_reason = {"text": "Your site has a shopping cart.", "source_url": fallback_url}
+
+    if len(service_evidence) >= 2 and product_score >= 2:
+        return "mix", {
+            "text": f"{product_reason['text']} {service_evidence[0]['text']}",
+            "source_url": product_reason["source_url"],
+        }
+    if service_evidence and product_score <= 1:
+        return "services", service_evidence[0]
+    if product_score:
+        return "art", product_reason
+    return None, None
 
 
 def _clean_business_title(raw_title: str | None, fallback_host: str) -> str:
@@ -451,6 +551,7 @@ async def scan_site_for_profile(
     policy_links: list[dict[str, str]] = []
     seen_policies: set[str] = set()
     source_urls: list[str] = []
+    case_study_pages: list[str] = []
 
     has_email_signup = False
     has_cart = False
@@ -474,6 +575,8 @@ async def scan_site_for_profile(
         pages_read += 1
         if page_url not in source_urls:
             source_urls.append(page_url)
+        if bucket == "case_studies" and page_url not in case_study_pages:
+            case_study_pages.append(page_url)
 
         has_email_signup = has_email_signup or meta.has_email_signup
         has_cart = has_cart or meta.has_cart
@@ -542,8 +645,21 @@ async def scan_site_for_profile(
                     }
                 )
 
-    # Infer creator_kind if not supplied.
-    if kind is None:
+    # The seller's own choice always wins. With neither kind nor type, guess from evidence.
+    kind_reason: dict[str, str] | None = None
+    if kind is None and business_type is None:
+        kind, kind_reason = guess_business_kind(
+            discovered_items=discovered_items,
+            social_links=social_links,
+            policy_links=policy_links,
+            page_headings=page_headings,
+            cta_counts=cta_counts,
+            root_title=root_meta.title,
+            has_cart=has_cart,
+            case_study_pages=case_study_pages,
+            fallback_url=normalized,
+        )
+    elif kind is None:
         if any(str(i.get("schema_type") or "").lower() == "book" for i in discovered_items) or any(
             s.get("platform") in {"goodreads", "amazon_author"} for s in social_links
         ):
@@ -562,9 +678,17 @@ async def scan_site_for_profile(
         elif discovered_items:
             kind = "art"
 
-    inferred_biz_type = business_type or (
-        "services" if kind == "services" else ("both" if kind == "mix" else "products")
-    )
+    # No evidence and no answer: report the type as unknown so setup asks; proposals keep the
+    # generic products wording they always had.
+    inferred_biz_type: str | None
+    if business_type:
+        inferred_biz_type = business_type
+    elif kind is None:
+        inferred_biz_type = None
+    else:
+        inferred_biz_type = (
+            "services" if kind == "services" else ("both" if kind == "mix" else "products")
+        )
 
     services: dict[str, Any] = {}
     if inferred_biz_type in {"services", "both"}:
@@ -614,7 +738,7 @@ async def scan_site_for_profile(
         detected_price_hints=price_hints,
         suggested_socials=[],
         creator_kind=kind,
-        business_type=inferred_biz_type,
+        business_type=inferred_biz_type or "products",
         story_about=story_about,
         testimonials=testimonials,
         social_links=social_links,
@@ -684,6 +808,7 @@ async def scan_site_for_profile(
         proposed_entries=proposal_pack["proposed_entries"],
         source_urls=source_urls,
         services=services,
+        kind_reason=kind_reason,
     )
 
 
@@ -1607,6 +1732,8 @@ def build_profile_payload(
         "completeness": completeness,
         "goal_inference": goal_inference,
         "dismissed_count": sum(1 for e in entries if e.status == "dismissed"),
+        # Setup steps 2 to 4 (RESEARCH_RUN_LIVE): /welcome offers them only when this is true.
+        "research_run": bool(get_settings().research_run_live),
     }
 
 

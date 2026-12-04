@@ -38,11 +38,113 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
+- **Email code at sign-up (Claude, Dec 3 night; built, off behind `EMAIL_CODE_ENABLED`):** the confirmation email can carry a 6-digit code typed into the sign-up dialog, so setup continues in the same tab (Explee-style). The link stays as a fallback.
+  - **Route:** `POST /api/v1/account/verify-code` `{email, code}` (`src/api/accounts.py`).
+    - With the flag off it answers 404.
+    - With it on, every guess first calls `reserve_code_attempt` (`src/services/usage_meter.py`) → `muse_reserve_code_attempt`.
+    - **The cap:** 5 per address per 15 minutes, 20 a day, 20 per network per 15 minutes, 2,000 an hour.
+    - It fails closed: 503 "Use the link in the email instead".
+    - Then Supabase `verify {type: "email", email, token}`.
+  - **The binding is unchanged:** a right code counts as the link landing (`settle_signup_binding(from_link=True)`). The sign-up password survives only in the browser holding the latest `muse_signup` nonce; anywhere else it is replaced and the dialog asks for a new password.
+    - **Why the cap:** a 6-digit code is guessable where the link token is not. Without a shared cap, a squatter holding the latest nonce could guess the owner's code and keep their own password. Never relax the cap or the binding without re-reading `tests/test_email_verification.py`.
+  - **Replies with the flag on:**
+    - sign-up and resend return `code_enabled: true`;
+    - `account.js` (`20261203-ec1`) then shows the "Check your email." code step: `autocomplete="one-time-code"`, numeric, malformed codes never sent, "Resend confirmation email" kept.
+  - **SQL:** `supabase/migrations/email_code_attempts.sql` (+ rollback), NOT applied. `account_deletion.sql` and `scripts/delete_account.py` delete an owner's attempts by address hash.
+  - **Tests:**
+    - `tests/test_email_verification.py` (squatter, other device, wrong code, cap first, fails closed, format, origin);
+    - `tests/email_code_attempts_sql.mjs` (PGlite, 8 checks);
+    - `tests/account_ui_contract.cjs`.
+  - **Release checker:** `cross_site_code` (a cross-site POST must get 403), so the checker has 14 checks on a preview and 15 with `--logs`.
+  - **Go-live order:** `NAV_GO_LIVE.md` step 6 (SQL, then the template line, then the flag).
 - **Hosted SQL, Dec 3 (evening PT; Nav: "go ahead on the supabase stuff"):** `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql` are applied, recorded as migrations `20261203230001` to `…03`. Production still runs `0c02536`; `release_check.py --logs --cron on` after the SQL: 14/14.
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
+- Production (`meta-smb-gtm.vercel.app`) runs `afab57e`, deployment `dpl_3GPAAo1HWGZtZ26oJG72Ncx1Hf4J` (`meta-smb-gc1yoh6f0`), auto-released Dec 4 (afternoon PT) as PR #23.
+  - **Before:**
+    - gate 1253;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 6/6 mutations;
+    - preview 15/15.
+  - **After:** `release_check.py --logs --cron on` 16/16. The logs check now reads production only.
+  - **Contents (Nav, Dec 4: "still stale content and dead sections here"):**
+    - **Own home "Ad results" (`#tab-bids`):**
+      - The sample caption, the empty table and banner, and the advice cards stay hidden until the seller's own CSV is in (`data-bids-results`, `data-has-results`). "Review sample advice" is sample only.
+      - **An own CSV is sent with `competitor_brief: null` and `deterministic_only: true`, under the seller's name.** Before, it carried the sample brief, and without a live run the server answered with the sample's saved advice.
+      - It renders through `ownResultsFromMetrics`; empty cards are hidden.
+    - **Plain words in both modes.** Flags go through `BID_FLAG_LABELS`.
+    - **Dead buttons and filler:**
+      - in own mode, budget moves link to Ads Manager and audiences to Create (`OWN_CONTAINER_DEFAULTS` in `muse-shell.js`);
+      - `.finding-item[data-empty]` gets no button;
+      - own cards get no "No data yet" filler.
+    - **Versions:** `welcome.js` and `muse-shell.js` are `20261204-oh1`.
+    - **Guards:**
+      - `tests/test_own_home_full_workspace_e2e.py` walks `/` and every full-workspace tab for 4 own accounts at 375 and 1440 px (sample terms, dev words, filler, dead buttons, empty boxes) and uploads an own CSV;
+      - extend it to every page the D3 restructure adds.
+  - **Next:** `docs/launch/antigravity-own-workspace-d3-dec04.md` (D3: Home, Create, Results, Profile; the full workspace leaves own mode).
+  - **Rollback:** `vercel rollback meta-smb-iaf2mr1jt-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `b774836`, deployment `dpl_2FhUhbHS1Sg9u4NVui94b15HGfy2` (`meta-smb-iaf2mr1jt`), auto-released Dec 4 (midday PT) as PR #22.
+  - **Before:**
+    - gate 1251;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: 7 for the research run plus the telemetry shim;
+    - preview 15/15 (`meta-smb-nlgzxapw4`, checked with cron off).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+    - The first logs read failed on 5xx from the broken first preview; the checker read every environment.
+    - On a rerun outside that window there were no production 5xx.
+  - **Contents:**
+    - **Antigravity's setup research run (steps 2 to 4)**, behind `RESEARCH_RUN_LIVE` (off). With it off, `/api/v1/setup/market` and `/api/v1/setup/posts` answer 404, and `/welcome` keeps the step-1 flow. Every profile response carries `research_run`; `welcome.js` is `20261204-rr3`.
+    - **Claude's review:**
+      - setup's free Muse calls now open a run-ledger operation; without one, production would have refused them with "sign in to use live Muse";
+      - free calls finish `refunded`, re-runs `completed`;
+      - plain post wording;
+      - the `setup_research` checker check.
+    - **The build fix:**
+      - Builds from Dec 4 vendor a Vercel Python runtime that registers its own OpenTelemetry logger provider.
+      - FastAPI's native telemetry then raised a TypeError on every request.
+      - `src/api/main.py` turns that telemetry off, and the FastAPI floor is now 0.162.2. Guard: `tests/test_host_telemetry_shim.py`.
+      - **Any rollback target older than this release lacks the fix, but its runtime is already vendored, so it still runs.**
+    - **Docs:** `NAV_GO_LIVE.md` step 7, which lists what must land before the research flag goes on, and `REVIEW_LOGGED_OUT_DEMO_DEC04.md`. That branch is not merged.
+  - **Rollback:** `vercel rollback meta-smb-q9vsik4hz-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `5beca01`, deployment `dpl_GiCNALUkQmhPEtwQaMNat5QqsJFN` (`meta-smb-q9vsik4hz`), auto-released Dec 3 (night PT) as PR #21.
+  - **Before:** on `8a27e2e` (later commits are docs only):
+    - gate 1235;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 5/5 mutations;
+    - preview 14/14.
+  - **After:**
+    - `release_check.py --logs --cron on` 15/15;
+    - a same-origin `POST /api/v1/account/verify-code` answers 404 (flag off).
+  - **Contents:**
+    - the email code at sign-up, built and off (see "Email code at sign-up" above);
+    - `account.js` `20261203-ec1`;
+    - PR #19's audit `docs/launch/AGENT_ACCOUNT_READINESS_DEC03.md`.
+  - **Rollback:** `vercel rollback meta-smb-dz55yw467-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `b0623ee`, deployment `dpl_9yXnebMkfML7ukNvAAYJ6BMt155N` (`meta-smb-dz55yw467`), auto-released Dec 3 (evening PT) as PR #20.
+  - **Before:**
+    - gate 1219;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 4/4 mutations;
+    - preview 13/13.
+  - **After:**
+    - `release_check.py --logs --cron on` 14/14;
+    - a signed-out production scan of nplusalpha.com returns `services` with `kind_reason` "Your site's main button is "Book a GTM audit"" and `runs_used` 0.
+  - **Contents (Nav, Dec 3: "we should be more opinionated similar to the explee flow"):**
+    - Setup no longer preselects "Art and handmade". The old default told every scan "art/products", so services sites were saved as products.
+    - With no answer from the seller, `guess_business_kind` in `seller_profile.py` decides from evidence and returns `kind_reason` `{text, source_url}`:
+      - services: a main "Book a …" button, a listed offer, a services page, a booking link or case studies;
+      - products: product pages or a cart;
+      - books: a book page.
+    - With no evidence, the type is `None` and setup asks.
+    - `#wkKindGuess` (profile screen) and `#wkGapsKindGuess` (gaps screen) say "We think you offer X. <reason>. See the page · Change". The seller's pick saves through the onboarding build and always wins.
+    - `welcome.js` and `welcome.css` are at `20261203-kg1`.
+  - **Rollback:** `vercel rollback meta-smb-o0z01q6l7-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
   - **Before:** gate 1211, both audits, 8/8 contracts, 3/3 mutations, preview 13/13.
   - **After:** `release_check.py --logs --cron on` 14/14.
   - **Contents:** Antigravity's setup v2 (PR #16):
@@ -116,7 +218,11 @@
 - Scheduled jobs (Codex, merged Nov 28): with no `CRON_SECRET` all three cron routes answer 404 "Scheduled jobs are off until the cron secret is set." and do no work (the old `vercel-cron` User-Agent fallback is gone, so the weekly monitor stops in production until Nav adds the secret); with it set, only `Authorization: Bearer <secret>` runs them. Digest and operator alert email refuse to send without `EMAIL_POSTAL_ADDRESS`; confirmation emails carry an unsubscribe link and List-Unsubscribe headers. `scripts/digest_dry_run.py` renders fixture previews offline. Send claims (Codex, merged Nov 29, `src/services/job_leases.py`, `supabase/migrations/digest_send_lease.sql`, not applied): the digest claims due subscribers before crawling or sending (`muse_digest_claim`, row locks, 600 s lease renewed before each send, settle per outcome), retries reuse a stable `delivery_id` as the Resend idempotency key, and the zero-runs pause notice is tracked in `pause_notified`. With mail configured but the claim RPC missing, the run sends nothing, alerts once and answers 200 `skipped: send_claims_unavailable`. The monitor cron takes a 300 s run lease (`muse_claim_job`) and falls back to today's behaviour when the RPC is missing. Apply the SQL before Nav adds mail keys. Generated images are stored once per owner at `<owner>/<sha256>.<ext>` (`media_store.store_creatives`); a failed copy never keeps another owner's media URL.
 - Abuse controls (Codex, merged Nov 28): durable public-work limits (`muse_reserve_public_work` for sign-up, resend and recovery email and hosted public scans) run only with `ABUSE_CONTROLS_DB_ENABLED=true`, default false, and need `supabase/migrations/abuse_controls.sql` first (order: apply SQL, release, set the flag, run the checker, then consider `SCAN_CACHE_SECONDS=900` and `SCANS_PER_VISITOR_PER_10_MIN=6`). Always on: identical in-flight crawls are shared, each crawl stops at 20 s (the site gets the usual "add items yourself" note), at most 16 distinct crawls per instance (503 beyond), bounded email throttles, the file credit ledger journals each hold; a valid demo key on a hosted deployment without `ACCOUNTS_REQUIRED` gets 503. Free runs stay at 3.
 - Design critique (Claude, Nov 29, `docs/launch/DESIGN_CRITIQUE_NOV29.md`): every page has its own header, nav and brand mark, the same page has several names ("Daily desk", "today's studio"...), primary actions use four colours, and the editors put context above the post task. Order of work: Antigravity's `antigravity-one-shell-nov29.md` (shared header in `muse-shell.js`, one name per page, button roles, task-first editors; Claude hands over the `<header>` of `index.html` and `welcome.html` for it), Claude's pass 19b (simpler own home), then Antigravity's `antigravity-mobile-keyboard-nov29.md`.
-- The GitHub repo is **private** since Nov 29 (Nav's decision; it was public with 0 forks). Vercel's Git deploys work unchanged (verified on `c88d1e3`). Agents on another machine (Hermes) need GitHub access there. Going private turned off GitHub's free secret scanning and push protection, so `tests/test_no_secrets_committed.py` runs in the gate: no live Stripe, Resend, Google, Meta, Supabase, GitHub, Slack or AWS keys, no JWTs or private keys, and no tracked `.env` files (placeholders containing test, fake, example, dummy or placeholder are allowed). Semgrep (Nav's own `nav-tej` organization, separate from any Semgrep company account) is the deeper scanner once Nav onboards the repo with managed scans; Muse isn't a project there yet. Learning from open source is unaffected; the rule stays: copy code only from MIT, Apache or BSD projects (`docs/launch/OSS_REFERENCES_NOV29.md`).
+- The GitHub repo is **public again since Dec 3 (evening PT)**, at Nav's request, so Muse can read it.
+  - **Before the switch:** a scan of all 553 commits found no real keys, tokens or passwords; the only matches were test values. No `.env` files are tracked. It had been private from Nov 29.
+  - **Now on:** GitHub secret scanning and push protection.
+  - **Everything here is public, history included.** Never commit secrets, customer data or anything Nav wouldn't publish. Internal plans in `docs/` are public too.
+  - **`tests/test_no_secrets_committed.py`** stays in the gate: no live Stripe, Resend, Google, Meta, Supabase, GitHub, Slack or AWS keys, no JWTs or private keys, and no tracked `.env` files (placeholders containing test, fake, example, dummy or placeholder are allowed). Semgrep (Nav's own `nav-tej` organization, separate from any Semgrep company account) is the deeper scanner once Nav onboards the repo with managed scans; Muse isn't a project there yet. Learning from open source is unaffected; the rule stays: copy code only from MIT, Apache or BSD projects (`docs/launch/OSS_REFERENCES_NOV29.md`).
 - First vertical (Nav, Nov 29): creators, not restaurants. The three reference sellers are an artist's shop (Nav's mom's art shop), an expert's services (Nav's consulting, nplusalpha.com) and an independent book author. Wording, moves and integrations are judged against those three.
 - Positioning (Nav, Nov 29): "AI marketing help for small businesses and creators" (home title, social titles, JSON-LD, hero eyebrow). Integrations and simplification plan: `docs/launch/INTEGRATIONS_PLAN_NOV29.md` (Tier 1 needs no outside approval; Tier 2 OAuth needs Nav's app registrations; never send to a seller's customers from Muse or write to ad accounts). YouTube channels: only through the YouTube Data API v3 with `YOUTUBE_API_KEY` (`docs/launch/codex-youtube-channel-nov29.md`); never fetch youtube.com channel pages or feeds.
 - **Dec 1 assignments and direction: `docs/launch/HANDOFF_DEC01.md`.**
