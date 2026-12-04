@@ -19,6 +19,18 @@ Each step is your action or approval. After each one, Claude redeploys (with you
 
 ## 2. Abuse limits shared across servers (before any growth push)
 
+**Dec 3 status:** the SQL is applied (Claude, with Nav's OK, through the Supabase SQL editor;
+recorded as migration `20261203230001`). Its always-on parts work now:
+- at most 10 live Muse starts per account and 120 overall per hour;
+- browsers can no longer write workspaces directly;
+- a storage budget of 100 MB and **1,000 workspaces**. Sign-ups past 1,000 can't save a
+  workspace until the cap in `bound_workspace_storage()` is raised.
+
+The flag is **still off**. With it on, the database caps scans at **6 sites per network per 10
+minutes**, signed-in competitor checks included. A seller with 6 competitors who presses
+"Check now" uses all 6, and a family on one home network shares them. Claude recommends exempting
+signed-in, verified checks and raising the public cap before step 2.
+
 1. **You:** run `supabase/migrations/abuse_controls.sql` in the Supabase SQL editor.
 2. **You:** set `ABUSE_CONTROLS_DB_ENABLED=true` for Production in Vercel.
 3. **Claude, with your OK:** redeploy and run the checker.
@@ -29,6 +41,10 @@ Each step is your action or approval. After each one, Claude redeploys (with you
   overall across every server instance. Today the limits are per instance only.
 
 ## 3. Scheduled jobs: weekly competitor monitor
+
+**Dec 3 status: done.** `digest_send_lease.sql` is applied (migration `20261203230002`), and
+`CRON_SECRET` has been live since `102bc05`. `account_deletion.sql` is applied too (migration
+`20261203230003`; billing foreign keys are now `on delete set null`).
 
 1. **You:** run `supabase/migrations/digest_send_lease.sql` (claims and run leases).
 2. **You:** add `CRON_SECRET` for Production, at least 32 random characters (for example the

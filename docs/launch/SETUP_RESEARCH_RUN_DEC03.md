@@ -134,6 +134,42 @@ the buyer line, "GTM audit", "website"):
 - **"What happens next":** post it yourself, log how it did, and we suggest the next one from what
   worked.
 
+## Call 1 test on nplusalpha.com (Dec 3, Nav approved)
+
+**Ran:** the free scan (12 pages, 19 entries), then one Muse Spark call with the step 2 and 3
+schema plus the presets below, then a free robots-respecting check of each similar business.
+
+**Findings for the build:**
+- **Reasoning eats the output budget.** Muse Spark used 4,402 of 5,236 output tokens reasoning.
+  With a 3,000-token cap the first attempt came back empty (`MetaAPIError: empty message
+  content`, which `chat_structured` does not retry). Give call 1 a 6,000-token cap.
+- **Cost:** 2,699 tokens in and 5,236 out, about $0.026 at list price. Two calls per onboarding
+  stay near $0.05, under the $0.25 target.
+- **Presets:** all three right and cited: services (`/services`), leads (the free tools), LinkedIn.
+- **Similar businesses:** 5 of 5 live and on topic after the free check (Kalungi, GTM Partners,
+  Winning by Design, CS2, OpFocus). They are better than the old directory examples.
+- **Audiences:** three, plausible but generic.
+- **Offer wording was flattened** ("Part time marketing leader for software firms"). The prompt
+  must keep the seller's own terms and the buyer's words (fractional, GTM, RevOps, B2B SaaS):
+  plain sentences, expert vocabulary.
+
+**Presets (Nav, Dec 3: "we should be more opinionated similar to the explee flow"):**
+- Call 1 returns the business type, the goal and the main channel, each with one cited line.
+- Setup shows them already chosen, with the reason: "We think you sell services: your Services
+  page lists Fractional VP Marketing + RevOps." Each has Looks right / Change.
+- Saved answers always win.
+- **The free scan's own guess comes first,** so a guest sees it at step 1. Today
+  `scan_site_for_profile` falls back to "art" and products unless every page is a service page.
+  That's why a services site got artist wording. Fix that fallback first.
+
+**Seeded:** Nav's own account (workspace version 14):
+- **As cards:**
+  - the scan entries;
+  - the three audience cards, proposed;
+  - business type services and goal leads, filled only where empty.
+- **Kept in `preferences.profile_meta.research`:** the offer draft, the buyer searches and the
+  similar businesses.
+
 ## The account and cost
 
 - **Step 1 runs for guests:** it's free, and it's the hook.

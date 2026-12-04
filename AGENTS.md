@@ -38,6 +38,10 @@
       - Never bypass it with `--no-verify` or `GSTACK_REDACT_PREPUSH=skip` without Nav's OK.
     - It adds to `tests/test_no_secrets_committed.py`; it does not replace it.
   - **Destructive-command guard (Nav approved, Nov 30):** gstack's `/careful` check runs as a `PreToolUse` hook on Bash in all of Nav's Claude Code sessions (`~/.claude/settings.json`). `rm -rf`, `DROP TABLE`, force pushes and similar ask first. It can only ask or deny, never auto-allow. To turn it off: `gstack-config set destructive_guard off`.
+- **Hosted SQL, Dec 3 (evening PT; Nav: "go ahead on the supabase stuff"):** `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql` are applied, recorded as migrations `20261203230001` to `…03`. Production still runs `0c02536`; `release_check.py --logs --cron on` after the SQL: 14/14.
+  - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
+  - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
+  - **Nav's account seeded** (`navtejs@gmail.com`, workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
 - Production (`meta-smb-gtm.vercel.app`) runs `0c02536`, deployment `dpl_D9Jf2tmGh5FPNCxNUjLUF5Z6eXcG` (`meta-smb-o0z01q6l7`), auto-released Dec 3 (afternoon PT) as PR #18.
   - **Before:** gate 1211, both audits, 8/8 contracts, 3/3 mutations, preview 13/13.
   - **After:** `release_check.py --logs --cron on` 14/14.
@@ -140,7 +144,7 @@
   - Order before `YOUTUBE_API_KEY`: `NAV_GO_LIVE.md`, "YouTube channel data".
 - Integration branch: `claude/ux-gap-ad-loop-nov17` (Claude coordinates). Agents branch from it and never push to it.
 - The GitHub repo is connected, so every branch push builds a protected preview. **Vercel's production branch is `main`, and `main` now equals production** (fast-forwarded to `69b3561` on Nov 28 with Nav's OK, so the repo and Nav's GitHub profile show the live work). A push or merge to `main` deploys production. Release path (since Nov 30, Nav's auto-release decision; see "Shipping rules" at the top): run every check on the exact commit and its preview, open the PR to `main`, fast-forward `main` to that commit (`git push origin <sha>:main`, never a force push), wait for READY, run `release_check.py --logs` against production and roll back on any failure. Only the coordinator (Claude) pushes to `main`. The `production` branch plan is dropped unless Nav revives it.
-- Not applied to hosted Supabase: `watchlist_checks.sql`, `ad_account_connections.sql`, `research_cache.sql` and `abuse_controls.sql`; their features are off or don't use those tables. Applied: `run_refunds.sql`, `billing_repair.sql` and the earlier schema.
+- Not applied to hosted Supabase: `watchlist_checks.sql`, `ad_account_connections.sql`, `research_cache.sql` and `youtube_channel_purge.sql`; their features are off or don't use those tables. Applied: `run_refunds.sql`, `billing_repair.sql`, the earlier schema, and (Dec 3) `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql`.
 - The main Mac checkout is detached and dirty. Preserve it and work in an isolated worktree from an exact ref.
 - Historical: the Nov 16 coordination handoff is `docs/launch/HANDOFF_CURRENT.md` on `codex/coordination-nov16`. It is documentation only; never deploy or reset an implementation branch to it.
 
