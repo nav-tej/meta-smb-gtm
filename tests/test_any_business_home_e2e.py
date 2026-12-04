@@ -600,14 +600,14 @@ with sync_playwright() as p:
     for width in (375, 1440):
         page.set_viewport_size({{"width": width, "height": 900}})
         assert page.locator("#loggedOutHeroTitle").inner_text() == (
-            "Your week’s marketing, drafted for you.")
-        ctas = page.locator("#loggedOutHero .logged-out-hero-ctas > :is(a, button)")
-        assert ctas.count() == 2, ctas.all_inner_texts()
+            "See your week's marketing, in 60 seconds.")
+        assert page.locator("#demoRunBtn").inner_text().strip() == "Run the 60-second demo"
+        assert page.locator(".demo-type-chip").count() == 3
         # Design review, Dec 1: the guest meets the promise first; the sample's watchlist strip
         # no longer sits above it, and the hosted subtitle survives the account check.
         assert not page.locator(".monitoring-bar").is_visible(), width
         assert page.locator("[data-hero-subtitle]").inner_text().startswith(
-            "Muse checks what similar sellers changed"), width
+            "Paste your shop link."), width
         plans = page.locator(".hero-path [data-open-pricing]")
         assert plans.inner_text() == "See plans"
         assert plans.bounding_box()["height"] >= 44, width
@@ -777,7 +777,7 @@ with sync_playwright() as p:
         "document.documentElement.dataset.museMode === 'guest_entry'", timeout=20000)
     page.wait_for_timeout(800)
     text = page.locator("[data-hero-subtitle]").inner_text()
-    assert text.startswith("Muse checks what similar sellers changed"), text
+    assert text.startswith("Paste your shop link."), text
     browser.close()
 print("SUBTITLE_OK")
 """

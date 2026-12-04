@@ -1071,12 +1071,14 @@
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1">
+  <link rel="stylesheet" href="/static/demo-run.css?v=20261203-demo1">
   <script src="/static/analytics.js?v=20261129-ag2" defer></script>
   <script src="/static/reco-actions.js?v=20261121-uxgap19" defer></script>
   <script src="/static/account.js?v=20261129-ag2" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261201-dr1" defer></script>
   <script src="/static/welcome.js?v=20261203-sv2" defer></script>
+  <script src="/static/demo-run.js?v=20261203-demo1" defer></script>
   <script src="/static/seller-memory.js?v=20261203-cl2" defer></script>
 </head>
 <body>
@@ -1108,29 +1110,67 @@
       <div class="monitoring-right">
         <span class="monitoring-pill">300 pages analyzed</span>
         <span class="monitoring-pill highlight">2 new listings at SikhiArt</span>
-        <span class="monitoring-time">Last checked Nov 3 · re-check on request</span>
+        <span class="monitoring-time">Last checked Nov 3, 2026 · re-check on request</span>
       </div>
     </div>
   </aside>
 
-  <!-- Logged-Out Hero Banner with Gradient Mesh -->
+  <!-- Logged-Out Hero: 60-second participant demo entry -->
   <section class="logged-out-hero" id="loggedOutHero" aria-labelledby="loggedOutHeroTitle">
     <div class="logged-out-hero-inner">
-      <div class="logged-out-eyebrow">✦ AI growth help for small businesses &amp; creators</div>
-      <h1 id="loggedOutHeroTitle">Your week’s marketing, drafted for you.</h1>
-      <p class="hero-subtitle" data-hero-subtitle>Muse checks what similar sellers changed, picks one move that fits your time, and drafts the post. You review it and post it yourself.</p>
-      <!-- Nov 30 critique: one primary and one secondary action; plans sit on the Starter step and in the nav. -->
-      <div class="logged-out-hero-ctas">
-        <a href="/today" class="hero-btn-primary" id="heroStartFreeBtn" data-hero-primary data-track="hero_primary">Make today’s post →</a>
-        <a class="hero-btn-ghost" href="#journey">Explore the free demo ↓</a>
+      <div class="logged-out-eyebrow">✦ 60-second interactive demo · No account · No card · Nothing posted</div>
+      <h1 id="loggedOutHeroTitle">See your week's marketing, in 60 seconds.</h1>
+      <p class="hero-subtitle" data-hero-subtitle>Paste your shop link. Muse reads what you sell, finds who else sells it, and drafts your first post. No account. No card. Nothing is posted for you.</p>
+      <form class="demo-entry-form" id="demoEntryForm" novalidate>
+        <div class="demo-entry-row">
+          <label class="sr-only" for="demoShopUrlInput">Your shop or website link</label>
+          <input
+            type="text"
+            class="demo-entry-input"
+            id="demoShopUrlInput"
+            name="website_url"
+            inputmode="url"
+            autocomplete="url"
+            placeholder="Paste your shop or website link (e.g. yourshop.com or etsy.com/shop/...)"
+            maxlength="300"
+          />
+          <button type="submit" class="demo-entry-submit" id="demoRunBtn" data-track="hero_demo_run">Run the 60-second demo</button>
+        </div>
+        <p class="demo-error" id="demoEntryError" role="alert" hidden></p>
+      </form>
+      <div class="demo-chips-row" role="group" aria-label="Pre-fill by shop type">
+        <span class="demo-chips-label">Try a shop type:</span>
+        <button type="button" class="demo-type-chip" data-shop-type="fine_artist" aria-pressed="false">Fine artist</button>
+        <button type="button" class="demo-type-chip" data-shop-type="handmade_maker" aria-pressed="false">Handmade maker</button>
+        <button type="button" class="demo-type-chip" data-shop-type="etsy_seller" aria-pressed="false">Etsy seller</button>
+      </div>
+      <div class="demo-alt-row">
+        <button type="button" class="demo-alt-btn" id="demoOneSentenceToggle" aria-expanded="false" aria-controls="demoOneSentenceWrap">No website yet? Describe it in one sentence</button>
+        <button type="button" class="demo-alt-btn" id="demoExploreSampleBtn">Explore the sample shop</button>
+      </div>
+      <div class="demo-entry-sentence" id="demoOneSentenceWrap" hidden>
+        <label for="demoOneSentenceInput">Describe what you make or sell in one sentence</label>
+        <div class="demo-entry-row">
+          <input
+            type="text"
+            class="demo-entry-input"
+            id="demoOneSentenceInput"
+            placeholder="e.g. Handmade stoneware mugs and ceramic bowls crafted in Portland."
+            maxlength="300"
+          />
+          <button type="button" class="demo-entry-submit" id="demoSentenceRunBtn">Run the 60-second demo</button>
+        </div>
       </div>
       <ol class="hero-path" aria-label="How it works">
-        <li><span class="hero-path-step">Free</span><strong>Explore the demo</strong><span>No account needed</span></li>
+        <li><span class="hero-path-step">60-second demo</span><strong>Your shop dossier &amp; first post</strong><span>No account, no card</span></li>
         <li data-hero-account><span class="hero-path-step">Free account</span><strong>3 live Muse runs</strong><span>On your own products</span></li>
         <li class="is-plan"><span class="hero-path-step">Starter</span><strong>20 runs a month</strong><span>$9/mo billed yearly or $12 monthly · cancel anytime</span><button type="button" class="hero-path-plans" data-open-pricing data-track="hero_plans">See plans</button></li>
       </ol>
     </div>
   </section>
+
+  <!-- 60-second participant demo stage (progressive 6-step run + dossier + conversion) -->
+  <section id="loggedOutDemoStage" class="demo-stage" aria-label="60-second marketing demo" hidden></section>
 
   <!-- Signed in, setup not finished, viewing the demo: welcome.js shows this instead. -->
   <section class="logged-out-hero setup-hero" id="setupHero" hidden>
@@ -1295,11 +1335,11 @@
 
           <article class="jr-card c2">
             <header><h3>Competitor watchlist</h3></header>
-            <p class="jr-watch"><span class="jr-dot" aria-hidden="true"></span>4 competitors (6 catalog &amp; shop pages tracked) · last checked Nov 3 <button type="button" class="jr-mini" id="recheckBtn" disabled title="Re-checking needs a live server">Re-check now</button></p>
+            <p class="jr-watch"><span class="jr-dot" aria-hidden="true"></span>4 competitors (6 catalog &amp; shop pages tracked) · last checked Nov 3, 2026 <button type="button" class="jr-mini" id="recheckBtn">Re-check now</button></p>
             <ul class="jr-sellers is-collapsed" id="sellerList">
               <li class="jr-seller has-brief">
                 <div>
-                  <strong>SikhiArt.com</strong><span>Sikh history paintings &amp; prints · 300 pages</span><span class="jr-new">New: 2 listings in the 30 days before Nov 3</span>
+                  <strong>SikhiArt.com</strong><span>Sikh history paintings &amp; prints · 300 pages</span><span class="jr-new">New: 2 listings in the 30 days before Nov 3, 2026</span>
                   <a class="jr-meta-ad-link" href="https://www.facebook.com/ads/library/?active_status=active&amp;AdCandidate=&amp;q=SikhiArt&amp;search_type=keyword_unordered&amp;media_type=all" target="_blank" rel="noopener noreferrer">See their ads on Meta ↗</a>
                 </div>
                 <button type="button" class="jr-mini primary" id="journeyLoadBrief">Analyze this seller →</button>
@@ -1309,21 +1349,21 @@
                   <a href="https://fineartamerica.com/profiles/gurinderpreet-kaur/art/paintings" target="_blank" rel="noopener noreferrer">Gurinderpreet Kaur</a><span>Fine Art America · 70 listings</span>
                   <a class="jr-meta-ad-link" href="https://www.facebook.com/ads/library/?active_status=active&amp;AdCandidate=&amp;q=Gurinderpreet%20Kaur&amp;search_type=keyword_unordered&amp;media_type=all" target="_blank" rel="noopener noreferrer">See their ads on Meta ↗</a>
                 </div>
-                <button type="button" class="jr-mini js-live-brief" disabled title="Live analysis is off in this demo">Request analysis →</button>
+                <button type="button" class="jr-mini js-live-brief">Request analysis →</button>
               </li>
               <li class="jr-seller">
                 <div>
                   <a href="https://fineartamerica.com/profiles/manjot-singh-sachdeva/art/photographs" target="_blank" rel="noopener noreferrer">Manjot Singh Sachdeva</a><span>Golden Temple photos · FAA / Pixels · 105 listings</span>
                   <a class="jr-meta-ad-link" href="https://www.facebook.com/ads/library/?active_status=active&amp;AdCandidate=&amp;q=Manjot%20Singh%20Sachdeva&amp;search_type=keyword_unordered&amp;media_type=all" target="_blank" rel="noopener noreferrer">See their ads on Meta ↗</a>
                 </div>
-                <button type="button" class="jr-mini js-live-brief" disabled title="Live analysis is off in this demo">Request analysis →</button>
+                <button type="button" class="jr-mini js-live-brief">Request analysis →</button>
               </li>
               <li class="jr-seller">
                 <div>
                   <a href="https://www.saatchiart.com/gurdishpannu" target="_blank" rel="noopener noreferrer">Gurdish Pannu</a><span>Punjabi folk &amp; Sikh heritage · Saatchi Art</span>
                   <a class="jr-meta-ad-link" href="https://www.facebook.com/ads/library/?active_status=active&amp;AdCandidate=&amp;q=Gurdish%20Pannu&amp;search_type=keyword_unordered&amp;media_type=all" target="_blank" rel="noopener noreferrer">See their ads on Meta ↗</a>
                 </div>
-                <button type="button" class="jr-mini js-live-brief" disabled title="Live analysis is off in this demo">Request analysis →</button>
+                <button type="button" class="jr-mini js-live-brief">Request analysis →</button>
               </li>
             </ul>
             <button type="button" class="jr-mini seller-list-more" id="sellerListMore" data-sample-only aria-controls="sellerList">Show 2 more shops</button>
@@ -1370,7 +1410,7 @@
               <div><dt>Ad formats</dt><dd>Room-scene images, “see it on your wall” and festival-gift copy on Instagram + Facebook. <em>Illustrative examples, not real Ad Library records.</em></dd></div>
               <div><dt>Ad spend</dt><dd>Not public. Meta’s Ad Library shows spend only for political and issue ads, so competitor budgets can’t be seen.</dd></div>
             </dl>
-            <p class="jr-note">Prices from public listing snapshots (Nov 3): 40 Manjot, 35 Gurinderpreet and 39 SikhiArt prices. Gurdish Pannu sells originals with no USD prices listed.</p>
+            <p class="jr-note">Prices from public listing snapshots (Nov 3, 2026): 40 Manjot, 35 Gurinderpreet and 39 SikhiArt prices. Gurdish Pannu sells originals with no USD prices listed.</p>
           </article>
 
           <!-- Sample shop only: in a seller's own workspace it only pointed back to /today and the
@@ -1424,7 +1464,7 @@
             <p class="jr-note">Ready-to-post image and caption. Nothing is posted for you.</p>
           </article>
         </div>
-        <p class="jr-note">Saved Muse Image 1.0 ads from Nov 3. Their copy used prices and edition details from her website then; confirm with the artist before reusing.</p>
+        <p class="jr-note">Saved Muse Image 1.0 ads from Nov 3, 2026. Their copy used prices and edition details from her website then; confirm with the artist before reusing.</p>
       </div>
 
       <!-- 3. IMPROVE -->
@@ -1471,7 +1511,7 @@
             <p class="jr-note">Sample campaign data. Advice only; nothing changes in your ad account.</p>
           </aside>
         </div>
-        <p class="jr-note">Ranked using the high, medium and low priorities in the saved Muse Spark brief on SikhiArt.com (Nov 3). Impact labels describe why, not a measured result.</p>
+        <p class="jr-note">Ranked using the high, medium and low priorities in the saved Muse Spark brief on SikhiArt.com (Nov 3, 2026). Impact labels describe why, not a measured result.</p>
       </div>
 
       <!-- 4. ITERATE -->
@@ -2644,20 +2684,22 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       const serverOn = !!liveSnapshot()?.configured;
       document.querySelectorAll('#sellerList .js-live-brief').forEach((btn) => {
         if (briefCache[sellerKey(btn)]) {
+          btn.hidden = false;
           btn.disabled = false;
           btn.title = 'View your saved analysis · free';
           btn.textContent = 'View analysis →';
         } else if (ready || serverOn) {
+          btn.hidden = false;
           btn.disabled = false;
           btn.title = ready ? 'Generate a new brief · costs 1 run' : 'Sign in to analyze new sellers';
           btn.textContent = 'Request analysis →';
         } else if (btn.closest('.jr-seller')?.dataset.added) {
-          // No saved snapshot exists for a shop the user added, so it can only be analyzed live.
-          btn.disabled = true;
-          btn.title = 'Analyzing a new shop needs a live server · 1 run';
-          btn.textContent = 'Needs live server';
+          // No saved snapshot exists for a shop added in static demo mode; hide instead of showing a dead button.
+          btn.hidden = true;
+          btn.disabled = false;
         } else {
           // Demo mode: analyze from the saved public snapshot (1 run), then re-view free.
+          btn.hidden = false;
           btn.disabled = false;
           btn.title = 'Analyze from the saved snapshot · costs 1 run';
           btn.textContent = 'Request analysis →';
@@ -2665,6 +2707,7 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       });
       const recheck = document.getElementById('recheckBtn');
       if (recheck) {
+        recheck.hidden = false;
         recheck.disabled = false;
         recheck.title = ready ? 'Re-analyze SikhiArt.com · costs 1 run'
           : (serverOn ? 'Sign in to re-check competitors' : 'Re-check from the saved snapshot · costs 1 run');
@@ -3072,8 +3115,8 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       const googleLink = window.museGoogleAds?.link?.(url.href);
       if (googleLink) info.appendChild(googleLink);
       const btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'jr-mini js-live-brief'; btn.disabled = true;
-      btn.title = 'Live analysis is off in this demo'; btn.textContent = 'Request analysis →';
+      btn.type = 'button'; btn.className = 'jr-mini js-live-brief';
+      btn.textContent = 'Request analysis →';
       li.appendChild(info); li.appendChild(btn);
       document.getElementById('sellerList').appendChild(li);
       input.value = '';

@@ -193,6 +193,16 @@
       localStorage.setItem(SIGNUP_HANDOFF_KEY, JSON.stringify({ ...prev, ...extra, competitors, at: Date.now() }));
     } catch (_) {}
   }
+  function peekSignupHandoff() {
+    try {
+      const raw = localStorage.getItem(SIGNUP_HANDOFF_KEY);
+      const handoff = raw ? JSON.parse(raw) : null;
+      if (!handoff || !(Date.now() - Number(handoff.at) < SIGNUP_HANDOFF_MAX_AGE_MS)) return null;
+      return handoff;
+    } catch (_) {
+      return null;
+    }
+  }
   function takeSignupHandoff() {
     try {
       const raw = localStorage.getItem(SIGNUP_HANDOFF_KEY);
@@ -635,7 +645,9 @@
       writeLocalOnboarding(state, currentUser);
     }
 
-    // Adopt guest sign-up note on this device after creating a free account.
+    // Adopt guest sign-up note on this device after creating a free account,
+    // or preview a demo carry-over note while still signed out on /welcome.
+    let demoCarry = null;
     if (currentUser && !state.completed_at) {
       const handoff = takeSignupHandoff();
       if (handoff) {
@@ -648,6 +660,16 @@
         }
         if (handoff.website_url && (!state.shop_urls || !state.shop_urls.length)) {
           state.shop_urls = [handoff.website_url];
+        }
+        if (handoff.description && !state.demo_description) {
+          state.demo_description = String(handoff.description).trim();
+        }
+        if (handoff.audience && !state.demo_audience) {
+          state.demo_audience = String(handoff.audience).trim();
+          state.demo_audience_id = String(handoff.audience_id || '').trim();
+        }
+        if (handoff.run_id && !state.demo_run_id) {
+          state.demo_run_id = String(handoff.run_id).trim();
         }
         if (handoff.creator_kind && !state.creator_kind) {
           state.creator_kind = handoff.creator_kind;
@@ -670,8 +692,75 @@
         });
         writeLocalOnboarding(state, currentUser);
         trackEvent('signup_handoff_adopted', { from: handoff.from || 'unknown' });
+        if (handoff.from === 'demo') {
+          trackEvent('account_created_from_demo', {
+            has_url: Boolean(handoff.website_url),
+            has_description: Boolean(handoff.description),
+            has_audience: Boolean(handoff.audience),
+          });
+          demoCarry = {
+            website_url: handoff.website_url || '',
+            description: handoff.description || '',
+            audience: handoff.audience || '',
+          };
+        }
+      }
+    } else if (!currentUser) {
+      const pending = peekSignupHandoff();
+      if (pending && pending.from === 'demo') {
+        if (pending.website_url && (!state.shop_urls || !state.shop_urls.length)) {
+          state.shop_urls = [pending.website_url];
+        }
+        if (pending.description && !state.demo_description) {
+          state.demo_description = String(pending.description).trim();
+        }
+        if (pending.audience && !state.demo_audience) {
+          state.demo_audience = String(pending.audience).trim();
+          state.demo_audience_id = String(pending.audience_id || '').trim();
+        }
+        if (pending.run_id && !state.demo_run_id) {
+          state.demo_run_id = String(pending.run_id).trim();
+        }
+        writeLocalOnboarding(state, null);
+        demoCarry = {
+          website_url: pending.website_url || '',
+          description: pending.description || '',
+          audience: pending.audience || '',
+        };
       }
     }
+    if (!demoCarry && (state.demo_description || state.demo_audience || state.demo_run_id)) {
+      demoCarry = {
+        website_url: (state.shop_urls && state.shop_urls[0]) || '',
+        description: state.demo_description || '',
+        audience: state.demo_audience || '',
+      };
+    }
+
+    function renderDemoCarryBanner() {
+      const banner = document.getElementById('wkDemoCarryBanner');
+      if (!banner) return;
+      const parts = [];
+      if (demoCarry?.website_url) parts.push(`Shop link: ${demoCarry.website_url}`);
+      if (demoCarry?.description) parts.push(`Your one-sentence description: ${demoCarry.description}`);
+      if (demoCarry?.audience) parts.push(`Chosen audience: ${demoCarry.audience}`);
+      if (!parts.length) {
+        banner.hidden = true;
+        return;
+      }
+      banner.hidden = false;
+      banner.textContent = '';
+      const heading = document.createElement('strong');
+      heading.textContent = 'Carried over from your 60-second demo — no need to retype:';
+      const ul = document.createElement('ul');
+      parts.forEach((line) => {
+        const li = document.createElement('li');
+        li.textContent = line;
+        ul.appendChild(li);
+      });
+      banner.append(heading, ul);
+    }
+    renderDemoCarryBanner();
 
     const query = new URLSearchParams(window.location.search || '');
     const editParam =
@@ -992,14 +1081,23 @@
           row.className = 'wk-chip-row';
           row.setAttribute('role', 'group');
           row.setAttribute('aria-label', gap.question);
+          const carriedAudience = String(state.demo_audience || '').trim();
+          const carriedAudienceLower = carriedAudience.toLowerCase();
+          const hasExactAudienceChip =
+            gap.key === 'audience.who' &&
+            Boolean(carriedAudience) &&
+            suggestions.some((lbl) => String(lbl).toLowerCase() === carriedAudienceLower);
           suggestions.forEach((label, sIdx) => {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'wk-chip';
             btn.dataset.chipValue = label;
             btn.textContent = label;
-            // Pre-select the first sensible default chip so sellers confirm with 1 tap.
-            const preselected = sIdx === 0 && !/rather not say/i.test(label);
+            // Pre-select the carried audience from the demo if it matches; otherwise first sensible default.
+            const preselected =
+              gap.key === 'audience.who' && hasExactAudienceChip
+                ? String(label).toLowerCase() === carriedAudienceLower
+                : sIdx === 0 && !/rather not say/i.test(label);
             btn.setAttribute('aria-pressed', preselected ? 'true' : 'false');
             btn.addEventListener('click', () => {
               if (!gap.multi) {
@@ -1040,6 +1138,14 @@
             field.placeholder = 'Add your own…';
           }
           field.maxLength = gap.key === 'story.about' ? 600 : 240;
+          if (gap.key === 'story.about' && state.demo_description) {
+            field.value = state.demo_description;
+          } else if (gap.key === 'audience.who' && state.demo_audience) {
+            const matchedChip = suggestions.some(
+              (lbl) => String(lbl).toLowerCase() === String(state.demo_audience).trim().toLowerCase()
+            );
+            if (!matchedChip) field.value = state.demo_audience;
+          }
           block.append(lbl, field);
         }
 
@@ -1813,7 +1919,7 @@
       const el = document.querySelector(sel);
       if (el) textTargets.push([el, el.textContent]);
     });
-    const hiddenTargets = ['#loggedOutHero', '.hero-bridge', '.ra-moves-strip']
+    const hiddenTargets = ['#loggedOutHero', '#loggedOutDemoStage', '.hero-bridge', '.ra-moves-strip']
       .map((sel) => document.querySelector(sel))
       .filter(Boolean)
       .map((el) => [el, Boolean(el.hidden)]);
@@ -1934,9 +2040,11 @@
       avatarEl.textContent = initials || 'YS';
     }
 
-    // Hide logged-out marketing hero for signed-in users viewing their own workspace
+    // Hide logged-out marketing hero and demo stage for signed-in users viewing their own workspace
     const loggedOutHero = document.getElementById('loggedOutHero');
     if (loggedOutHero) loggedOutHero.hidden = true;
+    const demoStage = document.getElementById('loggedOutDemoStage');
+    if (demoStage) demoStage.hidden = true;
     const heroBridge = document.querySelector('.hero-bridge');
     if (heroBridge) heroBridge.hidden = true;
 
@@ -2621,8 +2729,12 @@
   function syncSetupHero(show, restoreLoggedOut) {
     const setupHero = document.getElementById('setupHero');
     if (!setupHero) return;
-    // The logged-out hero and its "Free demo below ... no account needed" line.
-    const guestOnly = [document.getElementById('loggedOutHero'), document.querySelector('.hero-bridge')].filter(Boolean);
+    // The logged-out hero, active demo stage, and its "Free demo below ... no account needed" line.
+    const guestOnly = [
+      document.getElementById('loggedOutHero'),
+      document.getElementById('loggedOutDemoStage'),
+      document.querySelector('.hero-bridge'),
+    ].filter(Boolean);
     if (show) {
       guestOnly.forEach((el) => {
         if (el.hidden) return;

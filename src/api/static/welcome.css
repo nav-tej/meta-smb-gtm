@@ -377,6 +377,32 @@ body.wk-body {
   font-weight: 600;
 }
 
+.wk-demo-carry {
+  margin: 0 0 18px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1.5px solid #b9dec6;
+  background: #eef7f1;
+  color: var(--clear-ink);
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.wk-demo-carry strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--clear-primary);
+}
+
+.wk-demo-carry ul {
+  margin: 6px 0 0;
+  padding-left: 1.15rem;
+}
+
+.wk-demo-carry li {
+  margin: 2px 0;
+}
+
 /* Tap-to-answer chips (Screen 3a gaps & goal picker) */
 .wk-gaps-list {
   display: flex;

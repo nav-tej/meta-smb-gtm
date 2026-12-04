@@ -474,7 +474,8 @@ def test_mobile_375_dialog_forgot_password_and_retry_feedback(
             assert "account.css?v=20261129-ag2" in html_welcome
 
             page.goto(f"{base}/", wait_until="networkidle")
-            page.locator('[data-hero-primary][data-action="signup"]').click()
+            page.locator(".ms-menu-btn").click()
+            page.locator('[data-track="header_signup"]').click()
             dlg = page.locator(".ma-dialog")
             dlg.wait_for(state="visible")
 
