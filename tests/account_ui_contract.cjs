@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const code = fs.readFileSync(path.join(__dirname, '../src/api/static/account.js'), 'utf8');
 
-function harness(hash = '') {
+function harness(hash = '', opts = {}) {
   const nodes = [], ids = new Map(), calls = [], events = [], order = [];
   class Element {
     constructor(tag) { this.tagName = tag; this.children = []; this.handlers = {}; this.attributes = {}; this.textContent = ''; this.hidden = false; this.disabled = false; this.value = ''; this.open = false; nodes.push(this); }
@@ -33,7 +33,13 @@ function harness(hash = '') {
       order.push(url); calls.push({ url, options, payload: options.body ? JSON.parse(options.body) : null });
       const suffix = url.replace('/api/v1/account', '');
       if (suffix === '/me') return response(account);
-      if (suffix === '/signup') { if (failSignup) return response({ detail: 'Could not create a new account with those details.' }, 409); return response({ message: 'Check your email to confirm your account.', authenticated: false }); }
+      if (suffix === '/signup') { if (failSignup) return response({ detail: 'Could not create a new account with those details.' }, 409); return response(opts.code ? { message: 'We emailed you a 6-digit code and a link.', authenticated: false, code_enabled: true } : { message: 'Check your email to confirm your account.', authenticated: false }); }
+      if (suffix === '/verify-code') {
+        const sent = JSON.parse(options.body);
+        if (sent.code === '123456') { account = signed('coded'); return response({ ...account, next_path: '/welcome' }); }
+        if (sent.code === '654321') { account = signed('coded-elsewhere'); return response({ ...account, password_reset_required: true }); }
+        return response({ detail: "That code didn't work. Check the newest email, or ask for a new code." }, 400);
+      }
       if (suffix === '/oauth') return response({ provider: 'google', url: 'https://auth.example.test/oauth/google' });
       if (suffix === '/signin') { if (failSignin) return response({ detail: 'Invalid credentials.' }, 401); account = signed('user-a'); return response(account); }
       if (suffix === '/signout') { account = anonymous(); return response({ message: 'Signed out.' }); }
@@ -44,7 +50,7 @@ function harness(hash = '') {
         return response(reset ? { ...account, password_reset_required: true } : account);
       }
       if (suffix === '/recover') return response({ message: 'If an account exists, a reset link is on its way.' });
-      if (suffix === '/resend') return response({ message: 'If that email is waiting for confirmation, a new link is on its way.' });
+      if (suffix === '/resend') return response(opts.code ? { message: 'A new code and link are on their way.', code_enabled: true } : { message: 'If that email is waiting for confirmation, a new link is on its way.' });
       if (suffix === '/password') return response({ message: 'Password updated.' });
       if (suffix === '/workspace' && options.method === 'GET') {
         if (deferLoad) return new Promise(resolve => { deferLoad(resolve); });
@@ -205,6 +211,40 @@ function harness(hash = '') {
   assert.equal(onboard.ids.get('ma-title').textContent, 'Welcome back.');
   assert(onboard.nodes.some(element => element.textContent.includes('new link is on its way')));
   onboard.api.open('signup'); assert.equal(onboard.button('Resend confirmation email').hidden, true);
+  assert.equal(onboard.ids.get('ma-code').hidden, true); // the code step stays off until the server offers it
+
+  // Dec 3: with the email code on, sign-up moves to a code step in the same dialog.
+  const coded = harness('', { code: true }); await coded.api.ready(); coded.api.open('signup');
+  coded.ids.get('ma-email').value = 'code@example.test'; coded.ids.get('ma-password').value = 'long-password-value';
+  await coded.fire(coded.form(), 'submit');
+  assert.equal(coded.ids.get('ma-title').textContent, 'Check your email.');
+  const codeField = coded.ids.get('ma-code');
+  assert.equal(codeField.hidden, false); assert.equal(codeField.required, true);
+  assert.equal(codeField.attributes.autocomplete, 'one-time-code'); assert.equal(codeField.attributes.inputmode, 'numeric');
+  assert.equal(coded.ids.get('ma-password').hidden, true); assert.equal(coded.ids.get('ma-email').hidden, true);
+  assert.equal(coded.button('Continue with Google').hidden, true);
+  assert.equal(coded.button('Resend confirmation email').hidden, false);
+  assert(coded.nodes.some(element => element.textContent.includes('code@example.test')));
+  codeField.value = '12 34'; await coded.fire(coded.form(), 'submit');
+  assert.notEqual(coded.calls.at(-1).url, '/api/v1/account/verify-code'); // a malformed code is never sent
+  codeField.value = '000000'; await coded.fire(coded.form(), 'submit');
+  assert.equal(coded.calls.at(-1).url, '/api/v1/account/verify-code');
+  assert.deepEqual(coded.calls.at(-1).payload, { email: 'code@example.test', code: '000000' });
+  assert(coded.nodes.some(element => element.textContent.includes("didn't work"))); assert.equal(coded.dialog().open, true);
+  codeField.value = '123 456'; await coded.fire(coded.form(), 'submit');
+  assert.deepEqual(coded.calls.at(-1).payload, { email: 'code@example.test', code: '123456' });
+  assert.equal(coded.api.getSnapshot().user.id, 'coded'); assert.equal(coded.dialog().open, false);
+  // Resend keeps the code step; a code typed outside the sign-up browser asks for a new password.
+  const elsewhere = harness('', { code: true }); await elsewhere.api.ready(); elsewhere.api.open('signup');
+  elsewhere.ids.get('ma-email').value = 'phone@example.test'; elsewhere.ids.get('ma-password').value = 'long-password-value';
+  await elsewhere.fire(elsewhere.form(), 'submit');
+  await elsewhere.fire(elsewhere.button('Resend confirmation email'));
+  await elsewhere.fire(elsewhere.form(), 'submit');
+  assert.equal(elsewhere.calls.at(-1).url, '/api/v1/account/resend');
+  assert.equal(elsewhere.ids.get('ma-title').textContent, 'Check your email.');
+  elsewhere.ids.get('ma-code').value = '654321'; await elsewhere.fire(elsewhere.form(), 'submit');
+  assert.equal(elsewhere.ids.get('ma-title').textContent, 'Choose a new password.');
+  assert.equal(elsewhere.api.getSnapshot().user.id, 'coded-elsewhere');
 
   // The emailed confirmation link lands with tokens in the hash: cleared first, then a session.
   const confirmLink = harness('#access_token=confirm-access&refresh_token=confirm-refresh&type=signup');

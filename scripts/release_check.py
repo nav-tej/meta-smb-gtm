@@ -268,6 +268,7 @@ def check_api(
         "saved_competitor",
         "remove_competitor",
         "youtube_channel",
+        "cross_site_code",
     ):
         try:
             if name == "account":
@@ -348,6 +349,14 @@ def check_api(
                     },
                 ).status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "cross_site_code":
+                # The email-code sign-in must refuse a request from another site, flag on or off.
+                status = transport.request(
+                    "/api/v1/account/verify-code",
+                    "POST",
+                    {"email": "release-check@example.invalid", "code": "000000"},
+                ).status
+                check = Check(name, status == 403, f"HTTP {status}; expected cross-site 403")
             else:
                 status = transport.request(
                     "/api/v1/competitors/saved/remove", "POST", {"urls": ["https://example.com"]}

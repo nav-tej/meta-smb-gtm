@@ -53,7 +53,7 @@ def test_both_walkthrough_script_versions() -> None:
     ):
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261129-ag2" in html, page
-        assert "account.js?v=20261129-ag2" in html, page
+        assert "account.js?v=20261203-ec1" in html, page
         assert "muse-shell.js?v=20261201-dr1" in html, page
 
     assert "today.js?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
