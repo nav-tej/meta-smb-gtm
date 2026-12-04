@@ -595,6 +595,10 @@
     let profileData = null;
     let selectedGoal = null;
     let kindChosenByUser = false;
+    // Where the "What you offer" answer came from: 'saved' or 'user' (the seller's own),
+    // 'link' (a guess from the link's address), 'scan' (evidence on the site), or null.
+    let kindSource = null;
+    let kindReason = null;
     let lastScanLines = [];
 
     const server = await loadServerWorkspaceDoc();
@@ -755,8 +759,9 @@
     }
 
     function selectedKind() {
+      // Nothing is preselected: without the seller's answer the scan decides from evidence.
       const checked = document.querySelector('input[name="wkKind"]:checked');
-      return checked && KIND_LABELS[checked.value] ? checked.value : 'art';
+      return checked && KIND_LABELS[checked.value] ? checked.value : null;
     }
 
     function setSelectedKind(kind) {
@@ -779,7 +784,7 @@
         services: ['1:1 consulting', 'Fixed-scope package', 'Workshops', 'Ongoing retainer'],
         creator: ['Videos', 'Newsletter', 'Digital guides or courses', 'Sponsorships'],
         mix: ['Physical products', 'Digital items', 'Services or workshops', 'Custom orders'],
-      }[kind] || ['Prints', 'Originals', 'Commissions', 'Custom orders'];
+      }[kind] || ['Products', 'Services', 'Digital items', 'Custom orders'];
       const priceChips =
         kind === 'books'
           ? ['Under $10 (ebook)', '$10 to $25 (paperback)', '$25+ (hardcover or bundle)', "I'd rather not say"]
@@ -792,7 +797,7 @@
         services: ['Small business owners', 'Founders', 'Marketing or product teams', 'Local clients'],
         creator: ['Subscribers', 'Peers in my niche', 'Beginners learning the topic', 'Sponsors'],
         mix: ['Gift buyers', 'Repeat customers', 'Local clients', 'Small businesses'],
-      }[kind] || ['Gift buyers', 'Collectors', 'Local people', 'Small businesses'];
+      }[kind] || ['Local customers', 'Repeat customers', 'Small businesses', 'Gift buyers'];
       const sellTitle = kind === 'books' ? 'Your books' : kind === 'services' ? 'Your services' : 'What you sell';
       const noun = kind === 'books' ? 'a book' : kind === 'services' ? 'a service' : 'an item';
       return {
@@ -971,6 +976,7 @@
       if (errEl) errEl.hidden = true;
       renderGoalBanner(document.getElementById('wkGapsGoalBanner'));
       renderScanStrip(document.getElementById('wkGapsScanSummary'));
+      renderKindLine('wkGapsKindGuess');
       if (!list) return;
       list.textContent = '';
 
@@ -1187,11 +1193,113 @@
       }
     }
 
+    // "We think you offer services: <reason>. Change". Opinionated like Explee: the answer arrives
+    // chosen, with its evidence; the seller's own choice always wins.
+    const KIND_GUESS_WORDS = {
+      art: 'products',
+      books: 'books',
+      services: 'services',
+      creator: 'content as a creator',
+      mix: 'products and services',
+    };
+
+    function applyKind(kind) {
+      if (!KIND_LABELS[kind]) return;
+      state.creator_kind = kind;
+      state.business_type = KIND_TO_TYPE[kind];
+      if (profileData) {
+        profileData.creator_kind = kind;
+        profileData.business_type = KIND_TO_TYPE[kind];
+      }
+      setSelectedKind(kind);
+      kindChosenByUser = true;
+      kindSource = 'user';
+      kindReason = null;
+      writeLocalOnboarding(state, currentUser);
+      renderKindLine('wkKindGuess');
+      renderKindLine('wkGapsKindGuess');
+    }
+
+    function renderKindLine(boxId) {
+      const box = document.getElementById(boxId);
+      if (!box) return;
+      box.textContent = '';
+      const kind = profileData?.creator_kind || state.creator_kind || null;
+      const known = Boolean(kind && KIND_LABELS[kind]);
+      box.hidden = false;
+
+      const line = document.createElement('p');
+      line.className = 'wk-kind-guess-text';
+      const strong = document.createElement('strong');
+      if (known) {
+        const own = kindSource === 'user' || kindSource === 'saved';
+        strong.textContent = `${own ? 'You offer' : 'We think you offer'} ${KIND_GUESS_WORDS[kind]}.`;
+        line.appendChild(strong);
+        if (kindSource === 'scan' && kindReason?.text) {
+          line.append(` ${kindReason.text} `);
+          if (/^https?:\/\//i.test(kindReason.source_url || '')) {
+            const src = document.createElement('a');
+            src.className = 'wk-source-link';
+            src.href = kindReason.source_url;
+            src.target = '_blank';
+            src.rel = 'noopener noreferrer';
+            src.textContent = 'See the page';
+            line.appendChild(src);
+          }
+        } else if (kindSource === 'link') {
+          line.append(' From your link.');
+        }
+      } else {
+        strong.textContent = 'What do you offer?';
+        line.appendChild(strong);
+        line.append(" We couldn't tell from your pages. Pick one so your posts fit.");
+      }
+      box.appendChild(line);
+
+      const options = document.createElement('div');
+      options.className = 'wk-kind-chips wk-kind-guess-options';
+      options.setAttribute('role', 'radiogroup');
+      options.setAttribute('aria-label', 'What do you offer?');
+      options.hidden = known;
+      Object.keys(KIND_LABELS).forEach((value) => {
+        const label = document.createElement('label');
+        label.className = 'wk-kind-chip';
+        const input = document.createElement('input');
+        input.type = 'radio';
+        input.name = `${boxId}Choice`;
+        input.value = value;
+        input.checked = value === kind;
+        input.addEventListener('change', () => applyKind(value));
+        const span = document.createElement('span');
+        const title = document.createElement('strong');
+        title.textContent = KIND_LABELS[value];
+        span.appendChild(title);
+        label.append(input, span);
+        options.appendChild(label);
+      });
+
+      if (known) {
+        const change = document.createElement('button');
+        change.type = 'button';
+        change.className = 'wk-btn wk-btn-quiet wk-kind-guess-change';
+        change.textContent = 'Change';
+        change.setAttribute('aria-expanded', 'false');
+        change.addEventListener('click', () => {
+          options.hidden = !options.hidden;
+          change.setAttribute('aria-expanded', options.hidden ? 'false' : 'true');
+        });
+        line.append(' ');
+        line.appendChild(change);
+      }
+      box.appendChild(options);
+    }
+
     function renderProfileScreen() {
       const grid = document.getElementById('wkProfileCards');
       const editBanner = document.getElementById('wkEditBanner');
       renderGoalBanner(document.getElementById('wkProfileGoalBanner'));
       renderScanStrip(document.getElementById('wkProfileScanSummary'));
+      renderKindLine('wkKindGuess');
 
       if (editBanner) {
         if (editing) {
@@ -1423,7 +1531,7 @@
       if (linkErr) linkErr.hidden = true;
       const url = normalizeWorkLink(rawInput);
       const kind = selectedKind();
-      const bizType = KIND_TO_TYPE[kind] || 'products';
+      const bizType = kind ? KIND_TO_TYPE[kind] : null;
 
       if (!url) {
         if (linkErr) {
@@ -1487,6 +1595,11 @@
         state.business_name = data.business_name || state.business_name || deriveBusinessName(url);
         state.creator_kind = data.creator_kind || kind;
         state.business_type = data.business_type || KIND_TO_TYPE[state.creator_kind] || bizType;
+        if (!kind && data.creator_kind && KIND_LABELS[data.creator_kind]) {
+          setSelectedKind(data.creator_kind);
+          kindSource = 'scan';
+        }
+        kindReason = !kind && data.kind_reason && typeof data.kind_reason.text === 'string' ? data.kind_reason : null;
         state.shop_urls = [url];
         writeLocalOnboarding(state, currentUser);
 
@@ -1599,18 +1712,27 @@
     if (initialKind) {
       setSelectedKind(initialKind);
       kindChosenByUser = true;
+      kindSource = 'saved';
     }
 
     document.querySelectorAll('input[name="wkKind"]').forEach((radio) => {
       radio.addEventListener('change', () => {
         kindChosenByUser = true;
+        kindSource = 'user';
       });
     });
 
     workLinkInput?.addEventListener('input', () => {
       if (kindChosenByUser) return;
       const guessed = guessKindFromLink(workLinkInput.value);
-      if (guessed) setSelectedKind(guessed);
+      if (guessed) {
+        setSelectedKind(guessed);
+        kindSource = 'link';
+      } else if (kindSource === 'link') {
+        // The link changed to one that says nothing: let the scan decide again.
+        document.querySelectorAll('input[name="wkKind"]').forEach((r) => { r.checked = false; });
+        kindSource = null;
+      }
     });
 
     workLinkInput?.addEventListener('keydown', (e) => {

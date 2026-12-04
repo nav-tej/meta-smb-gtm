@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Set Up Your Business | Muse Growth Studio</title>
   <meta name="robots" content="noindex" />
-  <link rel="stylesheet" href="/static/welcome.css?v=20261201-ag2" />
+  <link rel="stylesheet" href="/static/welcome.css?v=20261203-kg1" />
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1" />
@@ -13,7 +13,7 @@
   <script src="/static/account.js?v=20261129-ag2" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261201-dr1" defer></script>
-  <script src="/static/welcome.js?v=20261203-sv2" defer></script>
+  <script src="/static/welcome.js?v=20261203-kg1" defer></script>
   <script src="/static/seller-memory.js?v=20261203-cl2" defer></script>
 </head>
 <body class="wk-body">
@@ -46,7 +46,7 @@
         <legend class="wk-label">What do you make?</legend>
         <div class="wk-kind-chips" role="radiogroup" aria-label="What do you make?">
           <label class="wk-kind-chip">
-            <input type="radio" name="wkKind" value="art" checked />
+            <input type="radio" name="wkKind" value="art" />
             <span><strong>Art and handmade</strong><small>Prints, paintings, pottery</small></span>
           </label>
           <label class="wk-kind-chip">
@@ -66,7 +66,7 @@
             <span><strong>A mix</strong><small>Some of each</small></span>
           </label>
         </div>
-        <span class="wk-hint" id="wkKindHint">Guessed from your link when possible. Tap to change anytime.</span>
+        <span class="wk-hint" id="wkKindHint">Leave it and we'll work it out from your site, or tap one to choose.</span>
       </fieldset>
 
       <p class="wk-error" id="wkLinkError" role="alert" hidden></p>
@@ -104,6 +104,7 @@
       <p class="wk-kicker">Quick check · Free</p>
       <h1 class="wk-title" id="wkGapsTitle">Help us fill in the gaps</h1>
       <p class="wk-subtitle" id="wkGapsSubtitle">We pre-selected a few likely options. Tap to keep, adjust, or add your own.</p>
+      <div class="wk-kind-guess" id="wkGapsKindGuess" hidden></div>
 
       <div class="wk-status-strip" id="wkGapsScanSummary" hidden></div>
 
@@ -133,6 +134,7 @@
       <p class="wk-kicker" id="wkProfileKicker">Your profile · Free</p>
       <h1 class="wk-title" id="wkProfileTitle">Here’s what we learned.</h1>
       <p class="wk-subtitle" id="wkProfileSubtitle">Check each card. Everything you confirm shapes your posts. You can edit or remove anything.</p>
+      <div class="wk-kind-guess" id="wkKindGuess" hidden></div>
 
       <div class="wk-status-strip" id="wkProfileScanSummary" hidden></div>
 

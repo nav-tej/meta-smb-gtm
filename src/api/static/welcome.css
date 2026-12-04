@@ -467,6 +467,29 @@ body.wk-body {
   color: var(--clear-ink);
 }
 
+/* "We think you offer services: <reason>. Change" above the profile cards and the gaps. */
+.wk-kind-guess {
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--clear-border);
+  border-radius: 14px;
+  background: var(--clear-surface);
+}
+
+.wk-kind-guess-text {
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.wk-kind-guess-options {
+  margin-top: 12px;
+}
+
+.wk-kind-guess-options[hidden] {
+  display: none;
+}
+
 .wk-guess-badge {
   display: inline-block;
   padding: 3px 10px;
