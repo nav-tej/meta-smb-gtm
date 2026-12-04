@@ -371,7 +371,8 @@ def test_setup_edit_and_offer_e2e(live_server_url: str) -> None:
                 page.goto(BASE + "/welcome", wait_until="domcontentloaded")
                 page.wait_for_selector("#wkScreenLink:not([hidden])", timeout=15000)
                 assert page.locator("#wkEditBanner").is_hidden()
-                assert page.locator('input[name="wkKind"][value="art"]').is_checked()
+                # Dec 3: nothing is preselected; the link or the scan decides unless the seller picks.
+                assert page.locator('input[name="wkKind"]:checked').count() == 0
                 page.fill("#wkWorkLink", "https://quiet.example/services")
                 assert page.locator('input[name="wkKind"][value="services"]').is_checked()
                 page.fill("#wkWorkLink", "https://author.example/books/the-river")
