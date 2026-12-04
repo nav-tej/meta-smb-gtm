@@ -118,6 +118,11 @@ def _hashed(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def email_hash(email: str) -> str:
+    """The address key shared by email limits and account deletion (sha256 of the lowercase)."""
+    return _hashed(email.strip().lower())
+
+
 def request_ip_hash(request: Request) -> str:
     """Hash the proxy-supplied network identity; production requires Vercel's overwritten XFF."""
     forwarded = request.headers.get("x-forwarded-for", "")

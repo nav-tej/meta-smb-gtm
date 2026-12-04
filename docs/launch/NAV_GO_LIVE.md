@@ -73,6 +73,34 @@ signed-in, verified checks and raising the public cap before step 2.
 2. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true`.
 3. **Claude, with your OK:** redeploy, then run the checker with `--cron on --watchlist on`.
 
+## 6. A 6-digit code in the sign-up email (Dec 3, built, off)
+
+New sign-ups can type the code into the box that's still open, so setup carries on in the same tab.
+The link stays in the email as a backup.
+
+**Why the order matters:** a code is guessable where the link's token is not, so codes are only
+checked through a guess cap every server shares. Without the cap, every code is refused (fails
+closed).
+
+1. **Claude, with your OK:** apply `supabase/migrations/email_code_attempts.sql`, then re-apply
+   `account_deletion.sql` (it now also deletes an owner's code attempts). Hosted SQL.
+2. **You, or Claude with your OK:** in Supabase → Authentication → Emails → "Confirm signup", add
+   one line under the existing link. The exact text:
+   `<p>Or enter this code in the sign-up box: <strong>{{ .Token }}</strong></p>`
+   Until step 3, people just see a code they don't need; the link works as before.
+3. **Claude, with your OK:** set `EMAIL_CODE_ENABLED=true` for Production, redeploy, and run the
+   checker (`cross_site_code` stays 403).
+
+**What it limits:**
+- 5 tries per address per 15 minutes and 20 a day;
+- 20 per network per 15 minutes;
+- 2,000 an hour overall.
+
+So a guesser's odds stay near 1 in 50,000 a day. Someone burning an address's tries only blocks
+codes for it, never the link.
+
+**Rollback:** set the flag off, then run `email_code_attempts_rollback.sql`.
+
 ## Decisions waiting on you
 
 - **The homepage title** says "AI marketing help for makers and artists". The product now

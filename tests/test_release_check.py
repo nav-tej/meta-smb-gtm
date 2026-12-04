@@ -37,6 +37,7 @@ CHECKS = {
     "saved_competitor",
     "remove_competitor",
     "youtube_channel",
+    "cross_site_code",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -168,6 +169,10 @@ def release_server(
             ):
                 assert request.method == "POST"
                 return Response(status_code=int(mutation.removeprefix("youtube_")))
+            if mutation.startswith("code_") and path == "/api/v1/account/verify-code":
+                assert request.method == "POST"
+                assert not request.headers.get("origin")
+                return Response(status_code=int(mutation.removeprefix("code_")))
             if mutation.startswith("remove_") and path == "/api/v1/competitors/saved/remove":
                 assert request.method == "POST"
                 assert await request.json() == {"urls": ["https://example.com"]}
@@ -319,6 +324,8 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("remove_500", "remove_competitor"),
         ("youtube_200", "youtube_channel"),
         ("youtube_500", "youtube_channel"),
+        ("code_200", "cross_site_code"),
+        ("code_500", "cross_site_code"),
     ],
 )
 def test_release_mutations_fail_correct_check(

@@ -40,6 +40,7 @@ TABLE_POLICIES = {
     "muse_private.ad_account_connections": "delete owner encrypted connections",
     "muse_private.research_cache": "delete owner cache; keep unowned shared cache",
     "muse_private.public_work_reservations": "delete address hash; keep unlinked IP limits",
+    "muse_private.email_code_attempts": "delete address hash; keep unlinked IP limits",
     "muse_private.billing_customers": "keep billing; unlink owner",
     "muse_private.billing_subscriptions": "keep billing; unlink owner",
     "muse_private.billing_payments": "keep tax records; unlink owner",

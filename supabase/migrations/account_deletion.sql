@@ -66,7 +66,8 @@ begin
         ('muse_private.ad_account_connections','user_id=$1'),
         ('muse_private.research_cache','account_id=$1'),
         ('muse_private.digest_subscribers','encode(extensions.digest(email,''sha256''),''hex'')=$2'),
-        ('muse_private.public_work_reservations','address_hash=$2')
+        ('muse_private.public_work_reservations','address_hash=$2'),
+        ('muse_private.email_code_attempts','address_hash=$2')
     ) as handlers(tab,predicate) loop
         n:=0;
         if to_regclass(r.tab) is not null then
@@ -92,7 +93,8 @@ begin
             ('muse_private.watchlist_schedule','user_id=$1'),('muse_private.ad_account_connections','user_id=$1'),
             ('muse_private.research_cache','account_id=$1'),
             ('muse_private.digest_subscribers','encode(extensions.digest(email,''sha256''),''hex'')=$2'),
-            ('muse_private.public_work_reservations','address_hash=$2')
+            ('muse_private.public_work_reservations','address_hash=$2'),
+            ('muse_private.email_code_attempts','address_hash=$2')
         ) as handlers(tab,predicate) loop
             if to_regclass(r.tab) is not null then
                 execute 'delete from '||r.tab||' where '||r.predicate using p_user_id,p_email_hash;
