@@ -3604,6 +3604,11 @@
       thisWeekArgs = null;
       card.textContent = '';
       card.hidden = true;
+      const changesCard = document.getElementById('ownHomeChangesCard');
+      if (changesCard) {
+        changesCard.textContent = '';
+        changesCard.hidden = true;
+      }
       delete document.documentElement.dataset.thisWeek;
       return;
     }
@@ -3655,19 +3660,13 @@
     };
 
     // 1. Changed: what competitors did since the last free check, plus the paid analysis.
-    const compBtn = make('button', 'first-move-btn');
-    compBtn.type = 'button';
-    compBtn.id = 'firstMoveCompetitorBtn';
+    const compLink = link('', own('/profile#competitors'));
+    compLink.id = 'firstMoveCompetitorBtn';
     let changedText;
     let changedAction = null;
     if (!first) {
-      changedText = ['Add a competitor so Muse can watch what changes.'];
-      compBtn.textContent = 'Add a competitor';
-      compBtn.addEventListener('click', () => {
-        const input = document.getElementById('addCompetitorInput');
-        input?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-        input?.focus?.();
-      });
+      changedText = ['Add a competitor so we can watch what changes.'];
+      compLink.textContent = 'Add a competitor';
     } else {
       const done = checks.filter((c) => ['first_check', 'changed', 'unchanged'].includes(c.status));
       const latest = done.map((c) => c.checked_at).filter(Boolean).sort().pop();
@@ -3684,38 +3683,26 @@
       }
       if (analyzed) {
         changedText.push(`Your analysis of ${name} is saved. Viewing it is free.`);
-        compBtn.textContent = 'View analysis';
+        compLink.textContent = 'View analysis';
       } else {
         changedText.push(`Analyzing ${name} compares what they offer and charge with yours. Uses 1 run${runsLeft === null ? '' : ` (you have ${runsLeft} left)`}.`);
-        compBtn.textContent = `Analyze ${name} · 1 run`;
+        compLink.textContent = `Analyze ${name} · 1 run`;
       }
-      compBtn.addEventListener('click', () => {
-        const li = Array.from(document.querySelectorAll('#sellerList li.jr-seller')).find((el) => el.dataset.url === firstUrl);
-        const rowBtn = li?.querySelector('.js-live-brief');
-        li?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
-        if (rowBtn && !rowBtn.disabled) rowBtn.click();
-      });
     }
-    row('changed', 'Changed', changedText.filter(Boolean), changedAction, compBtn);
+    row('changed', 'Changed', changedText.filter(Boolean), changedAction, compLink);
 
     // 2. Move and 3. Post: the top ranked move, and the one filled button.
     const memory = window.museSellerMemory?.getState?.() || null;
     const top = memory?.recommendResult?.recommendations?.[0] || null;
     const moveText = top
       ? [top.title || 'Your next move', top.action || '', `About ${top.estimated_minutes || 15} minutes.${top.over_budget ? ' Heads up: more than your weekly time.' : ''}`].filter(Boolean)
-      : ['Muse is picking this week’s move.', 'It ranks moves by your goal and your time.'];
-    const allMoves = make('button', 'first-move-btn tw-quiet', 'See all moves');
-    allMoves.type = 'button';
-    allMoves.addEventListener('click', () => {
-      if (typeof window.museShell?.showStage === 'function') window.museShell.showStage('loop-improve', true);
-      else location.hash = '#loop-improve';
-    });
-    row('move', 'Move', moveText, allMoves);
+      : ['We are picking this week’s move.', 'We rank moves by your goal and your time.'];
+    row('move', 'Move', moveText, link('Review profile', own('/profile'), 'first-move-btn tw-quiet'));
 
     const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
     const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
     post.id = 'thisWeekPostBtn';
-    row('post', 'Post', [top ? 'Muse drafts it from this move and your website.' : 'Muse drafts it from your website.', 'Free. You review it and post it yourself.'], post);
+    row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
 
     // 4. Result: the newest logged result, or a nudge to log one.
     const newest = outcomes.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop();
@@ -3741,6 +3728,77 @@
     card.append(title, rows);
     card.hidden = false;
     document.documentElement.dataset.thisWeek = '1';
+
+    // Nav D3: second and final card on own Home: what changed at the sites they watch.
+    const changesCard = document.getElementById('ownHomeChangesCard');
+    if (changesCard) {
+      changesCard.textContent = '';
+      const head = make('div', 'own-changes-head');
+      const h2 = make('h2', '', 'What changed at sites you watch');
+      h2.id = 'ownHomeChangesTitle';
+      head.appendChild(h2);
+      changesCard.appendChild(head);
+
+      const checksByKey = new Map();
+      checks.forEach((chk) => {
+        if (chk && chk.url) checksByKey.set(compKey(chk.url), chk);
+      });
+      const briefsObj = doc?.briefs && typeof doc.briefs === 'object' ? doc.briefs : {};
+      const briefByKey = new Map();
+      Object.entries(briefsObj).forEach(([k, v]) => {
+        if (v && typeof v === 'object') briefByKey.set(compKey(k), v);
+      });
+
+      if (!watched.length) {
+        changesCard.appendChild(
+          make('p', 'own-changes-empty', 'You are not watching any competitor sites yet. Add one on your profile so we can watch for new pages and price shifts.')
+        );
+        const addCta = link('Add sites on Profile', own('/profile#competitors'), 'first-move-btn');
+        changesCard.appendChild(addCta);
+      } else {
+        const ul = make('ul', 'own-changes-list');
+        watched.forEach((comp) => {
+          const url = competitorUrl(comp.url);
+          const key = compKey(url);
+          const chk = checksByKey.get(key) || null;
+          const hasBrief = briefByKey.has(key);
+          const li = make('li', 'own-change-row');
+          const info = make('div', 'own-change-info');
+          info.appendChild(make('strong', '', comp.name || comp.url));
+
+          let statusLine = 'Not checked yet. Checking is free.';
+          let badgeText = '';
+          if (chk && chk.status === 'changed') {
+            const addedCount = Number(chk.counts?.new_listing || (Array.isArray(chk.new_pages) ? chk.new_pages.length : 0));
+            const datePart = chk.checked_at ? `Checked ${shortDate(chk.checked_at)}. ` : '';
+            statusLine = `${datePart}${addedCount > 0 ? `${addedCount} new or updated ${addedCount === 1 ? 'page' : 'pages'} spotted.` : 'New or updated pages spotted.'}`;
+            badgeText = 'Changed';
+          } else if (chk && chk.status === 'unchanged') {
+            statusLine = `${chk.checked_at ? `Checked ${shortDate(chk.checked_at)}. ` : ''}No changes since the previous check.`;
+          } else if (chk && chk.status === 'first_check') {
+            statusLine = `${chk.checked_at ? `First check ${shortDate(chk.checked_at)}. ` : ''}Baseline saved for future comparisons.`;
+          }
+          info.appendChild(make('span', '', statusLine));
+          if (badgeText) info.appendChild(make('span', 'own-change-badge', badgeText));
+
+          const actionLink = link(
+            hasBrief ? 'View saved brief' : 'Open on Profile',
+            own('/profile#competitors'),
+            'first-move-btn'
+          );
+          li.append(info, actionLink);
+          ul.appendChild(li);
+        });
+        changesCard.appendChild(ul);
+        const foot = make('div', 'own-changes-foot');
+        foot.append(
+          link('Full weekly digest', own('/digest'), 'own-changes-link'),
+          link('Manage sites you watch', own('/profile#competitors'), 'own-changes-link')
+        );
+        changesCard.appendChild(foot);
+      }
+      changesCard.hidden = false;
+    }
   }
   // Seller memory finishes ranking after the card is drawn: redraw with the move (no network).
   document.addEventListener('muse:moves-ready', () => {

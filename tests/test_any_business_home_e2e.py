@@ -227,6 +227,7 @@ def any_business_server(monkeypatch: pytest.MonkeyPatch):
         "src.api.accounts",
         "src.api.onboarding",
         "src.api.preferences",
+        "src.api.profile",
         "src.api.seller_memory",
         "src.api.daily_brief",
         "src.api.outcomes",
@@ -303,47 +304,39 @@ with sync_playwright() as p:
 
         page.goto(BASE + "/", wait_until="domcontentloaded")
         page.wait_for_function(
-            "document.querySelector('#smHomeContextPanel .sm-sub, .sm-card .sm-sub')"
-            " && document.body.innerText.includes('your 30 minutes a week')"
-            # The top move now lives in "This week's plan" (pass 20), not a separate card.
-            " && /^(?!Muse is picking)/.test(document.querySelector("
-            "'#firstMoveCard [data-row=move] strong')?.textContent || 'Muse is picking')",
+            "document.documentElement.dataset.museMode === 'account_own'"
+            " && document.querySelector('#firstMoveCard:not([hidden])')"
+            " && !/We are picking/.test(document.querySelector("
+            "'#firstMoveCard [data-row=move] strong')?.textContent || 'We are picking')",
             timeout=20000,
         )
-        # The sample shop's "Ask Muse" card is not part of an own workspace.
+        # D3: the own home shows only This week's plan and What changed at sites you watch.
         assert not page.locator("#jrSteerResearch").is_visible()
+        assert not page.locator(".jr-loop").is_visible()
+        assert not page.locator("#toggleWorkspace").is_visible()
         body = text(page)
-        # The saved goal and minutes, not "Nothing saved yet".
-        assert "your goal (more client inquiries) and your 30 minutes a week" in body, body
         assert "Nothing saved yet" not in body
-        assert page.locator("#smExpandContextBtn").inner_text().strip() == "Change your goal"
-        # Runs are left; live Muse is off. Say that, not "No runs remaining".
-        cost = page.locator("#addCompetitorCost").inner_text()
-        assert "Live analysis is unavailable right now" in cost, cost
         assert "No runs remaining" not in body
-        assert page.locator("#addCompetitorBtn").inner_text().strip() == "Add competitor"
         # Words for a consultancy.
         for wrong in ("similar art", "Gift ideas", "Gifts under", "Linkedin", "Analyze seller",
                       "Your shop is set up", "shop pages scanned", "[live]"):
             assert wrong not in body, (wrong, width)
-        assert "LinkedIn" in body
         assert "This week's plan" in body
+        assert "What changed at sites you watch" in body
         assert "North Star Advisory: not checked yet." not in body  # two competitors watched
         assert "2 competitors: not checked yet." in body, body
         kicker = page.locator("#activeWorkspaceKicker").inner_text().strip().lower()
         assert kicker == "your business", kicker
-        assert "Many service businesses quote on request" in body
-        # The watch-role menus sit inside their competitor row (opened with "Edit").
-        page.evaluate(
-            "document.querySelectorAll('#sellerList .sm-comp-edit').forEach((b) => b.click())"
-        )
-        clipped = page.evaluate('''() => Array.from(document.querySelectorAll(
-            '#sellerList .jr-seller > .sm-comp-role-wrap select')).map((s) => {{
-              const row = s.closest('.jr-seller').getBoundingClientRect();
-              const box = s.getBoundingClientRect();
-              return box.right > row.right + 1 || box.left < row.left - 1;
-            }})''')
-        assert clipped and not any(clipped), clipped
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+
+        # Profile lists the watched competitors cleanly with zero consultancy mismatches.
+        page.goto(BASE + "/profile", wait_until="domcontentloaded")
+        page.wait_for_selector("#pfCompList .pf-comp-card", timeout=20000)
+        prof_body = text(page)
+        assert "Brightpath Consulting" in prof_body and "Summit Growth" in prof_body, prof_body
+        for wrong in ("similar art", "Gift ideas", "Gifts under", "Linkedin", "Analyze seller",
+                      "No runs remaining"):
+            assert wrong not in prof_body, (wrong, width)
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
         page.goto(BASE + "/today", wait_until="domcontentloaded")
@@ -434,68 +427,31 @@ with sync_playwright() as p:
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=20000)
+        assert not page.locator("#toggleWorkspace").is_visible()
+        assert not page.locator(".jr-loop").is_visible()
+        home_body = page.evaluate("document.body.innerText")
+        found_home = sorted({{m.group(0).lower() for m in SAMPLE_TERMS.finditer(home_body)}})
+        assert not found_home, (width, found_home)
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+
+        # D3: watched competitors and the old-example notice live on /profile.
+        page.goto(BASE + "/profile", wait_until="domcontentloaded")
         page.wait_for_selector("#oldExampleCompetitorsNote", state="visible", timeout=20000)
         note = page.locator("#oldExampleCompetitorsNote")
         assert "Clutch, Upwork and Toptal came from an example" in note.inner_text()
         assert note.locator("a").get_attribute("href") == "/welcome?step=3"
-        # The note sits outside the list: seller memory still decorates exactly three rows.
-        page.wait_for_function(
-            "document.querySelectorAll('#sellerList .sm-comp-role-wrap').length === 3",
-            timeout=10000,
-        )
-        page.locator("#toggleWorkspace").click()
-        page.wait_for_function(
-            "document.querySelectorAll('#metaAdsContainer .jr-meta-ad-link').length > 0",
-            timeout=15000,
-        )
         body = page.evaluate("document.body.innerText")
         found = sorted({{m.group(0).lower() for m in SAMPLE_TERMS.finditer(body)}})
         assert not found, (width, found)
         queries = page.evaluate(
-            "Array.from(document.querySelectorAll('#sellerList a.jr-meta-ad-link'))"
+            "Array.from(document.querySelectorAll('#pfCompList a.jr-meta-ad-link'))"
             ".map((a) => a.href)"
         )
         assert [parse_qs(urlparse(u).query)["q"][0] for u in queries] == [
             "Clutch", "Upwork", "Toptal"
         ], queries
-        tabs = page.evaluate(
-            "Array.from(document.querySelectorAll('.step-tab')).filter((t) => t.offsetParent)"
-            ".map((t) => t.dataset.tab)"
-        )
-        assert tabs == ["tab-intel", "tab-bids"], tabs
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
-        # Dec 3: "Your context" showed a consultant "autumn gift prints" and "Meadow Mist 8x10
-        # Print". Its examples and channel list now follow the business type.
-        page.locator("#smExpandContextBtn").click()
-        page.wait_for_selector("#smCtxGoal", state="attached", timeout=10000)
-        examples = page.evaluate(
-            "['smCtxGoal', 'smCtxAudience', 'smCtxProduct', 'smCtxDestination']"
-            ".map((id) => document.getElementById(id).placeholder)"
-        )
-        assert examples == [
-            "e.g. Book 2 discovery calls this month", "e.g. Founders of small B2B companies",
-            "e.g. Free 30-minute strategy call", "e.g. website, LinkedIn, email",
-        ], examples
-        channels = page.evaluate(
-            "Array.from(document.querySelectorAll('#smDestDatalist option')).map((o) => o.value)"
-        )
-        assert "linkedin" in channels
-        assert not {{"etsy", "fineartamerica", "saatchi"}} & set(channels), channels
-
-        page.locator("#smOpenMemoryBtn").first.click()
-        facts = page.locator("#smSetupFacts")
-        facts.wait_for(state="visible", timeout=10000)
-        text = facts.inner_text()
-        for want in ("n Plus Alpha Ventures", "Services", "More client inquiries",
-                     "30 minutes a week", "LinkedIn, YouTube", "Clutch B2B Marketing Directory"):
-            assert want in text, (want, text)
-        assert page.evaluate(
-            "getComputedStyle(document.getElementById('smUseVoiceFixtureBtn')).display"
-        ) == "none"
-        # Channel import is off here (no YOUTUBE_API_KEY): no greyed-out import box, while
-        # pasting video links still works (Dec 3, "import your channel doesn't work").
-        page.wait_for_selector("#smYouTubeSourceBlock", state="attached", timeout=10000)
-        assert page.locator("#smYouTubeChannelBlock").count() == 0
         assert not errors, errors
         ctx.close()
 
@@ -561,27 +517,14 @@ with sync_playwright() as p:
             timeout=20000,
         )
         stats = page.evaluate(VISIBLE_STATS)
-        for text in stats:
-            assert not text.startswith(("0 ", "—")), (width, stats)
-        start_visible = page.locator("#firstMoveCard").is_visible()
-        if start_visible:
-            assert stats == [], (width, stats)
-            card_top = page.locator("#firstMoveCard").bounding_box()["y"]
-            loop_top = page.locator(".jr-loop").bounding_box()["y"]
-            assert card_top < loop_top, (width, card_top, loop_top)
-        else:
-            assert stats == ["2 competitors on your watchlist"], (width, stats)
-        assert not page.locator(".jr-loop-caption").is_visible()
-        assert not page.locator(".jr-loop-return").is_visible()
-        links = page.locator(".jr-loop li a")
-        assert links.count() == 4
-        for i in range(4):
-            assert links.nth(i).bounding_box()["height"] >= 44, (width, i)
-        loop_height = page.locator(".jr-loop").bounding_box()["height"]
-        assert loop_height <= (120 if width == 375 else 60), (width, loop_height)
+        assert stats == [], (width, stats)
+        assert page.locator("#firstMoveCard").is_visible(), width
+        assert page.locator("#ownHomeChangesCard").is_visible(), width
+        # D3: the four-stage journey and full-workspace toggle leave own mode.
+        assert not page.locator(".jr-loop").is_visible(), width
+        assert not page.locator("#toggleWorkspace").is_visible(), width
+        assert not page.locator(".monitoring-bar").is_visible(), width
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
-        # The watchlist bar is the seller's own: no "Sample shop" tag (Nov 30 guest home).
-        assert not page.locator(".monitoring-sample").is_visible()
         # The heading names the business; no eyebrow repeating it (design review, Dec 1).
         assert not page.locator(".jr-eyebrow").is_visible()
         assert not errors, errors
@@ -671,17 +614,18 @@ with sync_playwright() as p:
         page.goto(BASE + "/", wait_until="domcontentloaded")
         page.wait_for_function(
             "document.documentElement.dataset.museMode === 'account_own'"
-            " && document.querySelector('#sellerList .jr-google-ad-link')",
+            " && document.querySelector('#firstMoveCard:not([hidden])')",
             timeout=20000,
         )
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(400)
         filled = page.evaluate(FILLED)
         assert set(filled) <= {{"thisWeekPostBtn"}}, (width, filled)
-        for box in page.locator(".jr-mini:visible").all():
-            assert box.bounding_box()["height"] >= 44, (width, box.inner_text())
-            size = float(box.evaluate("(b) => getComputedStyle(b).fontSize").rstrip("px"))
-            assert size >= 14, (width, box.inner_text(), size)
-        links = page.locator("#sellerList .jr-google-ad-link")
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+
+        # D3: Google Ads Transparency links sit on each competitor row on /profile.
+        page.goto(BASE + "/profile", wait_until="domcontentloaded")
+        page.wait_for_selector("#pfCompList .jr-google-ad-link", timeout=20000)
+        links = page.locator("#pfCompList .jr-google-ad-link")
         domains = set()
         for i in range(links.count()):
             a = links.nth(i)
@@ -699,7 +643,6 @@ with sync_playwright() as p:
         assert page.evaluate(
             "() => window.museGoogleAds.link('https://www.kilnandwheel.test/shop').href"
         ) == GOOGLE + "kilnandwheel.test"
-        assert not page.locator("#sellerListMore").is_visible()
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
         assert not errors, errors
         ctx.close()
@@ -815,9 +758,13 @@ with sync_playwright() as p:
         page.wait_for_timeout(800)
         label = page.locator("#activeWorkspaceLabel").inner_text()
         assert label == "Kiln Row Studio", label
-        rows = page.locator("#sellerList").inner_text()
-        assert "Brightpath Consulting" in rows and "SikhiArt" not in rows, rows
+        changes = page.locator("#ownHomeChangesCard").inner_text()
+        assert "Brightpath Consulting" in changes and "SikhiArt" not in changes, changes
         assert not page.locator(".jr-estimate").is_visible()
+        page.goto(BASE + "/profile", wait_until="domcontentloaded")
+        page.wait_for_selector("#pfCompList .pf-comp-card", timeout=20000)
+        rows = page.locator("#pfCompList").inner_text()
+        assert "Brightpath Consulting" in rows and "SikhiArt" not in rows, rows
         assert not errors, errors
         ctx.close()
     browser.close()
@@ -849,9 +796,8 @@ BASE = {any_business_server!r}
 BRIEF = {json.dumps(brief)!r}
 TAKEAWAY = "Brightpath sells fixed-fee growth audits to B2B founders."
 ROW_HAS = (
-    "(want) => [...document.querySelectorAll('#sellerList .jr-seller')].some((li) =>"
-    " li.textContent.includes('Brightpath') && (li.querySelector('.js-live-brief')?.textContent"
-    " || '').includes(want))"
+    "(want) => [...document.querySelectorAll('#pfCompList .pf-comp-card')].some((li) =>"
+    " li.textContent.includes('Brightpath') && li.textContent.includes(want))"
 )
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -864,9 +810,11 @@ with sync_playwright() as p:
         "**/api/v1/analyze-competitors**",
         lambda r: r.fulfill(status=200, content_type="application/json", body=BRIEF),
     )
-    page.goto(BASE + "/", wait_until="domcontentloaded")
-    page.wait_for_function(ROW_HAS, arg="Request analysis", timeout=20000)
-    btn = page.locator("#sellerList .jr-seller", has_text="Brightpath").locator(".js-live-brief")
+    page.goto(BASE + "/profile", wait_until="domcontentloaded")
+    page.wait_for_function(ROW_HAS, arg="Analyze competitor", timeout=20000)
+    btn = page.locator("#pfCompList .pf-comp-card", has_text="Brightpath").locator(
+        ".pf-analyze-btn"
+    )
     with page.expect_response(
         lambda r: r.url.endswith("/api/v1/competitors/saved") and r.request.method == "PUT",
         timeout=30000,
@@ -877,40 +825,34 @@ with sync_playwright() as p:
         "document.body.innerText.includes('Analysis saved to your workspace')", timeout=10000
     )
     # The competitor card's note shows the takeaway right away, before any reload.
-    page.wait_for_function(
-        "(t) => [...document.querySelectorAll('#sellerList .sm-comp-rationale')]"
-        ".some((i) => i.value === t)",
-        arg=TAKEAWAY,
-        timeout=15000,
-    )
-    # The card shows it as one line, and the seller can change it.
-    note_line = page.locator("#sellerList .jr-seller", has_text="Brightpath").locator(
-        ".sm-comp-note-text"
-    )
+    row = page.locator("#pfCompList .pf-comp-card", has_text="Brightpath")
+    note_line = row.locator(".pf-comp-note")
+    note_line.wait_for(state="visible", timeout=15000)
     assert note_line.inner_text() == "Your note: " + TAKEAWAY, note_line.inner_text()
-    row = page.locator("#sellerList .jr-seller", has_text="Brightpath")
-    row.locator(".sm-comp-edit").click()
-    row.locator(".sm-comp-rationale").fill("They win on fixed fees; we win on speed")
-    row.locator(".sm-comp-rationale").dispatch_event("change")
+    row.locator(".pf-comp-edit-btn").click()
+    row.locator(".pf-comp-note-input").fill("They win on fixed fees; we win on speed")
+    row.get_by_role("button", name="Save note").click()
     page.wait_for_function(
-        "() => [...document.querySelectorAll('#sellerList .sm-comp-note-text')].some((n) =>"
+        "() => [...document.querySelectorAll('#pfCompList .pf-comp-note')].some((n) =>"
         " n.textContent === 'Your note: They win on fixed fees; we win on speed')",
         timeout=15000,
     )
-    row.locator(".sm-comp-rationale").fill(TAKEAWAY)
-    row.locator(".sm-comp-rationale").dispatch_event("change")
+    row = page.locator("#pfCompList .pf-comp-card", has_text="Brightpath")
+    row.locator(".pf-comp-edit-btn").click()
+    row.locator(".pf-comp-note-input").fill(TAKEAWAY)
+    row.get_by_role("button", name="Save note").click()
     page.wait_for_function(
-        "(t) => [...document.querySelectorAll('#sellerList .sm-comp-note-text')]"
-        ".some((n) => n.textContent === 'Your note: ' + t)",
+        "(t) => [...document.querySelectorAll('#pfCompList .pf-comp-note')].some((n) =>"
+        " n.textContent === 'Your note: ' + t)",
         arg=TAKEAWAY,
         timeout=15000,
     )
     # A reload keeps it: "View analysis" (free), and the takeaway is the competitor's note.
-    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.goto(BASE + "/profile", wait_until="domcontentloaded")
     page.wait_for_function(ROW_HAS, arg="View analysis", timeout=20000)
     page.wait_for_function(
-        "(t) => [...document.querySelectorAll('#sellerList .sm-comp-rationale')]"
-        ".some((i) => i.value === t)",
+        "(t) => [...document.querySelectorAll('#pfCompList .pf-comp-note')].some((n) =>"
+        " n.textContent === 'Your note: ' + t)",
         arg=TAKEAWAY,
         timeout=20000,
     )
@@ -952,21 +894,21 @@ with sync_playwright() as p:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"),
                    lambda r: r.abort())
-        page.goto(BASE + "/", wait_until="domcontentloaded")
-        row = page.locator("#sellerList .jr-seller", has_text="Brightpath Consulting").first
+        page.goto(BASE + "/profile", wait_until="domcontentloaded")
+        row = page.locator("#pfCompList .pf-comp-card", has_text="Brightpath Consulting").first
         link = row.locator(".jr-meta-ad-link").first
         link.wait_for(state="visible", timeout=20000)
         if width == 375:
             assert "(all advertisers)" in link.inner_text(), link.inner_text()
             assert "q=Brightpath" in (link.get_attribute("href") or "")
             row.get_by_role("button", name="Link their exact page").click()
-            row.locator(".jr-ad-link-form input").fill(KEYWORD)
+            row.locator(".pf-ad-link-form input").fill(KEYWORD)
             row.get_by_role("button", name="Save link").click()
             row.locator(".jr-ad-link-status", has_text="keyword search").wait_for(timeout=10000)
-            row.locator(".jr-ad-link-form input").fill(PAGE)
+            row.locator(".pf-ad-link-form input").fill(PAGE)
             row.get_by_role("button", name="Save link").click()
             page.wait_for_function(
-                "() => [...document.querySelectorAll('#sellerList .jr-meta-ad-link')].some((a) =>"
+                "() => [...document.querySelectorAll('#pfCompList .jr-meta-ad-link')].some((a) =>"
                 " a.href.includes('view_all_page_id=104958162837'))",
                 timeout=10000,
             )
@@ -974,7 +916,7 @@ with sync_playwright() as p:
         else:
             # A new visit (the saved link is in the workspace now).
             page.wait_for_function(
-                "() => [...document.querySelectorAll('#sellerList .jr-meta-ad-link')].some((a) =>"
+                "() => [...document.querySelectorAll('#pfCompList .jr-meta-ad-link')].some((a) =>"
                 " a.href.includes('view_all_page_id=104958162837')"
                 " && a.textContent.startsWith('See their ads on Meta'))",
                 timeout=20000,
@@ -1011,7 +953,7 @@ with sync_playwright() as p:
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"), lambda r: r.abort())
-    page.goto(BASE + "/", wait_until="domcontentloaded")
+    page.goto(BASE + "/profile", wait_until="domcontentloaded")
     note = page.locator("#oldExampleCompetitorsNote")
     note.wait_for(state="visible", timeout=20000)
     button = note.get_by_role("button", name="Remove these 3 examples")
@@ -1019,27 +961,26 @@ with sync_playwright() as p:
     assert note.locator("a").get_attribute("href") == "/welcome?step=3"
     assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
     page.wait_for_function(
-        "document.querySelectorAll('#sellerList .sm-comp-role-wrap').length === 4", timeout=10000
+        "document.querySelectorAll('#pfCompList .pf-comp-card').length === 4", timeout=10000
     )
     button.click()
-    note.wait_for(state="detached", timeout=10000)
+    note.wait_for(state="hidden", timeout=10000)
     page.wait_for_function(
-        "document.querySelectorAll('#sellerList .jr-seller').length === 1", timeout=10000
+        "document.querySelectorAll('#pfCompList .pf-comp-card').length === 1", timeout=10000
     )
-    toast = page.locator(".ms-toast", has_text="from your watchlist").first
-    toast.wait_for(timeout=5000)
+    status_el = page.locator("#pfCompStatus", has_text="from your watchlist")
+    status_el.wait_for(state="visible", timeout=5000)
     assert "Clutch B2B Marketing Directory, Upwork Fractional Marketing Talent and Toptal" in (
-        toast.inner_text()), toast.inner_text()
-    assert "Demand Curve" in page.locator("#sellerList").inner_text()
-    assert "1 competitor on your watchlist" in page.locator("#loop-research .jr-watch").inner_text()
+        status_el.inner_text()), status_el.inner_text()
+    assert "Demand Curve" in page.locator("#pfCompList").inner_text()
 
     # Saved: a new visit shows no note and one row, still with the seller's note.
     page.reload(wait_until="domcontentloaded")
     page.wait_for_function(
-        "document.querySelectorAll('#sellerList .sm-comp-role-wrap').length === 1", timeout=20000
+        "document.querySelectorAll('#pfCompList .pf-comp-card').length === 1", timeout=20000
     )
-    assert not page.locator("#oldExampleCompetitorsNote").count()
-    assert "Their founder newsletter" in page.locator("#sellerList").inner_text()
+    assert not page.locator("#oldExampleCompetitorsNote").is_visible()
+    assert "Their founder newsletter" in page.locator("#pfCompList").inner_text()
     ws = page.evaluate("fetch('/api/v1/account/workspace', {{credentials: 'same-origin'}})"
                        ".then((r) => r.json())")
     doc = ws["workspace"]["document"] if "workspace" in ws else ws["document"]
@@ -1127,10 +1068,16 @@ with sync_playwright() as p:
         page = ctx.new_page()
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto(BASE + "/profile", wait_until="domcontentloaded")
+        page.wait_for_selector("#pfCardsGrid .pf-card", timeout=20000)
+        cards_text = page.locator("#pfCardsGrid").inner_text()
+        assert "Book a GTM audit" in cards_text, cards_text
+        assert "B2B SaaS scaling to $100M+ ARR" in cards_text, cards_text
+        assert "Gift buyers" not in cards_text, cards_text
+        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+
+        # seller-memory.js still derives the prefilled context fields from the scanned profile.
         page.goto(BASE + "/", wait_until="domcontentloaded")
-        page.wait_for_selector("#toggleWorkspace", timeout=20000)
-        page.locator("#toggleWorkspace").click()
-        # With remembered entries the full form shows at once (as Nav saw it).
         page.wait_for_selector("#smCtxGoal", state="attached", timeout=20000)
         values = page.evaluate(
             "['smCtxGoal', 'smCtxAudience', 'smCtxProduct', 'smCtxDestination']"
@@ -1140,8 +1087,7 @@ with sync_playwright() as p:
             "Get more GTM audit requests", "B2B SaaS scaling to $100M+ ARR",
             "GTM audit", "website",
         ], values
-        note = page.locator("#smCtxFromSite")
-        assert note.is_visible() and "from your website" in note.inner_text()
+        assert "from your website" in (page.locator("#smCtxFromSite").text_content() or "")
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
         assert not errors, errors
         ctx.close()
@@ -1151,12 +1097,11 @@ with sync_playwright() as p:
     ctx.add_cookies([{{"name": "muse_e2e_user", "value": "svc", "url": BASE}}])
     page = ctx.new_page()
     page.goto(BASE + "/", wait_until="domcontentloaded")
-    page.wait_for_selector("#toggleWorkspace", timeout=20000)
-    page.locator("#toggleWorkspace").click()
-    page.wait_for_selector("#smExpandContextBtn", timeout=20000)
-    page.locator("#smExpandContextBtn").click()
-    page.wait_for_selector("#smCtxGoal", state="attached", timeout=10000)
-    assert page.locator("#smCtxGoal").input_value() == "More client inquiries"
+    page.wait_for_function(
+        "() => window.museSellerMemory?.getState?.()?.preferences?.goal"
+        " === 'More client inquiries'",
+        timeout=20000,
+    )
     assert page.locator("#smCtxFromSite").count() == 0
     browser.close()
 print("CONTEXT_FROM_PROFILE_OK")

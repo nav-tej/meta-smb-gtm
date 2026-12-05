@@ -21,6 +21,7 @@ PAGES = (
     "/first-ad",
     "/account",
     "/progress",
+    "/profile",
     "/portal",
     "/static/legal/privacy.html",
     "/static/legal/terms.html",

@@ -45,11 +45,41 @@
     .pg-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
     .pg-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
     @media (max-width: 480px) { .pg-form-row { grid-template-columns: 1fr; } }
+
+    /* Nav D3: Ad results on /progress (own CSV path; hidden until uploaded) */
+    html[data-muse-mode="account_own"] [data-sample-only] { display: none !important; }
+    #tab-bids:not([data-has-results]) [data-bids-results] { display: none !important; }
+    #tab-bids [hidden] { display: none !important; }
+    .pg-ads-sec { margin-top: 2.25rem; }
+    .pg-card { padding: 1.25rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; margin-bottom: 1rem; }
+    .pg-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.85rem; margin-bottom: 0.85rem; }
+    .pg-card-head h2 { margin: 0 0 0.3rem; font-size: 1.2rem; color: #1e3a29; }
+    .pg-card-sub { margin: 0; font-size: 0.92rem; color: #534f46; line-height: 1.5; max-width: 64ch; }
+    .pg-ads-controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; }
+    .pg-ads-controls .jr-btn-secondary,
+    .pg-ads-controls .jr-btn-primary { min-height: 44px; padding: 10px 16px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+    .pg-ads-links { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; align-items: center; margin: 0.5rem 0 0.9rem; font-size: 0.92rem; color: #49453e; }
+    .pg-ads-links a { color: #1b6e44; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+    .pg-csv-status { margin: 0 0 0.85rem; padding: 0.65rem 0.9rem; border-radius: 10px; background: #eef7f2; color: #1e3a29; font-size: 0.9rem; font-weight: 600; }
+    .pg-csv-status.is-error { background: #fef3f2; color: #b42318; }
+    .pg-bid-summary { font-size: 0.92rem; background: #f6f4ee; padding: 0.85rem 1rem; border-radius: 10px; border-left: 3px solid #1b6e44; margin: 0 0 1rem; color: #1e3a29; }
+    .pg-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .pg-table-wrap table { width: 100%; border-collapse: collapse; min-width: 560px; font-size: 0.88rem; }
+    .pg-table-wrap caption { text-align: left; font-weight: 700; color: #1e3a29; padding: 0 0 0.65rem; font-size: 0.92rem; }
+    .pg-table-wrap th, .pg-table-wrap td { text-align: left; padding: 0.65rem 0.6rem; border-bottom: 1px solid #e5dfd3; vertical-align: top; }
+    .pg-table-wrap thead th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: #534f46; background: #faf8f5; }
+    .pg-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; background: #eef2ef; color: #1e3a29; margin: 2px 4px 2px 0; }
+    .pg-badge.green { background: #e8f5ee; color: #1b6e44; }
+    .pg-badge.red { background: #fef3f2; color: #b42318; }
+    .pg-badge.gold { background: #fbf5e6; color: #8a5a12; }
+    .pg-advice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+    .pg-finding-list { display: grid; gap: 0.7rem; }
+    .pg-finding-item { padding: 0.85rem; border-radius: 10px; background: #faf8f5; border: 1px solid #e5dfd3; font-size: 0.88rem; color: #1e3a29; }
   </style>
   <script src="/static/analytics.js?v=20261129-ag2" defer></script>
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261204-oh1" defer></script>
+  <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
 </head>
 <body>
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="progress"></header>
@@ -57,7 +87,7 @@
   <main class="pg-wrap">
     <div class="pg-head">
       <p class="dg-eyebrow">Outcomes &amp; Lift</p>
-      <h1>Progress</h1>
+      <h1 id="pgPageTitle">Progress</h1>
       <p>Measure your returns over time. Every recommendation you mark done can have a 30-second result logged to track real return on investment against your plan cost.</p>
     </div>
 
@@ -86,7 +116,7 @@
       </div>
       <div class="pg-kpi-card">
         <span class="pg-kpi-label">Net Return</span>
-        <span class="pg-kpi-val" id="pgNetReturn">—</span>
+        <span class="pg-kpi-val" id="pgNetReturn">-</span>
         <span class="pg-kpi-sub" id="pgNetReturnSub">Requires 1 logged result</span>
       </div>
       <div class="pg-kpi-card">
@@ -108,6 +138,72 @@
       </div>
 
       <ul class="pg-timeline-list" id="pgTimelineList" hidden></ul>
+    </section>
+
+    <!-- Ad results (moved from full workspace #tab-bids in Nav D3) -->
+    <section class="pg-ads-sec" id="tab-bids" aria-labelledby="pgAdResultsTitle">
+      <div class="pg-card">
+        <div class="pg-card-head">
+          <div>
+            <h2 id="pgAdResultsTitle">Ad results</h2>
+            <p class="pg-card-sub">Upload a CSV export from Meta Ads Manager. We work out spend, sales, return on ad spend and the 7-day trend for each ad set. We never change your ads.</p>
+          </div>
+          <div class="pg-ads-controls">
+            <label for="csvFileInput" id="csvUploadLabel" class="jr-btn-secondary">Upload Meta Ads CSV export</label>
+            <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none;">
+            <button type="button" class="jr-btn-primary" id="runBidsBtn" data-sample-only>Review sample advice</button>
+          </div>
+        </div>
+        <div class="pg-ads-links">
+          <span>No ad running yet? <a id="bidsFirstAdLink" href="/first-ad" data-mode-link="/first-ad">Prepare your first ad</a></span>
+          <a href="/digest" data-mode-link="/digest">Weekly market digest</a>
+        </div>
+        <p id="pgCsvStatus" class="pg-csv-status" role="status" aria-live="polite" hidden></p>
+
+        <p id="bidSummaryBanner" class="pg-bid-summary" data-bids-results></p>
+
+        <div tabindex="0" role="region" aria-labelledby="campaign-table-caption" class="pg-table-wrap" data-bids-results>
+          <table>
+            <caption id="campaign-table-caption"></caption>
+            <thead>
+              <tr>
+                <th scope="col">Ad set</th>
+                <th scope="col">Spend</th>
+                <th scope="col">Sales</th>
+                <th scope="col">Return (ROAS)</th>
+                <th scope="col">Cost per sale</th>
+                <th scope="col">7-day trend</th>
+                <th scope="col">What to do</th>
+              </tr>
+            </thead>
+            <tbody id="campaignTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="pg-advice-grid" data-bids-results>
+        <div class="pg-card" id="reallocationsCard" hidden>
+          <div class="pg-card-head">
+            <div>
+              <h2>Budget moves</h2>
+              <p class="pg-card-sub">Move daily budget from tired or weaker ad sets to ones that are winning but held back by their budget.</p>
+            </div>
+            <span class="pg-badge green">Same total spend</span>
+          </div>
+          <div class="pg-finding-list" id="reallocationsContainer"></div>
+        </div>
+
+        <div class="pg-card" id="audiencesCard" hidden>
+          <div class="pg-card-head">
+            <div>
+              <h2>Audiences to test next</h2>
+              <p class="pg-card-sub">Each idea comes from a gap in the competitor research.</p>
+            </div>
+            <span class="pg-badge gold">From competitor research</span>
+          </div>
+          <div class="pg-finding-list" id="audiencesContainer"></div>
+        </div>
+      </div>
     </section>
 
     <!-- Modal for 30s Result Logging -->
@@ -177,7 +273,187 @@
       const $ = (id) => document.getElementById(id);
       let currentUser = null;
       let ownCreatorKind = null;
+      let ownBusinessName = '';
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
+
+      const BID_FLAG_LABELS = {
+        low_volume: 'Few results yet',
+        spend_without_conversions: 'Spending, no sales',
+        low_roas_material_spend: 'Low return for its spend',
+        high_roas: 'Strong return',
+        creative_fatigue: 'Ad looks tired',
+        underspending_budget: 'Not using its budget',
+        budget_limited_winner: 'Winning, held back by budget',
+        below_target_roas: 'Below your target return',
+        above_target_cpa: 'Cost per sale above target',
+      };
+      const BID_ACTION_LABELS = {
+        increase: 'Raise budget',
+        decrease: 'Lower budget',
+        hold: 'Keep as is',
+        pause: 'Pause',
+        refresh_creative: 'Refresh the ad',
+      };
+      const fmtMoney = (n) => (Number.isFinite(Number(n)) && n !== null ? `$${Number(n).toFixed(2)}` : '-');
+      const fmtTimes = (n) => (Number.isFinite(Number(n)) && n !== null ? `${Number(n).toFixed(2)}x` : '-');
+
+      function ownResultsFromMetrics(metrics) {
+        const t = metrics.account_totals || {};
+        const sets = (metrics.ad_sets || []).length;
+        const parts = [
+          `${sets} ad set${sets === 1 ? '' : 's'} over ${metrics.days} day${metrics.days === 1 ? '' : 's'}`,
+          `${fmtMoney(t.spend)} spent`,
+          `${Number(t.conversions || 0)} sale${Number(t.conversions) === 1 ? '' : 's'}`,
+        ];
+        if (t.roas !== null && t.roas !== undefined) parts.push(`${fmtTimes(t.roas)} return on ad spend`);
+        return {
+          metrics,
+          performance_summary: `From your file: ${parts.join(', ')}.`,
+          bid_adjustments: [],
+          budget_reallocations: [],
+          audience_suggestions: [],
+          caption: `${metrics.account_name || 'Your ads'}: ${metrics.start_date} to ${metrics.end_date}`,
+        };
+      }
+
+      function clearAdResults() {
+        const sec = $('tab-bids');
+        sec?.removeAttribute('data-has-results');
+        const banner = $('bidSummaryBanner');
+        if (banner) banner.textContent = '';
+        const cap = $('campaign-table-caption');
+        if (cap) cap.textContent = '';
+        const tbody = $('campaignTableBody');
+        if (tbody) tbody.textContent = '';
+        const realloc = $('reallocationsContainer');
+        if (realloc) realloc.textContent = '';
+        const aud = $('audiencesContainer');
+        if (aud) aud.textContent = '';
+        const rCard = $('reallocationsCard');
+        if (rCard) rCard.hidden = true;
+        const aCard = $('audiencesCard');
+        if (aCard) aCard.hidden = true;
+      }
+
+      function setCsvStatus(msg, isError) {
+        const el = $('pgCsvStatus');
+        if (!el) return;
+        el.textContent = msg || '';
+        el.classList.toggle('is-error', Boolean(isError));
+        el.hidden = !msg;
+      }
+
+      function renderAdResults(bidAdvice) {
+        if (!bidAdvice) return;
+        $('tab-bids')?.setAttribute('data-has-results', '');
+        const banner = $('bidSummaryBanner');
+        if (banner) banner.textContent = bidAdvice.performance_summary || '';
+        const cap = $('campaign-table-caption');
+        if (cap) cap.textContent = bidAdvice.caption || 'Ad results';
+
+        const tbody = $('campaignTableBody');
+        if (tbody) {
+          tbody.textContent = '';
+          const adSets = (bidAdvice.metrics && bidAdvice.metrics.ad_sets) || [];
+          const adjMap = {};
+          (bidAdvice.bid_adjustments || []).forEach((a) => {
+            adjMap[a.ad_set_name] = a;
+          });
+          adSets.forEach((s) => {
+            const adj = adjMap[s.ad_set_name];
+            const totals = s.totals || {};
+            const trend = s.roas_trend_pct;
+            const hasTrend = trend !== null && trend !== undefined && Number.isFinite(Number(trend));
+            const tr = document.createElement('tr');
+
+            const th = document.createElement('th');
+            th.scope = 'row';
+            th.textContent = s.ad_set_name || '';
+            if (s.campaign_name) {
+              const sub = document.createElement('div');
+              sub.style.cssText = 'font-size:0.78rem;color:#5d584e;font-weight:400;';
+              sub.textContent = s.campaign_name;
+              th.appendChild(sub);
+            }
+            tr.appendChild(th);
+
+            const tdSpend = document.createElement('td');
+            tdSpend.textContent = fmtMoney(totals.spend);
+            const tdSales = document.createElement('td');
+            tdSales.textContent = String(totals.conversions ?? 0);
+            const tdRoas = document.createElement('td');
+            const roasStrong = document.createElement('strong');
+            roasStrong.textContent = fmtTimes(totals.roas);
+            tdRoas.appendChild(roasStrong);
+            const tdCpa = document.createElement('td');
+            tdCpa.textContent = fmtMoney(totals.cpa);
+            const tdTrend = document.createElement('td');
+            tdTrend.style.fontWeight = '700';
+            tdTrend.style.color = !hasTrend ? '#5d584e' : (trend < 0 ? '#b42318' : (trend > 0 ? '#1b6e44' : '#5d584e'));
+            tdTrend.textContent = hasTrend ? `${trend > 0 ? '+' : ''}${Number(trend).toFixed(1)}%` : '-';
+
+            const tdFlags = document.createElement('td');
+            if (adj && adj.action) {
+              const b = document.createElement('span');
+              const tone = adj.action === 'decrease' || adj.action === 'pause' ? 'red' : (adj.action === 'increase' ? 'green' : 'gold');
+              b.className = `pg-badge ${tone}`;
+              b.textContent = BID_ACTION_LABELS[adj.action] || adj.action;
+              tdFlags.appendChild(b);
+            }
+            (s.flags || []).forEach((fl) => {
+              const b = document.createElement('span');
+              b.className = 'pg-badge';
+              b.textContent = BID_FLAG_LABELS[fl] || String(fl).replace(/_/g, ' ');
+              tdFlags.appendChild(b);
+            });
+
+            tr.append(tdSpend, tdSales, tdRoas, tdCpa, tdTrend, tdFlags);
+            tbody.appendChild(tr);
+          });
+        }
+
+        const reallocEl = $('reallocationsContainer');
+        const reallocs = Array.isArray(bidAdvice.budget_reallocations) ? bidAdvice.budget_reallocations : [];
+        if (reallocEl) {
+          reallocEl.textContent = '';
+          reallocs.forEach((r) => {
+            const div = document.createElement('div');
+            div.className = 'pg-finding-item';
+            const h = document.createElement('strong');
+            h.textContent = `Move ${r.shift_percent}% (${fmtMoney(r.daily_amount || 0)} a day)`;
+            const move = document.createElement('div');
+            move.textContent = `From ${r.from_ad_set} to ${r.to_ad_set}`;
+            const why = document.createElement('div');
+            why.style.cssText = 'color:#534f46;margin-top:4px;';
+            why.textContent = r.reasoning || '';
+            div.append(h, move, why);
+            reallocEl.appendChild(div);
+          });
+        }
+        const rCard = $('reallocationsCard');
+        if (rCard) rCard.hidden = !reallocs.length;
+
+        const audEl = $('audiencesContainer');
+        const auds = Array.isArray(bidAdvice.audience_suggestions) ? bidAdvice.audience_suggestions : [];
+        if (audEl) {
+          audEl.textContent = '';
+          auds.forEach((aud) => {
+            const div = document.createElement('div');
+            div.className = 'pg-finding-item';
+            const h = document.createElement('strong');
+            h.textContent = aud.audience || '';
+            const gap = document.createElement('div');
+            gap.textContent = `The gap: ${aud.competitor_gap || ''}`;
+            const test = document.createElement('div');
+            test.style.cssText = 'color:#534f46;margin-top:4px;';
+            test.textContent = `How to test it: ${aud.how_to_test || ''}`;
+            div.append(h, gap, test);
+            audEl.appendChild(div);
+          });
+        }
+        const aCard = $('audiencesCard');
+        if (aCard) aCard.hidden = !auds.length;
+      }
 
       function storageKey() {
         if (window.museModes?.isSampleMode?.()) return 'muse.outcomes.sample';
@@ -214,6 +490,8 @@
           if (modeState && modeState.isSample) {
             currentUser = null;
             ownCreatorKind = null;
+            ownBusinessName = '';
+            clearAdResults();
             render();
             return;
           }
@@ -236,6 +514,7 @@
             if (seq !== syncSeq || !guard.isCurrent()) return;
             if (!currentUser || currentUser.id !== ownerAtStart) return;
             ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
+            ownBusinessName = String(ws?.document?.onboarding?.business_name || '').trim();
             if (res.ok) {
               const data = await res.json();
               if (seq !== syncSeq || !guard.isCurrent()) return;
@@ -246,6 +525,7 @@
             }
           } else {
             ownCreatorKind = null;
+            ownBusinessName = '';
           }
         } catch (_) {}
         if (seq === syncSeq) render();
@@ -255,7 +535,9 @@
         syncSeq += 1;
         serverSummary = null;
         ownCreatorKind = null;
+        ownBusinessName = '';
         currentUser = ev?.detail?.user || null;
+        clearAdResults();
         render();
         const snapUser = window.museAccount?.getSnapshot?.()?.user || null;
         if (currentUser?.id && snapUser?.id === currentUser.id) {
@@ -282,6 +564,10 @@
       }
 
       function render() {
+        const pageTitle = $('pgPageTitle');
+        if (pageTitle) {
+          pageTitle.textContent = document.documentElement.dataset.museMode === 'account_own' ? 'Results' : 'Progress';
+        }
         syncBooksCopy();
         const books = isBooks();
         const outcomes = getOutcomes();
@@ -324,7 +610,7 @@
         }
 
         if (count === 0) {
-          netEl.textContent = '—';
+          netEl.textContent = '-';
           netEl.style.color = '#888277';
           const netSub = $('pgNetReturnSub');
           if (netSub) netSub.textContent = 'Requires 1 logged result';
@@ -466,6 +752,81 @@
         else modal.hidden = true;
         form.reset();
         render();
+      });
+
+      $('csvFileInput')?.addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const label = $('csvUploadLabel');
+        if (label) label.textContent = 'Reading your CSV export...';
+        setCsvStatus('Reading your CSV export...', false);
+        const ownFile = document.documentElement.dataset.museMode === 'account_own' || !window.museModes?.isSampleMode?.();
+        try {
+          const csvText = await file.text();
+          let payload;
+          if (ownFile) {
+            payload = {
+              csv_text: csvText,
+              competitor_brief: null,
+              deterministic_only: true,
+              account_name: (ownBusinessName || 'Your ads').slice(0, 120),
+              currency: 'USD',
+            };
+          } else {
+            const pResp = await fetch('/api/v1/presets');
+            const pData = pResp.ok ? await pResp.json() : {};
+            const ws = pData?.workspaces?.sarabjit_singh || {};
+            payload = {
+              csv_text: csvText,
+              competitor_brief: ws.competitor_brief || null,
+              account_name: ws.name || 'Art of Sarabjit Singh',
+              currency: 'USD',
+            };
+          }
+          const resp = await fetch('/api/v1/bid-advice/csv', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const result = await resp.json();
+          if (ownFile) {
+            if (!result.ad_sets) throw new Error('unexpected');
+            renderAdResults(ownResultsFromMetrics(result));
+            setCsvStatus('Your ad results are in, worked out from your file.', false);
+          } else if (result.metrics) {
+            renderAdResults(result);
+            setCsvStatus('Sample table and advice updated from the uploaded CSV.', false);
+          } else if (result.ad_sets) {
+            renderAdResults(ownResultsFromMetrics(result));
+            setCsvStatus('Table updated from the uploaded CSV.', false);
+          }
+        } catch (_) {
+          setCsvStatus('We could not read that CSV file. Check that it is a Meta Ads Manager export and try again.', true);
+        } finally {
+          if (label) label.textContent = 'Upload Meta Ads CSV export';
+        }
+      });
+
+      $('runBidsBtn')?.addEventListener('click', async () => {
+        if (document.documentElement.dataset.museMode === 'account_own') return;
+        setCsvStatus('Loading sample ad results...', false);
+        try {
+          const resp = await fetch('/api/v1/presets');
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          const data = await resp.json();
+          const ws = data?.workspaces?.sarabjit_singh;
+          if (ws?.bid_advice_live) {
+            renderAdResults({
+              ...ws.bid_advice_live,
+              caption: 'Sample shop: 14 days of Meta ads for Art of Sarabjit Singh ($749.00 spent · 50 sales · 3.80x return)',
+            });
+            setCsvStatus('', false);
+          }
+        } catch (_) {
+          setCsvStatus('Could not load sample advice right now.', true);
+        }
       });
 
       if (window.museModes?.subscribe) {

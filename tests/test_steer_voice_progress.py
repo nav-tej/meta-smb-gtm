@@ -107,7 +107,7 @@ def test_robots_sitemap_llms_and_progress_routes(client: TestClient) -> None:
     assert progress_resp.status_code == 200
     assert progress_resp.headers.get("x-robots-tag") == "noindex, nofollow"
     assert "<title>Progress | Muse Growth Studio</title>" in progress_resp.text
-    assert "<h1>Progress</h1>" in progress_resp.text
+    assert '<h1 id="pgPageTitle">Progress</h1>' in progress_resp.text
     assert "Moves Completed" in progress_resp.text
     assert "Logged Revenue" in progress_resp.text
     assert "Transparent ROI Rule" in progress_resp.text
@@ -369,7 +369,7 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
                 # and no ROI figure without a logged result
                 assert page.locator("#pgRevenueSub").inner_text() == "Logged on this device"
                 assert page.locator("#pgPlanCost").inner_text() == "$12/mo"
-                assert page.locator("#pgNetReturn").inner_text() == "—"
+                assert page.locator("#pgNetReturn").inner_text() == "-"
 
                 # Open Log Result modal and log an outcome for Account A
                 page.evaluate(
@@ -378,7 +378,7 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
                     "}}))"
                 )
                 page.wait_for_function(
-                    "() => document.querySelector('#pgNetReturn')?.textContent === '—'",
+                    "() => document.querySelector('#pgNetReturn')?.textContent === '-'",
                     timeout=10000,
                 )
 
@@ -411,11 +411,11 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
                     "}}))"
                 )
                 page.wait_for_function(
-                    "() => document.querySelector('#pgNetReturn')?.textContent === '—' && "
+                    "() => document.querySelector('#pgNetReturn')?.textContent === '-' && "
                     "document.querySelector('#pgMovesCount')?.textContent === '0'",
                     timeout=15000,
                 )
-                assert page.locator("#pgNetReturn").inner_text() == "—"
+                assert page.locator("#pgNetReturn").inner_text() == "-"
                 assert page.locator("#pgMovesCount").inner_text() == "0"
 
                 page.close()

@@ -82,6 +82,12 @@ with sync_playwright() as p:
     else: route.abort()
    page.route('**/*',local_only)
    page.goto(BASE+'/?workspace=own',wait_until='domcontentloaded')
+   page.wait_for_selector('#smOpenMemoryBtn',state='attached')
+   page.evaluate(
+    "() => {{ const s=document.createElement('style');"
+    " s.textContent='html[data-muse-mode=account_own] #smContextPanel"
+    " {{ display: block !important; }}'; document.head.appendChild(s); }}"
+   )
    page.wait_for_selector('#smOpenMemoryBtn')
    page.click('#smOpenMemoryBtn')
    page.wait_for_selector('#smYouTubeChannelInput')

@@ -42,6 +42,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         "digest.html",
         "first-ad.html",
         "progress.html",
+        "profile.html",
     )
     for page in app_pages:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
@@ -49,7 +50,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         assert "account.js?v=20261203-ec1" in html, page
         assert "analytics.js?v=20261129-ag2" in html, page
         assert "muse-shell.css?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261204-oh1" in html, page
+        assert "muse-shell.js?v=20261204-d3" in html, page
 
     assert "today.css?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
@@ -87,6 +88,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         "src/api/static/creator.css",
         "src/api/static/creator-feedback.css",
         "src/api/static/creator-import.css",
+        "src/api/static/profile.css",
     ):
         css_text = (REPO_ROOT / css_rel).read_text(encoding="utf-8")
         assert "prefers-reduced-motion" in css_text, f"Missing reduced-motion guard in {css_rel}"

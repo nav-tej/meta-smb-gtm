@@ -198,6 +198,7 @@ def own_pages_server(monkeypatch: pytest.MonkeyPatch):
         "src.api.outcomes",
         "src.api.intel",
         "src.api.media",
+        "src.api.profile",
         "src.services.accounts",
         "src.services.outcomes",
     ):
@@ -239,7 +240,7 @@ import json
 from playwright.sync_api import sync_playwright
 
 BASE = {own_pages_server!r}
-PAGES = ["/today", "/create", "/digest", "/first-ad", "/progress", "/welcome?edit=1"]
+PAGES = ["/today", "/create", "/digest", "/first-ad", "/progress", "/profile", "/welcome?edit=1"]
 ACCOUNTS = ["svc", "prod", "rich", "empty"]
 
 SAMPLE_TERMS = [
@@ -409,6 +410,11 @@ with sync_playwright() as p:
         stxt = spage.evaluate("document.body.innerText")
         assert "Progress" in stxt and "Transparent ROI Rule" in stxt, stxt[:400]
         assert spage.evaluate("window.museModes?.isSampleMode?.()") is True
+
+        spage.goto(BASE + "/profile?workspace=sample", wait_until="networkidle", timeout=20000)
+        spage.wait_for_timeout(400)
+        stxt = spage.evaluate("document.body.innerText")
+        assert "Art of Sarabjit Singh" in stxt and "SikhiArt.com" in stxt, stxt[:400]
 
         spage.goto(BASE + "/welcome?workspace=sample", wait_until="networkidle", timeout=20000)
         spage.wait_for_timeout(400)

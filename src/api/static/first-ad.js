@@ -464,7 +464,7 @@
   function syncUiFromState() {
     hydrating = true;
     const sample = isSampleMode();
-    if ($('faBidAdviceLink')) $('faBidAdviceLink').href = sample ? '/?workspace=sample#tab-bids' : '/#tab-bids';
+    if ($('faBidAdviceLink')) $('faBidAdviceLink').href = sample ? '/?workspace=sample#tab-bids' : '/progress#tab-bids';
     syncFirstAdCopy(sample);
     if ($('faProvenanceBadge')) $('faProvenanceBadge').textContent = sample ? 'Artist example' : 'Suggested starting approach';
     if ($('faContextStatus')) {
@@ -559,7 +559,7 @@
       return;
     }
     lastLoadedContextKey = contextKey;
-    if ($('faBidAdviceLink')) $('faBidAdviceLink').href = sample ? '/?workspace=sample#tab-bids' : '/#tab-bids';
+    if ($('faBidAdviceLink')) $('faBidAdviceLink').href = sample ? '/?workspace=sample#tab-bids' : '/progress#tab-bids';
     syncFirstAdCopy(sample);
     let loaded = null;
     try {

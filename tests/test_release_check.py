@@ -125,6 +125,12 @@ def release_server(
                 for route in fixture_app.router.routes
                 if getattr(route, "path", None) != "/progress"
             ]
+        elif mutation == "missing_profile":
+            fixture_app.router.routes = [
+                route
+                for route in fixture_app.router.routes
+                if getattr(route, "path", None) != "/profile"
+            ]
 
         async def start_google(request: Request, response: Response, next_path: str | None) -> str:
             callback = str(request.base_url).rstrip("/") + "/api/v1/account/oauth/google/callback"
@@ -308,7 +314,7 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     assert "POST /api/v1/competitors/saved/remove" in requests
     assert "POST /api/v1/analyze-competitors" in requests
     assert "GET /api/v1/watchlist/run" in requests
-    for page in ("/progress", "/today", "/create", "/portal", "/api/v1/health"):
+    for page in ("/progress", "/profile", "/today", "/create", "/portal", "/api/v1/health"):
         assert f"GET {page}" in requests
 
 
@@ -316,6 +322,7 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     ("mutation", "failed_check"),
     [
         ("missing_progress", "pages"),
+        ("missing_profile", "pages"),
         ("script_version", "versions"),
         ("guard_200", "ad_library"),
         ("missing_link", "pages"),

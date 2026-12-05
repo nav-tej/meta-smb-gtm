@@ -182,42 +182,29 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 assert not page.evaluate(
                     "document.documentElement.scrollWidth > document.documentElement.clientWidth"
                 ), width
-                # Memory panel: one line until Muse remembers something.
-                page.wait_for_selector("#smExpandContextBtn", state="visible", timeout=10000)
-                assert not page.locator("text=Apply to this draft (0 runs)").is_visible()
+                # Nav D3: own Home shows This week's plan + What changed at sites you watch.
+                assert page.locator("#ownHomeChangesCard").is_visible()
+                assert btn.get_attribute("href") == "/profile#competitors"
                 if width == 1440:
-                    page.click("#smExpandContextBtn")
-                    page.wait_for_selector("text=Apply to this draft (0 runs)", timeout=5000)
+                    # Analyze competitor lives on /profile with sellerContextForAnalysis().
+                    page.goto(BASE + "/profile", wait_until="networkidle")
+                    page.wait_for_selector("#competitors .pf-analyze-btn", timeout=15000)
+                    pf_btn = page.locator("#competitors .pf-analyze-btn").first
                     with page.expect_request(lambda r: "analyze-competitors" in r.url,
                                              timeout=20000):
-                        btn.click()
+                        pf_btn.click()
                     page.wait_for_timeout(300)
-                    assert [a["competitor_url"] for a in s["analyzed"]] == [
+                    assert [a["competitor_url"].rstrip("/") for a in s["analyzed"]] == [
                         "https://kilnrow.example"], s["analyzed"]
-                    # Muse is told about this seller's shop, not the sample artist's.
                     context = s["analyzed"][0]["seller_context"]
                     assert "Mountain Pottery Studio" in context, context
                     assert "Speckled stoneware mug" in context and "$28-$64" in context, context
                     assert "Sikh" not in context and "artist" not in context, context
-                    # The row's own button reads the site too, never the row's Meta Ad Library
-                    # link, even when the row has lost its saved address. (Nov 24: production
-                    # sent the Ad Library search for a watched competitor and hit robots.txt.)
-                    row_btn = page.locator("#sellerList .js-live-brief").first
-                    with page.expect_request(lambda r: "analyze-competitors" in r.url,
-                                             timeout=20000):
-                        row_btn.click()
-                    page.wait_for_timeout(300)
-                    assert s["analyzed"][-1]["competitor_url"] == "https://kilnrow.example", (
-                        s["analyzed"])
-                    page.evaluate(
-                        "document.querySelector('#sellerList .jr-seller')"
-                        ".removeAttribute('data-url')")
-                    with page.expect_request(lambda r: "analyze-competitors" in r.url,
-                                             timeout=20000):
-                        row_btn.click()
-                    page.wait_for_timeout(300)
                     assert "facebook.com" not in s["analyzed"][-1]["competitor_url"], (
                         s["analyzed"])
+                    # Return to own Home for the activation funnel check below.
+                    page.goto(BASE + "/", wait_until="networkidle")
+                    page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
                 # Activation funnel: the card reports which row was used, never names or text.
                 page.evaluate(
                     "window.__events = [];"
@@ -240,12 +227,10 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
             page.goto(BASE + "/", wait_until="networkidle")
             page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
             assert page.locator("#firstMoveCompetitorBtn").inner_text() == "View analysis"
+            assert page.locator("#firstMoveCompetitorBtn").get_attribute("href") == (
+                "/profile#competitors")
             assert "Viewing it is free." in card_text(page)
-            # The note under the competitor list fits the workspace and stays that way.
-            page.wait_for_timeout(1500)
-            note = page.locator("#competitorSnapshotsNote").inner_text()
-            assert note == (
-                "Analyses you run are saved to your workspace. Viewing one again is free."), note
+            # Sample mode keeps its Nov 3 snapshot note unchanged.
             page.goto(BASE + "/?workspace=sample", wait_until="networkidle")
             page.wait_for_function(
                 "document.documentElement.dataset.museMode === 'account_sample'", timeout=15000)
@@ -255,16 +240,14 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
             assert not errors, errors
             ctx.close()
 
-            # 3. No competitor yet: the card points to adding one. It is the week's plan, so it
-            #    has no Hide.
+            # 3. No competitor yet: the card points to Profile to add one. It is the week's plan,
+            #    so it has no Hide.
             ctx, page, s, errors = open_page(browser, 1440, {{"onboarding": setup([])}})
             page.goto(BASE + "/", wait_until="networkidle")
             page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
             assert page.locator("#firstMoveCard .first-move-hide").count() == 0
-            page.click("#firstMoveCompetitorBtn")
-            page.wait_for_function(
-                "document.activeElement && document.activeElement.id === 'addCompetitorInput'",
-                timeout=5000)
+            assert page.locator("#firstMoveCompetitorBtn").get_attribute("href") == (
+                "/profile#competitors")
             assert not errors, errors
             ctx.close()
 

@@ -45,8 +45,9 @@ from src.services.credits import CreditsExhaustedError, CreditsUnavailableError
 from src.services.usage_meter import UsageLimitError
 from src.utils.sitemap import SitemapError
 
-# Ensure .webp files are served with image/webp Content-Type on serverless environments
+# Ensure .webp and .woff2 files are served with correct Content-Type on serverless environments
 mimetypes.add_type("image/webp", ".webp")
+mimetypes.add_type("font/woff2", ".woff2")
 
 logging.basicConfig(
     level=get_settings().log_level.upper(),
@@ -204,6 +205,12 @@ async def llms_txt() -> FileResponse:
 async def progress_page() -> FileResponse:
     """Serve the Track F/K progress, move tracking, and ROI timeline page."""
     return FileResponse(STATIC_DIR / "progress.html", headers=NOINDEX_PAGE_HEADERS)
+
+
+@app.get("/profile", include_in_schema=False)
+async def profile_page() -> FileResponse:
+    """Serve the seller's own Profile page (what we know and who you watch)."""
+    return FileResponse(STATIC_DIR / "profile.html", headers=NOINDEX_PAGE_HEADERS)
 
 
 MUSE_UNAVAILABLE = (

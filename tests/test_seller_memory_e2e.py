@@ -337,6 +337,30 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             }}''')
             assert not offenders, f"Horizontal overflow on {{label}}: {{offenders}}"
 
+        def reveal_sm_panels(pg):
+            # D3 hides #journey stages and #smContextPanel on own / for sellers; this test
+            # verifies they start hidden and then reveals them in-test to exercise seller-memory.js.
+            pg.evaluate('''() => {{
+                if (document.getElementById('testRevealSmPanels')) return;
+                const st = document.createElement('style');
+                st.id = 'testRevealSmPanels';
+                st.textContent = `
+                    html[data-muse-mode="account_own"] #smContextPanel,
+                    html[data-muse-mode="account_own"] #loop-research,
+                    html[data-muse-mode="account_own"] #loop-improve {{
+                        display: block !important;
+                    }}
+                `;
+                document.head.appendChild(st);
+            }}''')
+
+        def open_improve_panel(pg):
+            reveal_sm_panels(pg)
+            pg.evaluate('''() => {{
+                const el = document.getElementById('loop-improve');
+                if (el) el.hidden = false;
+            }}''')
+
         def set_user_cookie(ctx, uid):
             ctx.clear_cookies()
             if uid:
@@ -455,11 +479,16 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             # --- 2. Home (/): competitor role change shifts top recommendation ---
             page.locator('#wkScreenRecs a[href="/"]').click()
             page.wait_for_url(f"{{base_url}}/")
-            page.wait_for_selector("#smContextPanel")
+            page.wait_for_selector("#smContextPanel", state="attached")
+            assert not page.locator("#smContextPanel").is_visible(), (
+                "D3 hides #smContextPanel on own /"
+            )
+            assert_no_overflow(page, "/ home")
+            reveal_sm_panels(page)
+            page.wait_for_selector("#smContextPanel", state="visible")
             # Hidden behind "This week's plan" on the own home (pass 20); still rendered.
             page.wait_for_selector("#smTopMovePreview", state="attached")
             page.wait_for_selector("#sellerList .sm-comp-edit")
-            assert_no_overflow(page, "/ home")
 
             journey_text = page.inner_text("#journey") or ""
             assert "sarabjit" not in journey_text.lower(), journey_text
@@ -503,6 +532,7 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             page2 = ctx2.new_page()
             page2.goto(f"{{base_url}}/", wait_until="domcontentloaded")
             page2.wait_for_selector("#sellerList .sm-home-comp-role", state="attached")
+            reveal_sm_panels(page2)
             ctx2_role = page2.locator("#sellerList .sm-home-comp-role").first.input_value()
             assert ctx2_role == "price_reference", ctx2_role
             page2.click("#smOpenMemoryBtn")
@@ -538,7 +568,8 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
 
             set_user_cookie(ctx1, "user-b")
             page.goto(f"{{base_url}}/", wait_until="domcontentloaded")
-            page.wait_for_selector("#smContextPanel")
+            page.wait_for_selector("#smContextPanel", state="attached")
+            reveal_sm_panels(page)
             page.click("#smOpenMemoryBtn")
             page.wait_for_selector("#smMemoryModalBackdrop:not([hidden])")
             b_modal = page.text_content("#smMemoryModalBody") or ""
@@ -550,7 +581,8 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             # --- 6. Switch back to Account A: Voice Fixture + Suggestion + Forget ---
             set_user_cookie(ctx1, "user-a")
             page.goto(f"{{base_url}}/", wait_until="domcontentloaded")
-            page.wait_for_selector("#smContextPanel")
+            page.wait_for_selector("#smContextPanel", state="attached")
+            reveal_sm_panels(page)
             page.click("#smOpenMemoryBtn")
             page.wait_for_selector("#smMemoryModalBackdrop:not([hidden])")
 
@@ -576,9 +608,7 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             page.click("#smCloseMemoryModalBtn")
 
             # Open Improve stage -> dismiss two recommendations with 'too_much_time'
-            page.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
+            open_improve_panel(page)
             page.wait_for_selector("#loop-improve:not([hidden]) ol.jr-recos li:not([hidden])")
             recos_dismiss = "#loop-improve ol.jr-recos li:not([hidden]) .ms-triage-dismiss"
             for _ in range(2):
@@ -802,6 +832,28 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             }}''')
             assert not offenders, f"Horizontal overflow on {{label}}: {{offenders}}"
 
+        def reveal_sm_panels(pg):
+            pg.evaluate('''() => {{
+                if (document.getElementById('testRevealSmPanels')) return;
+                const st = document.createElement('style');
+                st.id = 'testRevealSmPanels';
+                st.textContent = `
+                    html[data-muse-mode="account_own"] #smContextPanel,
+                    html[data-muse-mode="account_own"] #loop-research,
+                    html[data-muse-mode="account_own"] #loop-improve {{
+                        display: block !important;
+                    }}
+                `;
+                document.head.appendChild(st);
+            }}''')
+
+        def open_improve_panel(pg):
+            reveal_sm_panels(pg)
+            pg.evaluate('''() => {{
+                const el = document.getElementById('loop-improve');
+                if (el) el.hidden = false;
+            }}''')
+
         def set_user_cookie(ctx, uid):
             ctx.clear_cookies()
             if uid:
@@ -837,8 +889,9 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
 
             # --- 1. Hostile source_url check in modal DOM (Desktop 1440px) ---
             page.goto(f"{{base_url}}/", wait_until="domcontentloaded")
-            page.wait_for_selector("#smOpenMemoryBtn")
+            page.wait_for_selector("#smOpenMemoryBtn", state="attached")
             assert_no_overflow(page, "/ desktop 1440")
+            reveal_sm_panels(page)
             page.click("#smOpenMemoryBtn")
             page.wait_for_selector("#smMemoryModalBackdrop:not([hidden])")
             hrefs = page.evaluate(
@@ -868,9 +921,7 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             assert def_d1["price_claim"] == "EUR 45", def_d1
 
             # Click real 'Ignore for draft' button for 'Weekly time budget'
-            page.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
+            open_improve_panel(page)
             ign_sel = (
                 '#loop-improve ol.jr-recos .sm-used-chip '
                 'button[aria-label*="Weekly time budget"]'
@@ -1011,9 +1062,7 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             page_create.close()
 
             # Pick NON-TOP recommendation (index 1, NOT rec[0]) from /
-            page.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
+            open_improve_panel(page)
             page.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
             recos = page.evaluate(
                 "window.museSellerMemory.getState().recommendResult.recommendations"
@@ -1106,12 +1155,8 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             page_m.wait_for_function("() => Boolean(document.getElementById('postCanvas')?.width)")
 
             page_m.goto(f"{{base_url}}/", wait_until="domcontentloaded")
-            page_m.wait_for_selector(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            )
-            page_m.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
+            page_m.wait_for_selector("#smContextPanel", state="attached")
+            open_improve_panel(page_m)
             page_m.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
             m_recos = page_m.evaluate(
                 "window.museSellerMemory.getState().recommendResult.recommendations"
@@ -1152,7 +1197,8 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
 
             # --- 7. All-channels-excluded banner + no-reload A -> signout -> B guard ---
             page.goto(f"{{base_url}}/", wait_until="domcontentloaded")
-            page.wait_for_selector("#smOpenMemoryBtn")
+            page.wait_for_selector("#smOpenMemoryBtn", state="attached")
+            reveal_sm_panels(page)
             page.click("#smOpenMemoryBtn")
             page.wait_for_selector("#smFreeContextInput")
             page.fill(
