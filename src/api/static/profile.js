@@ -774,7 +774,8 @@
           'a',
           {
             class: 'pf-comp-name',
-            href: comp.url,
+            // Only http(s): a saved address is never trusted as a link as is.
+            href: normalizeHttpUrl(comp.url) || undefined,
             target: '_blank',
             rel: 'noopener noreferrer',
           },

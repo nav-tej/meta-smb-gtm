@@ -27,11 +27,12 @@
     html[data-muse-mode="account_own"] [data-sample-only] { display: none !important; }
     html:not([data-muse-mode="account_own"]) [data-own-only] { display: none !important; }
     html[data-muse-mode="account_own"] #tab-intel > .grid-2 { grid-template-columns: 1fr; }
-    /* Nav D3 (Dec 4): a seller's own Home shows This week's plan and What changed at sites they watch only. */
+    /* Nav D3 (Dec 4): a seller's own Home shows This week's plan and What changed at sites they watch.
+       "Your context" (#smContextPanel: goal, time, audience, YouTube videos) stays on Home until it
+       moves to Profile with one shared workspace version; it has no other home yet. */
     html[data-muse-mode="account_own"] .monitoring-bar,
     html[data-muse-mode="account_own"] #sampleAdFormatsGallery,
     html[data-muse-mode="account_own"] .jr-loop,
-    html[data-muse-mode="account_own"] #smContextPanel,
     html[data-muse-mode="account_own"] .ra-moves-strip,
     html[data-muse-mode="account_own"] #loop-research,
     html[data-muse-mode="account_own"] #loop-create,

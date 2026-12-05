@@ -76,10 +76,14 @@ AUDIT_JS = '''() => {{
   if (location.pathname === '/') {{
     for (const sel of [
       '.jr-loop', '#loop-research', '#loop-create', '#loop-improve', '#loop-iterate',
-      '.ms-workspace-bar', '#toggleWorkspace', '#workspaceDetail', '#smContextPanel'
+      '.ms-workspace-bar', '#toggleWorkspace', '#workspaceDetail'
     ]) {{
       const el = document.querySelector(sel);
       if (visible(el)) out.hiddenViolations.push(sel + ' visible on own /');
+    }}
+    // The seller's context (goal, time, audience, videos) must stay reachable somewhere.
+    if (!visible(document.getElementById('smContextPanel'))) {{
+      out.hiddenViolations.push('#smContextPanel hidden on own / with no other home');
     }}
   }}
 

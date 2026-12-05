@@ -479,10 +479,8 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             # --- 2. Home (/): competitor role change shifts top recommendation ---
             page.locator('#wkScreenRecs a[href="/"]').click()
             page.wait_for_url(f"{{base_url}}/")
-            page.wait_for_selector("#smContextPanel", state="attached")
-            assert not page.locator("#smContextPanel").is_visible(), (
-                "D3 hides #smContextPanel on own /"
-            )
+            # "Your context" stays on the own Home until it moves to Profile (Dec 4 review).
+            page.wait_for_selector("#smContextPanel", state="visible")
             assert_no_overflow(page, "/ home")
             reveal_sm_panels(page)
             page.wait_for_selector("#smContextPanel", state="visible")
