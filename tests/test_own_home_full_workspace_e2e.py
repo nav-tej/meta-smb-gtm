@@ -1,15 +1,19 @@
 # ruff: noqa: E501  (embedded Playwright script)
-"""The own-workspace home, full workspace included, has no sample data, dead ends or dev copy.
+"""Nav's D3 own workspace (/, /progress, /profile) has no sample data, dead ends or dev copy.
 
-Nav, Dec 4, on the own home's Bid Advisor tab: "still stale content and dead sections here".
-`tests/test_own_pages_no_sample_e2e.py` covered every page but `/`. This walks `/` for the same
-four own accounts at 375 and 1440 px, opens "Open full workspace", clicks every visible step
-tab, and collects every problem before failing:
-- sample-shop terms in visible text;
-- developer or model wording ("src/", ".py", "ResearchBrief", "Muse Spark", "Deterministic"...);
-- visible "No data yet" filler cards;
-- visible buttons that would jump to a hidden tab;
-- visible empty panels (a card with a heading and nothing else).
+Walks /, /progress and /profile for all four own accounts (svc, prod, rich, empty) at 375 and
+1440 px and checks zero problems:
+- exact four-item own top nav: Home, Create, Results, Profile (no fifth item, no overflow);
+- on own /, #journey stages and "Open full workspace" are gone, leaving This week's plan and
+  What changed at sites you watch;
+- no sample-shop terms in visible text;
+- no developer or model wording ("src/", ".py", "ResearchBrief", "Muse Spark", "Deterministic"...);
+- no visible "No data yet" filler cards;
+- no visible buttons that jump to hidden places;
+- no visible empty cards, empty tables or empty boxes;
+- on /progress, own CSV upload sends competitor_brief=null and deterministic_only=true under
+  the seller's name, hides the table before upload, and shows only the seller's own numbers.
+
 Real local FastAPI server, fake accounts, no live crawls, no Muse calls.
 """
 
@@ -36,6 +40,8 @@ from playwright.sync_api import sync_playwright
 
 BASE = {own_pages_server!r}
 ACCOUNTS = ["svc", "prod", "rich", "empty"]
+OWN_PAGES = [("/", "Home"), ("/progress", "Results"), ("/profile", "Profile")]
+EXPECTED_OWN_NAV = ["Home", "Create", "Results", "Profile"]
 SAMPLE_TERMS = [
     "sarabjit", "sikhiart", "ek onkar", "pixels", "fine art america", "saatchi",
     "gurinderpreet", "empowering women", "$749", "3.80x", "$59.99",
@@ -53,18 +59,48 @@ AUDIT_JS = '''() => {{
     const s = getComputedStyle(el);
     return s.visibility !== 'hidden' && s.display !== 'none';
   }};
-  const out = {{ text: document.body.innerText || '', filler: [], deadButtons: [], emptyCards: [] }};
-  document.querySelectorAll('.finding-item').forEach((el) => {{
+  const out = {{
+    text: document.body.innerText || '',
+    filler: [],
+    deadButtons: [],
+    emptyCards: [],
+    navLabels: [],
+    navCurrent: [],
+    hiddenViolations: [],
+  }};
+  out.navLabels = Array.from(document.querySelectorAll('header.ms-topbar .topbar-nav a.ms-nav-link'))
+    .map((a) => (a.textContent || '').trim());
+  out.navCurrent = Array.from(document.querySelectorAll('header.ms-topbar .topbar-nav a[aria-current="page"]'))
+    .map((a) => (a.textContent || '').trim());
+
+  if (location.pathname === '/') {{
+    for (const sel of [
+      '.jr-loop', '#loop-research', '#loop-create', '#loop-improve', '#loop-iterate',
+      '.ms-workspace-bar', '#toggleWorkspace', '#workspaceDetail', '#smContextPanel'
+    ]) {{
+      const el = document.querySelector(sel);
+      if (visible(el)) out.hiddenViolations.push(sel + ' visible on own /');
+    }}
+  }}
+
+  document.querySelectorAll('.finding-item, .pg-finding-item, .pf-card, .pg-card').forEach((el) => {{
     if (visible(el) && /No data yet/i.test(el.textContent || '')) {{
-      out.filler.push((el.closest('.card')?.querySelector('.card-title')?.textContent || '?').trim());
+      out.filler.push((el.querySelector('h2, h3, .card-title')?.textContent || '?').trim());
     }}
   }});
   document.querySelectorAll('.finding-item[data-empty] .ms-do').forEach((btn) => {{
     if (visible(btn)) out.deadButtons.push('on an empty state: ' + (btn.textContent || '').trim());
   }});
-  document.querySelectorAll('button.ms-do').forEach((btn) => {{
+  document.querySelectorAll('button.ms-do, #firstMoveCard button, #firstMoveCard a').forEach((btn) => {{
     if (!visible(btn)) return;
     const label = (btn.textContent || '').trim();
+    const href = btn.getAttribute('href') || '';
+    if (/^#loop-|^\\/#loop-/.test(href)) {{
+      out.deadButtons.push(label + ' -> ' + href);
+    }}
+    if (/See all moves/i.test(label) && !visible(document.getElementById('loop-improve'))) {{
+      out.deadButtons.push(label);
+    }}
     if (/campaign pack|Ads Manager/i.test(label)) {{
       const tab = document.getElementById('tab-export');
       if (!tab || !visible(document.querySelector('.step-tab[data-tab="tab-export"]'))) {{
@@ -72,21 +108,21 @@ AUDIT_JS = '''() => {{
       }}
     }}
   }});
-  document.querySelectorAll('#workspaceDetail .card').forEach((card) => {{
+  document.querySelectorAll('main .card, main .pg-card, main .pf-card, main .own-changes-card').forEach((card) => {{
     if (!visible(card)) return;
-    const title = (card.querySelector('.card-title')?.textContent || '').trim();
+    const title = (card.querySelector('h2, h3, .card-title')?.textContent || '').trim();
     const clone = card.cloneNode(true);
-    clone.querySelectorAll('.card-header, script, style, [hidden]').forEach((n) => n.remove());
+    clone.querySelectorAll('.card-header, .pg-card-head, .pf-card-head, .own-changes-head, script, style, [hidden]').forEach((n) => n.remove());
     const rest = (clone.innerText || clone.textContent || '').replace(/\\s+/g, ' ').trim();
     const controls = card.querySelectorAll('button, a, input, select, textarea, label[for]');
     if (!rest && controls.length === 0) out.emptyCards.push(title || '(untitled card)');
   }});
-  document.querySelectorAll('#workspaceDetail table').forEach((t) => {{
+  document.querySelectorAll('main table').forEach((t) => {{
     if (!visible(t)) return;
     const rows = t.querySelectorAll('tbody tr').length;
     if (rows === 0) out.emptyCards.push('table: ' + (t.querySelector('caption')?.textContent || '').trim());
   }});
-  document.querySelectorAll('#workspaceDetail p, #workspaceDetail div').forEach((el) => {{
+  document.querySelectorAll('main p, main div').forEach((el) => {{
     if (el.children.length === 0 && visible(el) && !(el.textContent || '').trim()
         && el.getBoundingClientRect().height > 20 && el.id) {{
       out.emptyCards.push('empty box #' + el.id);
@@ -97,8 +133,14 @@ AUDIT_JS = '''() => {{
 
 problems = []
 
-def scan(tag, page):
+def scan(tag, page, expected_current):
     data = page.evaluate(AUDIT_JS)
+    if data["navLabels"] != EXPECTED_OWN_NAV:
+        problems.append(f"{{tag}} nav mismatch: {{data['navLabels']}} != {{EXPECTED_OWN_NAV}}")
+    if data["navCurrent"] != [expected_current]:
+        problems.append(f"{{tag}} aria-current mismatch: {{data['navCurrent']}} != [{{expected_current}}]")
+    for hv in data["hiddenViolations"]:
+        problems.append(f"{{tag}} {{hv}}")
     low = data["text"].lower()
     for term in SAMPLE_TERMS:
         if term in low:
@@ -126,34 +168,39 @@ with sync_playwright() as p:
                 page.add_init_script(
                     "try {{ localStorage.setItem('muse.autoimport.tried.v1:" + uid + "', '1'); }} catch (_) {{}}"
                 )
-                errors = []
-                page.on("pageerror", lambda e, errs=errors: errs.append(str(e)))
-                page.goto(BASE + "/", wait_until="networkidle", timeout=20000)
-                page.wait_for_function(
-                    "document.documentElement.dataset.museMode === 'account_own'", timeout=10000
-                )
-                page.wait_for_timeout(500)
-                tag = f"{{uid}}@{{width}} /"
-                scan(tag + " home", page)
-                toggle = page.locator("#toggleWorkspace")
-                if toggle.is_visible():
-                    toggle.click()
-                    page.wait_for_timeout(300)
-                    tabs = page.locator(".step-tab")
-                    for i in range(tabs.count()):
-                        tab = tabs.nth(i)
-                        if not tab.is_visible():
-                            continue
-                        name = (tab.get_attribute("data-tab") or "?")
-                        tab.click()
-                        page.wait_for_timeout(250)
-                        scan(f"{{tag}} full workspace {{name}}", page)
-                if width == 375:
-                    sw, iw = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
-                    if sw > iw + 1:
-                        problems.append(f"{{tag}} overflow {{sw}} > {{iw}}")
-                for e in errors:
-                    problems.append(f"{{tag}} page error {{e}}")
+                for path, expected_nav in OWN_PAGES:
+                    errors = []
+                    page.on("pageerror", lambda e, errs=errors: errs.append(str(e)))
+                    page.goto(BASE + path, wait_until="networkidle", timeout=20000)
+                    page.wait_for_function(
+                        "document.documentElement.dataset.museMode === 'account_own'", timeout=10000
+                    )
+                    page.wait_for_timeout(450)
+                    tag = f"{{uid}}@{{width}} {{path}}"
+                    scan(tag, page, expected_nav)
+
+                    if path == "/":
+                        if not page.locator("#firstMoveCard").is_visible():
+                            problems.append(f"{{tag}} #firstMoveCard not visible")
+                        if not page.locator("#ownHomeChangesCard").is_visible():
+                            problems.append(f"{{tag}} #ownHomeChangesCard not visible")
+                    elif path == "/progress":
+                        if page.locator("#runBidsBtn").is_visible():
+                            problems.append(f"{{tag}} sample #runBidsBtn visible in own mode")
+                        if page.locator("#campaign-table-caption").is_visible():
+                            problems.append(f"{{tag}} empty ad table visible before CSV upload")
+                        if page.locator("#bidsFirstAdLink").get_attribute("href") != "/first-ad":
+                            problems.append(f"{{tag}} #bidsFirstAdLink wrong href")
+                    elif path == "/profile":
+                        if page.locator("#pfEditSetupLink").get_attribute("href") != "/welcome?edit=1":
+                            problems.append(f"{{tag}} #pfEditSetupLink wrong href")
+
+                    if width == 375:
+                        sw, iw = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
+                        if sw > iw + 1:
+                            problems.append(f"{{tag}} overflow {{sw}} > {{iw}}")
+                    for e in errors:
+                        problems.append(f"{{tag}} page error {{e}}")
                 ctx.close()
     finally:
         browser.close()
@@ -166,7 +213,7 @@ print(json.dumps(seen, indent=1))
 print("PROBLEMS", len(seen))
 """
     proc = subprocess.run(
-        [python_bin, "-c", script], capture_output=True, text=True, timeout=300, check=False
+        [python_bin, "-c", script], capture_output=True, text=True, timeout=360, check=False
     )
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
     assert "PROBLEMS 0" in proc.stdout, proc.stdout
@@ -186,6 +233,7 @@ def test_own_csv_is_read_alone_and_shows_only_the_sellers_numbers_e2e(
     own_pages_server: str,  # noqa: F811
     tmp_path,
 ) -> None:
+    """Nav D3: Ad results live on /progress (not /) and keep Claude's own-CSV path."""
     python_bin = _find_playwright_python()
     if not python_bin:
         pytest.skip("Playwright runtime not installed")
@@ -208,12 +256,10 @@ with sync_playwright() as p:
             page.add_init_script(
                 "try {{ localStorage.setItem('muse.autoimport.tried.v1:svc', '1'); }} catch (_) {{}}"
             )
-            page.goto(BASE + "/", wait_until="networkidle", timeout=20000)
+            page.goto(BASE + "/progress", wait_until="networkidle", timeout=20000)
             page.wait_for_function(
                 "document.documentElement.dataset.museMode === 'account_own'", timeout=10000
             )
-            page.click("#toggleWorkspace")
-            page.click(".step-tab[data-tab='tab-bids']")
             assert not page.locator("#runBidsBtn").is_visible(), "sample advice button in own"
             assert not page.locator("#campaign-table-caption").is_visible(), "empty table shown"
             with page.expect_request(lambda r: "/api/v1/bid-advice/csv" in r.url) as req:

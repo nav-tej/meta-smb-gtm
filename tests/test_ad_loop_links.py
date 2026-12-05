@@ -121,13 +121,13 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
     creator_html = (REPO_ROOT / "src/api/static/creator.html").read_text(encoding="utf-8")
     first_ad_html = (REPO_ROOT / "src/api/static/first-ad.html").read_text(encoding="utf-8")
 
-    assert "welcome.js?v=20261204-oh1" in index_html
-    assert "welcome.js?v=20261204-oh1" in welcome_html
+    assert "welcome.js?v=20261204-d3" in index_html
+    assert "welcome.js?v=20261204-d3" in welcome_html
     assert "seller-memory.js?v=20261203-cl2" in index_html
     assert "seller-memory.js?v=20261203-cl2" in welcome_html
     assert "seller-memory.js?v=20261203-cl2" in today_html
     assert "seller-memory.js?v=20261203-cl2" in creator_html
-    assert "first-ad.js?v=20261201-ag1" in first_ad_html
+    assert "first-ad.js?v=20261204-d3" in first_ad_html
     for link_id in ("improveFirstAdLink", "iterateFirstAdLink", "bidsFirstAdLink"):
         assert link_id in index_html
     assert "faBidAdviceLink" in first_ad_html
@@ -204,60 +204,31 @@ def test_ad_loop_links_375_and_1440_own_and_sample_e2e(ad_loop_server: str) -> N
                 assert not ps.evaluate("document.documentElement.scrollWidth > window.innerWidth")
                 ctx_s.close()
 
-                # 2. Own workspace (signed-in, onboarded): / -> /first-ad -> /#tab-bids
+                # 2. Own workspace (signed-in): /progress <-> /first-ad -> /progress#tab-bids
                 ctx_o = browser.new_context(viewport={{"width": width, "height": 844}})
                 ctx_o.add_cookies([{{"name": "muse_e2e_user", "value": "adloop-u1", "url": BASE}}])
                 po = ctx_o.new_page()
-                po.goto(f"{{BASE}}/", wait_until="domcontentloaded")
+                po.goto(f"{{BASE}}/progress", wait_until="domcontentloaded")
                 po.wait_for_function(
-                    "() => window.museAccount?.getSnapshot?.()?.user?.id === 'adloop-u1'"
+                    "() => window.museAccount?.getSnapshot?.()?.user?.id === 'adloop-u1' && "
+                    "document.documentElement.dataset.museMode === 'account_own'"
                 )
-                po.wait_for_function(
-                    "() => (document.querySelector('#adGallery') || {{}})"
-                    ".textContent.includes('Prepare your first ad')"
-                )
+                po.wait_for_selector("#bidsFirstAdLink:visible", timeout=15000)
+                assert po.locator("#bidsFirstAdLink").get_attribute("href") == "/first-ad"
                 sw = po.evaluate("document.documentElement.scrollWidth")
                 iw = po.evaluate("window.innerWidth")
-                assert sw <= iw, f"own width={{width}} overflow: {{sw}} > {{iw}}"
+                assert sw <= iw, f"own /progress width={{width}} overflow: {{sw}} > {{iw}}"
 
-                po.locator('.jr-loop a[href="#loop-create"]').click()
-                create_ad_link = po.locator("#adGallery a", has_text="Prepare your first ad")
-                create_ad_link.wait_for(state="visible", timeout=15000)
-                assert create_ad_link.is_visible(), "create_ad_link not visible"
-                assert create_ad_link.get_attribute("href") == "/first-ad", (
-                    create_ad_link.get_attribute("href")
-                )
-                sw = po.evaluate("document.documentElement.scrollWidth")
-                assert sw <= iw, f"create width={{width}} overflow: {{sw}} > {{iw}}"
-
-                po.locator('.jr-loop a[href="#loop-improve"]').click()
-                po.wait_for_selector("#improveFirstAdLink:visible", timeout=15000)
-                assert po.locator("#improveFirstAdLink").is_visible(), "improveFirstAdLink hidden"
-                assert po.locator("#improveFirstAdLink").get_attribute("href") == "/first-ad"
-                sw = po.evaluate("document.documentElement.scrollWidth")
-                assert sw <= iw, f"improve width={{width}} overflow: {{sw}} > {{iw}}"
-
-                po.locator('.jr-loop a[href="#loop-iterate"]').click()
-                po.wait_for_selector("#iterateFirstAdLink:visible", timeout=15000)
-                assert po.locator("#iterateFirstAdLink").is_visible(), "iterateFirstAdLink hidden"
-                sw = po.evaluate("document.documentElement.scrollWidth")
-                assert sw <= iw, f"iterate width={{width}} overflow: {{sw}} > {{iw}}"
-
-                for lid in ("#improveFirstAdLink", "#iterateFirstAdLink"):
-                    assert po.locator(lid).get_attribute("href") == "/first-ad"
-
-                po.locator('.jr-loop a[href="#loop-create"]').click()
-                create_ad_link.click()
+                po.locator("#bidsFirstAdLink").click()
                 po.wait_for_url("**/first-ad")
                 po.wait_for_selector("#faNextBtn")
                 po.click('[data-fa-step="4"]')
                 po.wait_for_selector("#faPanel4:not([hidden])")
-                assert ps or True
-                assert po.locator("#faBidAdviceLink").get_attribute("href") == "/#tab-bids"
+                assert po.locator("#faBidAdviceLink").get_attribute("href") == "/progress#tab-bids"
                 assert not po.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
                 po.locator("#faBidAdviceLink").click()
-                po.wait_for_url("**/#tab-bids")
+                po.wait_for_url("**/progress#tab-bids")
                 po.wait_for_selector("#csvUploadLabel:visible")
                 assert po.locator("#bidsFirstAdLink").is_visible()
                 assert po.locator("#bidsFirstAdLink").get_attribute("href") == "/first-ad"

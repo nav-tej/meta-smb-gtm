@@ -172,20 +172,18 @@ def test_over_budget_move_says_heads_up_on_home_and_in_create_e2e(budget_server)
                 ctx.add_cookies([{{"name": "muse_e2e_user", "value": user, "url": BASE}}])
                 page = ctx.new_page()
                 page.goto(f"{{BASE}}/", wait_until="domcontentloaded")
-                # "See all moves" sits in "This week's plan" on the own home (pass 20).
+                # D3: own home surfaces the top move in "This week's plan" and hands off directly.
                 page.wait_for_selector(
-                    "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
+                    "#thisWeekPostBtn[href*='sm_handoff=']",
                     timeout=15000,
                 )
-                page.locator(
-                    "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-                ).first.click()
-                card = page.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
-                card.wait_for(state="visible", timeout=15000)
-                text = card.inner_text()
-                assert label in text and other not in text, (user, text)
+                move_text = page.locator("#firstMoveCard [data-row=move]").inner_text()
+                if user == "budget-over":
+                    assert "Heads up:" in move_text, (user, move_text)
+                else:
+                    assert "Heads up:" not in move_text, (user, move_text)
 
-                card.locator("a", has_text="Make this post").click()
+                page.locator("#thisWeekPostBtn").click()
                 page.wait_for_url("**/today**")
                 page.wait_for_function(
                     "() => document.documentElement.dataset.museMode === 'account_own'"

@@ -214,7 +214,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = {base_url!r}
 PHOTO = {str(PHOTO)!r}
-EXPECTED_NAV = ["Home", "Create", "Digest", "Progress", "First ad"]
+EXPECTED_NAV = ["Home", "Create", "Results", "Profile"]
 SECRET_HOOK = "SECRET_HOOK_SENTINEL_XYZ"
 SECRET_CAPTION = "SECRET_CAPTION_BODY_98765 https://secret-link.test $999"
 SECRET_TITLE = "SECRET_RESULT_TITLE_4321"
@@ -362,23 +362,11 @@ with sync_playwright() as p:
             ctx_m.add_cookies([{{"name": "muse_e2e_user", "value": uid, "url": BASE}}])
             page_m = ctx_m.new_page()
             page_m.goto(BASE + "/", wait_until="networkidle", timeout=20000)
-            page_m.wait_for_selector(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
-                timeout=15000,
-            )
+            page_m.wait_for_selector("#thisWeekPostBtn[href*='sm_handoff=']", timeout=15000)
             top_href = page_m.locator("#thisWeekPostBtn").get_attribute("href") or ""
             assert top_href.startswith("/today?sm_handoff="), (uid, top_href)
 
-            page_m.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
-            card = page_m.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
-            card.wait_for(state="visible", timeout=15000)
-            ranked_link = card.locator("a", has_text="Make this post")
-            ranked_href = ranked_link.get_attribute("href") or ""
-            assert ranked_href.startswith("/today?sm_handoff="), (uid, ranked_href)
-
-            ranked_link.click()
+            page_m.locator("#thisWeekPostBtn").click()
             page_m.wait_for_url("**/today?sm_handoff=*")
             page_m.wait_for_selector("#todayMoveBanner:not([hidden])", timeout=15000)
             reason = page_m.locator("#todayMoveReason").inner_text().strip()

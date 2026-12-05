@@ -27,6 +27,110 @@
     html[data-muse-mode="account_own"] [data-sample-only] { display: none !important; }
     html:not([data-muse-mode="account_own"]) [data-own-only] { display: none !important; }
     html[data-muse-mode="account_own"] #tab-intel > .grid-2 { grid-template-columns: 1fr; }
+    /* Nav D3 (Dec 4): a seller's own Home shows This week's plan and What changed at sites they watch only. */
+    html[data-muse-mode="account_own"] .monitoring-bar,
+    html[data-muse-mode="account_own"] #sampleAdFormatsGallery,
+    html[data-muse-mode="account_own"] .jr-loop,
+    html[data-muse-mode="account_own"] #smContextPanel,
+    html[data-muse-mode="account_own"] .ra-moves-strip,
+    html[data-muse-mode="account_own"] #loop-research,
+    html[data-muse-mode="account_own"] #loop-create,
+    html[data-muse-mode="account_own"] #loop-improve,
+    html[data-muse-mode="account_own"] #loop-iterate,
+    html[data-muse-mode="account_own"] .ms-myactions,
+    html[data-muse-mode="account_own"] .ms-workspace-bar,
+    html[data-muse-mode="account_own"] #workspaceDetail {
+      display: none !important;
+    }
+    .own-changes-card {
+      margin: 18px 0 0;
+      padding: 20px;
+      border-radius: 16px;
+      border: 1px solid #d9e4dc;
+      background: #ffffff;
+    }
+    .own-changes-card[hidden] { display: none !important; }
+    .own-changes-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px 16px;
+      margin-bottom: 12px;
+    }
+    .own-changes-head h2 {
+      margin: 0;
+      font-size: 1.15rem;
+      color: #0f2a1d;
+    }
+    .own-changes-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+    .own-change-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 14px;
+      padding: 12px 14px;
+      border-radius: 12px;
+      border: 1px solid #e6e1d6;
+      background: #faf8f5;
+    }
+    .own-change-info {
+      display: grid;
+      gap: 2px;
+      min-width: 0;
+      flex: 1 1 220px;
+    }
+    .own-change-info strong {
+      color: #0f2a1d;
+      font-size: 0.96rem;
+      overflow-wrap: anywhere;
+    }
+    .own-change-info span {
+      color: #4a5a52;
+      font-size: 0.88rem;
+      overflow-wrap: anywhere;
+    }
+    .own-change-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      background: #eef7ea;
+      color: #0f4d2e;
+      width: fit-content;
+      margin-top: 3px;
+    }
+    .own-changes-empty {
+      margin: 0 0 12px;
+      color: #4a5a52;
+      font-size: 0.94rem;
+    }
+    .own-changes-foot {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px 18px;
+      align-items: center;
+    }
+    .own-changes-link {
+      color: #0f4d2e;
+      font-weight: 700;
+      font-size: 0.92rem;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      min-height: 44px;
+      display: inline-flex;
+      align-items: center;
+    }
     /* Ad results (Dec 4): an own workspace shows the table and advice only once its own CSV is in. */
     html[data-muse-mode="account_own"] #tab-bids:not([data-has-results]) [data-bids-results] { display: none !important; }
     #bidSummaryBanner:empty { display: none; }
@@ -1079,8 +1183,8 @@
   <script src="/static/reco-actions.js?v=20261121-uxgap19" defer></script>
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
-  <script src="/static/muse-shell.js?v=20261204-oh1" defer></script>
-  <script src="/static/welcome.js?v=20261204-oh1" defer></script>
+  <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
+  <script src="/static/welcome.js?v=20261204-d3" defer></script>
   <script src="/static/seller-memory.js?v=20261203-cl2" defer></script>
 </head>
 <body>
@@ -1263,6 +1367,7 @@
       </div>
 
       <section id="firstMoveCard" class="first-move-card" aria-labelledby="firstMoveTitle" hidden></section>
+      <section id="ownHomeChangesCard" class="own-changes-card" aria-labelledby="ownHomeChangesTitle" data-own-only hidden></section>
       <nav class="jr-loop" aria-label="Growth loop stages">
         <ol>
           <li class="c2"><a href="#loop-research"><span>1</span><strong>Research</strong><em>What similar businesses do</em></a></li>

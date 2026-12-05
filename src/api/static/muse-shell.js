@@ -1642,6 +1642,14 @@
     { page: 'progress', label: 'Progress', href: '/progress' },
     { page: 'first-ad', label: 'First ad', href: '/first-ad', secondary: true, track: 'nav_first_ad' },
   ];
+  // Nav D3 (Dec 4): signed-in own workspace uses four places only. Digest and First ad stay
+  // reachable from Results and Profile, and sample/guest mode keeps the five-item nav.
+  const OWN_SHELL_NAV_ITEMS = [
+    { page: 'home', label: 'Home', href: '/' },
+    { page: 'create', label: 'Create', href: '/today', matches: ['today', 'create'] },
+    { page: 'progress', label: 'Results', href: '/progress', matches: ['progress'] },
+    { page: 'profile', label: 'Profile', href: '/profile', matches: ['profile'] },
+  ];
   function detectShellPage(header) {
     const explicit = header?.dataset?.shellPage;
     if (explicit) return explicit;
@@ -1651,6 +1659,7 @@
     if (p.startsWith('/create')) return 'create';
     if (p.startsWith('/digest')) return 'digest';
     if (p.startsWith('/progress')) return 'progress';
+    if (p.startsWith('/profile')) return 'profile';
     if (p.startsWith('/first-ad')) return 'first-ad';
     return 'home';
   }
@@ -1701,18 +1710,31 @@
     }
 
     const nav = el('nav', { class: 'topbar-nav ms-nav', id: 'msPrimaryNav', 'aria-label': 'Main' });
-    for (const item of SHELL_NAV_ITEMS) {
-      const attrs = {
-        class: `topbar-link ms-nav-link${item.secondary ? ' ms-nav-secondary' : ''}`,
-        href: item.href,
-        'data-mode-link': item.href,
-        'data-nav-page': item.page,
-      };
-      if (item.track) attrs['data-track'] = item.track;
-      const isCurrent = item.matches ? item.matches.includes(currentPage) : item.page === currentPage;
-      if (isCurrent) attrs['aria-current'] = 'page';
-      nav.appendChild(el('a', attrs, item.label));
-    }
+    const renderNavItems = (modeState) => {
+      const resolvedState = modeState?.state || document.documentElement.dataset.museMode || window.museModes?.current?.()?.state || '';
+      const own = resolvedState === 'account_own';
+      const variant = own ? 'own' : 'default';
+      if (nav.dataset.navVariant === variant) return;
+      nav.dataset.navVariant = variant;
+      const items = own ? OWN_SHELL_NAV_ITEMS : SHELL_NAV_ITEMS;
+      nav.replaceChildren();
+      for (const item of items) {
+        const attrs = {
+          class: `topbar-link ms-nav-link${item.secondary ? ' ms-nav-secondary' : ''}`,
+          href: item.href,
+          'data-mode-link': item.href,
+          'data-nav-page': item.page,
+        };
+        if (item.track) attrs['data-track'] = item.track;
+        const isCurrent = item.matches ? item.matches.includes(currentPage) : item.page === currentPage;
+        if (isCurrent) attrs['aria-current'] = 'page';
+        nav.appendChild(el('a', attrs, item.label));
+      }
+      window.museModes?.syncModeLinks?.();
+    };
+    renderNavItems();
+    window.museModes?.subscribe?.(renderNavItems);
+    window.addEventListener('muse:mode-change', (ev) => renderNavItems(ev.detail));
     header.appendChild(nav);
 
     if (existingLoginBtn) {

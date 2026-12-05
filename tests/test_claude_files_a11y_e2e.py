@@ -446,6 +446,13 @@ with sync_playwright() as p:
         page.on("pageerror", lambda err, n=vp_name: page_errors.append(f"{{n}}: {{err}}"))
         wire_mocks(page, signed_in=True)
         page.goto(BASE + "/?workspace=own", wait_until="networkidle")
+        page.wait_for_selector("#smOpenMemoryBtn", state="attached", timeout=10000)
+        # D3 hides #smContextPanel on own /; reveal it in-test to audit its dialogs & controls.
+        page.evaluate(
+            "() => {{ const s = document.createElement('style');"
+            " s.textContent = 'html[data-muse-mode=account_own] #smContextPanel"
+            " {{ display: block !important; }}'; document.head.appendChild(s); }}"
+        )
         page.wait_for_selector("#smOpenMemoryBtn", state="visible", timeout=10000)
 
         overflow = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")

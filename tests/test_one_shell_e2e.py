@@ -42,11 +42,12 @@ def test_one_shell_versions_and_page_names() -> None:
         "digest.html",
         "first-ad.html",
         "progress.html",
+        "profile.html",
     )
     for page in app_pages:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "muse-shell.css?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261204-oh1" in html, page
+        assert "muse-shell.js?v=20261204-d3" in html, page
         assert "data-shell-header=" in html, page
 
     assert "today.css?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
@@ -64,7 +65,7 @@ def test_one_shell_versions_and_page_names() -> None:
     assert "digest.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/digest.html").read_text(
         encoding="utf-8"
     )
-    assert "digest.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/digest.html").read_text(
+    assert "digest.js?v=20261204-d3" in (REPO_ROOT / "src/api/static/digest.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
@@ -260,6 +261,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = {base!r}
 EXPECTED_NAV = ['Home', 'Create', 'Digest', 'Progress', 'First ad']
+EXPECTED_OWN_NAV = ['Home', 'Create', 'Results', 'Profile']
 APP_PAGES = [
     ('/', 'Home'),
     ('/today', 'Create'),
@@ -283,7 +285,8 @@ def check_shared_header(page, expected_current, width, mode_label):
     nav_labels = header.locator('.topbar-nav a.ms-nav-link').evaluate_all(
         'nodes => nodes.map(n => n.textContent.trim())'
     )
-    assert nav_labels == EXPECTED_NAV, (
+    want_nav = EXPECTED_OWN_NAV if mode_label == 'own' else EXPECTED_NAV
+    assert nav_labels == want_nav, (
         f'Nav mismatch on {{expected_current}} ({{mode_label}}@{{width}}): {{nav_labels}}'
     )
     current_labels = header.locator('.topbar-nav a[aria-current="page"]').evaluate_all(

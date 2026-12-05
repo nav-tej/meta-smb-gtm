@@ -229,7 +229,7 @@ with sync_playwright() as p:
 
             view_link = c0.locator("a.dg-view-analysis")
             assert view_link.inner_text() == "View analysis"
-            assert view_link.get_attribute("href") == "/#loop-research"
+            assert view_link.get_attribute("href") == "/profile#competitors"
 
             # Card 2: no linked page -> labeled keyword search + Link their exact page
             c1 = cards.nth(1)
@@ -245,7 +245,7 @@ with sync_playwright() as p:
 
             exact_link = c1.locator("a.dg-link-exact-page")
             assert exact_link.inner_text() == "Link their exact page"
-            assert exact_link.get_attribute("href") == "/#loop-research"
+            assert exact_link.get_attribute("href") == "/profile#competitors"
 
             # Card 3: invalid ad_library_page_id rejected -> falls back to keyword search
             c2 = cards.nth(2)

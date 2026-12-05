@@ -309,25 +309,16 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
 
             # 2. Desktop own-account (user-a): no photo -> import -> select -> handoff -> PNG
             page.goto(f"{{BASE}}/", wait_until="domcontentloaded")
-            # "See all moves" sits in "This week's plan" on the own home (pass 20).
-            page.wait_for_selector(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
-                timeout=15000,
-            )
-            page.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
-            page.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
-            first_card = page.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
-            card_text = first_card.inner_text()
-            assert "Suggested starting approach" in card_text, card_text
+            # D3: own home puts the top move and direct handoff button in "This week's plan".
+            page.wait_for_selector("#thisWeekPostBtn[href*='sm_handoff=']", timeout=15000)
+            card_text = page.locator("#firstMoveCard").inner_text()
+            assert "This week's plan" in card_text, card_text
             assert "Fresh Muse analysis" not in card_text, card_text
-            assert "Missing facts:" in card_text, card_text
             page.screenshot(path=str(OUT / "pg-home-1440.png"), full_page=False)
 
             # Click 1: Make this post -> /today?sm_handoff=... -> Custom post -> /create
             clicks = 0
-            first_card.locator("a", has_text="Make this post").click()
+            page.locator("#thisWeekPostBtn").click()
             clicks += 1
             page.wait_for_url("**/today**")
             page.wait_for_selector("#todayMoveBanner:not([hidden])")
@@ -471,23 +462,13 @@ def test_promotion_guidance_5_click_handoff_truthfulness_and_isolation_e2e(
             }}])
             page_b = ctx_b.new_page()
             page_b.goto(f"{{BASE}}/", wait_until="domcontentloaded")
-            # "See all moves" sits in "This week's plan" on the own home (pass 20).
-            page_b.wait_for_selector(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible",
-                timeout=15000,
-            )
-            page_b.locator(
-                "#firstMoveCard [data-row=move] button:visible, #smShowImproveTabBtn:visible"
-            ).first.click()
-            page_b.wait_for_selector("#loop-improve ol.jr-recos li[data-sm-reco-id]")
-            card_b = page_b.locator("#loop-improve ol.jr-recos li[data-sm-reco-id]").first
-            assert "Suggested starting approach" in card_b.inner_text()
+            page_b.wait_for_selector("#thisWeekPostBtn[href*='sm_handoff=']", timeout=15000)
             assert not page_b.evaluate(
                 "document.documentElement.scrollWidth > window.innerWidth"
             ), "375px home overflow"
             page_b.screenshot(path=str(OUT / "pg-home-375.png"), full_page=False)
 
-            card_b.locator("a", has_text="Make this post").click()
+            page_b.locator("#thisWeekPostBtn").click()
             page_b.wait_for_url("**/today**")
             page_b.wait_for_selector("#todayMoveBanner:not([hidden])")
             page_b.locator("#customPostLink").click()

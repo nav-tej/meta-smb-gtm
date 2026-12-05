@@ -295,13 +295,12 @@ def test_signed_out_privacy_reset_reload_back_and_account_b(
                 }'''
             )
 
-            # 1. Load / signed in as Account A and expand full workspace
+            # 1. Load / signed in as Account A (Nav D3 own Home: This week's plan + watched changes)
             page.goto(f"{base}/", wait_until="networkidle")
             wait_for_eyebrow(page, "Alpha Ceramics Studio")
-            page.locator("#toggleWorkspace").click()
-            page.locator("#heroTitle").wait_for(state="visible")
-            assert "Alpha Ceramics Studio" in page.locator("#heroTitle").inner_text()
-            assert "Alpha bowl triage move" in page.locator("#myActions").inner_text()
+            page.locator("#firstMoveCard").wait_for(state="visible")
+            assert "Alpha Ceramics Studio" in page.locator("#journeyTitle").inner_text()
+            assert "Rival Pottery" in page.locator("#ownHomeChangesCard").inner_text()
             page.screenshot(path=str(shot_dir / "privacy_account_a_signed_in.png"))
 
             # 2. Sign out via topbar control -> zero Account A DOM immediately without reload
@@ -358,12 +357,10 @@ def test_signed_out_privacy_reset_reload_back_and_account_b(
             page.locator("#ma-password").fill("bespoke-password-123")
             page.locator("form .ma-primary").click()
             wait_for_eyebrow(page, "Bespoke Glassworks")
-            if page.locator("#workspaceDetail").is_hidden():
-                page.locator("#toggleWorkspace").click()
-            page.locator("#heroTitle").wait_for(state="visible")
+            page.locator("#firstMoveCard").wait_for(state="visible")
             page.wait_for_function(
                 '''() => (
-                    document.querySelector('#heroTitle')?.textContent || ''
+                    document.querySelector('#journeyTitle')?.textContent || ''
                 ).includes('Bespoke Glassworks')'''
             )
             body_b = page.locator("body").inner_text()
@@ -383,6 +380,12 @@ def test_signed_out_privacy_reset_reload_back_and_account_b(
             mpage.goto(f"{base}/", wait_until="networkidle")
             wait_for_eyebrow(mpage, "Alpha Ceramics Studio")
             mpage.locator(".ms-menu-btn").click()
+            # Nav D3 (Dec 4): four items in own mode at 375px, zero horizontal overflow.
+            own_nav = mpage.locator("header.ms-topbar .topbar-nav a.ms-nav-link").evaluate_all(
+                "nodes => nodes.map(n => n.textContent.trim())"
+            )
+            assert own_nav == ["Home", "Create", "Results", "Profile"], own_nav
+            assert mpage.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
             mpage.locator("header.ms-nav-open .ma-signout").click()
             mpage.wait_for_function(
                 "() => !document.querySelector('#loggedOutHero')?.hidden"

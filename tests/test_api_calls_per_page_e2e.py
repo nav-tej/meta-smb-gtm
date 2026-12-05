@@ -37,25 +37,26 @@ from fastapi import HTTPException
 from src.api.main import app
 from src.services.accounts import AccountSession
 
-PAGES = ["/", "/today", "/create", "/first-ad", "/progress", "/digest", "/welcome"]
+PAGES = ["/", "/today", "/create", "/first-ad", "/progress", "/profile", "/digest", "/welcome"]
 
 # Calls on one load, measured Nov 20 2026 after the in-flight GET sharing (before: 145 in total).
 # Own /today adds one free daily-brief read from the account workspace (Nov 21).
 # Own /digest adds one GET /api/v1/competitors/checks call for weekly auto-check status (Nov 23).
+# /profile added in Nav D3 (Dec 4): account/me + workspace + profile (+ readiness/signals).
 CEILINGS: dict[str, dict[str, int]] = {
     "signed_out": {
-        "/": 8, "/today": 4, "/create": 5, "/first-ad": 3, "/progress": 3, "/digest": 7,
-        "/welcome": 3,
+        "/": 8, "/today": 4, "/create": 5, "/first-ad": 3, "/progress": 3, "/profile": 4,
+        "/digest": 7, "/welcome": 3,
     },
     # Own "/" is 13 since pass 19: one private /daily-brief?workspace=own read so the watchlist
     # rows show the seller's own saved checks (the shared signals hold the cached sample brief).
     "own": {
-        "/": 13, "/today": 9, "/create": 9, "/first-ad": 5, "/progress": 5, "/digest": 8,
-        "/welcome": 4,
+        "/": 13, "/today": 9, "/create": 9, "/first-ad": 5, "/progress": 5, "/profile": 6,
+        "/digest": 8, "/welcome": 4,
     },
     "sample": {
-        "/": 11, "/today": 9, "/create": 8, "/first-ad": 4, "/progress": 4, "/digest": 10,
-        "/welcome": 4,
+        "/": 11, "/today": 9, "/create": 8, "/first-ad": 4, "/progress": 4, "/profile": 4,
+        "/digest": 10, "/welcome": 4,
     },
 }  # fmt: skip
 
@@ -158,6 +159,7 @@ def calls_server(monkeypatch: pytest.MonkeyPatch):
         "src.api.intel",
         "src.api.billing",
         "src.api.media",
+        "src.api.profile",
         "src.services.accounts",
         "src.services.daily_brief",
         "src.services.digest_preview",
@@ -271,7 +273,7 @@ def test_calls_per_page_stay_low_and_pages_go_quiet_e2e(calls_server: str) -> No
     )
     assert proc.returncode == 0, f"STDOUT:\n{proc.stdout[-3000:]}\nSTDERR:\n{proc.stderr[-3000:]}"
     tabs = json.loads(proc.stdout.strip().splitlines()[-1])
-    assert len(tabs) == 21
+    assert len(tabs) == len(PAGES) * 3
 
     problems: list[str] = []
     if not tabs[0]["loaded"]:

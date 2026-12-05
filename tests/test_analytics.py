@@ -184,7 +184,16 @@ def test_paying_account_users_never_need_the_presenter_key() -> None:
 
 def test_pages_always_revalidate() -> None:
     client = TestClient(app)
-    for path in ("/", "/portal", "/create", "/today", "/digest", "/account", "/first-ad"):
+    for path in (
+        "/",
+        "/portal",
+        "/create",
+        "/today",
+        "/digest",
+        "/account",
+        "/first-ad",
+        "/profile",
+    ):
         assert client.get(path).headers["cache-control"] == "no-cache", path
 
 
@@ -213,7 +222,16 @@ def test_static_and_sample_assets_carry_cdn_cache_headers() -> None:
     # Every script and stylesheet a page loads from /static carries a version.
     import re
 
-    for page in ("today", "index", "creator", "first-ad", "welcome", "progress", "digest"):
+    for page in (
+        "today",
+        "index",
+        "creator",
+        "first-ad",
+        "welcome",
+        "progress",
+        "profile",
+        "digest",
+    ):
         html = (ROOT / "src" / "api" / "static" / f"{page}.html").read_text(encoding="utf-8")
         for ref in re.findall(r'src="(/static/[^"]+\.js[^"]*)"', html):
             assert "?v=" in ref, (page, ref)

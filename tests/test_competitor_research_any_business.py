@@ -220,6 +220,18 @@ def own_services_research_server(monkeypatch: pytest.MonkeyPatch):
             "owner_id": account.user_id,
         }
 
+    async def fake_save(
+        account: AccountSession,
+        doc: dict[str, Any],
+        expected_version: Any = None,
+        expected_owner: Any = None,
+    ) -> dict[str, Any]:
+        return {
+            "document": doc,
+            "version": int(expected_version or 1) + 1,
+            "owner_id": account.user_id,
+        }
+
     async def fake_ads(
         request: Any, query: str = "", force_refresh: bool = False, settings: Any = None
     ) -> CompetitorAdSignalsResponse:
@@ -251,6 +263,11 @@ def own_services_research_server(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("src.services.accounts.resolve_account", fake_resolve)
     monkeypatch.setattr("src.api.accounts.snapshot", fake_snapshot)
     monkeypatch.setattr("src.api.accounts.load_workspace", fake_load)
+    monkeypatch.setattr("src.api.profile.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.services.accounts.load_workspace", fake_load)
+    monkeypatch.setattr("src.api.intel.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.api.intel.load_workspace", fake_load)
+    monkeypatch.setattr("src.api.intel.save_workspace", fake_save)
     monkeypatch.setattr("src.api.intel.get_competitor_ads", fake_ads)
 
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -383,11 +400,13 @@ def test_own_workspace_diagnostics_honest_ads_and_business_type_e2e(
                 assert "Deterministic Python" not in po.locator("body").inner_text()
                 assert "Sample competitor ads" not in po.locator("#metaAdsSub").inner_text()
 
-                # Trigger live competitor analysis and verify business_type="services" is sent
-                po.locator("#sellerList .js-live-brief").first.click()
+                # D3: live competitor analysis runs on /profile and sends business_type="services"
+                po.goto(f"{{BASE}}/profile", wait_until="domcontentloaded")
+                po.wait_for_selector("#pfCompList .pf-analyze-btn", timeout=20000)
+                po.locator("#pfCompList .pf-analyze-btn").first.click()
                 po.wait_for_function(
-                    "() => (document.querySelector('#compSummaryText')?.textContent || '')"
-                    ".includes('B2B strategy audits')"
+                    "() => (document.querySelector('#pfCompList .pf-brief-panel')"
+                    "?.textContent || '').includes('B2B strategy audits')"
                 )
                 assert captured_live_payloads, "Expected live analyze-competitors POST"
                 assert captured_live_payloads[0].get("business_type") == "services", (

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f6f4">
+  <title>Profile | Muse Growth Studio</title>
+  <meta name="description" content="Review what we know about your business and manage the competitor sites you watch.">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="stylesheet" href="/static/tokens.css?v=20261204-d3">
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2">
+  <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
+  <link rel="stylesheet" href="/static/profile.css?v=20261204-d3">
+  <script src="/static/analytics.js?v=20261129-ag2" defer></script>
+  <script src="/static/account.js?v=20261203-ec1" defer></script>
+  <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
+  <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
+  <script src="/static/profile.js?v=20261204-d3" defer></script>
+</head>
+<body class="pf-body">
+  <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="profile"></header>
+
+  <main class="pf-wrap" id="pfMain">
+    <div class="pf-head">
+      <div>
+        <p class="pf-eyebrow" id="pfEyebrow">Your profile</p>
+        <h1 id="pfTitle">Profile</h1>
+        <p class="pf-subtitle" id="pfSubtitle">What we know about your business, and the sites you watch.</p>
+      </div>
+      <div class="pf-head-actions">
+        <a class="pf-btn pf-btn-primary" id="pfEditSetupLink" href="/welcome?edit=1">Edit setup</a>
+        <a class="pf-link" href="/digest" data-mode-link="/digest">Weekly digest</a>
+        <a class="pf-link" href="/first-ad" data-mode-link="/first-ad">First ad</a>
+      </div>
+    </div>
+
+    <section class="pf-notice" id="pfGuestNotice" hidden></section>
+
+    <section class="pf-section" id="pfCardsSection" aria-labelledby="pfCardsHeading" hidden>
+      <div class="pf-section-head">
+        <h2 id="pfCardsHeading">What we know</h2>
+        <p>Check each card. Everything you confirm shapes your posts. You can edit or remove anything.</p>
+      </div>
+      <p class="pf-status" id="pfProfileStatus" role="status" aria-live="polite" hidden></p>
+      <div class="pf-cards-grid" id="pfCardsGrid" aria-live="polite"></div>
+      <div class="pf-empty-box" id="pfCardsEmpty" hidden>
+        <p>We do not have saved details from your website yet.</p>
+        <a class="pf-btn pf-btn-outline" href="/welcome?edit=1">Read my website in setup</a>
+      </div>
+    </section>
+
+    <section class="pf-section" id="competitors" aria-labelledby="pfCompetitorsHeading" hidden>
+      <div class="pf-section-head">
+        <h2 id="pfCompetitorsHeading">Sites you watch</h2>
+        <p>See what similar businesses offer and advertise. Analyses you run stay saved here so viewing one again is free.</p>
+      </div>
+      <p class="pf-status" id="pfCompStatus" role="status" aria-live="polite" hidden></p>
+      <div class="pf-old-note" id="oldExampleCompetitorsNote" role="status" hidden></div>
+
+      <form class="pf-add-form" id="pfAddCompForm" novalidate>
+        <label for="pfAddCompInput" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;">Competitor website address</label>
+        <input
+          type="url"
+          class="pf-input"
+          id="pfAddCompInput"
+          placeholder="Paste a competitor website (e.g. brightpath.com)"
+          maxlength="300"
+        >
+        <button type="submit" class="pf-btn pf-btn-outline" id="pfAddCompBtn">Add site to watchlist</button>
+      </form>
+
+      <ul class="pf-comp-list" id="pfCompList"></ul>
+
+      <div class="pf-empty-box" id="pfCompEmpty" hidden>
+        <p>You are not watching any sites yet. Paste a website above to start your watchlist.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" style="max-width:1160px;margin:28px auto;padding:18px 20px;border-top:1px solid rgba(38,61,53,.14);color:#536259;font-size:14px;line-height:1.6;display:block;text-align:center;overflow-wrap:anywhere;">Muse Growth Studio is operated by n Plus Alpha LLC · <a href="mailto:help@nplusalpha.com">help@nplusalpha.com</a> · <a href="/static/legal/terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="/static/legal/privacy.html" target="_blank" rel="noopener noreferrer">Privacy</a> · <a href="/static/legal/refunds.html" target="_blank" rel="noopener noreferrer">Refunds</a></footer>
+</body>
+</html>

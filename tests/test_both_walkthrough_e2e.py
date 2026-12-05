@@ -50,11 +50,12 @@ def test_both_walkthrough_script_versions() -> None:
         "first-ad.html",
         "digest.html",
         "progress.html",
+        "profile.html",
     ):
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261129-ag2" in html, page
         assert "account.js?v=20261203-ec1" in html, page
-        assert "muse-shell.js?v=20261204-oh1" in html, page
+        assert "muse-shell.js?v=20261204-d3" in html, page
 
     assert "today.js?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
@@ -62,10 +63,10 @@ def test_both_walkthrough_script_versions() -> None:
     assert "creator.js?v=20261203-cl1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
-    assert "first-ad.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
+    assert "first-ad.js?v=20261204-d3" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
         encoding="utf-8"
     )
-    assert "digest.js?v=20261201-ag1" in (REPO_ROOT / "src/api/static/digest.html").read_text(
+    assert "digest.js?v=20261204-d3" in (REPO_ROOT / "src/api/static/digest.html").read_text(
         encoding="utf-8"
     )
 

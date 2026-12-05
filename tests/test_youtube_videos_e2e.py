@@ -205,6 +205,12 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
                         "() => document.body.classList.contains('ms-staged') && "
                         "document.documentElement.getAttribute('data-muse-mode') === 'account_own'"
                     )
+                    page.wait_for_selector("#smOpenMemoryBtn", state="attached")
+                    page.evaluate(
+                        "() => {{ const s = document.createElement('style');"
+                        " s.textContent = 'html[data-muse-mode=account_own] #smContextPanel"
+                        " {{ display: block !important; }}'; document.head.appendChild(s); }}"
+                    )
                     page.wait_for_selector("#smOpenMemoryBtn")
                     page.click("#smOpenMemoryBtn")
                     page.wait_for_selector("#smMemoryModalBackdrop:not([hidden])")
@@ -285,6 +291,12 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
                     page.wait_for_function(
                         "() => document.body.classList.contains('ms-staged') && "
                         "document.documentElement.getAttribute('data-muse-mode') === 'account_own'"
+                    )
+                    page.wait_for_selector("#smOpenMemoryBtn", state="attached")
+                    page.evaluate(
+                        "() => {{ const s = document.createElement('style');"
+                        " s.textContent = 'html[data-muse-mode=account_own] #smContextPanel"
+                        " {{ display: block !important; }}'; document.head.appendChild(s); }}"
                     )
                     page.wait_for_selector("#smOpenMemoryBtn")
                     page.click("#smOpenMemoryBtn")

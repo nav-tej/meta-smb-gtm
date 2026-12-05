@@ -530,7 +530,7 @@
               'p',
               { class: 'dg-when dg-analysis-meta', style: 'display:flex;flex-wrap:wrap;gap:0.25rem 0.6rem;align-items:baseline;margin:0.15rem 0 0;' },
               el('span', {}, analysisLabel),
-              el('a', { href: '/#loop-research', class: 'dg-view-analysis' }, 'View analysis')
+              el('a', { href: '/profile#competitors', class: 'dg-view-analysis' }, 'View analysis')
             ));
           }
 
@@ -595,7 +595,7 @@
             ));
             adLinksRow.appendChild(el(
               'a',
-              { href: '/#loop-research', class: 'dg-link-exact-page' },
+              { href: '/profile#competitors', class: 'dg-link-exact-page' },
               'Link their exact page'
             ));
           }
