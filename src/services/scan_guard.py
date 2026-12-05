@@ -14,10 +14,10 @@ guards, both off unless configured (Nav decides the values):
   client IP, may start in 10 minutes. A request that needs more than what is left is refused as
   a whole with 429 and Retry-After. Cached websites never count.
 
-Cache and fast-path counters live in memory. When hosted and the scan cap is enabled, the
-first cache miss, with ABUSE_CONTROLS_DB_ENABLED on, reserves the entire public batch through
-muse_reserve_public_work before any crawl, sharing database limits across instances.
-That RPC requires abuse_controls.sql first.
+Cache and fast-path counters live in memory. With hosted ABUSE_CONTROLS_DB_ENABLED on,
+admission reserves the whole batch independently of the optional local public cap. Verified
+accounts use muse_reserve_account_scan; guests and unverified accounts use
+muse_reserve_public_work. Apply abuse_controls.sql and abuse_controls_v2.sql before enabling.
 Protected scheduled callers without a public preflight retain their own admission/lease rules.
 In-flight crawls are shared and bounded even with cache settings off. A firewall rule is still
 needed to stop abusive requests before the function runs.
@@ -67,11 +67,12 @@ class _ScanBatch:
     visitor: str
     count: int
     remaining: int
+    account_id: str | None = None
     admitted: bool = False
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
-_batch: ContextVar[_ScanBatch | None] = ContextVar("public_scan_batch", default=None)
+_batch: ContextVar[_ScanBatch | None] = ContextVar("scan_batch", default=None)
 _inflight: dict[tuple[asyncio.AbstractEventLoop, str, int], asyncio.Task] = {}
 
 
@@ -132,18 +133,23 @@ def remember_crawl(
 
 
 @_synchronized
-def reserve_scans(visitor: str, count: int) -> int | None:
+def reserve_scans(visitor: str, count: int, *, account_id: str | None = None) -> int | None:
     """Reserve `count` fresh crawls for this visitor.
 
     Returns None when they may start (or the limit is off), otherwise the whole seconds until
     enough earlier crawls leave the 10-minute window. Nothing is reserved on a refusal.
     """
-    limit = get_settings().scans_per_visitor_per_10_min
+    settings = get_settings()
+    limit = settings.scans_per_visitor_per_10_min
     _batch.set(None)
-    if limit <= 0:
+    batch = _ScanBatch(visitor, count, count, account_id=account_id)
+    # Durable account caps are independent of the optional local public throttle.
+    if limit <= 0 or (account_id is not None and settings.abuse_controls_db_enabled):
+        _batch.set(batch)
         return None
+    visitor = f"account:{account_id}" if account_id is not None else f"public:{visitor}"
     if count <= 0:
-        _batch.set(_ScanBatch(visitor, 0, 0))
+        _batch.set(batch)
         return None
     now = _now()
     # Do not evict live rate-limit buckets: rotating identities must not reset an earlier one.
@@ -168,7 +174,7 @@ def reserve_scans(visitor: str, count: int) -> int | None:
         return max(1, math.ceil(wait))
     times.extend([now] * count)
     _visits[visitor] = times
-    _batch.set(_ScanBatch(visitor, count, count))
+    _batch.set(batch)
     return None
 
 
@@ -178,24 +184,31 @@ def fresh_count(urls: list[str], max_urls: int) -> int:
     return sum(1 for url in urls if cached_crawl(url, max_urls) is None)
 
 
-async def _admit_public_batch() -> None:
+async def admit_scan_batch(*, consume: bool = False) -> None:
+    """Reserve the request before I/O, including scans that do not use crawl()."""
     batch = _batch.get()
     settings = get_settings()
     if batch is None or not settings.hosted_environment or not settings.abuse_controls_db_enabled:
         # Protected scheduled watchlist callers do not use public scan admission.
         return
-    from src.services.usage_meter import reserve_public_work
+    from src.services.usage_meter import reserve_account_scan, reserve_public_work
 
     async with batch.lock:
-        if batch.remaining <= 0:
+        if not consume and batch.count <= 0:
+            return
+        if consume and batch.remaining <= 0:
             raise HTTPException(
                 429, refusal_message(WINDOW_SECONDS), headers={"Retry-After": str(WINDOW_SECONDS)}
             )
         if not batch.admitted:
             # Reserve the entire request before the first crawl, never after partial work.
-            await reserve_public_work("scan", batch.visitor, batch.count)
+            if batch.account_id is not None:
+                await reserve_account_scan(batch.account_id, batch.count)
+            else:
+                await reserve_public_work("scan", batch.visitor, batch.count)
             batch.admitted = True
-        batch.remaining -= 1
+        if consume:
+            batch.remaining -= 1
 
 
 async def crawl(
@@ -203,11 +216,11 @@ async def crawl(
     max_urls: int,
     fetch: Callable[[], Awaitable[tuple[list[SitemapEntry], list[str]]]],
 ) -> tuple[list[SitemapEntry], list[str]]:
-    """Share identical in-flight crawls and reserve hosted public batches before I/O."""
+    """Share identical in-flight crawls and reserve hosted scan batches before I/O."""
     cached = cached_crawl(url, max_urls)
     if cached is not None:
         return cached
-    await _admit_public_batch()
+    await admit_scan_batch(consume=True)
     key = (asyncio.get_running_loop(), _key(url), max_urls)
 
     async def load() -> tuple[list[SitemapEntry], list[str]]:
@@ -247,7 +260,7 @@ def refusal_message(retry_after: int) -> str:
     minutes = max(1, math.ceil(retry_after / 60))
     unit = "minute" if minutes == 1 else "minutes"
     return (
-        "Muse has checked a lot of websites from your connection in the last few minutes. "
+        "We have checked a lot of websites for you in the last few minutes. "
         f"Try again in {minutes} {unit}, or enter the details yourself."
     )
 

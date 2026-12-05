@@ -219,3 +219,74 @@ def test_blocked_hosts_get_an_honest_note(scans: dict[str, Any]) -> None:
         "Add items from it yourself."
     )
     assert scans["crawled"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("account_id", [None, "account-a"])
+async def test_db_admission_survives_zero_local_cap(
+    monkeypatch: pytest.MonkeyPatch, account_id: str | None
+) -> None:
+    from src.services import usage_meter
+
+    settings = get_settings().model_copy(
+        update={
+            "hosted_environment": True,
+            "abuse_controls_db_enabled": True,
+            "scans_per_visitor_per_10_min": 0,
+        }
+    )
+    monkeypatch.setattr(scan_guard, "get_settings", lambda: settings)
+    calls: list[tuple[str, int]] = []
+
+    async def account(user_id: str, count: int) -> None:
+        calls.append((user_id, count))
+
+    async def public(kind: str, visitor: str, count: int) -> None:
+        assert kind == "scan"
+        calls.append((visitor, count))
+
+    monkeypatch.setattr(usage_meter, "reserve_account_scan", account)
+    monkeypatch.setattr(usage_meter, "reserve_public_work", public)
+    scan_guard.reset()
+    try:
+        assert scan_guard.reserve_scans("network", 6, account_id=account_id) is None
+        await scan_guard.admit_scan_batch()
+        await scan_guard.admit_scan_batch()
+        assert calls == [(account_id or "network", 6)]
+    finally:
+        scan_guard.reset()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_account_batches_are_isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from src.services import usage_meter
+
+    settings = get_settings().model_copy(
+        update={
+            "hosted_environment": True,
+            "abuse_controls_db_enabled": True,
+            "scans_per_visitor_per_10_min": 0,
+        }
+    )
+    monkeypatch.setattr(scan_guard, "get_settings", lambda: settings)
+    calls: list[tuple[str, int]] = []
+
+    async def reserve(user_id: str, count: int) -> None:
+        await asyncio.sleep(0)
+        calls.append((user_id, count))
+
+    async def request(user_id: str, count: int) -> None:
+        scan_guard.reserve_scans("same-network", count, account_id=user_id)
+        await asyncio.sleep(0)
+        await asyncio.gather(scan_guard.admit_scan_batch(), scan_guard.admit_scan_batch())
+
+    monkeypatch.setattr(usage_meter, "reserve_account_scan", reserve)
+    scan_guard.reset()
+    try:
+        await asyncio.gather(request("account-a", 6), request("account-b", 2))
+        assert sorted(calls) == [("account-a", 6), ("account-b", 2)]
+        assert scan_guard._batch.get() is None
+    finally:
+        scan_guard.reset()

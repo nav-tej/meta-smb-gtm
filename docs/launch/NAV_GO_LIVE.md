@@ -26,19 +26,26 @@ recorded as migration `20261203230001`). Its always-on parts work now:
 - a storage budget of 100 MB and **1,000 workspaces**. Sign-ups past 1,000 can't save a
   workspace until the cap in `bound_workspace_storage()` is raised.
 
-The flag is **still off**. With it on, the database caps scans at **6 sites per network per 10
-minutes**, signed-in competitor checks included. A seller with 6 competitors who presses
-"Check now" uses all 6, and a family on one home network shares them. Claude recommends exempting
-signed-in, verified checks and raising the public cap before step 2.
+The flag is **still off**. The applied v1 SQL caps scans at 6 sites per network per 10
+minutes, including verified sellers. Do not enable it until the v2 migration and runtime have
+both been reviewed and released.
 
-1. **You:** run `supabase/migrations/abuse_controls.sql` in the Supabase SQL editor.
-2. **You:** set `ABUSE_CONTROLS_DB_ENABLED=true` for Production in Vercel.
-3. **Claude, with your OK:** redeploy and run the checker.
-4. **Optional, you:** lower `SCANS_PER_VISITOR_PER_10_MIN` to 6, as Codex recommends (it was
-   set to 20 on Nov 22).
+1. **Nav approval required:** apply `supabase/migrations/abuse_controls_v2.sql` after the
+   existing v1 migration. The new public cap is 20 sites/network/10 minutes; verified scans
+   have a separate account budget of 30 sites/10 minutes. Public and account scans share
+   the existing 120-site global hourly ceiling. Email limits are unchanged.
+2. **Claude:** integrate/release the matching runtime and the updated account-deletion handler.
+   Confirm the local gate, both audits, eight contracts and mutation evidence in
+   `CODEX_ABUSE_V2_DEC03.md` before release.
+3. **Nav approval required:** set `ABUSE_CONTROLS_DB_ENABLED=true`. Keep the public fast-path
+   `SCANS_PER_VISITOR_PER_10_MIN` at20 rather than lowering it to6.
+4. **Claude:** redeploy and run the release checker; verify a signed-in six-competitor check
+   draws only on the account budget. Do not use real paid model calls for this check.
 
-- **Unlocks:** sign-up, resend and recovery email, plus public scans, limited per network and
-  overall across every server instance. Today the limits are per instance only.
+The v2 workspace-count ceiling is10,000; the100MB shared storage budget remains unchanged,
+so large documents can reach the byte budget before the count ceiling. Monitor both.
+Rollback uses `abuse_controls_v2_rollback.sql` only after reverting the dependent runtime or
+turning the flag off with Nav's approval. No v2 SQL or flag change has been performed by Codex.
 
 ## 3. Scheduled jobs: weekly competitor monitor
 

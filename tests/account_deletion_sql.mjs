@@ -18,7 +18,7 @@ const migrations=['muse_schema.sql','migrations/billing_repair.sql','migrations/
  'migrations/digest_subscribers.sql','migrations/digest_send_lease.sql','migrations/watchlist_checks.sql',
  'migrations/ad_account_connections.sql','migrations/research_cache.sql','migrations/abuse_controls.sql',
  'migrations/media_storage.sql','migrations/durable_state.sql','migrations/email_code_attempts.sql',
- 'migrations/account_deletion.sql'];
+ 'migrations/abuse_controls_v2.sql','migrations/account_deletion.sql'];
 for(const file of migrations)await db.exec(await sql(file));
 await db.exec(await sql('migrations/account_deletion.sql'));
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
@@ -48,6 +48,7 @@ async function seed(){
    values(repeat($1,64),'daily_brief',$2,'{}')`,[label,id]);
   await db.query(`insert into muse_private.public_work_reservations(kind,ip_hash,address_hash,units)
    values('email',repeat('a',64),encode(extensions.digest($1,'sha256'),'hex'),1)`,[mail]);
+  await db.query('insert into muse_private.account_scan_reservations(user_id,units) values($1,1)',[id]);
   await db.query(`insert into muse_private.email_code_attempts(ip_hash,address_hash)
    values(repeat('a',64),encode(extensions.digest($1,'sha256'),'hex'))`,[mail]);
  }

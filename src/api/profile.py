@@ -187,7 +187,11 @@ async def scan_profile(
     targets = [scan_url(u) for u in raw_urls]
     allowed_urls = [norm for norm, _host, blocked in targets if not blocked]
     if allowed_urls:
-        reserve_scan_crawls(request, response, allowed_urls, 25)
+        reserve_scan_crawls(request, response, allowed_urls, 25, account=account, use_cache=False)
+        # Extraction does its own HTTP reads rather than scan_guard.crawl.
+        from src.services.scan_guard import admit_scan_batch
+
+        await admit_scan_batch()
 
     primary_target = targets[0] if targets else None
     if primary_target is not None and primary_target[2]:
