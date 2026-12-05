@@ -61,7 +61,28 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With it on, the hard-coded scan cap is 6 sites per network per 10 minutes, signed-in competitor checks included (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `afab57e`, deployment `dpl_3GPAAo1HWGZtZ26oJG72Ncx1Hf4J` (`meta-smb-gc1yoh6f0`), auto-released Dec 4 (afternoon PT) as PR #23.
+- Production (`meta-smb-gtm.vercel.app`) runs `94b2526`, deployment `dpl_DiEEDn8e3bmsDGU2sAb9Ei3XuUvz` (`meta-smb-6m31rm386`), auto-released Dec 4 (evening PT) as PR #25.
+  - **Before:**
+    - gate 1254;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 4/4 mutations;
+    - preview 15/15 (14 pages).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+  - **Contents:** D3 (Antigravity, `gemini/own-workspace-d3-dec04`). A seller's own workspace is now **Home, Create, Results, Profile** (`OWN_SHELL_NAV_ITEMS` in `muse-shell.js` `20261204-d3`). Guests and the sample shop are unchanged.
+    - **Home:** `#firstMoveCard` plus `#ownHomeChangesCard`. In own mode, `.jr-loop`, `#loop-*`, `.ms-workspace-bar` and `#workspaceDetail` are hidden.
+    - **Results (`/progress`):** logged results plus Ad results, with the own CSV path kept.
+    - **Profile (new `/profile`, `profile.js`/`profile.css`):**
+      - profile cards (Looks right / Edit / Remove);
+      - sites you watch (briefs, Analyze 1 run, notes, Ad Library and Google ads links, old-example removal, add a site).
+    - **Digest and First ad** left the own nav; their routes stay.
+    - **The release checker** checks `/profile` (14 pages).
+  - **Claude's review:**
+    - **`#smContextPanel` stays visible on the own Home.** The branch hid it with no other home: the goal, time, audience, destination and YouTube videos could no longer be edited, and the tests forced it visible.
+    - It moves to Profile with one shared workspace version per `docs/launch/antigravity-context-to-profile-dec04.md`. `tests/test_own_home_full_workspace_e2e.py` fails if it is hidden on `/` until then.
+    - The competitor-name link is http(s) only.
+  - **Rollback:** `vercel rollback meta-smb-gc1yoh6f0-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `afab57e`, deployment `dpl_3GPAAo1HWGZtZ26oJG72Ncx1Hf4J` (`meta-smb-gc1yoh6f0`), auto-released Dec 4 (afternoon PT) as PR #23.
   - **Before:**
     - gate 1253;
     - audits 27/27 and 20/20;
