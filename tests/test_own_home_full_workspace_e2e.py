@@ -101,6 +101,12 @@ AUDIT_JS = '''() => {{
     }} else if (/(^|[^a-z])muse([^a-z]|$)/i.test(ctxPanel.innerText || '')) {{
       out.hiddenViolations.push('Muse wording inside #smContextPanel on /profile');
     }}
+    // The section heading names it once; the card must not repeat "Your context".
+    const ctxHeadings = [...document.querySelectorAll('#pfContextSection h2, #pfContextSection h3')]
+      .filter((h) => visible(h) && /your context/i.test(h.textContent || ''));
+    if (ctxHeadings.length !== 1) {{
+      out.hiddenViolations.push('"Your context" heading shown ' + ctxHeadings.length + ' times on /profile');
+    }}
     for (const sel of ['#loop-improve', 'ol.jr-recos', '#smTopMovePreview']) {{
       if (document.querySelector(sel)) {{
         out.hiddenViolations.push(sel + ' rendered on /profile');

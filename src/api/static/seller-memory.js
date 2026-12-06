@@ -1448,9 +1448,10 @@
 
     panel.textContent = '';
 
+    // On /profile the section heading already says "Your context"; don't repeat it in the card.
     const titleRow = el('div', { class: 'sm-card-header' },
       el('div', {},
-        el('h3', { class: 'sm-card-title' }, 'Your context'),
+        contextMount ? null : el('h3', { class: 'sm-card-title' }, 'Your context'),
         el('p', { class: 'sm-sub' },
           isDraftActive
             ? 'Showing temporary "This draft" overrides. Your saved shop defaults remain intact.'

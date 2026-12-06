@@ -94,6 +94,13 @@
   - **Claude's review:**
     - **`#smContextPanel` stays visible on the own Home.** The branch hid it with no other home: the goal, time, audience, destination and YouTube videos could no longer be edited, and the tests forced it visible.
     - It moves to Profile with one shared workspace version per `docs/launch/antigravity-context-to-profile-dec04.md`. `tests/test_own_home_full_workspace_e2e.py` fails if it is hidden on `/` until then.
+    - **Done (Antigravity, `gemini/context-to-profile-dec04`, Dec 5):** see "Your context on Profile" below.
+- **Your context on Profile (Antigravity, `gemini/context-to-profile-dec04`; Claude's review Dec 6):**
+  - **Where:** `#smContextPanel` (goal, weekly time, target buyer, offer, destination, YouTube videos, "What we remember") renders into `#smContextMount` in `#pfContextSection` on `/profile`, between "What we know" and "Sites you watch". It is hidden on the own Home (`index.html` CSS) and never shown to guests or the sample shop on `/profile` (no `GET /api/v1/seller-memory` there). On `/profile` it renders no ranked moves or watchlist controls and calls no `/recommend`.
+  - **One workspace version:** every save in `profile.js` and `seller-memory.js` dispatches `muse:workspace-version` `{owner, version}`. Both adopt the higher version for the same owner and make no network call in the listener. A card action also sends the updated `entry`, and a sites change sends `competitorEntries`, so the next context save never 409s or overwrites them. Any new save on `/profile` must publish its version the same way.
+  - **Known gap (next Antigravity brief):** the other direction carries only the version. A change made in "What we remember" leaves the "What we know" cards stale until reload; "Looks right" on a stale card re-accepts a removed entry, and a deleted one answers 404 with its id.
+  - **Copy:** the panel and the memory dialog say "we", never "Muse". The card doesn't repeat the section's "Your context" heading (Claude).
+  - **Guards:** `tests/test_own_home_full_workspace_e2e.py` (hidden on own `/`, shown on `/profile`, no "Muse", one "Your context" heading; edits, a YouTube paste and card/goal saves in both orders with zero 409s for 4 accounts at 375 and 1440 px). `/profile` own ceiling is 7 calls in `tests/test_api_calls_per_page_e2e.py`. `seller-memory.js` is `20261205-cp1` on all five pages.
     - The competitor-name link is http(s) only.
   - **Rollback:** `vercel rollback meta-smb-gc1yoh6f0-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
 - Previous: `afab57e`, deployment `dpl_3GPAAo1HWGZtZ26oJG72Ncx1Hf4J` (`meta-smb-gc1yoh6f0`), auto-released Dec 4 (afternoon PT) as PR #23.
