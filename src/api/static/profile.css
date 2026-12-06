@@ -380,6 +380,23 @@
   align-items: center;
 }
 
+#smContextMount .sm-card {
+  margin: 0;
+  border-radius: var(--gs-rounded-card);
+  border-color: var(--gs-color-line);
+  padding: var(--gs-space-4);
+}
+
+#smContextMount .sm-btn-primary {
+  background: var(--gs-color-primary);
+  border-color: var(--gs-color-primary);
+}
+
+#smContextMount .sm-btn-primary:hover {
+  background: var(--gs-color-primary-hover);
+  border-color: var(--gs-color-primary-hover);
+}
+
 .pf-comp-actions {
   display: flex;
   flex-wrap: wrap;

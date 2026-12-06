@@ -206,6 +206,25 @@
     );
   }
 
+  function publishWorkspaceVersion(version, extra = {}) {
+    const v = Number(version);
+    if (!currentUser?.id || !Number.isFinite(v) || v <= 0) return;
+    if (v > workspaceVersion) workspaceVersion = v;
+    window.dispatchEvent(
+      new CustomEvent('muse:workspace-version', {
+        detail: { owner: currentUser.id, version: workspaceVersion, ...extra },
+      })
+    );
+  }
+
+  window.addEventListener('muse:workspace-version', (ev) => {
+    const owner = ev?.detail?.owner;
+    const v = Number(ev?.detail?.version);
+    if (currentUser?.id && owner === currentUser.id && Number.isFinite(v) && v > workspaceVersion) {
+      workspaceVersion = v;
+    }
+  });
+
   // ---------- Profile Cards ("What we know") ----------
   async function handleEntryAction(entry, action, extraFields = {}) {
     if (!currentUser?.id) return;
@@ -218,7 +237,7 @@
         body: JSON.stringify({
           action,
           expected_owner: currentUser.id,
-          expected_version: workspaceVersion || undefined,
+          expected_version: Number.isInteger(workspaceVersion) ? workspaceVersion : 0,
           ...extraFields,
         }),
       });
@@ -229,7 +248,7 @@
       }
       const updated = await resp.json();
       profileData = updated;
-      workspaceVersion = Number(updated.version || workspaceVersion);
+      publishWorkspaceVersion(updated.version, updated.entry ? { entry: updated.entry } : {});
       renderProfileCards();
       setStatus(
         'pfProfileStatus',
@@ -513,8 +532,12 @@
       if (!resp.ok) {
         return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not save that site right now. Try again.' };
       }
-      if (data.version) workspaceVersion = Number(data.version);
       if (data.competitor) mergeSavedCompetitorIntoDoc(data.competitor);
+      if (data.version) {
+        publishWorkspaceVersion(data.version, {
+          competitorEntries: workspaceDoc?.preferences?.competitor_entries || null,
+        });
+      }
       return { ok: true, competitor: data.competitor || null };
     } catch (_) {
       return { ok: false, detail: 'We could not reach the server right now.' };
@@ -534,8 +557,12 @@
       if (!resp.ok) {
         return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not save that Ad Library link.' };
       }
-      if (data.version) workspaceVersion = Number(data.version);
       if (data.competitor) mergeSavedCompetitorIntoDoc(data.competitor);
+      if (data.version) {
+        publishWorkspaceVersion(data.version, {
+          competitorEntries: workspaceDoc?.preferences?.competitor_entries || null,
+        });
+      }
       return { ok: true, competitor: data.competitor || data };
     } catch (_) {
       return { ok: false, detail: 'We could not reach the server right now.' };
@@ -555,7 +582,6 @@
       if (!resp.ok) {
         return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not remove those sites right now.' };
       }
-      if (data.version) workspaceVersion = Number(data.version);
       const removedKeys = new Set(urls.map(compKey));
       workspaceDoc = workspaceDoc || {};
       if (data.onboarding) {
@@ -574,6 +600,11 @@
         workspaceDoc.preferences.watch.competitor_urls = workspaceDoc.preferences.watch.competitor_urls.filter(
           (u) => !removedKeys.has(compKey(u))
         );
+      }
+      if (data.version) {
+        publishWorkspaceVersion(data.version, {
+          competitorEntries: workspaceDoc?.preferences?.competitor_entries || null,
+        });
       }
       return { ok: true, removed: Array.isArray(data.removed) ? data.removed : [] };
     } catch (_) {
@@ -621,13 +652,17 @@
         if (!resp.ok) {
           return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not save that note. Try again.' };
         }
-        if (data.version) workspaceVersion = Number(data.version);
         workspaceDoc = workspaceDoc || {};
         workspaceDoc.preferences = workspaceDoc.preferences || {};
         if (Array.isArray(data.competitor_entries)) {
           workspaceDoc.preferences.competitor_entries = data.competitor_entries;
         } else {
           workspaceDoc.preferences.competitor_entries = buildEntries(workspaceDoc);
+        }
+        if (data.version) {
+          publishWorkspaceVersion(data.version, {
+            competitorEntries: workspaceDoc.preferences.competitor_entries || null,
+          });
         }
         return { ok: true };
       } catch (_) {
@@ -985,8 +1020,10 @@
   function renderGuestOrSample(isSample) {
     const notice = $('pfGuestNotice');
     const cardsSec = $('pfCardsSection');
+    const ctxSec = $('pfContextSection');
     const compSec = $('competitors');
     if (cardsSec) cardsSec.hidden = true;
+    if (ctxSec) ctxSec.hidden = true;
     if (compSec) compSec.hidden = true;
     if (!notice) return;
     notice.hidden = false;
@@ -1041,6 +1078,7 @@
       if (modeState && modeState.isSample) {
         currentUser = null;
         workspaceDoc = null;
+        workspaceVersion = 0;
         profileData = null;
         renderGuestOrSample(true);
         return;
@@ -1048,13 +1086,16 @@
       if (window.museAccount?.ready) await window.museAccount.ready();
       const snap = window.museAccount?.getSnapshot?.() || null;
       if (seq !== syncSeq || !guard.isCurrent()) return;
+      const prevOwnerId = currentUser?.id || '';
       currentUser = snap?.user || null;
       if (!currentUser?.id) {
         workspaceDoc = null;
+        workspaceVersion = 0;
         profileData = null;
         renderGuestOrSample(false);
         return;
       }
+      if (prevOwnerId !== currentUser.id) workspaceVersion = 0;
 
       const ownerAtStart = currentUser.id;
       const wsPromise =
@@ -1074,7 +1115,8 @@
       if (!currentUser || currentUser.id !== ownerAtStart) return;
 
       workspaceDoc = ws?.document || {};
-      workspaceVersion = Number(prof?.version || ws?.version || 0);
+      const loadedVer = Number(prof?.version || ws?.version || 0);
+      if (loadedVer > workspaceVersion) workspaceVersion = loadedVer;
       profileData = prof;
 
       const bizName = String(
@@ -1087,6 +1129,8 @@
 
       $('pfGuestNotice').hidden = true;
       $('pfCardsSection').hidden = false;
+      const ctxSec = $('pfContextSection');
+      if (ctxSec) ctxSec.hidden = false;
       $('competitors').hidden = false;
 
       renderProfileCards();

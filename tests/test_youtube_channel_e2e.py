@@ -13,6 +13,7 @@ import uvicorn
 
 from src.api import accounts as accounts_api
 from src.api import daily_brief as brief_api
+from src.api import profile as profile_api
 from src.api import seller_memory as memory_api
 from src.api.main import app
 from src.services import accounts, daily_brief, youtube_channels
@@ -40,7 +41,7 @@ def channel_server(monkeypatch: pytest.MonkeyPatch, google: Any) -> Any:
         }
 
     monkeypatch.setattr(accounts, "get_supabase_client", lambda: ws)
-    for module in (accounts_api, memory_api, brief_api, accounts):
+    for module in (accounts_api, memory_api, brief_api, profile_api, accounts):
         monkeypatch.setattr(module, "resolve_account", resolve)
     monkeypatch.setattr(accounts_api, "snapshot", snapshot)
     monkeypatch.setattr(daily_brief, "load_workspace", accounts.load_workspace)
@@ -81,13 +82,7 @@ with sync_playwright() as p:
     if urlsplit(route.request.url).hostname=='127.0.0.1': route.continue_()
     else: route.abort()
    page.route('**/*',local_only)
-   page.goto(BASE+'/?workspace=own',wait_until='domcontentloaded')
-   page.wait_for_selector('#smOpenMemoryBtn',state='attached')
-   page.evaluate(
-    "() => {{ const s=document.createElement('style');"
-    " s.textContent='html[data-muse-mode=account_own] #smContextPanel"
-    " {{ display: block !important; }}'; document.head.appendChild(s); }}"
-   )
+   page.goto(BASE+'/profile',wait_until='domcontentloaded')
    page.wait_for_selector('#smOpenMemoryBtn')
    page.click('#smOpenMemoryBtn')
    page.wait_for_selector('#smYouTubeChannelInput')

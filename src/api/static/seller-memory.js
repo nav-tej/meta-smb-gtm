@@ -344,6 +344,22 @@
     if (window.museShell?.toast) window.museShell.toast(msg);
   }
 
+  function publishWorkspaceVersion(owner, version) {
+    const v = Number(version);
+    if (!owner || !Number.isFinite(v) || v <= 0) return;
+    if (owner === state.ownerId && v > state.version) state.version = v;
+    window.dispatchEvent(
+      new CustomEvent('muse:workspace-version', {
+        detail: { owner, version: v },
+      })
+    );
+  }
+
+  function shouldFetchRecommendations() {
+    const onStudio = location.pathname.startsWith('/today') || location.pathname.startsWith('/create');
+    return Boolean(document.getElementById('loop-improve') || onStudio);
+  }
+
   // --- Guest Sample Mode Local Profile ---
   function loadGuestSampleState() {
     const saved = safeParse(localStorage.getItem(guestSampleKey()), null);
@@ -401,9 +417,9 @@
     if (initialDraft) state.draftId = initialDraft;
     loadDraftOverride();
 
-    if (!uid) {
+    if (!uid || (document.getElementById('smContextMount') && expectedSample)) {
       state.authenticated = false;
-      if (expectedSample) {
+      if (expectedSample && !document.getElementById('smContextMount')) {
         const sample = loadGuestSampleState();
         state.businessName = sample.businessName;
         state.businessType = null;
@@ -424,7 +440,8 @@
       const serverOwner = res.data.owner_id ?? uid;
       if (res.data.authenticated && serverOwner !== uid) return;
       state.authenticated = Boolean(res.data.authenticated);
-      state.version = Number(res.data.version || 0);
+      const serverVer = Number(res.data.version || 0);
+      if (serverVer > state.version || force) state.version = serverVer;
       state.businessName = res.data.business_name || '';
       state.businessType = ['products', 'services', 'both'].includes(res.data.business_type) ? res.data.business_type : null;
       state.preferences = res.data.preferences || {};
@@ -455,8 +472,7 @@
       if (!isCurrentRequestContext(gen, uid, expectedSample)) return;
     }
 
-    const onStudio = location.pathname.startsWith('/today') || location.pathname.startsWith('/create');
-    if (document.getElementById('loop-improve') || onStudio) {
+    if (shouldFetchRecommendations()) {
       await fetchRecommendations(false, { gen, expectedOwner: uid, expectedSample });
       if (!isCurrentRequestContext(gen, uid, expectedSample)) return;
     }
@@ -490,6 +506,7 @@
     if (gen !== state.activeGeneration || currentOwnerId() !== uid) return;
     if (saveRes.ok && saveRes.data) {
       state.version = Number(saveRes.data.version || state.version);
+      publishWorkspaceVersion(uid, state.version);
       state.preferences = saveRes.data.preferences || nextPrefs;
       state.memoryEntries = saveRes.data.memory_entries || mergedEntries;
       state.competitorEntries = saveRes.data.competitor_entries || nextComps;
@@ -722,6 +739,7 @@
 
     if (res.ok && res.data) {
       state.version = Number(res.data.version || state.version + 1);
+      publishWorkspaceVersion(boundOwner, state.version);
       state.preferences = res.data.preferences || preferences;
       state.voiceProfile = res.data.voice_profile || voiceProfile;
       state.memoryEntries = res.data.memory_entries || memoryEntries;
@@ -740,6 +758,7 @@
   }
 
   async function fetchRecommendations(showSpinner = true, ctx = null) {
+    if (!shouldFetchRecommendations()) return;
     const gen = ctx?.gen ?? state.activeGeneration;
     const expectedOwner = ctx && 'expectedOwner' in ctx ? ctx.expectedOwner : currentOwnerId();
     const expectedSample = ctx && 'expectedSample' in ctx ? ctx.expectedSample : isSampleMode();
@@ -880,7 +899,7 @@
     const wrap = el('div', { class: 'sm-voice-box' });
     const title = el('strong', {}, 'Add context by text or voice note (review before saving)');
     const noteLabel = el('label', { class: 'wk-label', for: 'smFreeContextInput', style: 'display:block;margin-top:6px;' },
-      'Anything else Muse should know? (goal, avoided topics, caption style, time, prices)'
+      'Anything else we should know? (goal, avoided topics, caption style, time, prices)'
     );
     const textarea = el('textarea', {
       id: 'smFreeContextInput',
@@ -905,7 +924,7 @@
     const consentCb = el('input', { type: 'checkbox', id: 'smVoiceConsentCheck' });
     consentRow.append(
       consentCb,
-      el('span', {}, 'Consent to transcribe live audio (costs 1 Muse run when live; raw audio and unapproved transcripts are never saved).')
+      el('span', {}, 'Consent to transcribe live audio (costs 1 run when live; raw audio and unapproved transcripts are never saved).')
     );
 
     const liveVoiceRow = el('div', { class: 'sm-btn-row', style: 'margin-top:6px;' });
@@ -1047,7 +1066,7 @@
         voiceStatus.textContent = 'Please check the consent box first. You can also type your note above for free.';
         return;
       }
-      voiceStatus.textContent = 'Transcribing clip (1 Muse run when live)...';
+      voiceStatus.textContent = 'Transcribing clip (1 run when live)...';
       const res = await apiJson('/api/v1/seller-memory/voice/transcribe', {
         method: 'POST',
         body: JSON.stringify({
@@ -1144,7 +1163,7 @@
 
       const header = el('div', { class: 'sm-card-header' },
         el('div', {},
-          el('h2', { class: 'sm-card-title' }, 'What Muse found on your public pages'),
+          el('h2', { class: 'sm-card-title' }, 'What we found on your public pages'),
           el('p', { class: 'sm-sub' },
             'Observed facts come straight from your pages. Interpretations are guesses: edit, confirm, or dismiss any item.'
           )
@@ -1388,16 +1407,25 @@
     }
   }
 
-  // --- Home Workspace (/) Context Panel, Watchlist Roles & Recommendations ---
+  // --- Home / Profile Context Panel, Watchlist Roles & Recommendations ---
   function renderHomeUI() {
+    const contextMount = document.getElementById('smContextMount');
     const improveSec = document.getElementById('loop-improve');
     const loopNav = document.querySelector('#journey nav.jr-loop');
-    if (!improveSec && !loopNav) return;
+    if (!contextMount && !improveSec && !loopNav) return;
+
+    if (contextMount && (isSampleMode() || (!state.authenticated && !currentOwnerId()))) {
+      const existing = document.getElementById('smContextPanel');
+      if (existing) existing.hidden = true;
+      return;
+    }
 
     let panel = document.getElementById('smContextPanel');
     if (!panel) {
       panel = el('section', { id: 'smContextPanel', class: 'sm-card', 'aria-label': 'Your context and seller memory' });
-      if (loopNav) {
+      if (contextMount) {
+        contextMount.appendChild(panel);
+      } else if (loopNav) {
         loopNav.insertAdjacentElement('afterend', panel);
       } else {
         const recos = improveSec.querySelector('ol.jr-recos');
@@ -1434,7 +1462,7 @@
           type: 'button',
           id: 'smOpenMemoryBtn',
           class: 'sm-btn',
-        }, `What Muse remembers (${(state.memoryEntries || []).filter((e) => e.status !== 'dismissed').length})`)
+        }, `What we remember (${(state.memoryEntries || []).filter((e) => e.status !== 'dismissed').length})`)
       )
     );
     panel.appendChild(titleRow);
@@ -1452,18 +1480,20 @@
       const byGoal = goalSaved ? `your goal (${goalSaved.toLowerCase()})` : 'your goal';
       const byTime = minutesSaved ? `your ${minutesSaved} minutes a week` : 'the time you have each week';
       if (sub) sub.textContent = goalSaved || minutesSaved
-        ? `Muse ranks your moves by ${byGoal} and ${byTime}.`
-        : 'Muse ranks your moves by your goal and the time you have each week. Nothing saved yet.';
+        ? `We rank your moves by ${byGoal} and ${byTime}.`
+        : 'We rank your moves by your goal and the time you have each week. Nothing saved yet.';
       const memBtn = titleRow.querySelector('#smOpenMemoryBtn');
-      if (memBtn) memBtn.textContent = 'What Muse remembers';
+      if (memBtn) memBtn.textContent = 'What we remember';
       const openBtn = el('button', { type: 'button', id: 'smExpandContextBtn', class: 'sm-btn sm-btn-primary' }, goalSaved ? 'Change your goal' : 'Set your goal');
       openBtn.addEventListener('click', () => {
         state.homePanelExpanded = true;
         renderHomeUI();
       });
       panel.appendChild(el('div', { class: 'sm-btn-row' }, openBtn));
-      renderWatchlistControls();
-      renderHomeRecommendations();
+      if (!contextMount) {
+        renderWatchlistControls();
+        renderHomeRecommendations();
+      }
       return;
     }
     panel.classList.remove('sm-card-compact');
@@ -1477,7 +1507,7 @@
         const box = el('div', { class: 'sm-suggestion-banner', 'data-suggestion-id': sug.id },
           el('div', {},
             el('strong', {}, `Suggested update: ${sug.label}`),
-            ` — ${sug.proposed_value}`,
+            `: ${sug.proposed_value}`,
             el('div', { class: 'sm-sub', style: 'margin:2px 0 6px;' }, sug.reason_signal)
           )
         );
@@ -1779,8 +1809,10 @@
 
     panel.appendChild(actions);
 
-    renderWatchlistControls();
-    renderHomeRecommendations();
+    if (!contextMount) {
+      renderWatchlistControls();
+      renderHomeRecommendations();
+    }
   }
 
   function renderWatchlistControls() {
@@ -1905,7 +1937,7 @@
       editor.append(
         el('label', { class: 'sm-field-inline' }, 'Why you watch them: ', roleSelect),
         el('label', { class: 'sm-comp-note-label' }, 'Your note', rationaleInput),
-        el('p', { class: 'sm-comp-note-hint' }, 'Muse uses this note when it ranks your moves.')
+        el('p', { class: 'sm-comp-note-hint' }, 'We use this note when we rank your moves.')
       );
       paintNote();
       wrap.append(el('p', { class: 'sm-comp-note-line' }, noteText, editBtn), editor);
@@ -2178,6 +2210,7 @@
     if (!isCurrentRequestContext(boundGen, uid, boundSample)) return;
     if (res.ok && res.data) {
       state.version = Number(res.data.version || state.version);
+      publishWorkspaceVersion(uid, state.version);
       state.preferences = res.data.preferences || state.preferences;
       state.voiceProfile = res.data.voice_profile || state.voiceProfile;
       state.memoryEntries = res.data.memory_entries || state.memoryEntries;
@@ -2205,7 +2238,7 @@
     });
     const modal = el('div', { class: 'sm-modal' });
     const header = el('div', { class: 'sm-card-header' },
-      el('h2', { id: 'smMemoryModalTitle', class: 'sm-card-title' }, 'What Muse remembers'),
+      el('h2', { id: 'smMemoryModalTitle', class: 'sm-card-title' }, 'What we remember'),
       el('button', { type: 'button', id: 'smCloseMemoryModalBtn', class: 'sm-btn' }, 'Close')
     );
     modalBodyEl = el('div', { id: 'smMemoryModalBody' });
@@ -2321,7 +2354,7 @@
     input.disabled = !state.youtubeChannelConfigured;
     const consent = el('input', { type: 'checkbox', id: 'smYouTubeChannelConsent' });
     const agreement = el('label', { class: 'sm-youtube-agreement', for: 'smYouTubeChannelConsent' });
-    agreement.append(consent, document.createTextNode('I agree to Muse’s '),
+    agreement.append(consent, document.createTextNode('I agree to our '),
       el('a', { href: '/static/legal/privacy.html', target: '_blank', rel: 'noopener noreferrer' }, 'Privacy Policy'),
       document.createTextNode(' and the '),
       el('a', { href: 'https://www.youtube.com/t/terms', target: '_blank', rel: 'noopener noreferrer' }, 'YouTube Terms of Service'),
@@ -2351,6 +2384,7 @@
         });
         if (!isCurrentRequestContext(gen, owner, sample)) return;
         await loadServerMemory(true);
+        if (res.ok) publishWorkspaceVersion(owner, res.data?.version || state.version);
         if (currentOwnerId() !== owner || isSampleMode() !== sample) return;
         renderMemoryModalBody();
         if (!res.ok) {
@@ -2361,7 +2395,7 @@
         }
       } catch (_error) {
         if (!isCurrentRequestContext(gen, owner, sample)) return;
-        status.textContent = 'Could not reach Muse right now. Try again later.';
+        status.textContent = 'We could not reach the server right now. Try again later.';
         controls.forEach(c => { c.disabled = false; });
       }
     }
@@ -2395,8 +2429,8 @@
       class: 'sm-sub',
       style: 'margin:0 0 6px;',
     }, state.youtubeHandle
-      ? `Muse reads the title of each video you paste. Paste links from your channel (${state.youtubeHandle}).`
-      : 'Muse reads the title of each video you paste.'));
+      ? `We read the title of each video you paste. Paste links from your channel (${state.youtubeHandle}).`
+      : 'We read the title of each video you paste.'));
 
     if (savedVideos.length) {
       const ul = el('ul', {
@@ -2481,10 +2515,11 @@
           return;
         }
         await loadServerMemory(true);
+        publishWorkspaceVersion(boundOwner, res.data?.version || state.version);
         if (currentOwnerId() === boundOwner && isSampleMode() === boundSample) renderMemoryModalBody();
       } catch (_err) {
         if (!isCurrentRequestContext(boundGen, boundOwner, boundSample)) return;
-        statusEl.textContent = 'Could not reach Muse right now. Try again shortly.';
+        statusEl.textContent = 'We could not reach the server right now. Try again shortly.';
         controls.forEach((c) => { if (c) c.disabled = false; });
       }
     }
@@ -2629,6 +2664,7 @@
             if (!isCurrentRequestContext(boundGen, uid, boundSample)) return;
             if (delRes.ok && delRes.data) {
               state.version = Number(delRes.data.version || state.version);
+              publishWorkspaceVersion(uid, state.version);
               state.preferences = delRes.data.preferences || state.preferences;
               state.voiceProfile = delRes.data.voice_profile || state.voiceProfile;
               state.memoryEntries = delRes.data.memory_entries || [];
@@ -2941,7 +2977,7 @@
       badges.appendChild(el('span', { class: 'sm-badge' }, `Compare: ${selectedRec.competitor_used} (${ROLE_LABELS[selectedRec.competitor_role] || selectedRec.competitor_role})`));
     }
 
-    const memBtn = el('button', { type: 'button', class: 'sm-btn' }, 'What Muse remembers');
+    const memBtn = el('button', { type: 'button', class: 'sm-btn' }, 'What we remember');
     memBtn.addEventListener('click', openMemoryModal);
     const applyBtn = el('button', { type: 'button', id: 'smStudioApplyBtn', class: 'sm-btn sm-btn-primary' }, 'Use this move in my post');
     applyBtn.addEventListener('click', () => {
@@ -3049,6 +3085,35 @@
         loadServerMemory(true);
       } else if (state.loadedForOwner === '__init__') {
         loadServerMemory(false);
+      }
+    });
+
+    window.addEventListener('muse:workspace-version', (ev) => {
+      const owner = ev?.detail?.owner;
+      const v = Number(ev?.detail?.version);
+      const activeOwner = state.ownerId || currentOwnerId();
+      if (!activeOwner || owner !== activeOwner || !Number.isFinite(v)) return;
+      if (v > state.version) state.version = v;
+      const entry = ev?.detail?.entry;
+      if (entry && typeof entry === 'object' && entry.id) {
+        const applyEntry = (list) => {
+          const arr = Array.isArray(list) ? list.slice() : [];
+          const idx = arr.findIndex((x) => x && x.id === entry.id);
+          if (idx >= 0) arr[idx] = { ...arr[idx], ...entry };
+          else arr.push({ ...entry });
+          return arr;
+        };
+        state.memoryEntries = applyEntry(state.memoryEntries);
+        if (state.serverBaseline) {
+          state.serverBaseline.memoryEntries = applyEntry(state.serverBaseline.memoryEntries);
+        }
+      }
+      const comps = ev?.detail?.competitorEntries;
+      if (Array.isArray(comps)) {
+        state.competitorEntries = cloneDeep(comps, []);
+        if (state.serverBaseline) {
+          state.serverBaseline.competitorEntries = cloneDeep(comps, []);
+        }
       }
     });
 
