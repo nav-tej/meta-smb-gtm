@@ -61,7 +61,21 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `94b2526`, deployment `dpl_DiEEDn8e3bmsDGU2sAb9Ei3XuUvz` (`meta-smb-6m31rm386`), auto-released Dec 4 (evening PT) as PR #25.
+- Production (`meta-smb-gtm.vercel.app`) runs `2920a48`, deployment `dpl_FEHCZSYuRXkuHFPwjb2iLoL9AFty` (`meta-smb-liavj6nh7`), auto-released Dec 5 (evening PT) as PR #26.
+  - **Before:**
+    - gate 1276 on `466acb4` (`2920a48` adds docs only), the PGlite v2 contract included;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 9/9 mutations;
+    - preview 15/15 (`meta-smb-jo5ut54nk`).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+  - **Contents:** Codex's abuse controls v2 code (PR #24, `codex/abuse-v2-dec03`). With the flag off, the only live change is that a verified seller's scans use a per-server limit for their account instead of their network's. The v2 SQL and the updated `account_deletion.sql` are NOT applied (`NAV_GO_LIVE.md` step 2: code, then both SQL files, then the flag). Admission rules: the "Abuse controls" note below.
+  - **Claude's review:**
+    - v1 and the rollback functions are identical;
+    - deletion skips a missing table;
+    - `NAV_GO_LIVE.md` step 2 rewritten (missing spaces, order, rollback).
+  - **Rollback:** `vercel rollback meta-smb-6m31rm386-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `94b2526`, deployment `dpl_DiEEDn8e3bmsDGU2sAb9Ei3XuUvz` (`meta-smb-6m31rm386`), auto-released Dec 4 (evening PT) as PR #25.
   - **Before:**
     - gate 1254;
     - audits 27/27 and 20/20;

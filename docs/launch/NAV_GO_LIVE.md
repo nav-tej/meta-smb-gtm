@@ -39,7 +39,7 @@ What v2 changes:
 - **Workspaces:** room for 10,000 (was 1,000). The 100 MB storage budget is unchanged, so
   large documents can reach it first. Watch both.
 
-1. **Claude (done when PR #24 is released):** the matching code. With the flag off it only
+1. **Claude (done, released Dec 5 as `2920a48`, PR #26):** the matching code. With the flag off it only
    gives each verified seller their own per-server limit instead of sharing the network's.
 2. **You:** run `supabase/migrations/abuse_controls_v2.sql`, then the updated
    `supabase/migrations/account_deletion.sql` (it now also deletes an owner's scan
