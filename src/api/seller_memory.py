@@ -425,6 +425,7 @@ async def scan_shop_baseline(
 ) -> dict[str, Any]:
     """Scan public storefront/portfolio/product pages or snapshot into a reviewable baseline."""
     response.headers["Cache-Control"] = "no-store"
+    account = await resolve_account(request, response, require_verified=False)
     sources: list[tuple[str, str]] = []
     if body.website_url.strip():
         sources.append(("storefront", body.website_url.strip()))
@@ -471,6 +472,7 @@ async def scan_shop_baseline(
             response,
             [normalized for _, normalized, _, blocked in targets if not blocked],
             body.max_urls_per_source,
+            account=account,
         )
         for kind, normalized, host, blocked in targets:
             if blocked:
@@ -548,7 +550,6 @@ async def scan_shop_baseline(
     )
 
     existing_entries = list(body.existing_entries)
-    account = await resolve_account(request, response, require_verified=False)
     if account is not None and not existing_entries:
         verify_workspace_owner(account, x_muse_owner)
         try:

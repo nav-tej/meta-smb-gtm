@@ -257,3 +257,22 @@ async def reserve_public_work(
         raise HTTPException(
             503, "Muse can't start this request right now. Please try again shortly."
         ) from err
+
+
+async def reserve_account_scan(user_id: str, count: int) -> None:
+    """Reserve free scans for a server-verified account, independently of public work."""
+    if not get_settings().abuse_controls_db_enabled:
+        return
+    try:
+        await _rpc("muse_reserve_account_scan", {"p_user_id": user_id, "p_count": count})
+    except UsageLimitError as err:
+        if err.status_code == 429:
+            raise HTTPException(
+                429,
+                "We have received many website checks. "
+                "Try again later, or enter the details yourself.",
+                headers={"Retry-After": str(err.retry_after or 600)},
+            ) from err
+        raise HTTPException(
+            503, "We can't start this website check right now. Please try again shortly."
+        ) from err

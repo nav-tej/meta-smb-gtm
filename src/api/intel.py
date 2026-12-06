@@ -38,6 +38,7 @@ from src.models.seller import (
 )
 from src.services import demo, result_cache, scan_guard, watchlist_store
 from src.services.accounts import (
+    AccountSession,
     load_workspace,
     resolve_account,
     save_workspace,
@@ -307,15 +308,25 @@ def scan_url(raw_url: str) -> tuple[str, str, bool]:
 
 
 def reserve_scan_crawls(
-    http_request: Request, response: Response, urls: list[str], max_urls: int
+    http_request: Request,
+    response: Response,
+    urls: list[str],
+    max_urls: int,
+    *,
+    account: AccountSession | None = None,
+    use_cache: bool = True,
 ) -> None:
-    """Refuse a public scan with 429 before any crawl when the visitor is over the cap.
+    """Prepare admission using only a server-resolved account, never a request owner field.
 
-    Both public scans (this route and /seller-memory/scan) call it with every address they would
-    crawl. The cap and the cache in src/services/scan_guard.py are off unless configured.
+    Verified accounts have a separate budget; others share the public network budget.
+    Hosted DB admission remains active even when the optional local cap is zero.
+    Scanners that do not reuse crawl() must disable cache credit and admit before I/O.
     """
-    fresh = scan_guard.fresh_count(urls, max_urls)
-    retry_after = scan_guard.reserve_scans(_client_ip_hash(http_request), fresh)
+    fresh = scan_guard.fresh_count(urls, max_urls) if use_cache else len(urls)
+    account_id = account.user_id if account is not None and account.email_verified else None
+    retry_after = scan_guard.reserve_scans(
+        _client_ip_hash(http_request), fresh, account_id=account_id
+    )
     if retry_after is not None:
         raise HTTPException(
             status_code=429,
@@ -635,7 +646,10 @@ async def check_own_competitors(
         response,
         [normalized for _, _, normalized, _, blocked in targets if not blocked],
         MAX_PAGES_PER_COMPETITOR,
+        account=account,
     )
+    # Admission errors must escape before per-site error handling saves a result.
+    await scan_guard.admit_scan_batch()
 
     prefs = dict(doc.get("preferences") or {}) if isinstance(doc.get("preferences"), dict) else {}
     legacy_checks = (
