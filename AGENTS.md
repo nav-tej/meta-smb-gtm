@@ -61,7 +61,18 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `2920a48`, deployment `dpl_FEHCZSYuRXkuHFPwjb2iLoL9AFty` (`meta-smb-liavj6nh7`), auto-released Dec 5 (evening PT) as PR #26.
+- Production (`meta-smb-gtm.vercel.app`) runs `daa3779`, deployment `dpl_4cbV4gqCrJBLuSKBoqDUByMfZSSY` (`meta-smb-eap7208zw`), auto-released Dec 6 (afternoon PT) as PR #27.
+  - **Before:**
+    - gate 1277 on `daa3779`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 4/4 mutations;
+    - preview 15/15 (`meta-smb-jl13daxat`).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+  - **Contents:** Antigravity's D3 follow-up (`gemini/context-to-profile-dec04`). "Your context" leaves the own Home for `/profile`, with one workspace version shared by `profile.js` and `seller-memory.js`, and "we" instead of "Muse" in the panel and memory dialog. Details: the "Your context on Profile" note below.
+  - **Claude's review:** one "Your context" heading on `/profile` (the card repeated it), plus a check for it. Known gap for the next Antigravity brief: "What we remember" changes leave the profile cards stale until reload.
+  - **Rollback:** `vercel rollback meta-smb-liavj6nh7-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `2920a48`, deployment `dpl_FEHCZSYuRXkuHFPwjb2iLoL9AFty` (`meta-smb-liavj6nh7`), auto-released Dec 5 (evening PT) as PR #26.
   - **Before:**
     - gate 1276 on `466acb4` (`2920a48` adds docs only), the PGlite v2 contract included;
     - audits 27/27 and 20/20;
