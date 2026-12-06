@@ -41,19 +41,24 @@ def test_claude_files_a11y_versions_and_css_guards() -> None:
             "portal-journey.css?v=20261130-a11y1",
             "reco-actions.css?v=20261130-a11y1",
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl2",
+            "seller-memory.js?v=20261205-cp1",
         ),
         "welcome.html": (
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl2",
+            "seller-memory.js?v=20261205-cp1",
         ),
         "today.html": (
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl2",
+            "seller-memory.js?v=20261205-cp1",
         ),
         "creator.html": (
             "seller-memory.css?v=20261130-a11y1",
-            "seller-memory.js?v=20261203-cl2",
+            "seller-memory.js?v=20261205-cp1",
+        ),
+        "profile.html": (
+            "seller-memory.css?v=20261130-a11y1",
+            "seller-memory.js?v=20261205-cp1",
+            "profile.js?v=20261205-cp1",
         ),
         "digest.html": ("portal-journey.css?v=20261130-a11y1",),
         "progress.html": ("reco-actions.css?v=20261130-a11y1",),
@@ -163,6 +168,7 @@ def test_claude_files_a11y_e2e() -> None:
         },
     }
     seller_memory_payload = {
+        "authenticated": True,
         "owner_id": "a11y-user-1",
         "version": 1,
         "preferences": workspace_doc["preferences"],
@@ -309,6 +315,17 @@ def wire_mocks(page, signed_in=True):
                     "document": WORKSPACE_DOC,
                 }}),
             )
+        if "/api/v1/profile" in url and method == "GET":
+            return route.fulfill(
+                status=200,
+                content_type="application/json",
+                body=json.dumps({{
+                    "owner_id": "a11y-user-1",
+                    "version": 1,
+                    "business_name": "Kiln & Wheel Pottery",
+                    "cards": [],
+                }}),
+            )
         if "/api/v1/seller-memory/recommend" in url:
             return route.fulfill(
                 status=200,
@@ -445,18 +462,11 @@ with sync_playwright() as p:
         page = ctx.new_page()
         page.on("pageerror", lambda err, n=vp_name: page_errors.append(f"{{n}}: {{err}}"))
         wire_mocks(page, signed_in=True)
-        page.goto(BASE + "/?workspace=own", wait_until="networkidle")
-        page.wait_for_selector("#smOpenMemoryBtn", state="attached", timeout=10000)
-        # D3 hides #smContextPanel on own /; reveal it in-test to audit its dialogs & controls.
-        page.evaluate(
-            "() => {{ const s = document.createElement('style');"
-            " s.textContent = 'html[data-muse-mode=account_own] #smContextPanel"
-            " {{ display: block !important; }}'; document.head.appendChild(s); }}"
-        )
+        page.goto(BASE + "/profile", wait_until="networkidle")
         page.wait_for_selector("#smOpenMemoryBtn", state="visible", timeout=10000)
 
         overflow = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
-        assert overflow <= 1, f"{{vp_name}} own home overflow: {{overflow}}px"
+        assert overflow <= 1, f"{{vp_name}} own profile overflow: {{overflow}}px"
 
         # Expand context panel so .sm-btn controls and #smSaveDefaultBtn are visible.
         if page.locator("#smExpandContextBtn").count() > 0:
@@ -476,7 +486,7 @@ with sync_playwright() as p:
             page,
             "smMemoryModalBackdrop",
             "smOpenMemoryBtn",
-            "What Muse remembers",
+            "What we remember",
             f"{{vp_name}}_memory_dialog",
         )
 

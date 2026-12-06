@@ -142,6 +142,8 @@ def youtube_links_server(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr("src.services.accounts.resolve_account", fake_resolve)
     monkeypatch.setattr(accounts_api, "snapshot", fake_snapshot)
     monkeypatch.setattr(accounts_api, "load_workspace", fake_load)
+    monkeypatch.setattr("src.services.accounts.load_workspace", fake_load)
+    monkeypatch.setattr("src.api.profile.resolve_account", fake_resolve)
     monkeypatch.setattr(memory_api, "resolve_account", fake_resolve)
     monkeypatch.setattr(memory_api, "load_workspace", fake_load)
     monkeypatch.setattr(memory_api, "save_workspace", fake_save)
@@ -200,16 +202,10 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
                         "url": BASE,
                     }}])
                     page = ctx.new_page()
-                    page.goto(f"{{BASE}}/", wait_until="domcontentloaded")
+                    page.goto(f"{{BASE}}/profile", wait_until="domcontentloaded")
                     page.wait_for_function(
-                        "() => document.body.classList.contains('ms-staged') && "
-                        "document.documentElement.getAttribute('data-muse-mode') === 'account_own'"
-                    )
-                    page.wait_for_selector("#smOpenMemoryBtn", state="attached")
-                    page.evaluate(
-                        "() => {{ const s = document.createElement('style');"
-                        " s.textContent = 'html[data-muse-mode=account_own] #smContextPanel"
-                        " {{ display: block !important; }}'; document.head.appendChild(s); }}"
+                        "() => document.documentElement.getAttribute('data-muse-mode')"
+                        " === 'account_own'"
                     )
                     page.wait_for_selector("#smOpenMemoryBtn")
                     page.click("#smOpenMemoryBtn")
@@ -218,7 +214,7 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
 
                     block_text = page.locator("#smYouTubeSourceBlock").inner_text()
                     assert "Your YouTube videos" in block_text, block_text
-                    assert "Muse reads the title of each video you paste." in block_text, block_text
+                    assert "We read the title of each video you paste." in block_text, block_text
                     assert (
                         "Paste links from your channel (@northstaradvisory)" in block_text
                     ), block_text
@@ -286,17 +282,11 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
                         f"https://www.youtube.com/watch?v={{VID_1}}"
                     )
 
-                    # 3. Return to / and remove saved videos cleanly
-                    page.goto(f"{{BASE}}/", wait_until="domcontentloaded")
+                    # 3. Return to /profile and remove saved videos cleanly
+                    page.goto(f"{{BASE}}/profile", wait_until="domcontentloaded")
                     page.wait_for_function(
-                        "() => document.body.classList.contains('ms-staged') && "
-                        "document.documentElement.getAttribute('data-muse-mode') === 'account_own'"
-                    )
-                    page.wait_for_selector("#smOpenMemoryBtn", state="attached")
-                    page.evaluate(
-                        "() => {{ const s = document.createElement('style');"
-                        " s.textContent = 'html[data-muse-mode=account_own] #smContextPanel"
-                        " {{ display: block !important; }}'; document.head.appendChild(s); }}"
+                        "() => document.documentElement.getAttribute('data-muse-mode')"
+                        " === 'account_own'"
                     )
                     page.wait_for_selector("#smOpenMemoryBtn")
                     page.click("#smOpenMemoryBtn")

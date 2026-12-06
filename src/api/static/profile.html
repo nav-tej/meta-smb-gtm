@@ -10,12 +10,14 @@
   <link rel="stylesheet" href="/static/tokens.css?v=20261204-d3">
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
-  <link rel="stylesheet" href="/static/profile.css?v=20261204-d3">
+  <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1">
+  <link rel="stylesheet" href="/static/profile.css?v=20261205-cp1">
   <script src="/static/analytics.js?v=20261129-ag2" defer></script>
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
-  <script src="/static/profile.js?v=20261204-d3" defer></script>
+  <script src="/static/seller-memory.js?v=20261205-cp1" defer></script>
+  <script src="/static/profile.js?v=20261205-cp1" defer></script>
 </head>
 <body class="pf-body">
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="profile"></header>
@@ -47,6 +49,14 @@
         <p>We do not have saved details from your website yet.</p>
         <a class="pf-btn pf-btn-outline" href="/welcome?edit=1">Read my website in setup</a>
       </div>
+    </section>
+
+    <section class="pf-section" id="pfContextSection" aria-labelledby="pfContextHeading" hidden>
+      <div class="pf-section-head">
+        <h2 id="pfContextHeading">Your context</h2>
+        <p>Your goal, weekly time, target buyer, and YouTube videos shape your weekly plan and posts.</p>
+      </div>
+      <div id="smContextMount"></div>
     </section>
 
     <section class="pf-section" id="competitors" aria-labelledby="pfCompetitorsHeading" hidden>

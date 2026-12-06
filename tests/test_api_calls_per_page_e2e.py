@@ -43,6 +43,7 @@ PAGES = ["/", "/today", "/create", "/first-ad", "/progress", "/profile", "/diges
 # Own /today adds one free daily-brief read from the account workspace (Nov 21).
 # Own /digest adds one GET /api/v1/competitors/checks call for weekly auto-check status (Nov 23).
 # /profile added in Nav D3 (Dec 4): account/me + workspace + profile (+ readiness/signals).
+# Dec 4 follow-up: moving #smContextPanel to /profile adds 1 GET /api/v1/seller-memory in own mode.
 CEILINGS: dict[str, dict[str, int]] = {
     "signed_out": {
         "/": 8, "/today": 4, "/create": 5, "/first-ad": 3, "/progress": 3, "/profile": 4,
@@ -51,7 +52,7 @@ CEILINGS: dict[str, dict[str, int]] = {
     # Own "/" is 13 since pass 19: one private /daily-brief?workspace=own read so the watchlist
     # rows show the seller's own saved checks (the shared signals hold the cached sample brief).
     "own": {
-        "/": 13, "/today": 9, "/create": 9, "/first-ad": 5, "/progress": 5, "/profile": 6,
+        "/": 13, "/today": 9, "/create": 9, "/first-ad": 5, "/progress": 5, "/profile": 7,
         "/digest": 8, "/welcome": 4,
     },
     "sample": {

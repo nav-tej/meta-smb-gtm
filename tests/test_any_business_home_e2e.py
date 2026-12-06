@@ -329,13 +329,19 @@ with sync_playwright() as p:
         assert kicker == "your business", kicker
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
-        # Profile lists the watched competitors cleanly with zero consultancy mismatches.
+        # Profile lists the watched competitors and "Your context" with zero consultancy mismatches.
         page.goto(BASE + "/profile", wait_until="domcontentloaded")
         page.wait_for_selector("#pfCompList .pf-comp-card", timeout=20000)
+        page.wait_for_selector("#smContextMount #smContextPanel", state="visible", timeout=20000)
         prof_body = text(page)
         assert "Brightpath Consulting" in prof_body and "Summit Growth" in prof_body, prof_body
+        assert (
+            "We rank your moves by your goal (more client inquiries) and your 30 minutes a week."
+            in prof_body
+        ), prof_body
+        assert page.locator("#smOpenMemoryBtn").inner_text().strip() == "What we remember"
         for wrong in ("similar art", "Gift ideas", "Gifts under", "Linkedin", "Analyze seller",
-                      "No runs remaining"):
+                      "No runs remaining", "What Muse remembers", "Muse ranks"):
             assert wrong not in prof_body, (wrong, width)
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
 
@@ -1070,15 +1076,11 @@ with sync_playwright() as p:
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(BASE + "/profile", wait_until="domcontentloaded")
         page.wait_for_selector("#pfCardsGrid .pf-card", timeout=20000)
+        page.wait_for_selector("#smContextMount #smCtxGoal", state="visible", timeout=20000)
         cards_text = page.locator("#pfCardsGrid").inner_text()
         assert "Book a GTM audit" in cards_text, cards_text
         assert "B2B SaaS scaling to $100M+ ARR" in cards_text, cards_text
         assert "Gift buyers" not in cards_text, cards_text
-        assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
-
-        # seller-memory.js still derives the prefilled context fields from the scanned profile.
-        page.goto(BASE + "/", wait_until="domcontentloaded")
-        page.wait_for_selector("#smCtxGoal", state="attached", timeout=20000)
         values = page.evaluate(
             "['smCtxGoal', 'smCtxAudience', 'smCtxProduct', 'smCtxDestination']"
             ".map((id) => document.getElementById(id).value)"
@@ -1087,7 +1089,8 @@ with sync_playwright() as p:
             "Get more GTM audit requests", "B2B SaaS scaling to $100M+ ARR",
             "GTM audit", "website",
         ], values
-        assert "from your website" in (page.locator("#smCtxFromSite").text_content() or "")
+        note = page.locator("#smCtxFromSite")
+        assert note.is_visible() and "from your website" in note.inner_text()
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
         assert not errors, errors
         ctx.close()
@@ -1096,12 +1099,11 @@ with sync_playwright() as p:
     ctx = browser.new_context(viewport={{"width": 1440, "height": 900}})
     ctx.add_cookies([{{"name": "muse_e2e_user", "value": "svc", "url": BASE}}])
     page = ctx.new_page()
-    page.goto(BASE + "/", wait_until="domcontentloaded")
-    page.wait_for_function(
-        "() => window.museSellerMemory?.getState?.()?.preferences?.goal"
-        " === 'More client inquiries'",
-        timeout=20000,
-    )
+    page.goto(BASE + "/profile", wait_until="domcontentloaded")
+    page.wait_for_selector("#smExpandContextBtn", state="visible", timeout=20000)
+    page.locator("#smExpandContextBtn").click()
+    page.wait_for_selector("#smCtxGoal", state="visible", timeout=10000)
+    assert page.locator("#smCtxGoal").input_value() == "More client inquiries"
     assert page.locator("#smCtxFromSite").count() == 0
     browser.close()
 print("CONTEXT_FROM_PROFILE_OK")
