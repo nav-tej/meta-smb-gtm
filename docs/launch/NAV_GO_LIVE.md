@@ -26,26 +26,36 @@ recorded as migration `20261203230001`). Its always-on parts work now:
 - a storage budget of 100 MB and **1,000 workspaces**. Sign-ups past 1,000 can't save a
   workspace until the cap in `bound_workspace_storage()` is raised.
 
-The flag is **still off**. The applied v1 SQL caps scans at 6 sites per network per 10
-minutes, including verified sellers. Do not enable it until the v2 migration and runtime have
-both been reviewed and released.
+The flag is **still off**. The applied v1 SQL alone would cap scans at 6 sites per network
+per 10 minutes, verified sellers included, so the flag waits for v2 (Codex, PR #24).
 
-1. **Nav approval required:** apply `supabase/migrations/abuse_controls_v2.sql` after the
-   existing v1 migration. The new public cap is 20 sites/network/10 minutes; verified scans
-   have a separate account budget of 30 sites/10 minutes. Public and account scans share
-   the existing 120-site global hourly ceiling. Email limits are unchanged.
-2. **Claude:** integrate/release the matching runtime and the updated account-deletion handler.
-   Confirm the local gate, both audits, eight contracts and mutation evidence in
-   `CODEX_ABUSE_V2_DEC03.md` before release.
-3. **Nav approval required:** set `ABUSE_CONTROLS_DB_ENABLED=true`. Keep the public fast-path
-   `SCANS_PER_VISITOR_PER_10_MIN` at20 rather than lowering it to6.
-4. **Claude:** redeploy and run the release checker; verify a signed-in six-competitor check
-   draws only on the account budget. Do not use real paid model calls for this check.
+What v2 changes:
+- **Signed-out scans:** 20 sites per network per 10 minutes (was 6).
+- **Verified sellers:** their own budget of 30 sites per 10 minutes, taken from the signed-in
+  session, never from the request. A six-competitor "Check now" no longer touches the
+  network's budget.
+- **Both together:** still at most 120 sites an hour across everyone. Email limits are
+  unchanged.
+- **Workspaces:** room for 10,000 (was 1,000). The 100 MB storage budget is unchanged, so
+  large documents can reach it first. Watch both.
 
-The v2 workspace-count ceiling is10,000; the100MB shared storage budget remains unchanged,
-so large documents can reach the byte budget before the count ceiling. Monitor both.
-Rollback uses `abuse_controls_v2_rollback.sql` only after reverting the dependent runtime or
-turning the flag off with Nav's approval. No v2 SQL or flag change has been performed by Codex.
+1. **Claude (done when PR #24 is released):** the matching code. With the flag off it only
+   gives each verified seller their own per-server limit instead of sharing the network's.
+2. **You:** run `supabase/migrations/abuse_controls_v2.sql`, then the updated
+   `supabase/migrations/account_deletion.sql` (it now also deletes an owner's scan
+   reservations), in the Supabase SQL editor.
+3. **You:** set `ABUSE_CONTROLS_DB_ENABLED=true` for Production in Vercel. Keep
+   `SCANS_PER_VISITOR_PER_10_MIN` at 20; don't lower it to 6.
+4. **Claude, with your OK:** redeploy and run the checker, then check that a signed-in
+   six-competitor check draws only on the account budget. No paid Muse calls for this.
+
+- **Unlocks:** sign-up, resend and recovery email, plus scans, limited per network, per
+  account and overall across every server instance. Today the limits are per instance only.
+- **Order matters:** turning the flag on before step 2 makes every verified seller's scan
+  fail with "We can't start this website check right now" (the account check isn't there).
+- **Rollback:** turn the flag off first (your OK), then run
+  `supabase/migrations/abuse_controls_v2_rollback.sql`. It restores the applied v1 functions
+  exactly and keeps the reservation history.
 
 ## 3. Scheduled jobs: weekly competitor monitor
 
