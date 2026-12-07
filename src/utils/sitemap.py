@@ -980,6 +980,18 @@ def _is_about_page(page_url: str | None, title: str | None, clean_html: str) -> 
     return bool(re.search(r"\b(?:about|our story|my story|biography|bio|meet)\b", check_text))
 
 
+def _looks_like_byline(text: str) -> bool:
+    """A role, place or company line ("Founder · San Francisco, California"), not a sentence.
+
+    Without this, the About story began "Founder & Managing Partner San Francisco, California ·
+    n+α Ventures Nav Singh is…" because the byline ran into the first real paragraph (Dec 7).
+    """
+    stripped = text.strip()
+    if re.search(r"[.!?…\"”’)]$", stripped):
+        return False
+    return "·" in stripped or "|" in stripped or len(stripped) < 90
+
+
 def _extract_story_excerpt(clean_html: str, page_url: str | None, title: str | None) -> str | None:
     if not _is_about_page(page_url, title, clean_html):
         return None
@@ -994,6 +1006,8 @@ def _extract_story_excerpt(clean_html: str, page_url: str | None, title: str | N
     for match in _P_TAG_RE.finditer(body_html):
         text = _clean_text(match.group(1))
         if len(text) < 20:
+            continue
+        if _looks_like_byline(text):
             continue
         if text not in paragraphs:
             paragraphs.append(text)
