@@ -2439,6 +2439,32 @@
               card.appendChild(p);
             }
 
+            const isVerifiedSite = site.verified !== false;
+            if (typeof site._watch !== 'boolean') site._watch = isVerifiedSite;
+            const watchLabel = document.createElement('label');
+            watchLabel.className = 'wk-watch-toggle';
+            const watchInput = document.createElement('input');
+            watchInput.type = 'checkbox';
+            watchInput.checked = Boolean(site._watch);
+            watchInput.dataset.watchSimilar = site.id || site.domain || '';
+            watchInput.addEventListener('change', () => {
+              site._watch = watchInput.checked;
+              site._watchSaved = false;
+            });
+            const watchText = document.createElement('span');
+            watchText.textContent = 'Watch for changes (free)';
+            watchLabel.append(watchInput, watchText);
+            card.appendChild(watchLabel);
+
+            if (!isVerifiedSite) {
+              const whyUnverified = document.createElement('p');
+              whyUnverified.className = 'wk-watch-unverified';
+              whyUnverified.textContent =
+                site.unverified_reason ||
+                'We could not check this website automatically, so it starts unchecked.';
+              card.appendChild(whyUnverified);
+            }
+
             card.appendChild(
               makeCardActions({
                 confirmed: Boolean(site._accepted),
@@ -2677,6 +2703,13 @@
       if (nextText && postsData?.what_happens_next) {
         nextText.textContent = postsData.what_happens_next;
       }
+      const openCreateBtn = document.getElementById('wkPostsOpenCreateBtn');
+      if (openCreateBtn) {
+        const nextUnposted = drafts.find((d) => d && d.id && !d.posted) || drafts.find((d) => d && d.id);
+        openCreateBtn.href = nextUnposted
+          ? `/today?from=setup&post=${encodeURIComponent(nextUnposted.id)}`
+          : '/today';
+      }
 
       drafts.forEach((draft, idx) => {
         const card = document.createElement('article');
@@ -2749,7 +2782,13 @@
         postedBtn.disabled = Boolean(draft.posted);
         postedBtn.addEventListener('click', () => markDraftPosted(draft, postedBtn));
 
-        actions.append(copyBtn, dlBtn, postedBtn);
+        const editInCreateLink = document.createElement('a');
+        editInCreateLink.className = 'wk-btn wk-btn-outline wk-btn-sm';
+        editInCreateLink.dataset.postAction = 'edit_in_create';
+        editInCreateLink.href = `/today?from=setup&post=${encodeURIComponent(draft.id)}`;
+        editInCreateLink.textContent = 'Edit in Create';
+
+        actions.append(editInCreateLink, copyBtn, dlBtn, postedBtn);
         card.append(hookEl, capEl, ctaEl, whyEl, actions);
         list.appendChild(card);
       });
@@ -2981,7 +3020,84 @@
       renderProfileScreen();
       showScreen('profile');
     });
-    document.getElementById('wkToAudiencesBtn')?.addEventListener('click', () => {
+    async function saveCheckedSimilarBusinesses() {
+      const errEl = document.getElementById('wkMarketError');
+      if (errEl) errEl.hidden = true;
+      if (!isVerifiedUser(currentUser)) return true;
+      const toSave = (researchData?.similar_businesses || []).filter(
+        (site) => site && !site._dismissed && site._watch === true && !site._watchSaved && safeHttpHref(site.url)
+      );
+      if (!toSave.length) return true;
+
+      const btn = document.getElementById('wkToAudiencesBtn');
+      if (btn) btn.disabled = true;
+      let savedAny = false;
+      let lastVersion = workspaceVersion;
+      const errors = [];
+      try {
+        for (const site of toSave) {
+          try {
+            const resp = await fetch('/api/v1/competitors/saved', {
+              method: 'PUT',
+              credentials: 'same-origin',
+              headers: authHeaders(),
+              body: JSON.stringify({
+                competitor_url: safeHttpHref(site.url),
+                name: site.name || site.domain || '',
+              }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+              errors.push(
+                typeof data.detail === 'string' && data.detail.trim()
+                  ? data.detail.trim()
+                  : `Could not save ${site.name || site.domain || 'that site'}.`
+              );
+              continue;
+            }
+            site._watchSaved = true;
+            savedAny = true;
+            if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
+              lastVersion = Number(data.version);
+            }
+            state.competitors = Array.isArray(state.competitors) ? state.competitors : [];
+            const savedUrl = safeHttpHref(site.url);
+            if (!state.competitors.some((c) => c && compKey(c.url) === compKey(savedUrl))) {
+              state.competitors.push({
+                name: site.name || site.domain || deriveBusinessName(savedUrl),
+                url: savedUrl,
+                selected: true,
+              });
+            }
+          } catch (_) {
+            errors.push(`Could not save ${site.name || site.domain || 'that site'} right now.`);
+          }
+        }
+        if (savedAny) {
+          workspaceVersion = lastVersion;
+          writeLocalOnboarding(state, currentUser);
+          if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+            window.dispatchEvent(
+              new CustomEvent('muse:workspace-version', {
+                detail: { owner: currentUser.id, version: workspaceVersion },
+              })
+            );
+          }
+        }
+        if (errors.length && errEl) {
+          errEl.textContent = errors[0];
+          errEl.hidden = false;
+          return false;
+        }
+        return true;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    document.getElementById('wkToAudiencesBtn')?.addEventListener('click', async () => {
+      const ok = await saveCheckedSimilarBusinesses();
+      if (!ok) return;
       renderAudiencesScreen();
       showScreen('audiences');
     });
@@ -3819,7 +3935,7 @@
       const latest = done.map((c) => c.checked_at).filter(Boolean).sort().pop();
       const changed = done.filter((c) => c.status === 'changed').map((c) => c.name || c.url);
       if (!done.length) {
-        changedText = [`${watched.length === 1 ? name : `${watched.length} competitors`}: not checked yet.`, 'Checking is free.'];
+        changedText = [`${watched.length === 1 ? name : `${watched.length} sites`}: not checked yet.`, 'Checking is free.'];
         changedAction = link('Check for changes', own('/digest'));
       } else if (changed.length) {
         changedText = [`New or updated pages at ${changed.slice(0, 2).join(' and ')}${changed.length > 2 ? ' and others' : ''}.`, latest ? `Checked ${shortDate(latest)}.` : ''];
@@ -3846,15 +3962,51 @@
       : ['We are picking this week’s move.', 'We rank moves by your goal and your time.'];
     row('move', 'Move', moveText, link('Review profile', own('/profile'), 'first-move-btn tw-quiet'));
 
-    const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
-    const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
-    post.id = 'thisWeekPostBtn';
-    row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
+    const firstPosts = Array.isArray(prefs.profile_meta?.research?.first_posts)
+      ? prefs.profile_meta.research.first_posts.filter((p) => p && typeof p === 'object' && p.id)
+      : [];
+    const nextSetupPostIdx = firstPosts.findIndex((p) => !p.posted);
+    const nextSetupPost = nextSetupPostIdx >= 0 ? firstPosts[nextSetupPostIdx] : null;
 
-    // 4. Result: the newest logged result, or a nudge to log one.
-    const newest = outcomes.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop();
+    if (nextSetupPost) {
+      const postHref = own(`/today?from=setup&post=${encodeURIComponent(nextSetupPost.id)}`);
+      const post = link('Open this post', postHref, 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      row(
+        'post',
+        'Post',
+        [
+          `Post ${nextSetupPostIdx + 1} of ${firstPosts.length} is ready`,
+          nextSetupPost.hook || 'Ready from setup. Review it and post it yourself.',
+        ],
+        post
+      );
+    } else {
+      const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
+      const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
+    }
+
+    // 4. Result: newest logged result, or a pre-filled log nudge for a recently posted setup post.
+    const newest = outcomes.slice().sort((a, b) => String(a.created_at || a.date || '').localeCompare(String(b.created_at || b.date || ''))).pop();
+    const postedSetupPosts = firstPosts
+      .filter((p) => p.posted)
+      .sort((a, b) => String(a.posted_at || '').localeCompare(String(b.posted_at || '')));
+    const latestSetupPosted = postedSetupPosts.length ? postedSetupPosts[postedSetupPosts.length - 1] : null;
+    const newestOutcomeTs = String(newest?.created_at || newest?.date || '');
+    const setupPostedNewer = Boolean(
+      latestSetupPosted && (!newest || String(latestSetupPosted.posted_at || '') > newestOutcomeTs)
+    );
     let resultText;
-    if (newest) {
+    let resultLinkLabel = 'Log a result';
+    let resultHref = own('/progress');
+    if (setupPostedNewer) {
+      const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
+      resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
+      resultLinkLabel = 'Log how it did';
+      resultHref = own(`/progress?title=${encodeURIComponent(postedTitle)}`);
+    } else if (newest) {
       const bits = [];
       if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);
       if (Number(newest.clicks) > 0) bits.push(`${newest.clicks} ${Number(newest.clicks) === 1 ? 'click' : 'clicks'}`);
@@ -3862,7 +4014,7 @@
     } else {
       resultText = ['No results logged yet.', 'Posted something? Logging how it did takes 30 seconds.'];
     }
-    row('result', 'Result', resultText.filter(Boolean), link('Log a result', own('/progress')));
+    row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref));
 
     // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
     const tracked = { changed: 'this_week_changes_opened', post: 'this_week_post_opened', result: 'this_week_result_opened' };

@@ -572,6 +572,7 @@ def research_reload_server(monkeypatch: pytest.MonkeyPatch) -> Any:
     }
     for mod_name in (
         "src.api.accounts",
+        "src.api.intel",
         "src.api.onboarding",
         "src.api.preferences",
         "src.api.seller_memory",
@@ -938,6 +939,7 @@ def profile_sync_server(monkeypatch: pytest.MonkeyPatch) -> Any:
     }
     for mod_name in (
         "src.api.accounts",
+        "src.api.intel",
         "src.api.onboarding",
         "src.api.preferences",
         "src.api.seller_memory",
