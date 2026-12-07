@@ -123,13 +123,13 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
 
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
 
-    assert "welcome.js?v=20261204-d3" in index_html
-    assert "welcome.js?v=20261204-d3" in welcome_html
-    assert "seller-memory.js?v=20261205-cp1" in index_html
-    assert "seller-memory.js?v=20261205-cp1" in welcome_html
-    assert "seller-memory.js?v=20261205-cp1" in today_html
-    assert "seller-memory.js?v=20261205-cp1" in creator_html
-    assert "seller-memory.js?v=20261205-cp1" in profile_html
+    assert "welcome.js?v=20261206-rr1" in index_html
+    assert "welcome.js?v=20261206-rr1" in welcome_html
+    assert "seller-memory.js?v=20261206-rr1" in index_html
+    assert "seller-memory.js?v=20261206-rr1" in welcome_html
+    assert "seller-memory.js?v=20261206-rr1" in today_html
+    assert "seller-memory.js?v=20261206-rr1" in creator_html
+    assert "seller-memory.js?v=20261206-rr1" in profile_html
     assert "first-ad.js?v=20261204-d3" in first_ad_html
     for link_id in ("improveFirstAdLink", "iterateFirstAdLink", "bidsFirstAdLink"):
         assert link_id in index_html

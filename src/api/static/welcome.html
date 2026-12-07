@@ -13,8 +13,8 @@
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
-  <script src="/static/welcome.js?v=20261204-d3" defer></script>
-  <script src="/static/seller-memory.js?v=20261205-cp1" defer></script>
+  <script src="/static/welcome.js?v=20261206-rr1" defer></script>
+  <script src="/static/seller-memory.js?v=20261206-rr1" defer></script>
 </head>
 <body class="wk-body">
   <header class="topbar ms-topbar" data-shell-header="setup" data-shell-page="setup">
@@ -200,6 +200,7 @@
           <button type="button" class="wk-btn wk-btn-quiet" id="wkOpenGapsBtn">Fill in gaps</button>
         </div>
         <div class="wk-actions-right">
+          <button type="button" class="wk-btn wk-btn-outline" id="wkRerunMarketBtn" hidden></button>
           <button type="button" class="wk-btn wk-btn-primary" id="wkStartMarketBtn" hidden>Find who buys &amp; similar businesses</button>
           <button type="button" class="wk-btn wk-btn-primary" id="wkToRecsBtn">See what to do first</button>
         </div>
@@ -243,6 +244,7 @@
       <div class="wk-actions">
         <button type="button" class="wk-btn wk-btn-outline" id="wkAudiencesBackBtn">Back to similar businesses</button>
         <div class="wk-actions-right">
+          <button type="button" class="wk-btn wk-btn-outline" id="wkRerunPostsBtn" hidden></button>
           <button type="button" class="wk-btn wk-btn-primary" id="wkStartPostsBtn">Write my first 3 posts</button>
         </div>
       </div>

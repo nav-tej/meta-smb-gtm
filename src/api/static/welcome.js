@@ -719,6 +719,51 @@
       return researchRunLive;
     }
 
+    const WHAT_HAPPENS_NEXT_POST =
+      'Post it yourself, log how it did, and we will suggest the next one from what worked.';
+    const WHAT_HAPPENS_NEXT_LOG =
+      'Marked as posted. Log how it did once you see responses so we can suggest your next post.';
+
+    function hydrateSavedResearch(data) {
+      if (!data || typeof data !== 'object') return;
+      if (typeof data.research_run === 'boolean') researchRunLive = data.research_run;
+      if (!researchRunLive) return;
+      const saved = data.research;
+      if (!saved || typeof saved !== 'object') return;
+      if (
+        saved.market_completed_at ||
+        saved.offer ||
+        (Array.isArray(saved.audiences) && saved.audiences.length)
+      ) {
+        researchData = {
+          offer: saved.offer || null,
+          buyer_searches: Array.isArray(saved.buyer_searches) ? saved.buyer_searches : [],
+          similar_businesses: Array.isArray(saved.similar_businesses)
+            ? saved.similar_businesses
+            : [],
+          audiences: Array.isArray(saved.audiences) ? saved.audiences : [],
+          presets: saved.presets && typeof saved.presets === 'object' ? saved.presets : {},
+          market_completed_at: saved.market_completed_at || null,
+        };
+      }
+      if (saved.selected_audience_id) {
+        selectedAudienceId = saved.selected_audience_id;
+      }
+      if (
+        saved.posts_completed_at ||
+        (Array.isArray(saved.first_posts) && saved.first_posts.length)
+      ) {
+        const drafts = Array.isArray(saved.first_posts) ? saved.first_posts : [];
+        const anyPosted = drafts.some((d) => d && d.posted);
+        postsData = {
+          drafts,
+          audience_id: saved.selected_audience_id || selectedAudienceId || null,
+          posts_completed_at: saved.posts_completed_at || null,
+          what_happens_next: anyPosted ? WHAT_HAPPENS_NEXT_LOG : WHAT_HAPPENS_NEXT_POST,
+        };
+      }
+    }
+
     function updateRail(activeName) {
       const rail = document.getElementById('wkResearchRail');
       const mainEl = document.getElementById('wkMain');
@@ -1396,11 +1441,23 @@
       const editBanner = document.getElementById('wkEditBanner');
       const guestGate = document.getElementById('wkGuestResearchGate');
       const startMarketBtn = document.getElementById('wkStartMarketBtn');
+      const rerunMarketBtn = document.getElementById('wkRerunMarketBtn');
       const toRecsBtn = document.getElementById('wkToRecsBtn');
       const verified = isVerifiedUser(currentUser);
       const research = researchOn();
+      const hasSavedMarket = Boolean(researchData?.market_completed_at);
       if (guestGate) guestGate.hidden = !research || verified;
-      if (startMarketBtn) startMarketBtn.hidden = !research || !verified;
+      if (startMarketBtn) {
+        startMarketBtn.hidden = !research || !verified;
+        startMarketBtn.textContent = hasSavedMarket
+          ? 'Continue'
+          : 'Find who buys & similar businesses';
+      }
+      if (rerunMarketBtn) {
+        rerunMarketBtn.textContent = hasSavedMarket ? 'Run again (uses 1 run)' : '';
+        rerunMarketBtn.hidden = !research || !verified || !hasSavedMarket;
+        rerunMarketBtn.disabled = researchBusy;
+      }
       if (toRecsBtn) {
         toRecsBtn.classList.toggle('wk-btn-primary', !research);
         toRecsBtn.classList.toggle('wk-btn-outline', research);
@@ -1699,6 +1756,7 @@
         const data = await resp.json();
         profileData = data;
         workspaceVersion = Number(data.version || workspaceVersion);
+        hydrateSavedResearch(data);
         lastScanLines = Array.isArray(data.status_lines) ? data.status_lines : [];
 
         state.business_name = data.business_name || state.business_name || deriveBusinessName(url);
@@ -1931,6 +1989,7 @@
           if (resp.ok) {
             profileData = await resp.json();
             workspaceVersion = Number(profileData.version || workspaceVersion);
+            hydrateSavedResearch(profileData);
           } else {
             const data = await resp.json().catch(() => ({}));
             if (errEl) {
@@ -1962,6 +2021,7 @@
               if (!extraData.blocked) {
                 profileData = extraData;
                 workspaceVersion = Number(extraData.version || workspaceVersion);
+                hydrateSavedResearch(extraData);
               }
             }
           } catch (_) {}
@@ -2401,6 +2461,7 @@
     function renderAudiencesScreen() {
       const grid = document.getElementById('wkAudiencesGrid');
       const startPostsBtn = document.getElementById('wkStartPostsBtn');
+      const rerunPostsBtn = document.getElementById('wkRerunPostsBtn');
       if (!grid) return;
       grid.textContent = '';
 
@@ -2408,7 +2469,16 @@
       if (activeAuds.length && !activeAuds.some((a) => a.id === selectedAudienceId)) {
         selectedAudienceId = activeAuds[0].id;
       }
-      if (startPostsBtn) startPostsBtn.disabled = !activeAuds.length || researchBusy;
+      const hasSavedPosts = Boolean(postsData?.posts_completed_at && postsData?.drafts?.length);
+      if (startPostsBtn) {
+        startPostsBtn.disabled = !activeAuds.length || researchBusy;
+        startPostsBtn.textContent = hasSavedPosts ? 'Continue' : 'Write my first 3 posts';
+      }
+      if (rerunPostsBtn) {
+        rerunPostsBtn.textContent = hasSavedPosts ? 'Run again (uses 1 run)' : '';
+        rerunPostsBtn.hidden = !researchOn() || !isVerifiedUser(currentUser) || !hasSavedPosts;
+        rerunPostsBtn.disabled = !activeAuds.length || researchBusy;
+      }
 
       if (!activeAuds.length) {
         const empty = document.createElement('p');
@@ -2678,7 +2748,7 @@
       updateRail(currentScreenName);
     }
 
-    async function startStep2(verifiedAccount) {
+    async function startStep2(verifiedAccount, { rerun = false } = {}) {
       if (!researchOn()) return null;
       const targetUser = verifiedAccount || currentUser || window.museAccount?.current?.() || null;
       if (!isVerifiedUser(targetUser)) {
@@ -2695,6 +2765,13 @@
         return null;
       }
       currentUser = targetUser;
+      if (!rerun && researchData?.market_completed_at) {
+        const errEl = document.getElementById('wkMarketError');
+        if (errEl) errEl.hidden = true;
+        renderMarketScreen();
+        showScreen('market');
+        return researchData;
+      }
       if (researchBusy) return null;
       researchBusy = true;
 
@@ -2732,6 +2809,7 @@
             website_url: profileData?.website_url || state.shop_urls?.[0] || '',
             business_name: profileData?.business_name || state.business_name || '',
             entries: step1Entries.length ? step1Entries : undefined,
+            rerun: Boolean(rerun),
             expected_owner: currentUser.id,
             expected_version: workspaceVersion || undefined,
           }),
@@ -2739,13 +2817,17 @@
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
           if (busyLogs) busyLogs.hidden = true;
+          if (researchData) renderMarketScreen();
           if (errEl) {
             errEl.textContent = data.detail || 'We could not finish researching your business just now. Please try again.';
             errEl.hidden = false;
           }
           return null;
         }
-        researchData = data;
+        researchData = {
+          ...data,
+          market_completed_at: data.market_completed_at || new Date().toISOString(),
+        };
         workspaceVersion = Number(data.version || workspaceVersion);
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
@@ -2753,6 +2835,7 @@
         return data;
       } catch (_) {
         if (busyLogs) busyLogs.hidden = true;
+        if (researchData) renderMarketScreen();
         if (errEl) {
           errEl.textContent = 'We could not finish researching your business right now. Please try again.';
           errEl.hidden = false;
@@ -2764,8 +2847,16 @@
       }
     }
 
-    async function startStep4Posts() {
-      if (!isVerifiedUser(currentUser) || researchBusy) return null;
+    async function startStep4Posts({ rerun = false } = {}) {
+      if (!isVerifiedUser(currentUser)) return null;
+      if (!rerun && postsData?.posts_completed_at && postsData?.drafts?.length) {
+        const errEl = document.getElementById('wkPostsError');
+        if (errEl) errEl.hidden = true;
+        renderPostsScreen();
+        showScreen('posts');
+        return postsData;
+      }
+      if (researchBusy) return null;
       researchBusy = true;
       const errEl = document.getElementById('wkPostsError');
       const busyLogs = document.getElementById('wkPostsBusyLogs');
@@ -2793,6 +2884,7 @@
             audience_id: selectedAudienceId || undefined,
             channel: chosenMainChannel || undefined,
             goal: selectedGoal || state.goal || undefined,
+            rerun: Boolean(rerun),
             expected_owner: currentUser.id,
             expected_version: workspaceVersion || undefined,
           }),
@@ -2800,13 +2892,17 @@
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
           if (busyLogs) busyLogs.hidden = true;
+          if (postsData) renderPostsScreen();
           if (errEl) {
             errEl.textContent = data.detail || 'We could not draft your first posts right now. Please try again.';
             errEl.hidden = false;
           }
           return null;
         }
-        postsData = data;
+        postsData = {
+          ...data,
+          posts_completed_at: data.posts_completed_at || new Date().toISOString(),
+        };
         workspaceVersion = Number(data.version || workspaceVersion);
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
@@ -2814,6 +2910,7 @@
         return data;
       } catch (_) {
         if (busyLogs) busyLogs.hidden = true;
+        if (postsData) renderPostsScreen();
         if (errEl) {
           errEl.textContent = 'We could not draft your first posts right now. Please try again.';
           errEl.hidden = false;
@@ -2859,6 +2956,7 @@
       });
     });
     document.getElementById('wkStartMarketBtn')?.addEventListener('click', () => startStep2(currentUser));
+    document.getElementById('wkRerunMarketBtn')?.addEventListener('click', () => startStep2(currentUser, { rerun: true }));
     document.getElementById('wkGuestGateSignupBtn')?.addEventListener('click', () => {
       saveSignupHandoff({
         from: 'wizard',
@@ -2883,7 +2981,8 @@
       renderMarketScreen();
       showScreen('market');
     });
-    document.getElementById('wkStartPostsBtn')?.addEventListener('click', startStep4Posts);
+    document.getElementById('wkStartPostsBtn')?.addEventListener('click', () => startStep4Posts());
+    document.getElementById('wkRerunPostsBtn')?.addEventListener('click', () => startStep4Posts({ rerun: true }));
     document.getElementById('wkPostsBackBtn')?.addEventListener('click', () => {
       renderAudiencesScreen();
       showScreen('audiences');
@@ -2904,9 +3003,16 @@
       window.museAccount?.open?.('signup', 'Create a free account to keep your profile. Your profile cards and post ideas stay ready after you sign in.');
     });
 
-    // Initial screen: /welcome?edit=1 opens the profile directly; fresh visitors start on Screen 1.
-    // Note: we only fetch GET /api/v1/profile when opening edit mode, keeping default /welcome at <=4 API calls.
-    if (editParam && currentUser) {
+    // Initial screen: /welcome?edit=1 opens the profile directly; sellers with saved research
+    // hydrate from GET /api/v1/profile and land on their latest finished step with 0 setup POSTs.
+    // Fresh visitors do not fetch GET /api/v1/profile, keeping default /welcome at <=4 API calls.
+    const savedResearchMeta = server.doc?.preferences?.profile_meta?.research;
+    const hasSavedResearchInDoc = Boolean(
+      savedResearchMeta &&
+        typeof savedResearchMeta === 'object' &&
+        (savedResearchMeta.market_completed_at || savedResearchMeta.posts_completed_at)
+    );
+    if (currentUser && (editParam || hasSavedResearchInDoc)) {
       try {
         const resp = await fetch('/api/v1/profile', {
           credentials: 'same-origin',
@@ -2915,17 +3021,32 @@
         if (resp.ok) {
           profileData = await resp.json();
           workspaceVersion = Number(profileData.version || workspaceVersion);
+          hydrateSavedResearch(profileData);
         }
       } catch (_) {}
-      if (!profileData) {
-        const fallbackKind = kindFor(state) || 'art';
-        profileData = defaultSparseProfile(state.shop_urls?.[0] || '', fallbackKind, false, '');
-        profileData.business_name = state.business_name || profileData.business_name;
-        profileData.business_type = state.business_type || KIND_TO_TYPE[fallbackKind] || 'products';
+      if (!editParam && researchOn()) {
+        if (postsData && (postsData.posts_completed_at || postsData.drafts?.length)) {
+          renderPostsScreen();
+          showScreen('posts', { focus: false });
+          return;
+        }
+        if (researchData?.market_completed_at) {
+          renderMarketScreen();
+          showScreen('market', { focus: false });
+          return;
+        }
       }
-      renderProfileScreen();
-      showScreen('profile', { focus: false });
-      return;
+      if (editParam) {
+        if (!profileData) {
+          const fallbackKind = kindFor(state) || 'art';
+          profileData = defaultSparseProfile(state.shop_urls?.[0] || '', fallbackKind, false, '');
+          profileData.business_name = state.business_name || profileData.business_name;
+          profileData.business_type = state.business_type || KIND_TO_TYPE[fallbackKind] || 'products';
+        }
+        renderProfileScreen();
+        showScreen('profile', { focus: false });
+        return;
+      }
     }
 
     showScreen('link', { focus: false });

@@ -346,7 +346,7 @@ async def update_profile_entry(
             status_code=409,
             content={
                 "detail": (
-                    "Muse could not update this profile item because your profile changed. "
+                    "We could not update this profile item because your profile changed. "
                     "Reload before trying again."
                 ),
                 "server_version": ws_version,
@@ -387,7 +387,7 @@ async def update_profile_entry(
         break
 
     if updated_entry is None:
-        raise HTTPException(404, f"Profile entry '{entry_id}' was not found.")
+        raise HTTPException(404, "This item was removed. Reload to see your profile.")
 
     merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
     doc = dict(ws.get("document") or {})

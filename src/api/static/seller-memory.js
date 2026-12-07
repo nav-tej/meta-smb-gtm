@@ -344,13 +344,13 @@
     if (window.museShell?.toast) window.museShell.toast(msg);
   }
 
-  function publishWorkspaceVersion(owner, version) {
+  function publishWorkspaceVersion(owner, version, extra = {}) {
     const v = Number(version);
     if (!owner || !Number.isFinite(v) || v <= 0) return;
     if (owner === state.ownerId && v > state.version) state.version = v;
     window.dispatchEvent(
       new CustomEvent('muse:workspace-version', {
-        detail: { owner, version: v },
+        detail: { owner, version: v, ...extra },
       })
     );
   }
@@ -506,10 +506,12 @@
     if (gen !== state.activeGeneration || currentOwnerId() !== uid) return;
     if (saveRes.ok && saveRes.data) {
       state.version = Number(saveRes.data.version || state.version);
-      publishWorkspaceVersion(uid, state.version);
       state.preferences = saveRes.data.preferences || nextPrefs;
       state.memoryEntries = saveRes.data.memory_entries || mergedEntries;
       state.competitorEntries = saveRes.data.competitor_entries || nextComps;
+      publishWorkspaceVersion(uid, state.version, {
+        memoryEntries: cloneDeep(state.memoryEntries, []),
+      });
       state.serverBaseline = cloneDeep({
         preferences: state.preferences,
         voiceProfile: state.voiceProfile,
@@ -739,12 +741,14 @@
 
     if (res.ok && res.data) {
       state.version = Number(res.data.version || state.version + 1);
-      publishWorkspaceVersion(boundOwner, state.version);
       state.preferences = res.data.preferences || preferences;
       state.voiceProfile = res.data.voice_profile || voiceProfile;
       state.memoryEntries = res.data.memory_entries || memoryEntries;
       state.competitorEntries = res.data.competitor_entries || competitorEntries;
       state.suggestedUpdates = res.data.suggested_updates || state.suggestedUpdates;
+      publishWorkspaceVersion(boundOwner, state.version, {
+        memoryEntries: cloneDeep(state.memoryEntries, []),
+      });
       state.serverBaseline = cloneDeep({
         preferences: state.preferences,
         voiceProfile: state.voiceProfile,
@@ -2211,11 +2215,13 @@
     if (!isCurrentRequestContext(boundGen, uid, boundSample)) return;
     if (res.ok && res.data) {
       state.version = Number(res.data.version || state.version);
-      publishWorkspaceVersion(uid, state.version);
       state.preferences = res.data.preferences || state.preferences;
       state.voiceProfile = res.data.voice_profile || state.voiceProfile;
       state.memoryEntries = res.data.memory_entries || state.memoryEntries;
       state.suggestedUpdates = res.data.suggested_updates || [];
+      publishWorkspaceVersion(uid, state.version, {
+        memoryEntries: cloneDeep(state.memoryEntries, []),
+      });
       await fetchRecommendations(true, { gen: boundGen, expectedOwner: uid, expectedSample: boundSample });
       if (!isCurrentRequestContext(boundGen, uid, boundSample)) return;
       renderHomeUI();
@@ -2385,7 +2391,11 @@
         });
         if (!isCurrentRequestContext(gen, owner, sample)) return;
         await loadServerMemory(true);
-        if (res.ok) publishWorkspaceVersion(owner, res.data?.version || state.version);
+        if (res.ok) {
+          publishWorkspaceVersion(owner, res.data?.version || state.version, {
+            memoryEntries: cloneDeep(state.memoryEntries, []),
+          });
+        }
         if (currentOwnerId() !== owner || isSampleMode() !== sample) return;
         renderMemoryModalBody();
         if (!res.ok) {
@@ -2516,7 +2526,9 @@
           return;
         }
         await loadServerMemory(true);
-        publishWorkspaceVersion(boundOwner, res.data?.version || state.version);
+        publishWorkspaceVersion(boundOwner, res.data?.version || state.version, {
+          memoryEntries: cloneDeep(state.memoryEntries, []),
+        });
         if (currentOwnerId() === boundOwner && isSampleMode() === boundSample) renderMemoryModalBody();
       } catch (_err) {
         if (!isCurrentRequestContext(boundGen, boundOwner, boundSample)) return;
@@ -2665,10 +2677,12 @@
             if (!isCurrentRequestContext(boundGen, uid, boundSample)) return;
             if (delRes.ok && delRes.data) {
               state.version = Number(delRes.data.version || state.version);
-              publishWorkspaceVersion(uid, state.version);
               state.preferences = delRes.data.preferences || state.preferences;
               state.voiceProfile = delRes.data.voice_profile || state.voiceProfile;
               state.memoryEntries = delRes.data.memory_entries || [];
+              publishWorkspaceVersion(uid, state.version, {
+                memoryEntries: cloneDeep(state.memoryEntries, []),
+              });
             } else {
               // Entry may only exist locally
               state.memoryEntries = state.memoryEntries.filter((x) => x.id !== entry.id);
