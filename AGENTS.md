@@ -278,7 +278,14 @@
   - **`tests/test_no_secrets_committed.py`** stays in the gate: no live Stripe, Resend, Google, Meta, Supabase, GitHub, Slack or AWS keys, no JWTs or private keys, and no tracked `.env` files (placeholders containing test, fake, example, dummy or placeholder are allowed). Semgrep (Nav's own `nav-tej` organization, separate from any Semgrep company account) is the deeper scanner once Nav onboards the repo with managed scans; Muse isn't a project there yet. Learning from open source is unaffected; the rule stays: copy code only from MIT, Apache or BSD projects (`docs/launch/OSS_REFERENCES_NOV29.md`).
 - First vertical (Nav, Nov 29): creators, not restaurants. The three reference sellers are an artist's shop (Nav's mom's art shop), an expert's services (Nav's consulting, nplusalpha.com) and an independent book author. Wording, moves and integrations are judged against those three.
 - Positioning (Nav, Nov 29): "AI marketing help for small businesses and creators" (home title, social titles, JSON-LD, hero eyebrow). Integrations and simplification plan: `docs/launch/INTEGRATIONS_PLAN_NOV29.md` (Tier 1 needs no outside approval; Tier 2 OAuth needs Nav's app registrations; never send to a seller's customers from Muse or write to ad accounts). YouTube channels: only through the YouTube Data API v3 with `YOUTUBE_API_KEY` (`docs/launch/codex-youtube-channel-nov29.md`); never fetch youtube.com channel pages or feeds.
-- **Dec 6 assignments: `docs/launch/HANDOFF_DEC06.md`.**
+- **Dec 7 assignments: `docs/launch/HANDOFF_DEC07.md`.**
+  - **Who:** Antigravity (one filled button in the guest hero, chips after the scan, new items on
+    profile cards, the page rows of the copy audit) and Codex (the server message rows).
+  - **The copy audit:** `docs/launch/HERMES_COPY_AUDIT_DEC06.md` (written by Claude after Hermes
+    stalled). It suggests "live AI" for the paid switch until Nav picks a word. The legal page
+    rows wait for Nav.
+- **Dec 6 assignments: `docs/launch/HANDOFF_DEC06.md`.** Done: Codex and Antigravity merged
+  Dec 7; Hermes stalled.
   - **Who:** Codex (`setup_runs` ledger and the last unguarded crawls), Antigravity (setup reload,
     two-way profile sync, then the logged-out demo) and Hermes (seller-facing copy audit).
   - **File ownership** and the paste-ready prompts are in that file.

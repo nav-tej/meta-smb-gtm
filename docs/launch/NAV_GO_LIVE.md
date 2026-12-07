@@ -138,30 +138,40 @@ Antigravity built it (Dec 3). Claude's review added:
     shared cost pool.
 - **Runs:** the free calls charge no run; a re-run uses one.
 
-**Before switching it on (Claude, then your OK):**
-1. Reloading `/welcome` after step 2 loses the steps 2 to 4 view. Pressing the button again then
-   spends the second free call on step 2 again, leaving none for posts. Fix: load the saved
-   research back.
-2. With Nav's approval, apply `supabase/migrations/setup_runs.sql`, then the updated
-   `supabase/migrations/account_deletion.sql`, before enabling the flag. Release the matching
-   server code. Free setup calls are reserved atomically per account; old workspace counts
-   seed a non-decreasing ledger. There is no guest-to-account carry-over. Missing RPCs fail closed.
-3. Release the similar-business admission guard and the verified-account storefront/YouTube
-   admission fixes. A refused similar-site check keeps the paid market result and reports
-   that the websites could not be checked. Scan budgets require the separately approved
-   abuse-v2 migration/flag from step 2 above; do not enable it implicitly here.
-4. One live test on your own account: call 1 and call 2, about $0.05 (your OK).
+**Done and released (Dec 7):**
+- **Reload:** reloading `/welcome` shows the saved steps 2 to 4 without a new call. "Run again
+  (uses 1 run)" is a separate button.
+- **The free-call count:** it lives in its own table keyed by account (`setup_runs`), not in the
+  workspace document.
+  - Two tabs can't both pass the check, a seller's save can't reset it, and a failed or timed-out
+    call gives its slot back.
+  - Old workspace counts carry over upward. There is no guest carry-over.
+  - Until the SQL below is applied, a setup call answers "We couldn't check your free setup
+    budget" and makes no Muse call. This matters only once the flag is on.
+- **Similar-business crawls:** the check goes through the scan limits before it fetches. A
+  refused check keeps the paid result and says "We couldn't check similar websites right now."
+  The editor import and the YouTube title reads now use the seller's own scan budget. The
+  stricter account budgets still need the separate abuse v2 SQL and flag (step 2).
 
-Then:
-- **You, or Claude with your OK:** set `RESEARCH_RUN_LIVE=true` for Production.
-- **Claude:** redeploy and run the checker with `--research on` (`setup_research` expects a
-  signed-out 401).
+**What's left, in order (each needs your OK):**
+1. **SQL:** apply `supabase/migrations/setup_runs.sql`, then the updated
+   `supabase/migrations/account_deletion.sql` (it now also deletes an owner's `setup_runs` row).
+   Claude can paste both into the Supabase SQL editor in your Chrome, as on Dec 3.
+2. **The flag:** set `RESEARCH_RUN_LIVE=true` for Production, then Claude redeploys.
+3. **One live test on your account:**
+   - steps 2 and 4 on `/welcome`, about $0.05;
+   - then a reload, which must show both steps and make no new call;
+   - if anything looks wrong, the flag goes off again.
+4. **Claude:** run the checker with `--research on` (`setup_research` expects a signed-out 401).
 
-**Rollback:** with Nav's approval, turn `RESEARCH_RUN_LIVE` off first and stop/drain in-flight
-setup requests. Revert dependent runtime before applying `setup_runs_rollback.sql`. Review
-its data-retention behavior before applying; keep the ledger while rolling back runtime if
-setup may be re-enabled, so successful free-call history is not reset. The deletion handlers
-retain their missing-table checks. No SQL or flag changes have been applied by Codex.
+**Rollback:**
+1. Turn `RESEARCH_RUN_LIVE` off first (your OK); setup calls then answer 404.
+2. Keep the `setup_runs` table if setup may come back: dropping it with
+   `setup_runs_rollback.sql` loses which accounts already used their free calls, and the
+   workspace counts can't restore that.
+3. Roll back the code before running `setup_runs_rollback.sql`.
+
+Account deletion skips a missing table, so it keeps working either way.
 
 ## Decisions waiting on you
 
