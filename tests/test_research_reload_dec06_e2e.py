@@ -520,6 +520,7 @@ def research_reload_server(monkeypatch: pytest.MonkeyPatch) -> Any:
         research_meta: dict[str, Any],
         rerun: bool = False,
         user_id: str | None = None,
+        admit_scan_batch: Any = None,
     ) -> MarketResearchResult:
         state_bag["market_calls"].append({"rerun": rerun, "website_url": website_url})
         if rerun and state_bag["refuse_market_rerun_detail"]:
@@ -552,6 +553,10 @@ def research_reload_server(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def fake_reserve_scan(*_args: Any, **_kwargs: Any) -> None:
         return None
 
+    # Free setup calls go through the setup_runs ledger RPCs (Codex, PR #28).
+    from tests.setup_ledger_fixture import install_setup_ledger
+
+    install_setup_ledger(monkeypatch)
     monkeypatch.setenv("DEMO_MODE", "true")
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
     monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")

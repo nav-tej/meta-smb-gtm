@@ -362,6 +362,10 @@ def demo_v2_server(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def fake_finish_op(*_args: Any, **_kwargs: Any) -> None:
         return None
 
+    # Free setup calls go through the setup_runs ledger RPCs (Codex, PR #28).
+    from tests.setup_ledger_fixture import install_setup_ledger
+
+    install_setup_ledger(monkeypatch)
     monkeypatch.setenv("DEMO_MODE", "true")
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
     monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
