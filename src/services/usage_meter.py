@@ -248,14 +248,14 @@ async def reserve_public_work(
         if err.status_code == 429:
             retry = err.retry_after or (600 if kind == "scan" else 900)
             detail = (
-                "Muse has received many website checks. "
+                "We've received many website checks. "
                 "Try again later, or enter the details yourself."
                 if kind == "scan"
                 else "Too many email requests. Wait a few minutes, then check your inbox."
             )
             raise HTTPException(429, detail, headers={"Retry-After": str(retry)}) from err
         raise HTTPException(
-            503, "Muse can't start this request right now. Please try again shortly."
+            503, "We can't start this request right now. Please try again shortly."
         ) from err
 
 
