@@ -38,7 +38,7 @@ Nav picks another one here before the agents start.
 - **Codex:**
   - `src/services/research_run.py`, `src/services/usage_meter.py`;
   - new lifecycle email modules and routes, `src/config.py`, `.env.example`;
-  - `supabase/migrations/setup_runs*.sql`, the new `lifecycle_emails*.sql`, `account_deletion*.sql`,
+  - the new `setup_daily_pool*.sql` and `lifecycle_emails*.sql`, `account_deletion*.sql`,
     `scripts/delete_account.py`;
   - `vercel.json` crons, `scripts/release_check.py`, `scripts/lifecycle_dry_run.py`;
   - the server copy rows, outside Antigravity's two Python files.
@@ -69,10 +69,10 @@ Nav picks another one here before the agents start.
 ## Waiting on Nav
 
 - **Turning on setup research** (`NAV_GO_LIVE.md` step 7; the code is live):
-  - one SQL batch: `setup_runs.sql`, now with the daily budget once Codex lands, then
-    `account_deletion.sql`;
+  - `setup_runs.sql` and `account_deletion.sql`: **applied Dec 7** (Nav's OK);
   - set `RESEARCH_RUN_LIVE=true`;
-  - one live test on your account, about $0.05.
+  - one live test on your account, about $0.05;
+  - Codex's `setup_daily_pool.sql`, when it lands.
 - **For the test emails, once Codex lands:**
   - `lifecycle_emails.sql`;
   - `EMAIL_LINK_SECRET`;

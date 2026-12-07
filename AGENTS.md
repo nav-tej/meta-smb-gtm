@@ -57,6 +57,18 @@
     - `tests/account_ui_contract.cjs`.
   - **Release checker:** `cross_site_code` (a cross-site POST must get 403), so the checker has 14 checks on a preview and 15 with `--logs`.
   - **Go-live order:** `NAV_GO_LIVE.md` step 6 (SQL, then the template line, then the flag).
+- **Hosted SQL, Dec 7 (Nav: "Apply SQL now"):**
+  - **Applied:** `setup_runs.sql`, then `account_deletion.sql` (now also covering `setup_runs`,
+    `account_scan_reservations` and `email_code_attempts`, each skipped while missing). Recorded
+    as migrations `20261207170001` and `20261207170002`.
+  - **How:** Nav's Chrome SQL editor, SHA-256 checked in the page.
+  - **After:** checked with read-only SQL:
+    - RLS is on;
+    - only service_role can execute or read;
+    - the billing foreign keys are still `on delete set null`.
+
+    Production still runs `ddf5be6`; `release_check.py --logs --cron on` passes 16/16.
+  - **Still off:** `RESEARCH_RUN_LIVE` (Nav's OK and a ~$0.05 live test first).
 - **Hosted SQL, Dec 3 (evening PT; Nav: "go ahead on the supabase stuff"):** `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql` are applied, recorded as migrations `20261203230001` to `…03`. Production still runs `0c02536`; `release_check.py --logs --cron on` after the SQL: 14/14.
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
