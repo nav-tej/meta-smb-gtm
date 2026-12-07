@@ -265,6 +265,12 @@
     setupPendingEditor = editor;
     renderModeBanners();
   }
+  function hasCompletedSetupDoc(doc) {
+    return Boolean(
+      doc?.onboarding?.completed_at ||
+      doc?.preferences?.profile_meta?.research?.posts_completed_at
+    );
+  }
   let setupCheckedOwner = null;
   async function checkSetupPending(ownerId) {
     if (typeof ownerId !== 'string' || !ownerId || setupCheckedOwner === ownerId) return;
@@ -272,7 +278,7 @@
     try {
       const ws = await window.museAccount?.loadWorkspace?.(ownerId);
       if (!ws || current().ownerId !== ownerId) return;
-      setSetupPending(ws.document?.onboarding?.completed_at ? null : ownerId, { editor: true });
+      setSetupPending(hasCompletedSetupDoc(ws.document) ? null : ownerId, { editor: true });
     } catch {
       setupCheckedOwner = null; // Not known: keep the ordinary sample notice, ask again next time.
     }
@@ -281,7 +287,7 @@
   function noteSetup(ownerId, workspace) {
     if (typeof ownerId !== 'string' || !ownerId || !workspace || current().ownerId !== ownerId) return;
     setupCheckedOwner = ownerId;
-    setSetupPending(workspace.document?.onboarding?.completed_at ? null : ownerId, { editor: true });
+    setSetupPending(hasCompletedSetupDoc(workspace.document) ? null : ownerId, { editor: true });
   }
   function isSetupPending(stateObj) {
     const s = stateObj || current();

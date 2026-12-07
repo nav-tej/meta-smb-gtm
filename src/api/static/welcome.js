@@ -3091,6 +3091,54 @@
           posts_completed_at: data.posts_completed_at || new Date().toISOString(),
         };
         workspaceVersion = Number(data.version || workspaceVersion);
+        if (!state.completed_at && isVerifiedUser(currentUser)) {
+          const kind = selectedKind();
+          const bizType = state.business_type || businessTypeFor(kind);
+          const bizName =
+            state.business_name ||
+            profileData?.business_name ||
+            deriveBusinessName(state.shop_urls?.[0] || '') ||
+            'My business';
+          try {
+            const buildResp = await fetch('/api/v1/onboarding/build', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: authHeaders(),
+              body: JSON.stringify({
+                business_name: bizName,
+                shop_urls: state.shop_urls || [],
+                socials: state.socials || [],
+                competitors: state.competitors || [],
+                business_type: bizType,
+                creator_kind: kind,
+                goal: selectedGoal || state.goal || null,
+                edit: false,
+                step: 5,
+              }),
+            });
+            if (buildResp.ok) {
+              const built = await buildResp.json().catch(() => ({}));
+              state.completed_at = built.completed_at || postsData.posts_completed_at;
+              if (Number.isFinite(Number(built.workspace?.version))) {
+                workspaceVersion = Number(built.workspace.version);
+              }
+              if (built.workspace && window.museModes?.noteSetup) {
+                window.museModes.noteSetup(currentUser.id, built.workspace);
+              }
+              if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+                window.dispatchEvent(
+                  new CustomEvent('muse:workspace-version', {
+                    detail: { owner: currentUser.id, version: workspaceVersion },
+                  })
+                );
+              }
+            }
+          } catch (_) {
+            /* non-blocking: first posts are already persisted */
+          }
+          if (!state.completed_at) state.completed_at = postsData.posts_completed_at;
+          writeLocalOnboarding(state, currentUser);
+        }
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
         if (!rerun) {
@@ -3937,7 +3985,15 @@
     });
   }
 
-  function injectLoginDialogSwitcher(onboarding, user) {
+  function hasCompletedSetup(onboarding, doc) {
+    return Boolean(
+      onboarding?.completed_at ||
+      doc?.onboarding?.completed_at ||
+      doc?.preferences?.profile_meta?.research?.posts_completed_at
+    );
+  }
+
+  function injectLoginDialogSwitcher(onboarding, user, doc) {
     const loginDialog = document.getElementById('loginDialog');
     if (!loginDialog) return;
     const inner = loginDialog.querySelector('.dialog-inner');
@@ -3948,7 +4004,7 @@
     if (!sampleOpt) return;
 
     // Until setup is finished there is no workspace of their own to open: point to the wizard.
-    const setupDone = Boolean(onboarding?.completed_at);
+    const setupDone = hasCompletedSetup(onboarding, doc);
     const ownBtn = document.createElement('button');
     ownBtn.type = 'button';
     ownBtn.id = 'ownWorkspaceOptionBtn';
@@ -4339,7 +4395,7 @@
     const isSignedIn = Boolean(server.user && server.user.id);
     const onboarding = isSignedIn ? (server.doc?.onboarding || null) : null;
 
-    const setupPending = isSignedIn && !(onboarding && onboarding.completed_at);
+    const setupPending = isSignedIn && !hasCompletedSetup(onboarding, server.doc);
 
     // Setup not finished. Arriving from sign-in (the /account landing, an OAuth return, or a
     // sign-in on this page) still goes to the wizard. A seller who comes back to the dashboard
@@ -4369,7 +4425,7 @@
         resetSignedOutHomeWorkspace({ preserveMode: true });
       }
       if (isSignedIn) {
-        injectLoginDialogSwitcher(onboarding, server.user);
+        injectLoginDialogSwitcher(onboarding, server.user, server.doc);
         const wsBar = document.getElementById('workspaceBar');
         const wsLabel = document.getElementById('activeWorkspaceLabel');
         if (wsBar) wsBar.hidden = false;
@@ -4380,7 +4436,7 @@
       if (lastRenderedUserId && lastRenderedUserId !== server.user.id) {
         resetSignedOutHomeWorkspace({ preserveMode: true });
       }
-      injectLoginDialogSwitcher(onboarding, server.user);
+      injectLoginDialogSwitcher(onboarding, server.user, server.doc);
       const applyFn = () => renderSignedInHomeWorkspace(onboarding || defaultOnboardingState(), server.user);
       window.__museApplySignedInWorkspace = applyFn;
       applyFn();
@@ -4439,11 +4495,11 @@
     if (snap && snap.user?.id !== user.id) return;
     // Authoritative check on server document: no cross-account local leak
     const onb = server.doc?.onboarding || null;
-    if (!onb || !onb.completed_at) {
+    if (!hasCompletedSetup(onb, server.doc)) {
       window.location.assign('/welcome');
     } else {
-      injectLoginDialogSwitcher(onb, user);
-      renderSignedInHomeWorkspace(onb, user);
+      injectLoginDialogSwitcher(onb, user, server.doc);
+      renderSignedInHomeWorkspace(onb || defaultOnboardingState(), user);
     }
   });
 

@@ -1977,11 +1977,20 @@
             .join('\n\n');
           const setupTitle = String(matchedSetupPost.offer_ref || setupHook || shopName || 'Your first post').trim().slice(0, 180);
           const rawChannel = String(matchedSetupPost.channel || '').toLowerCase();
+          const rawFormat = String(matchedSetupPost.format || '').toLowerCase();
           applyingDraft = true;
           try {
             if (Object.hasOwn(names, rawChannel)) {
               state.channel = rawChannel;
-              state.format = rawChannel === 'tiktok' ? 'video' : (rawChannel === 'x' ? 'text' : 'image');
+            }
+            if (rawFormat.includes('text')) {
+              state.format = 'text';
+            } else if (rawFormat.includes('video') || rawFormat.includes('reel') || rawChannel === 'tiktok') {
+              state.format = 'video';
+            } else if (rawChannel === 'x') {
+              state.format = 'text';
+            } else {
+              state.format = 'image';
             }
             state.selected = 0;
             state.setupPostId = String(matchedSetupPost.id);

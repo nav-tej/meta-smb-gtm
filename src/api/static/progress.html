@@ -78,7 +78,7 @@
   </style>
   <script src="/static/analytics.js?v=20261129-ag2" defer></script>
   <script src="/static/account.js?v=20261203-ec1" defer></script>
-  <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
+  <script src="/static/workspace-modes.js?v=20261207-sl1" defer></script>
   <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
 </head>
 <body>
@@ -834,6 +834,10 @@
         const titleInput = $('pgFormTitle');
         if (prefillTitle && titleInput && !titleInput.value.trim()) {
           titleInput.value = prefillTitle.trim().slice(0, 120);
+          if (modal && !modal.open) {
+            if (typeof modal.showModal === 'function') modal.showModal();
+            else modal.hidden = false;
+          }
         }
       } catch (_) {}
 
