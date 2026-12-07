@@ -556,7 +556,7 @@ with sync_playwright() as p:
         # no longer sits above it, and the hosted subtitle survives the account check.
         assert not page.locator(".monitoring-bar").is_visible(), width
         assert page.locator("[data-hero-subtitle]").inner_text().startswith(
-            "Muse checks what similar sellers changed"), width
+            "We check what similar sellers changed"), width
         plans = page.locator(".hero-path [data-open-pricing]")
         assert plans.inner_text() == "See plans"
         assert plans.bounding_box()["height"] >= 44, width
@@ -726,7 +726,7 @@ with sync_playwright() as p:
         "document.documentElement.dataset.museMode === 'guest_entry'", timeout=20000)
     page.wait_for_timeout(800)
     text = page.locator("[data-hero-subtitle]").inner_text()
-    assert text.startswith("Muse checks what similar sellers changed"), text
+    assert text.startswith("We check what similar sellers changed"), text
     browser.close()
 print("SUBTITLE_OK")
 """

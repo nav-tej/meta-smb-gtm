@@ -173,13 +173,14 @@ def test_logged_out_demo_v2_static_and_copy_contracts() -> None:
     )
     assert '<h1 id="loggedOutHeroTitle">Your week’s marketing, drafted for you.</h1>' in index_html
     assert (
-        "Muse checks what similar sellers changed, picks one move that fits your time, and drafts the post."
+        "We check what similar sellers changed, pick one move that fits your time, and draft the post."
         in index_html
     )
 
     # Versioned assets loaded
-    assert "/static/demo-run.css?v=20261206-demo2" in index_html
-    assert "/static/demo-run.js?v=20261206-demo2" in index_html
+    assert "/static/pricing-modal.css?v=20261207-sl1" in index_html
+    assert "/static/demo-run.css?v=20261207-sl1" in index_html
+    assert "/static/demo-run.js?v=20261207-sl1" in index_html
 
     # Zero em dashes in new demo files and hero entry box
     assert "\u2014" not in demo_js, "Em dash found in demo-run.js"
@@ -462,27 +463,48 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
 
                 # Positioning title untouched; zero overflow
                 assert page.locator("#loggedOutHeroTitle").inner_text().strip() == "Your week’s marketing, drafted for you."
+                assert page.locator("[data-hero-subtitle]").inner_text().strip().startswith("We check what similar sellers changed")
                 assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth"), f"Overflow at {width}px"
+
+                # Part 1 (Dec 7): ONE filled button in .logged-out-hero ("Read my pages")
+                filled_in_hero = page.evaluate(
+                    "() => Array.from(document.querySelectorAll('#loggedOutHero button, #loggedOutHero a')).filter((b) => { const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).filter((b) => { const bg = getComputedStyle(b).backgroundColor; const m = (bg.match(/[0-9.]+/g) || []).map(Number); const [r, g, bl, a = 1] = m; return a > 0 && !(r > 235 && g > 235 && bl > 235); }).map((b) => b.id || b.textContent.trim().slice(0, 40))"
+                )
+                assert filled_in_hero == ["demoRunBtn"], f"Expected only demoRunBtn filled in hero at {width}px, got {filled_in_hero}"
+
+                # Part 1 (Dec 7): no business-type chip visible before a scan
+                assert page.locator(".demo-type-chip:visible").count() == 0, f"Chips must stay hidden before scan at {width}px"
+
+                # Part 1 (Dec 7): "Read my pages" sits above the fold at 375x812
+                run_box = page.locator("#demoRunBtn").bounding_box()
+                assert run_box and run_box["height"] >= 44, f"#demoRunBtn height {run_box} < 44px at {width}px"
+                if width == 375:
+                    assert run_box["y"] + run_box["height"] <= 812, f"#demoRunBtn below fold at 375x812: {run_box}"
+
                 page.screenshot(path=f"{shot_dir}/hero-entry-{width}.png")
 
-                # Tap target >=44px on input, submit, chips, and sample link
-                for sel in ("#demoShopUrlInput", "#demoRunBtn", '.demo-type-chip[data-shop-type="services"]', "#demoExploreSampleBtn"):
+                # Tap target >=44px on input, submit, and sample link
+                for sel in ("#demoShopUrlInput", "#demoRunBtn", "#demoExploreSampleBtn", "#heroStartFreeBtn"):
                     box = page.locator(sel).bounding_box()
                     assert box and box["height"] >= 44, f"{sel} height {box} < 44px at {width}px"
 
-                # 1. Step 1 inline scan for custom business (nplusalpha.com)
-                page.click('.demo-type-chip[data-shop-type="services"]')
-                assert page.get_attribute('.demo-type-chip[data-shop-type="services"]', "aria-pressed") == "true"
+                # 1. Step 1 inline scan for custom business (nplusalpha.com) — scan's own guess decides
                 page.fill("#demoShopUrlInput", "https://nplusalpha.com")
                 page.click("#demoRunBtn")
 
                 page.wait_for_selector("#demoStep1Result", timeout=15000)
                 page.wait_for_selector("#demoStep2Gate", timeout=15000)
 
+                # Part 1 (Dec 7): business-type chips appear AFTER scan under "Not right? Pick one:"
+                assert "Not right? Pick one:" in page.locator("#demoStep1Result .demo-chips-row").inner_text()
+                assert page.locator("#demoStep1Result .demo-type-chip:visible").count() >= 4
+                page.click('#demoStep1Result .demo-type-chip[data-shop-type="services"]')
+                assert page.get_attribute('#demoStep1Result .demo-type-chip[data-shop-type="services"]', "aria-pressed") == "true"
+
                 step1_text = page.locator("#demoStep1Result").inner_text()
                 gate_text = page.locator("#demoStep2Gate").inner_text()
                 assert "Live" in step1_text
-                assert "We think you offer services or consulting." in step1_text
+                assert "services or consulting" in step1_text
 
                 # CRITICAL HONESTY GUARD: custom link NEVER gets sample audiences/competitors under visitor name
                 for banned in ("Art of Sarabjit", "SikhiArt", "Thoughtful gift buyers", "Every piece is reviewed", "4.5/5"):

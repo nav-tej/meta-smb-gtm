@@ -187,7 +187,7 @@
     const websiteUrl =
       lastScan?.website_url ||
       normalizeWebsiteInput(document.getElementById('demoShopUrlInput')?.value || '');
-    const creatorKind = lastScan?.creator_kind || chipMeta?.creator_kind || null;
+    const creatorKind = chipMeta?.creator_kind || lastScan?.creator_kind || null;
 
     saveHandoff({
       websiteUrl,
@@ -270,19 +270,54 @@
     );
     card.appendChild(stats);
 
-    if (data.creator_kind && KIND_LABELS[data.creator_kind]) {
-      const reasonText =
-        data.kind_reason && typeof data.kind_reason.text === 'string' && data.kind_reason.text.trim()
-          ? ` ${data.kind_reason.text.trim()}`
-          : '';
+    const chosenChip = SHOP_TYPE_MAP[selectedShopType] || null;
+    const activeKind = chosenChip?.creator_kind || data.creator_kind || null;
+    if (activeKind && KIND_LABELS[activeKind]) {
+      const reasonText = chosenChip
+        ? ' Updated to your pick.'
+        : data.kind_reason && typeof data.kind_reason.text === 'string' && data.kind_reason.text.trim()
+        ? ` ${data.kind_reason.text.trim()}`
+        : '';
       card.appendChild(
         el(
           'p',
           { class: 'demo-kind-note', id: 'demoKindGuess' },
-          `We think you offer ${KIND_LABELS[data.creator_kind]}.${reasonText}`
+          chosenChip
+            ? `Got it, we will treat this as ${KIND_LABELS[activeKind]}.${reasonText}`
+            : `We think you offer ${KIND_LABELS[activeKind]}.${reasonText}`
         )
       );
     }
+
+    const chipsRow = el(
+      'div',
+      { class: 'demo-chips-row', role: 'group', 'aria-label': 'Pick business type if our guess is off' },
+      el('span', { class: 'demo-chips-label' }, 'Not right? Pick one:')
+    );
+    Object.entries(SHOP_TYPE_MAP).forEach(([shopKey, meta]) => {
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'demo-type-chip',
+          'data-shop-type': shopKey,
+          'aria-pressed': selectedShopType === shopKey ? 'true' : 'false',
+        },
+        meta.label
+      );
+      btn.addEventListener('click', () => {
+        selectedShopType = selectedShopType === shopKey ? '' : shopKey;
+        const picked = SHOP_TYPE_MAP[selectedShopType] || null;
+        saveHandoff({
+          websiteUrl: data.website_url || '',
+          creatorKind: picked?.creator_kind || data.creator_kind || null,
+          wantResearch: false,
+        });
+        renderStage();
+      });
+      chipsRow.appendChild(btn);
+    });
+    card.appendChild(chipsRow);
 
     if (visibleCards.length) {
       const factsGrid = el('div', { class: 'demo-facts-grid', id: 'demoStep1Cards' });
@@ -673,10 +708,10 @@
     }
 
     if (scanBusy) return;
-    const chipMeta = SHOP_TYPE_MAP[selectedShopType] || null;
+    selectedShopType = '';
     scanBusy = true;
     if (submitBtn) submitBtn.disabled = true;
-    trackSafe('demo_started', 'scan', chipMeta?.creator_kind || 'auto');
+    trackSafe('demo_started', 'scan', 'auto');
     renderStage();
 
     try {
@@ -690,8 +725,6 @@
         headers,
         body: JSON.stringify({
           website_url: url,
-          creator_kind: chipMeta?.creator_kind || null,
-          business_type: chipMeta?.business_type || null,
           persist: false,
         }),
       });
@@ -711,10 +744,10 @@
       lastScan = data;
       saveHandoff({
         websiteUrl: data.website_url || url,
-        creatorKind: data.creator_kind || chipMeta?.creator_kind || null,
+        creatorKind: data.creator_kind || null,
         wantResearch: false,
       });
-      trackSafe('demo_completed', 'scan', data.creator_kind || chipMeta?.creator_kind || 'auto');
+      trackSafe('demo_completed', 'scan', data.creator_kind || 'auto');
     } catch (_) {
       lastScan = null;
       if (errEl) {
@@ -736,21 +769,7 @@
     if (!form) return;
 
     const urlInput = document.getElementById('demoShopUrlInput');
-    const chips = Array.from(document.querySelectorAll('.demo-type-chip'));
     const sampleBtn = document.getElementById('demoExploreSampleBtn');
-
-    chips.forEach((chip) => {
-      chip.addEventListener('click', () => {
-        const nextType = chip.dataset.shopType || '';
-        selectedShopType = selectedShopType === nextType ? '' : nextType;
-        chips.forEach((c) => {
-          c.setAttribute('aria-pressed', c.dataset.shopType === selectedShopType ? 'true' : 'false');
-        });
-        if (urlInput && !urlInput.value.trim()) {
-          urlInput.focus();
-        }
-      });
-    });
 
     form.addEventListener('submit', (ev) => {
       ev.preventDefault();

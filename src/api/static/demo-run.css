@@ -137,15 +137,15 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 0.45rem;
-  margin: 0.75rem auto 0;
+  margin: 0.65rem 0 0.25rem;
 }
 
 .demo-chips-label {
   font-size: 0.875rem;
-  color: #e4dfd4;
-  font-weight: 600;
+  color: var(--demo-muted);
+  font-weight: 700;
   margin-right: 0.2rem;
 }
 
@@ -155,9 +155,9 @@
   min-height: 44px;
   padding: 0.42rem 0.9rem;
   border-radius: 999px;
-  border: 1.5px solid rgba(255, 255, 255, 0.36);
-  background: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  border: 1.5px solid #9ab5a5;
+  background: #ffffff;
+  color: var(--demo-ink);
   font: inherit;
   font-size: 0.88rem;
   font-weight: 600;
@@ -166,18 +166,18 @@
 }
 
 .demo-type-chip:hover {
-  border-color: #c9efb6;
-  background: rgba(201, 239, 182, 0.2);
+  border-color: var(--demo-primary);
+  background: var(--demo-mint);
 }
 
 .demo-type-chip[aria-pressed="true"] {
-  background: var(--demo-selected);
-  border-color: var(--demo-selected);
-  color: var(--demo-ink);
+  background: var(--demo-primary);
+  border-color: var(--demo-primary);
+  color: #ffffff;
 }
 
 .demo-type-chip:focus-visible {
-  outline: 3px solid #7ec0ff;
+  outline: 3px solid #2f5fb3;
   outline-offset: 2px;
 }
 
@@ -644,6 +644,15 @@
 }
 
 @media (max-width: 600px) {
+  .logged-out-hero {
+    padding: 1.75rem 1rem 2rem;
+  }
+  .logged-out-hero p.hero-subtitle {
+    margin-bottom: 1rem;
+  }
+  .demo-entry-box {
+    margin: 0.75rem auto 0.75rem;
+  }
   .demo-entry-submit {
     width: 100%;
   }
