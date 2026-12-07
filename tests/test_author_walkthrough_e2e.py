@@ -88,10 +88,10 @@ FORBIDDEN_NON_BOOK_WORDS = re.compile(r"\b(products?|shops?|artworks?|orders?)\b
 
 def test_author_script_versions() -> None:
     """Changed scripts are bumped to 20261201-ag1 across their HTML pages."""
-    assert "today.js?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261207-sl1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261203-cl1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261207-sl1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.js?v=20261204-d3" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(

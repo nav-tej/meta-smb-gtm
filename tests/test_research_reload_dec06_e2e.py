@@ -1041,7 +1041,40 @@ def test_profile_two_way_memory_card_sync_e2e(profile_sync_server: tuple[str, li
                 assert len(profile_gets) == initial_profile_gets, (
                     f"{uid}: forgetting memory triggered extra GET /api/v1/profile"
                 )
-                page.click("#smCloseMemoryModalBtn")
+
+                # 2b. Part 4 (Dec 7): Add a new item in "What we remember" -> appears on a card immediately, 0 GETs
+                page.fill("#smFreeContextInput", "Keep captions short and friendly.")
+                page.click("#smInterpretTextBtn")
+                page.wait_for_selector("#smApproveProposalsBtn", timeout=10000)
+                cards_before_add = page.locator("#pfCardsGrid .pf-entry").count()
+                with page.expect_response(
+                    lambda r: "/api/v1/seller-memory" in r.url and r.request.method == "PUT",
+                    timeout=10000,
+                ) as add_put:
+                    page.click("#smApproveProposalsBtn")
+                assert add_put.value.status == 200, f"{uid}: add memory PUT failed: {add_put.value.status}"
+                page.wait_for_function(
+                    "(prev) => document.querySelectorAll('#pfCardsGrid .pf-entry').length > prev",
+                    arg=cards_before_add,
+                    timeout=10000,
+                )
+                assert len(profile_gets) == initial_profile_gets, (
+                    f"{uid}: adding memory triggered extra GET /api/v1/profile"
+                )
+
+                # Verify unmapped accepted key lands in "Also on your profile" and proposed/dismissed are NEVER placed
+                page.evaluate(
+                    "(owner) => { window.dispatchEvent(new CustomEvent('muse:workspace-version', { detail: { owner, version: 999, memoryEntries: [{ id: 'obs-offer-' + owner, key: 'offer.entry', value: 'Updated Signature Offer for ' + owner, status: 'accepted' }, { id: 'new-unmapped-acc', key: 'custom.note', value: 'Studio open Saturdays', status: 'accepted' }, { id: 'new-proposed-skip', key: 'story.draft', value: 'Should not appear', status: 'proposed' }, { id: 'new-dismissed-skip', key: 'story.gone', value: 'Dismissed item', status: 'dismissed' }] } })); }",
+                    uid,
+                )
+                page.wait_for_selector('#pfCardsGrid [data-card-id="also_on_profile"] [data-entry-id="new-unmapped-acc"]', timeout=5000)
+                assert page.locator('#pfCardsGrid [data-entry-id="new-proposed-skip"]').count() == 0
+                assert page.locator('#pfCardsGrid [data-entry-id="new-dismissed-skip"]').count() == 0
+                assert len(profile_gets) == initial_profile_gets
+
+                # Restore real page state cleanly before reverse-direction version check
+                page.reload(wait_until="networkidle")
+                page.wait_for_selector(f'[data-entry-id="obs-offer-{uid}"]', timeout=10000)
 
                 # 3. Reverse direction: confirm remaining card -> save goal in "Your context", 0 409s
                 page.locator(f'[data-entry-id="obs-offer-{uid}"] button[data-entry-action="accept"]').click()

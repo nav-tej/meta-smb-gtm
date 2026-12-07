@@ -123,8 +123,8 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
 
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
 
-    assert "welcome.js?v=20261206-rr2" in index_html
-    assert "welcome.js?v=20261206-rr2" in welcome_html
+    assert "welcome.js?v=20261207-sl1" in index_html
+    assert "welcome.js?v=20261207-sl1" in welcome_html
     assert "seller-memory.js?v=20261206-rr1" in index_html
     assert "seller-memory.js?v=20261206-rr1" in welcome_html
     assert "seller-memory.js?v=20261206-rr1" in today_html

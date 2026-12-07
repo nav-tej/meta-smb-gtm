@@ -217,6 +217,15 @@
     );
   }
 
+  function entryKeyMatchesCard(entryKey, card) {
+    if (!entryKey || !card || !Array.isArray(card.keys)) return false;
+    return card.keys.some((pat) => {
+      if (typeof pat !== 'string' || !pat) return false;
+      if (pat.endsWith('.*')) return entryKey.startsWith(pat.slice(0, -1));
+      return entryKey === pat;
+    });
+  }
+
   function syncCardsFromMemoryEntries(entries) {
     if (!profileData || !Array.isArray(profileData.cards) || !Array.isArray(entries)) return;
     const byId = new Map();
@@ -225,10 +234,12 @@
         byId.set(e.id, e);
       }
     });
+    const placedIds = new Set();
     const applyOne = (existing) => {
       if (!existing || typeof existing !== 'object' || !existing.id) return existing;
       const fresh = byId.get(existing.id);
       if (!fresh) return null;
+      placedIds.add(existing.id);
       return { ...existing, ...fresh };
     };
     profileData.cards.forEach((card) => {
@@ -241,6 +252,39 @@
         card.free_resources = card.free_resources.map(applyOne).filter(Boolean);
       }
     });
+
+    // Place newly added accepted entries onto their matching card (by card.keys), or into a
+    // trailing "Also on your profile" card. Never place dismissed or proposed entries.
+    entries.forEach((entry) => {
+      if (!entry || typeof entry !== 'object' || !entry.id || placedIds.has(entry.id)) return;
+      if (entry.status !== 'accepted') return;
+      const key = String(entry.key || '').trim();
+      let target = profileData.cards.find((c) => c && entryKeyMatchesCard(key, c));
+      if (!target) {
+        target = profileData.cards.find((c) => c && c.id === 'also_on_profile');
+        if (!target) {
+          target = {
+            id: 'also_on_profile',
+            title: 'Also on your profile',
+            hidden: false,
+            is_guess: false,
+            keys: [],
+            entries: [],
+          };
+          profileData.cards.push(target);
+        }
+      }
+      target.hidden = false;
+      if (key === 'offer.entry' && target.id === 'what_you_sell') {
+        target.main_offer = { ...entry };
+      } else if (key.startsWith('offer.free.') && target.id === 'what_you_sell') {
+        target.free_resources = [...(Array.isArray(target.free_resources) ? target.free_resources : []), { ...entry }];
+      } else {
+        target.entries = [...(Array.isArray(target.entries) ? target.entries : []), { ...entry }];
+      }
+      placedIds.add(entry.id);
+    });
+
     renderProfileCards();
   }
 
