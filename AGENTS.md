@@ -316,11 +316,23 @@
 - First vertical (Nav, Nov 29): creators, not restaurants. The three reference sellers are an artist's shop (Nav's mom's art shop), an expert's services (Nav's consulting, nplusalpha.com) and an independent book author. Wording, moves and integrations are judged against those three.
 - Positioning (Nav, Nov 29): "AI marketing help for small businesses and creators" (home title, social titles, JSON-LD, hero eyebrow). Integrations and simplification plan: `docs/launch/INTEGRATIONS_PLAN_NOV29.md` (Tier 1 needs no outside approval; Tier 2 OAuth needs Nav's app registrations; never send to a seller's customers from Muse or write to ad accounts). YouTube channels: only through the YouTube Data API v3 with `YOUTUBE_API_KEY` (`docs/launch/codex-youtube-channel-nov29.md`); never fetch youtube.com channel pages or feeds.
 - **Dec 7 assignments: `docs/launch/HANDOFF_DEC07.md`.**
-  - **Who:** Antigravity (one filled button in the guest hero, chips after the scan, new items on
-    profile cards, the page rows of the copy audit) and Codex (the server message rows).
-  - **The copy audit:** `docs/launch/HERMES_COPY_AUDIT_DEC06.md` (written by Claude after Hermes
-    stalled). It suggests "live AI" for the paid switch until Nav picks a word. The legal page
-    rows wait for Nav.
+  - **Why:** setup research's output stayed on `/welcome` (no watchlist, no Create handoff, posted
+    state invisible to Home), the 10-creator test's emails didn't exist, and free setup calls shared
+    paying sellers' budget.
+  - **Antigravity:** `antigravity-setup-loop-dec07.md`.
+    - The guest hero has one filled button.
+    - Setup results reach the watchlist, Create and Home.
+    - It adds the test's two questions, an edit-share bucket and a setup-time bucket.
+    - New items reach the profile cards.
+    - Then the page copy rows, in a second PR.
+  - **Codex:** `codex-trial-pool-emails-dec07.md`.
+    - A $5-a-day budget for free setup calls, inside the still-unapplied `setup_runs.sql`.
+    - The Day-3 check-in and week-2 pack emails, built and off, in a new `lifecycle_emails`
+      table.
+    - Then the server copy rows.
+  - **The copy audit:** `docs/launch/HERMES_COPY_AUDIT_DEC06.md`, written by Claude after Hermes
+    stalled. It uses "live AI" for the paid switch until Nav picks a word, and its legal page rows
+    wait for Nav.
 - **Dec 6 assignments: `docs/launch/HANDOFF_DEC06.md`.** Done: Codex and Antigravity merged
   Dec 7; Hermes stalled.
   - **Who:** Codex (`setup_runs` ledger and the last unguarded crawls), Antigravity (setup reload,

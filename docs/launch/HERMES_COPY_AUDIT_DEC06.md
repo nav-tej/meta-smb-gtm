@@ -58,8 +58,10 @@ dialog. Plain alternatives: "live drafts", or just "uses 1 run".
 
 ## Who applies what
 
-- **Antigravity:** every `src/api/static/` row (next brief: `docs/launch/antigravity-guest-home-copy-dec07.md`).
-- **Claude or Codex:** the server messages in `src/api/` and `src/services/`. Several are
+- **Antigravity:** every `src/api/static/` row, plus `seller_profile.py` 1128 (part 5 of
+  `docs/launch/antigravity-setup-loop-dec07.md`).
+- **Codex:** the server messages in `src/api/` and `src/services/` (part 5 of
+  `docs/launch/codex-trial-pool-emails-dec07.md`). Several are
   pinned by `tests/test_plain_server_errors.py`; keep that test's rules.
 - **Nav:** the legal pages (`src/api/static/legal/`, 12 rows at the end). They have no em dashes;
   they say "Muse uses…", "3 free Muse runs" and "your Muse account". Every row is marked "Nav
