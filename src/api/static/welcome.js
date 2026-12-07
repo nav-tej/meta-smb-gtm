@@ -714,6 +714,32 @@
     let chosenMainChannel = null;
     let researchBusy = false;
     let railLogs = [];
+    const SETUP_STARTED_KEY = 'muse.setup_started_at.v1';
+    let setupStartedAt = (() => {
+      const fromDoc = server.doc?.preferences?.profile_meta?.research?.started_at;
+      if (typeof fromDoc === 'string' && fromDoc.trim()) return fromDoc.trim();
+      try {
+        const stored = localStorage.getItem(SETUP_STARTED_KEY);
+        if (stored && stored.trim()) return stored.trim();
+      } catch (_) {}
+      return null;
+    })();
+    function noteSetupStarted() {
+      if (setupStartedAt) return setupStartedAt;
+      setupStartedAt = new Date().toISOString();
+      try { localStorage.setItem(SETUP_STARTED_KEY, setupStartedAt); } catch (_) {}
+      return setupStartedAt;
+    }
+    function setupMinutesBucket(startedIso, completedIso) {
+      const startMs = Date.parse(startedIso || '');
+      const endMs = Date.parse(completedIso || '') || Date.now();
+      if (!Number.isFinite(startMs) || endMs < startMs) return 'under_5';
+      const mins = (endMs - startMs) / 60000;
+      if (mins < 5) return 'under_5';
+      if (mins < 10) return 'under_10';
+      if (mins < 20) return 'under_20';
+      return 'over_20';
+    }
 
     function isVerifiedUser(user) {
       return Boolean(user && user.id && user.email_verified !== false);
@@ -757,6 +783,9 @@
       if (saved.selected_audience_id) {
         selectedAudienceId = saved.selected_audience_id;
       }
+      if (typeof saved.started_at === 'string' && saved.started_at.trim() && !setupStartedAt) {
+        setupStartedAt = saved.started_at.trim();
+      }
       if (
         saved.posts_completed_at ||
         (Array.isArray(saved.first_posts) && saved.first_posts.length)
@@ -767,6 +796,7 @@
           drafts,
           audience_id: saved.selected_audience_id || selectedAudienceId || null,
           posts_completed_at: saved.posts_completed_at || null,
+          feedback: saved.feedback && typeof saved.feedback === 'object' ? saved.feedback : null,
           what_happens_next: anyPosted ? WHAT_HAPPENS_NEXT_LOG : WHAT_HAPPENS_NEXT_POST,
         };
       }
@@ -1714,6 +1744,7 @@
         }
         return;
       }
+      noteSetupStarted();
 
       const linesEl = document.getElementById('wkReadingLines');
       const blockedBox = document.getElementById('wkBlockedBox');
@@ -2792,7 +2823,116 @@
         card.append(hookEl, capEl, ctaEl, whyEl, actions);
         list.appendChild(card);
       });
+      renderPostsFeedbackCard(drafts);
       updateRail(currentScreenName);
+    }
+
+    async function saveSetupFeedback(patch) {
+      if (!isVerifiedUser(currentUser)) return;
+      const statusEl = document.getElementById('wkFeedbackStatus');
+      const prev = postsData?.feedback && typeof postsData.feedback === 'object' ? postsData.feedback : {};
+      const nextLocal = { ...prev, ...patch };
+      if (postsData) postsData.feedback = nextLocal;
+      renderPostsFeedbackCard(postsData?.drafts || []);
+      try {
+        const resp = await fetch('/api/v1/setup/feedback', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            profile_right: nextLocal.profile_right || undefined,
+            post_as_is: nextLocal.post_as_is || undefined,
+            started_at: setupStartedAt || undefined,
+            expected_owner: currentUser.id,
+            expected_version: workspaceVersion || undefined,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.feedback) {
+          workspaceVersion = Number(data.version || workspaceVersion);
+          if (postsData) postsData.feedback = data.feedback;
+          renderPostsFeedbackCard(postsData?.drafts || [], 'Saved. Thanks for telling us.');
+          trackEvent('setup_feedback', {
+            profile_right: data.feedback.profile_right || null,
+            post_as_is: data.feedback.post_as_is || null,
+          });
+        } else if (statusEl) {
+          statusEl.textContent = data.detail || 'Could not save your answer right now.';
+          statusEl.hidden = false;
+        }
+      } catch (_) {
+        if (statusEl) {
+          statusEl.textContent = 'Could not save your answer right now.';
+          statusEl.hidden = false;
+        }
+      }
+    }
+
+    function renderPostsFeedbackCard(drafts, statusMsg = '') {
+      const box = document.getElementById('wkPostsFeedbackCard');
+      if (!box) return;
+      if (!drafts.length || !isVerifiedUser(currentUser)) {
+        box.hidden = true;
+        box.textContent = '';
+        return;
+      }
+      box.hidden = false;
+      box.textContent = '';
+      const fb = postsData?.feedback && typeof postsData.feedback === 'object' ? postsData.feedback : {};
+      const questions = [
+        {
+          field: 'profile_right',
+          label: 'Is this right about you?',
+          options: [
+            ['yes', 'Yes'],
+            ['mostly', 'Mostly'],
+            ['no', 'No'],
+          ],
+        },
+        {
+          field: 'post_as_is',
+          label: 'Would you post this as-is?',
+          options: [
+            ['yes', 'Yes'],
+            ['with_edits', 'With a few edits'],
+            ['no', 'No'],
+          ],
+        },
+      ];
+      questions.forEach((q) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'wk-feedback-q';
+        wrap.dataset.feedbackField = q.field;
+        const lbl = document.createElement('span');
+        lbl.className = 'wk-feedback-label';
+        lbl.textContent = q.label;
+        const row = document.createElement('div');
+        row.className = 'wk-feedback-opts';
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', q.label);
+        q.options.forEach(([val, text]) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wk-feedback-opt';
+          btn.dataset.feedbackQuestion = q.field;
+          btn.dataset.feedbackValue = val;
+          btn.setAttribute('aria-pressed', fb[q.field] === val ? 'true' : 'false');
+          btn.textContent = text;
+          btn.addEventListener('click', () => saveSetupFeedback({ [q.field]: val }));
+          row.appendChild(btn);
+        });
+        wrap.append(lbl, row);
+        box.appendChild(wrap);
+      });
+      const st = document.createElement('p');
+      st.id = 'wkFeedbackStatus';
+      st.className = 'wk-feedback-status';
+      st.setAttribute('role', 'status');
+      st.setAttribute('aria-live', 'polite');
+      const msg = statusMsg || (fb.answered_at ? 'Saved. Thanks for telling us.' : '');
+      st.textContent = msg;
+      st.hidden = !msg;
+      box.appendChild(st);
     }
 
     async function startStep2(verifiedAccount, { rerun = false } = {}) {
@@ -2953,6 +3093,14 @@
         workspaceVersion = Number(data.version || workspaceVersion);
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
+        if (!rerun) {
+          trackEvent('setup_completed', {
+            minutes: setupMinutesBucket(
+              setupStartedAt || researchData?.market_completed_at,
+              postsData.posts_completed_at
+            ),
+          });
+        }
         renderPostsScreen();
         return data;
       } catch (_) {

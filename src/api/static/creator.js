@@ -76,6 +76,7 @@
     syncDestinationOptions();
     setProductFields(); $('promotionDestination').value = state.product.destination || 'other';
     $('headline').value = state.headline; $('caption').value = state.caption; $('scene').value = state.scene;
+    captureCreateBaseline(false);
     $('postInstagram').checked = data.channels?.includes('instagram'); $('postFacebook').checked = data.channels?.includes('facebook');
     $('artistChannels').hidden = state.custom; $('reviewed').checked = false;
     syncFrameControls(); clearNotice(); updateChoices(); refreshPreview();
@@ -771,6 +772,7 @@
     state.caption = state.caption.slice(0, 600);
     if (!state.sceneEdited) state.scene = isServices() ? 'Clean, bright workspace with soft natural daylight and simple modern styling. Describe only the surroundings; keep the main subject clear.' : books ? 'Warm, softly lit reading table with natural daylight and simple styling. Describe only the surroundings; keep the book cover clear.' : (state.custom && ownBusinessType) ? 'Clean, softly lit surface with natural daylight and simple modern styling. Describe only the surroundings; do not change the product.' : 'Warm neutral room, simple light oak console, soft daylight, clean wall and a restrained frame. Describe only the surroundings; do not change the product.';
     $('headline').value = state.headline; $('caption').value = state.caption; $('scene').value = state.scene;
+    captureCreateBaseline(false);
   }
   function setProductFields() { for (const [id, key] of Object.entries(fields)) $(id).value = state.product[key] || ''; }
   function selectExample(workspace) {
@@ -1618,7 +1620,35 @@
     } catch (error) { try { window.museAccount?.refresh?.().catch(() => {}); } catch {} notify(error.message, 'error'); } finally { setBusy(false); }
   }
   function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${(state.product.name || 'promotion').replace(/[^a-z0-9]+/gi, '-').slice(0, 60)}-${suffix}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-  function trackActivation(eventName) {
+  function computeEditedShare(baseline, current) {
+    const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+    const a = norm(baseline);
+    const b = norm(current);
+    if (!a || a === b) return 'none';
+    const wa = a.split(' ');
+    const wb = b.split(' ');
+    const counts = new Map();
+    wa.forEach((w) => counts.set(w, (counts.get(w) || 0) + 1));
+    let overlap = 0;
+    wb.forEach((w) => {
+      const c = counts.get(w) || 0;
+      if (c > 0) {
+        overlap += 1;
+        counts.set(w, c - 1);
+      }
+    });
+    const denom = Math.max(wa.length, wb.length, 1);
+    const changed = 1 - overlap / denom;
+    if (changed <= 0) return 'none';
+    return changed < 0.5 ? 'under_half' : 'over_half';
+  }
+  let createBaselineText = '';
+  function captureCreateBaseline(force = false) {
+    if (!force && createBaselineText) return;
+    const text = `${state.headline || ''}\n${state.caption || ''}`.trim();
+    if (text) createBaselineText = text;
+  }
+  function trackActivation(eventName, extra = {}) {
     const pl = activePlacement();
     const platform = pl.startsWith('facebook') ? 'facebook' : 'instagram';
     window.museTrack?.(eventName, {
@@ -1626,6 +1656,7 @@
       workspace: isEffectiveSample() ? 'sample' : 'own',
       platform,
       from_move: Boolean(state.handoffActive || state.handoffId || state.idea_id),
+      ...extra,
     });
   }
   async function download(height) {
@@ -1776,7 +1807,8 @@
   $('markPostedCreate')?.addEventListener('click', () => {
     if (state.busy) return;
     if (!$('reviewed').checked) { notify('Review your image and wording before marking posted.', 'error'); go(2); return; }
-    trackActivation('post_marked_posted');
+    const finalText = `${$('headline')?.value || state.headline || ''}\n${$('caption')?.value || state.caption || ''}`;
+    trackActivation('post_marked_posted', { edited_share: computeEditedShare(createBaselineText, finalText) });
     markIdeaExported();
     if ($('postedStatusCreate')) $('postedStatusCreate').textContent = 'Marked posted on this device';
     notify('Marked posted on this device. Add results when you have them.');

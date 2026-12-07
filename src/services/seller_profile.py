@@ -1687,6 +1687,8 @@ _RESEARCH_PUBLIC_KEYS = (
     "selected_audience_id",
     "market_completed_at",
     "posts_completed_at",
+    "feedback",
+    "started_at",
 )
 
 

@@ -624,12 +624,35 @@
     line.append(msg, btn);
     line.hidden = false;
   }
-  function trackActivation(eventName) {
+  function computeEditedShare(baseline, current) {
+    const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+    const a = norm(baseline);
+    const b = norm(current);
+    if (!a || a === b) return 'none';
+    const wa = a.split(' ');
+    const wb = b.split(' ');
+    const counts = new Map();
+    wa.forEach((w) => counts.set(w, (counts.get(w) || 0) + 1));
+    let overlap = 0;
+    wb.forEach((w) => {
+      const c = counts.get(w) || 0;
+      if (c > 0) {
+        overlap += 1;
+        counts.set(w, c - 1);
+      }
+    });
+    const denom = Math.max(wa.length, wb.length, 1);
+    const changed = 1 - overlap / denom;
+    if (changed <= 0) return 'none';
+    return changed < 0.5 ? 'under_half' : 'over_half';
+  }
+  function trackActivation(eventName, extra = {}) {
     window.museTrack?.(eventName, {
       page: 'today',
       workspace: isEffectiveSample() ? 'sample' : 'own',
       platform: state.channel || 'instagram',
       from_move: Boolean(state.handoffId || state.handoff || state.idea_id),
+      ...extra,
     });
   }
   function syncCustomPostLink() {
@@ -740,6 +763,7 @@
     state.source = 'Selected recommendation';
     const hook = handoff.title || (state.product.placeholder ? '' : state.product.title) || (isSampleMode() ? 'Featured Artwork' : 'Something new to share');
     const caption = handoff.action || state.product.description || 'Share your work directly with buyers.';
+    state.draftBaselineText = `${hook}\n${caption}`.trim();
     ['image', 'video', 'text'].forEach((fmt) => {
       state.edits[`${state.channel}:0:${fmt}`] = { hook, caption };
     });
@@ -1627,7 +1651,12 @@
     state.posted[postIdentity()] = new Date().toISOString();
     persist();
     render();
-    trackActivation('post_marked_posted');
+    const post = currentPost();
+    const baseline =
+      state.draftBaselineText ||
+      (post ? `${post.hook || ''}\n${post.caption || ''}` : `${state.product?.title || ''}\n${state.product?.description || ''}`);
+    const finalCopy = `${$('postHook')?.value || ''}\n${$('postCaption')?.value || ''}`;
+    trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
     markIdeaExported();
     if (state.setupPostId) markSetupPostPostedOnServer(state.setupPostId);
     const titleHint = String(state.setupPostTitle || state.product?.title || '').trim();

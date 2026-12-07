@@ -438,7 +438,11 @@ with sync_playwright() as p:
         for ev_name in ("post_copied", "post_downloaded", "post_marked_posted"):
             assert ev_name in by_name_today, (ev_name, today_events)
             pr = by_name_today[ev_name]
-            assert set(pr.keys()) == {{"page", "workspace", "platform", "from_move"}}, (ev_name, pr)
+            expected_keys = {{"page", "workspace", "platform", "from_move"}}
+            if ev_name == "post_marked_posted":
+                expected_keys.add("edited_share")
+                assert pr["edited_share"] in ("none", "under_half", "over_half"), pr
+            assert set(pr.keys()) == expected_keys, (ev_name, pr)
             assert pr["page"] == "today" and pr["workspace"] == "own", (ev_name, pr)
             assert pr["platform"] == "instagram" and isinstance(pr["from_move"], bool), pr
         assert_no_sensitive_props(today_events)
@@ -478,7 +482,11 @@ with sync_playwright() as p:
         for ev_name in ("post_copied", "post_downloaded", "post_marked_posted"):
             assert ev_name in by_name_create, (ev_name, create_events)
             pr = by_name_create[ev_name]
-            assert set(pr.keys()) == {{"page", "workspace", "platform", "from_move"}}, (ev_name, pr)
+            expected_keys = {{"page", "workspace", "platform", "from_move"}}
+            if ev_name == "post_marked_posted":
+                expected_keys.add("edited_share")
+                assert pr["edited_share"] in ("none", "under_half", "over_half"), pr
+            assert set(pr.keys()) == expected_keys, (ev_name, pr)
             assert pr["page"] == "create" and pr["workspace"] == "own", (ev_name, pr)
             assert isinstance(pr["from_move"], bool), pr
         assert_no_sensitive_props(create_events)
