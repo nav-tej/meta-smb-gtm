@@ -217,11 +217,41 @@
     );
   }
 
+  function syncCardsFromMemoryEntries(entries) {
+    if (!profileData || !Array.isArray(profileData.cards) || !Array.isArray(entries)) return;
+    const byId = new Map();
+    entries.forEach((e) => {
+      if (e && typeof e === 'object' && e.id && e.status !== 'dismissed') {
+        byId.set(e.id, e);
+      }
+    });
+    const applyOne = (existing) => {
+      if (!existing || typeof existing !== 'object' || !existing.id) return existing;
+      const fresh = byId.get(existing.id);
+      if (!fresh) return null;
+      return { ...existing, ...fresh };
+    };
+    profileData.cards.forEach((card) => {
+      if (!card || typeof card !== 'object') return;
+      if (card.main_offer) card.main_offer = applyOne(card.main_offer);
+      if (Array.isArray(card.entries)) {
+        card.entries = card.entries.map(applyOne).filter(Boolean);
+      }
+      if (Array.isArray(card.free_resources)) {
+        card.free_resources = card.free_resources.map(applyOne).filter(Boolean);
+      }
+    });
+    renderProfileCards();
+  }
+
   window.addEventListener('muse:workspace-version', (ev) => {
     const owner = ev?.detail?.owner;
     const v = Number(ev?.detail?.version);
     if (currentUser?.id && owner === currentUser.id && Number.isFinite(v) && v > workspaceVersion) {
       workspaceVersion = v;
+      if (Array.isArray(ev?.detail?.memoryEntries)) {
+        syncCardsFromMemoryEntries(ev.detail.memoryEntries);
+      }
     }
   });
 

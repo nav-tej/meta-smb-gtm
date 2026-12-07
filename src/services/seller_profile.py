@@ -1675,6 +1675,34 @@ async def generate_profile_summary(
     return summary_payload, summary_entries
 
 
+# Allowlist of fields returned from profile_meta.research for the signed-in owner when
+# RESEARCH_RUN_LIVE is on. Never expose cost, model_id, playbook_cell_id, or call counts.
+_RESEARCH_PUBLIC_KEYS = (
+    "offer",
+    "buyer_searches",
+    "similar_businesses",
+    "audiences",
+    "presets",
+    "first_posts",
+    "selected_audience_id",
+    "market_completed_at",
+    "posts_completed_at",
+)
+
+
+def _saved_research_payload(meta: dict[str, Any]) -> dict[str, Any] | None:
+    raw = meta.get("research")
+    if not isinstance(raw, dict):
+        return None
+    if not raw.get("market_completed_at") and not raw.get("posts_completed_at"):
+        return None
+    out: dict[str, Any] = {}
+    for key in _RESEARCH_PUBLIC_KEYS:
+        if key in raw and raw[key] is not None:
+            out[key] = raw[key]
+    return out or None
+
+
 def build_profile_payload(
     *,
     entries: list[SellerMemoryEntry],
@@ -1718,7 +1746,8 @@ def build_profile_payload(
     if summary is not None and not isinstance(summary, dict):
         summary = None
 
-    return {
+    research_live = bool(get_settings().research_run_live)
+    payload: dict[str, Any] = {
         "owner_id": owner_id,
         "version": version,
         "business_name": business_name,
@@ -1733,8 +1762,15 @@ def build_profile_payload(
         "goal_inference": goal_inference,
         "dismissed_count": sum(1 for e in entries if e.status == "dismissed"),
         # Setup steps 2 to 4 (RESEARCH_RUN_LIVE): /welcome offers them only when this is true.
-        "research_run": bool(get_settings().research_run_live),
+        "research_run": research_live,
     }
+    # Saved research is returned only for a signed-in owner's workspace while RESEARCH_RUN_LIVE
+    # is on; never for guests or the sample shop.
+    if research_live and owner_id:
+        saved_research = _saved_research_payload(meta)
+        if saved_research is not None:
+            payload["research"] = saved_research
+    return payload
 
 
 def make_user_answer_entry(
