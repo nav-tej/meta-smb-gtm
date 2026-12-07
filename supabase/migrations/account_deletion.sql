@@ -66,6 +66,7 @@ begin
         ('muse_private.ad_account_connections','user_id=$1'),
         ('muse_private.research_cache','account_id=$1'),
         ('muse_private.account_scan_reservations','user_id=$1'),
+        ('muse_private.setup_runs','user_id=$1'),
         ('muse_private.digest_subscribers','encode(extensions.digest(email,''sha256''),''hex'')=$2'),
         ('muse_private.public_work_reservations','address_hash=$2'),
         ('muse_private.email_code_attempts','address_hash=$2')
@@ -94,6 +95,7 @@ begin
             ('muse_private.watchlist_schedule','user_id=$1'),('muse_private.ad_account_connections','user_id=$1'),
             ('muse_private.research_cache','account_id=$1'),
             ('muse_private.account_scan_reservations','user_id=$1'),
+            ('muse_private.setup_runs','user_id=$1'),
             ('muse_private.digest_subscribers','encode(extensions.digest(email,''sha256''),''hex'')=$2'),
             ('muse_private.public_work_reservations','address_hash=$2'),
             ('muse_private.email_code_attempts','address_hash=$2')

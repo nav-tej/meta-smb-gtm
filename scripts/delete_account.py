@@ -30,6 +30,7 @@ from src.config import Settings, get_operator_settings  # noqa: E402
 
 # Every application table is classified, including non-owner tables to expose future omissions.
 TABLE_POLICIES = {
+    "muse_private.setup_runs": "delete owner setup budget and completion",
     "muse_private.account_scan_reservations": "delete account scan reservations",
     "public.muse_workspaces": "delete owner workspace",
     "muse_private.operations": "delete owner usage",
