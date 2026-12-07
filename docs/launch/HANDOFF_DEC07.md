@@ -28,6 +28,16 @@ The test's emails don't exist. Free setup calls also share the $100 budget payin
 **The word for the paid switch:** "live AI" (for example "Turn on live AI (uses 1 run…)"), unless
 Nav picks another one here before the agents start.
 
+**Claude changed setup while you work (released Dec 7 as PR #31, `379fd83`):**
+- `welcome.html`, `welcome.js` and `welcome.css` (`20261207-sm1`): the profile summary, the
+  describe path, the email prefill and evidence-only chip pre-selection;
+- `src/api/profile.py` (new `/confirm`) and `src/services/seller_profile.py` (`preselect` on two
+  gaps);
+- `src/utils/sitemap.py`.
+
+Antigravity: rebase or merge the integration tip before opening your PR, keep both changes in
+`welcome.*`, and bump past `20261207-sm1`. Claude resolves anything left at merge.
+
 ## Yours (no file is shared)
 
 - **Antigravity:**
