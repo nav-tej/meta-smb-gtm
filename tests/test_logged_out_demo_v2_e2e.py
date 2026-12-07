@@ -468,7 +468,7 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
 
                 # Part 1 (Dec 7): ONE filled button in .logged-out-hero ("Read my pages")
                 filled_in_hero = page.evaluate(
-                    "() => Array.from(document.querySelectorAll('#loggedOutHero button, #loggedOutHero a')).filter((b) => { const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).filter((b) => { const bg = getComputedStyle(b).backgroundColor; const m = (bg.match(/[0-9.]+/g) || []).map(Number); const [r, g, bl, a = 1] = m; return a > 0 && !(r > 235 && g > 235 && bl > 235); }).map((b) => b.id || b.textContent.trim().slice(0, 40))"
+                    "() => Array.from(document.querySelectorAll('#loggedOutHero button, #loggedOutHero a')).filter((b) => { const r = b.getBoundingClientRect(); const s = getComputedStyle(b); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; }).filter((b) => { const s = getComputedStyle(b); const m = (s.backgroundColor.match(/[0-9.]+/g) || []).map(Number); const [r, g, bl, a = 1] = m; const hasFill = a > 0 && !(r > 235 && g > 235 && bl > 235); const hasGrad = Boolean(s.backgroundImage && s.backgroundImage !== 'none'); return hasFill || hasGrad; }).map((b) => b.id || b.textContent.trim().slice(0, 40))"
                 )
                 assert filled_in_hero == ["demoRunBtn"], f"Expected only demoRunBtn filled in hero at {width}px, got {filled_in_hero}"
 
