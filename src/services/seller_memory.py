@@ -112,6 +112,16 @@ DEMO_VOICE_FIXTURES: dict[str, dict[str, str]] = {
 
 _GIFT_KEYWORDS = ("gift", "print", "card", "mug", "mini", "watercolor", "landscape", "art", "set")
 _COMMISSION_KEYWORDS = ("commission", "custom", "bespoke", "portrait", "made to order")
+
+
+def _whole_word_pattern(words: tuple[str, ...]) -> re.Pattern[str]:
+    """Whole words with simple endings, so "art" never matches "startups", "print" never
+    matches "sprint" and "custom" never matches "customers"."""
+    return re.compile(r"\b(?:" + "|".join(re.escape(w) for w in words) + r")(?:s|ed|ing)?\b")
+
+
+_GIFT_RE = _whole_word_pattern(_GIFT_KEYWORDS)
+_COMMISSION_RE = _whole_word_pattern(_COMMISSION_KEYWORDS)
 BusinessType = Literal["products", "services", "both"]
 CreatorKind = Literal["art", "books", "services", "mix"]
 _KNOWN_CHANNELS = ("instagram", "facebook", "website", "marketplace", "etsy", "tiktok", "pinterest")
@@ -659,7 +669,7 @@ def extract_scan_proposals(
 
     # Interpretations: grounded in scanned words, labeled as uncertain hypotheses.
     combined_titles = " ".join(titles).lower()
-    if titles and any(k in combined_titles for k in _GIFT_KEYWORDS):
+    if titles and _GIFT_RE.search(combined_titles):
         proposals.append(
             SellerMemoryEntry(
                 id="interp-gift-fit",
@@ -1051,7 +1061,7 @@ def parse_context_to_proposals(
                 )
 
     # 5. Goal / campaign focus
-    if any(k in lower for k in _COMMISSION_KEYWORDS):
+    if _COMMISSION_RE.search(lower):
         no_quote = "without quoting" in lower or "no commission price" in lower
         goal_val = (
             "Invite commissions without quoting an upfront price"
