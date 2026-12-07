@@ -142,9 +142,14 @@ Antigravity built it (Dec 3). Claude's review added:
 1. Reloading `/welcome` after step 2 loses the steps 2 to 4 view. Pressing the button again then
    spends the second free call on step 2 again, leaving none for posts. Fix: load the saved
    research back.
-2. The free-call count lives in the workspace document, where a seller's own save can reset it.
-   Move it to the `setup_runs` record (with the sign-up carry-over; new SQL, your OK).
-3. Route the similar-business check through the public scan guard, like every other crawl.
+2. With Nav's approval, apply `supabase/migrations/setup_runs.sql`, then the updated
+   `supabase/migrations/account_deletion.sql`, before enabling the flag. Release the matching
+   server code. Free setup calls are reserved atomically per account; old workspace counts
+   seed a non-decreasing ledger. There is no guest-to-account carry-over. Missing RPCs fail closed.
+3. Release the similar-business admission guard and the verified-account storefront/YouTube
+   admission fixes. A refused similar-site check keeps the paid market result and reports
+   that the websites could not be checked. Scan budgets require the separately approved
+   abuse-v2 migration/flag from step 2 above; do not enable it implicitly here.
 4. One live test on your own account: call 1 and call 2, about $0.05 (your OK).
 
 Then:
@@ -152,7 +157,11 @@ Then:
 - **Claude:** redeploy and run the checker with `--research on` (`setup_research` expects a
   signed-out 401).
 
-**Rollback:** set the flag off. Nothing to undo in the database.
+**Rollback:** with Nav's approval, turn `RESEARCH_RUN_LIVE` off first and stop/drain in-flight
+setup requests. Revert dependent runtime before applying `setup_runs_rollback.sql`. Review
+its data-retention behavior before applying; keep the ledger while rolling back runtime if
+setup may be re-enabled, so successful free-call history is not reset. The deletion handlers
+retain their missing-table checks. No SQL or flag changes have been applied by Codex.
 
 ## Decisions waiting on you
 

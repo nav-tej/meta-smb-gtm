@@ -917,6 +917,7 @@ async def save_youtube_videos(
             response,
             [oembed_url_for_video(vid) for vid in new_ids],
             1,
+            account=account,
         )
 
     now_iso = datetime.now(UTC).isoformat(timespec="seconds")

@@ -15,11 +15,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import math
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from fastapi import HTTPException
 
 from src.clients.meta import (
     SPARK_INPUT_MICROS_PER_TOKEN,
@@ -42,6 +45,7 @@ from src.models.research_run import (
     VerifiedSimilarBusiness,
 )
 from src.models.seller import SellerMemoryEntry
+from src.services import usage_meter
 from src.services.seller_memory import _slugify, _today_iso
 from src.services.seller_profile import VALID_GOALS
 from src.utils.sitemap import (
@@ -177,6 +181,112 @@ class OnboardingLimitError(ResearchRunError):
 
     def __init__(self, detail: str) -> None:
         super().__init__(detail, status_code=429)
+
+
+SETUP_RESERVED_MICROS = 125_000
+SETUP_UNAVAILABLE = "We couldn't check your free setup budget. Try again in a minute."
+ScanAdmission = Callable[[list[str]], Awaitable[None]]
+
+
+async def _setup_rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
+    try:
+        result = await usage_meter._rpc(name, params)
+        if (
+            type(result.get("calls_used")) is not int
+            or result["calls_used"] < 0
+            or type(result.get("cost_micros")) is not int
+            or result["cost_micros"] < 0
+        ):
+            raise ValueError("Invalid setup totals")
+        return result
+    except usage_meter.UsageLimitError as err:
+        raise ResearchRunError(
+            SETUP_UNAVAILABLE
+            if err.status_code != 429
+            else (
+                "Your free setup budget is used or another setup step is running. Try again later."
+            ),
+            status_code=429 if err.status_code == 429 else 503,
+        ) from err
+    except (ValueError, TypeError, KeyError) as err:
+        raise ResearchRunError(SETUP_UNAVAILABLE, status_code=503) from err
+
+
+async def reserve_setup_call(
+    user_id: str, step: str, research_meta: dict[str, Any], *, rerun: bool = False
+) -> dict[str, Any] | None:
+    """Reserve durably; local no-accounts uses a non-concurrent document fallback.
+
+    Legacy totals only seed upward in SQL. Reruns never touch the free ledger.
+    """
+    if rerun:
+        return None
+    settings = get_settings()
+    calls = max(0, int(research_meta.get("onboarding_calls_used") or 0))
+    cost = max(0, math.ceil(float(research_meta.get("onboarding_cost_usd") or 0) * 1_000_000))
+    if not settings.accounts_required and not settings.hosted_environment:
+        check_onboarding_budget(research_meta)
+        if cost + SETUP_RESERVED_MICROS > 250_000:
+            raise OnboardingLimitError("This setup research run reached its free budget ceiling.")
+        return {"local": True, "calls_used": calls, "cost_micros": cost}
+    result = await _setup_rpc(
+        "muse_reserve_setup_call",
+        {
+            "p_user_id": user_id,
+            "p_step": step,
+            "p_legacy_calls": calls,
+            "p_legacy_cost_micros": cost,
+            "p_reserved_micros": SETUP_RESERVED_MICROS,
+        },
+    )
+    if not isinstance(result.get("reservation_id"), str) or not result["reservation_id"]:
+        raise ResearchRunError(SETUP_UNAVAILABLE, status_code=503)
+    return result
+
+
+async def read_setup_budget(user_id: str, research_meta: dict[str, Any]) -> dict[str, Any]:
+    """Read rerun response totals without reserving, seeding or mutating free budget."""
+    settings = get_settings()
+    if not settings.accounts_required and not settings.hosted_environment:
+        return {
+            "calls_used": int(research_meta.get("onboarding_calls_used") or 0),
+            "cost_micros": round(float(research_meta.get("onboarding_cost_usd") or 0) * 1_000_000),
+        }
+    totals = await _setup_rpc("muse_read_setup_budget", {"p_user_id": user_id})
+    return {
+        **totals,
+        "calls_used": max(
+            totals["calls_used"], int(research_meta.get("onboarding_calls_used") or 0)
+        ),
+        "cost_micros": max(
+            totals["cost_micros"],
+            math.ceil(float(research_meta.get("onboarding_cost_usd") or 0) * 1_000_000),
+        ),
+    }
+
+
+async def settle_setup_call(
+    user_id: str, reservation: dict[str, Any], *, success: bool, cost_usd: float
+) -> dict[str, Any]:
+    """Settle by reservation id before saving, so failed saves cannot erase paid calls."""
+    cost = max(0, math.ceil(cost_usd * 1_000_000)) if success else 0
+    if reservation.get("local"):
+        return {
+            "calls_used": reservation["calls_used"] + int(success),
+            "cost_micros": reservation["cost_micros"] + cost,
+        }
+    result = await _setup_rpc(
+        "muse_settle_setup_call",
+        {
+            "p_user_id": user_id,
+            "p_reservation_id": reservation["reservation_id"],
+            "p_success": success,
+            "p_cost_micros": cost,
+        },
+    )
+    if result.get("settled") is not True:
+        raise ResearchRunError(SETUP_UNAVAILABLE, status_code=503)
+    return result
 
 
 @dataclass
@@ -392,6 +502,7 @@ async def verify_similar_businesses(
     seller_website_url: str = "",
     http_client: httpx.AsyncClient | None = None,
     resolver: ResolverFn | None = None,
+    admit_scan_batch: ScanAdmission | None = None,
 ) -> tuple[list[VerifiedSimilarBusiness], list[str]]:
     """Verify candidate similar sites via a free robots- and SSRF-guarded crawl.
 
@@ -424,6 +535,14 @@ async def verify_similar_businesses(
 
     if not deduped:
         return [], ["No independent similar sites to check."]
+
+    try:
+        if admit_scan_batch is not None:
+            await admit_scan_batch([url for _, _, url in deduped])
+        elif get_settings().accounts_required or get_settings().hosted_environment:
+            raise HTTPException(503, "Website checks need admission.")
+    except (HTTPException, usage_meter.UsageLimitError):
+        return [], ["We couldn't check similar websites right now."]
 
     logs.append(f"Checking {len(deduped)} similar websites")
     sem = asyncio.Semaphore(SIMILAR_CHECK_CONCURRENCY)
@@ -633,6 +752,7 @@ async def run_market_research(
     client: MetaClient | None = None,
     http_client: httpx.AsyncClient | None = None,
     resolver: ResolverFn | None = None,
+    admit_scan_batch: ScanAdmission | None = None,
 ) -> MarketResearchResult:
     """Run onboarding Muse Call 1 (Steps 2 & 3) and free-crawl verify similar businesses."""
     check_onboarding_budget(research_meta, rerun=rerun)
@@ -723,6 +843,7 @@ async def run_market_research(
         seller_website_url=website_url,
         http_client=http_client,
         resolver=resolver,
+        admit_scan_batch=admit_scan_batch,
     )
     log_lines.extend(sim_logs)
     log_lines.append(f"Built {len(audiences)} audience cards from your pages")

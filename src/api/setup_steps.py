@@ -8,6 +8,7 @@ Exposes:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -16,6 +17,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
+from src.api.intel import reserve_scan_crawls
 from src.api.seller_memory import _dump_preserving_workspace_extras, _load_account_state
 from src.config import get_settings
 from src.models.research_posts import (
@@ -26,7 +28,7 @@ from src.models.research_posts import (
 )
 from src.models.research_run import SetupMarketRequest, SetupMarketResponse
 from src.models.seller import SellerMemoryEntry
-from src.services import usage_meter
+from src.services import scan_guard, usage_meter
 from src.services.accounts import (
     request_ip_hash,
     resolve_account,
@@ -40,11 +42,15 @@ from src.services.research_posts import (
 )
 from src.services.research_run import (
     ResearchRunError,
-    check_onboarding_budget,
+    read_setup_budget,
+    reserve_setup_call,
     run_market_research,
+    settle_setup_call,
 )
 
 logger = logging.getLogger(__name__)
+
+SETUP_EXECUTION_SECONDS = 90
 
 router = APIRouter(prefix="/setup", tags=["setup"])
 
@@ -172,26 +178,47 @@ async def setup_market_step(
                 entries.append(incoming)
                 seen_ids.add(incoming.id)
 
+    async def admit_similar(urls: list[str]) -> None:
+        reserve_scan_crawls(request, response, urls, 1, account=account, use_cache=False)
+        await scan_guard.admit_scan_batch()
+
     # Re-runs spend a seller run; initial onboarding uses the 2-call / $0.25 free setup cap,
     # checked before an operation opens so a refused call never counts toward the hourly caps.
     try:
-        check_onboarding_budget(research_meta, rerun=body.rerun)
+        reservation = await reserve_setup_call(
+            account.user_id, "market", research_meta, rerun=body.rerun
+        )
     except ResearchRunError as err:
         return JSONResponse(
             status_code=err.status_code, content={"detail": err.detail, "runs_used": 0}
         )
-    operation_id = await _open_operation(account, request)
+    operation_id = None
+    ledger = reservation
+    if body.rerun:
+        try:
+            ledger = await read_setup_budget(account.user_id, research_meta)
+        except ResearchRunError as err:
+            raise HTTPException(err.status_code, err.detail) from err
+    if ledger is not None:
+        research_meta = {
+            **research_meta,
+            "onboarding_calls_used": ledger["calls_used"],
+            "onboarding_cost_usd": ledger["cost_micros"] / 1_000_000,
+        }
     runs_used = 0
     succeeded = False
     try:
-        result = await run_market_research(
-            entries,
-            website_url=website_url,
-            business_name=business_name,
-            research_meta=research_meta,
-            rerun=body.rerun,
-            user_id=account.user_id,
-        )
+        async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
+            operation_id = await _open_operation(account, request)
+            result = await run_market_research(
+                entries,
+                website_url=website_url,
+                business_name=business_name,
+                research_meta=research_meta,
+                rerun=body.rerun,
+                user_id=account.user_id,
+                admit_scan_batch=admit_similar,
+            )
         succeeded = True
         if operation_id is not None and body.rerun:
             runs_used = 1
@@ -200,20 +227,40 @@ async def setup_market_step(
             status_code=err.status_code,
             content={"detail": err.detail, "runs_used": 0},
         )
+    except TimeoutError:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "This setup step took too long. Please try again.",
+                "runs_used": 0,
+            },
+        )
     finally:
-        if operation_id is not None:
-            await usage_meter.finish_operation(
-                _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
-            )
+        try:
+            if reservation is not None:
+                ledger = await settle_setup_call(
+                    account.user_id,
+                    reservation,
+                    success=succeeded,
+                    cost_usd=result.cost_usd if succeeded else 0,
+                )
+        except ResearchRunError as err:
+            raise HTTPException(err.status_code, err.detail) from err
+        finally:
+            if operation_id is not None:
+                await usage_meter.finish_operation(
+                    _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
+                )
 
     merged_entries = _merge_setup_run_cards(entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)
     next_pref.memory_entries = merged_entries
 
     calls_used = int(research_meta.get("onboarding_calls_used") or 0)
-    total_cost = round(float(research_meta.get("onboarding_cost_usd") or 0.0) + result.cost_usd, 5)
-    if not body.rerun:
-        calls_used += 1
+    total_cost = float(research_meta.get("onboarding_cost_usd") or 0.0)
+    if ledger is not None:
+        calls_used = ledger["calls_used"]
+        total_cost = ledger["cost_micros"] / 1_000_000
 
     next_research = {
         **research_meta,
@@ -307,26 +354,42 @@ async def setup_posts_step(
     goal = (body.goal or str(onb.get("goal") or cur_pref.goal or "")).strip() or None
 
     try:
-        check_onboarding_budget(research_meta, rerun=body.rerun)
+        reservation = await reserve_setup_call(
+            account.user_id, "posts", research_meta, rerun=body.rerun
+        )
     except ResearchRunError as err:
         return JSONResponse(
             status_code=err.status_code, content={"detail": err.detail, "runs_used": 0}
         )
-    operation_id = await _open_operation(account, request)
+    operation_id = None
+    ledger = reservation
+    if body.rerun:
+        try:
+            ledger = await read_setup_budget(account.user_id, research_meta)
+        except ResearchRunError as err:
+            raise HTTPException(err.status_code, err.detail) from err
+    if ledger is not None:
+        research_meta = {
+            **research_meta,
+            "onboarding_calls_used": ledger["calls_used"],
+            "onboarding_cost_usd": ledger["cost_micros"] / 1_000_000,
+        }
     runs_used = 0
     succeeded = False
     try:
-        result = await run_first_posts(
-            list(cur_pref.memory_entries),
-            research_meta=research_meta,
-            business_name=business_name,
-            creator_kind=creator_kind,
-            goal=goal,
-            channel=body.channel,
-            audience_id=body.audience_id,
-            rerun=body.rerun,
-            user_id=account.user_id,
-        )
+        async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
+            operation_id = await _open_operation(account, request)
+            result = await run_first_posts(
+                list(cur_pref.memory_entries),
+                research_meta=research_meta,
+                business_name=business_name,
+                creator_kind=creator_kind,
+                goal=goal,
+                channel=body.channel,
+                audience_id=body.audience_id,
+                rerun=body.rerun,
+                user_id=account.user_id,
+            )
         succeeded = True
         if operation_id is not None and body.rerun:
             runs_used = 1
@@ -335,20 +398,40 @@ async def setup_posts_step(
             status_code=err.status_code,
             content={"detail": err.detail, "runs_used": 0},
         )
+    except TimeoutError:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "This setup step took too long. Please try again.",
+                "runs_used": 0,
+            },
+        )
     finally:
-        if operation_id is not None:
-            await usage_meter.finish_operation(
-                _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
-            )
+        try:
+            if reservation is not None:
+                ledger = await settle_setup_call(
+                    account.user_id,
+                    reservation,
+                    success=succeeded,
+                    cost_usd=result.cost_usd if succeeded else 0,
+                )
+        except ResearchRunError as err:
+            raise HTTPException(err.status_code, err.detail) from err
+        finally:
+            if operation_id is not None:
+                await usage_meter.finish_operation(
+                    _finish_status(succeeded=succeeded, rerun=body.rerun), operation_id=operation_id
+                )
 
     merged_entries = _merge_setup_run_cards(cur_pref.memory_entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)
     next_pref.memory_entries = merged_entries
 
     calls_used = int(research_meta.get("onboarding_calls_used") or 0)
-    total_cost = round(float(research_meta.get("onboarding_cost_usd") or 0.0) + result.cost_usd, 5)
-    if not body.rerun:
-        calls_used += 1
+    total_cost = float(research_meta.get("onboarding_cost_usd") or 0.0)
+    if ledger is not None:
+        calls_used = ledger["calls_used"]
+        total_cost = ledger["cost_micros"] / 1_000_000
 
     next_research = {
         **research_meta,

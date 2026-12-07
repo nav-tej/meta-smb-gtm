@@ -390,6 +390,7 @@ def test_setup_posts_route_two_call_cap_empty_reply_and_mark_posted(
                 seller_website_url="https://nplusalpha.com/",
                 http_client=http,
                 resolver=_public_resolver,
+                admit_scan_batch=_kwargs.get("admit_scan_batch"),
             )
 
     monkeypatch.setattr("src.api.setup_steps.resolve_account", fake_resolve)
@@ -398,6 +399,9 @@ def test_setup_posts_route_two_call_cap_empty_reply_and_mark_posted(
     monkeypatch.setattr("src.services.usage_meter.authorize_operation", fake_authorize)
     monkeypatch.setattr("src.services.usage_meter.finish_operation", fake_finish)
     monkeypatch.setattr("src.services.research_run.verify_similar_businesses", fake_verify)
+    from tests.setup_ledger_fixture import install_setup_ledger
+
+    install_setup_ledger(monkeypatch)
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
     monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
 

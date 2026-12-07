@@ -417,6 +417,9 @@ def test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap(
     monkeypatch.setattr("src.api.seller_memory.load_workspace", fake_load)
     monkeypatch.setattr("src.services.usage_meter.authorize_operation", fake_authorize)
     monkeypatch.setattr("src.services.usage_meter.finish_operation", fake_finish)
+    from tests.setup_ledger_fixture import install_setup_ledger
+
+    install_setup_ledger(monkeypatch)
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
     monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
 
@@ -429,6 +432,7 @@ def test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap(
                 seller_website_url="https://nplusalpha.com/",
                 http_client=http,
                 resolver=_public_resolver,
+                admit_scan_batch=_kwargs.get("admit_scan_batch"),
             )
 
     monkeypatch.setattr("src.services.research_run.verify_similar_businesses", fake_verify)

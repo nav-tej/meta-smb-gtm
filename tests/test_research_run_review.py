@@ -79,8 +79,25 @@ def _setup(monkeypatch: pytest.MonkeyPatch, *, live: bool) -> dict[str, Any]:
         store["version"] += 1
         return json.loads(json.dumps(store))
 
+    free_ledger = {"calls_used": 0, "cost_micros": 0}
+
     async def fake_rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
         rpcs.append((name, params))
+        if name == "muse_read_setup_budget":
+            return {"allowed": True, **free_ledger}
+        if name == "muse_reserve_setup_call":
+            free_ledger["calls_used"] = max(free_ledger["calls_used"], params["p_legacy_calls"])
+            free_ledger["cost_micros"] = max(
+                free_ledger["cost_micros"], params["p_legacy_cost_micros"]
+            )
+            if free_ledger["calls_used"] >= 2:
+                raise usage_meter.UsageLimitError(429, "cap")
+            return {"allowed": True, "reservation_id": str(uuid4()), **free_ledger}
+        if name == "muse_settle_setup_call":
+            if params["p_success"]:
+                free_ledger["calls_used"] += 1
+                free_ledger["cost_micros"] += params["p_cost_micros"]
+            return {"allowed": True, "settled": True, **free_ledger}
         if name == "muse_begin_operation":
             return {"allowed": True, "operation_id": str(uuid4())}
         return {"allowed": True, "reservation_id": str(uuid4())}
@@ -94,6 +111,7 @@ def _setup(monkeypatch: pytest.MonkeyPatch, *, live: bool) -> dict[str, Any]:
                 seller_website_url="https://nplusalpha.com/",
                 http_client=http,
                 resolver=_public_resolver,
+                admit_scan_batch=_kw.get("admit_scan_batch"),
             )
 
     fake_client = _MeteredFakeClient()
@@ -139,8 +157,10 @@ def test_free_setup_calls_go_through_the_ledger_and_charge_no_run(
     assert (
         names
         == [
+            "muse_reserve_setup_call",
             "muse_begin_operation",
             "muse_reserve_provider",
+            "muse_settle_setup_call",
             "muse_finish_operation",
         ]
         * 2
@@ -153,7 +173,8 @@ def test_free_setup_calls_go_through_the_ledger_and_charge_no_run(
     calls_before = len(ctx["client"].calls)
     third = client.post("/api/v1/setup/market", json={"expected_version": 3}, headers=headers)
     assert third.status_code == 429
-    assert ctx["rpcs"] == before
+    assert ctx["rpcs"][:-1] == before
+    assert ctx["rpcs"][-1][0] == "muse_reserve_setup_call"
     assert len(ctx["client"].calls) == calls_before
 
     # A re-run spends one of the seller's runs and finishes as completed.

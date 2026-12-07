@@ -446,6 +446,9 @@ def step_c_server(
     import importlib
 
     monkeypatch.setenv("DEMO_MODE", "true")
+    from tests.setup_ledger_fixture import install_setup_ledger
+
+    install_setup_ledger(monkeypatch)
     monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
     monkeypatch.setenv("RESEARCH_RUN_LIVE", "true")
     monkeypatch.setenv("META_MODEL_API_KEY", "")

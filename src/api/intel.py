@@ -345,6 +345,7 @@ async def ingest_storefront(
 
     Public, because setup and the editors use it before sign-in; see reserve_scan_crawls.
     """
+    account = await resolve_account(http_request, response, require_verified=False)
     sources: list[tuple[str, str]] = []
     if request.website_url.strip():
         sources.append(("own_website", request.website_url.strip()))
@@ -361,6 +362,7 @@ async def ingest_storefront(
         response,
         [normalized for _, _, normalized, _, blocked in targets if not blocked],
         request.max_urls_per_source,
+        account=account,
     )
 
     channel_results: list[dict[str, Any]] = []
