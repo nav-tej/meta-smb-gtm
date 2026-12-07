@@ -640,6 +640,7 @@
     }
 
     // Adopt guest sign-up note on this device after creating a free account.
+    let adoptedDemoHandoff = null;
     if (currentUser && !state.completed_at) {
       const handoff = takeSignupHandoff();
       if (handoff) {
@@ -658,6 +659,13 @@
           state.business_type = KIND_TO_TYPE[handoff.creator_kind] || 'products';
         }
         if (handoff.goal && !state.goal) state.goal = handoff.goal;
+        if (
+          handoff.from === 'home_demo' &&
+          handoff.want_research === true &&
+          handoff.website_url
+        ) {
+          adoptedDemoHandoff = handoff;
+        }
         state.competitors = Array.isArray(state.competitors) ? state.competitors : [];
         (handoff.competitors || []).forEach((raw) => {
           const url = normalizeShopUrl(raw);
@@ -3047,6 +3055,24 @@
         showScreen('profile', { focus: false });
         return;
       }
+    }
+
+    if (
+      adoptedDemoHandoff &&
+      isVerifiedUser(currentUser) &&
+      !editParam &&
+      !hasSavedResearchInDoc
+    ) {
+      await runProfileScan(adoptedDemoHandoff.website_url);
+      if (
+        researchOn() &&
+        !profileData?.blocked &&
+        !profileData?.completeness?.sparse &&
+        !researchData?.market_completed_at
+      ) {
+        await window.museSetupResearch?.startStep2?.(currentUser);
+      }
+      return;
     }
 
     showScreen('link', { focus: false });
