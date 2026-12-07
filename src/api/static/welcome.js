@@ -1880,19 +1880,55 @@
       else if (hits.length === 1) kind = hits[0];
       else if (hits.length) kind = ['books', 'services', 'art', 'creator'].find((k) => hits.includes(k)) || null;
       const channels = DESCRIBE_CHANNELS.filter(([, re]) => re.test(text)).map(([name]) => name);
+      // "for gift buyers", "helping B2B SaaS founders": the first one that names people, not a
+      // price ("for $40"), a channel ("on Etsy") or a time ("for 10 years").
       let audience = '';
-      const who = text.match(/\b(?:for|helping|help|serve|serving|work with|working with)\s+([^.,;!?()]{3,80})/i);
-      if (who) {
-        audience = who[1]
+      for (const m of text.matchAll(/\b(?:for|helping|help|serve|serving|work with|working with)\s+([^.,;!?()]{3,80})/gi)) {
+        const candidate = m[1]
           .split(/\s(?:to|who|that|so|with|by|in|on|at|from|through|grow|grows|scale|scales|get|gets|find|build|builds|turn|make|sell|across)\b/i)[0]
+          .replace(/^(?:mostly|mainly|usually|people like|the)\s+/i, '')
           .trim()
           .split(' ')
           .slice(0, 6)
           .join(' ');
-        if (audience.length < 3) audience = '';
+        if (candidate.length < 3 || /^[$€£\d]/.test(candidate)) continue;
+        if (/\b(years?|months?|weeks?|days?|hours?|minutes?)\b/i.test(candidate)) continue;
+        if (DESCRIBE_CHANNELS.some(([, re]) => re.test(candidate))) continue;
+        audience = candidate;
+        break;
       }
       const price = (text.match(/\$\s?\d[\d,.]*(?:\s?(?:-|–|to)\s?\$?\s?\d[\d,.]*)?/) || [''])[0].trim();
       return { text, kind, channels, audience, price };
+    }
+
+    // Chips the seller's own words name ("prints" picks "Prints"); evidence, not a guess.
+    const CHIP_STOP_WORDS = new Set(['your', 'with', 'from', 'that', 'this', 'some', 'each', 'other', 'items']);
+    function chipsNamedIn(text, chips) {
+      return chips.filter((chip) => {
+        const words = chip.toLowerCase().match(/[a-z]{4,}/g) || [];
+        return words.some(
+          (w) => !CHIP_STOP_WORDS.has(w) && new RegExp(`\\b${w.replace(/s$/, '')}s?\\b`, 'i').test(text)
+        );
+      });
+    }
+
+    // "$40" picks "$35 to $150"; buckets read from the chip labels themselves.
+    function priceChipFor(priceText, chips) {
+      const first = String(priceText || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+      const amount = first ? Number(first[0]) : NaN;
+      if (!Number.isFinite(amount) || amount <= 0) return null;
+      const num = (v) => Number(String(v).replace(/,/g, ''));
+      return (
+        chips.find((chip) => {
+          const under = chip.match(/^Under \$([\d,]+)/i);
+          if (under) return amount < num(under[1]);
+          const range = chip.match(/^\$([\d,]+)\s+to\s+\$([\d,]+)/i);
+          if (range) return amount >= num(range[1]) && amount <= num(range[2]);
+          const plus = chip.match(/^\$([\d,]+)\+/);
+          if (plus) return amount >= num(plus[1]);
+          return false;
+        }) || null
+      );
     }
 
     function renderRecsScreen() {
@@ -2189,6 +2225,10 @@
     const linkField = workLinkInput?.closest('.wk-field');
     const kindHint = document.getElementById('wkKindHint');
     const kindHintForLink = kindHint?.textContent || '';
+    const linkTitle = document.getElementById('wkLinkTitle');
+    const linkTitleText = linkTitle?.textContent || '';
+    const linkSubtitle = document.getElementById('wkLinkSubtitle');
+    const linkSubtitleText = linkSubtitle?.textContent || '';
 
     function setDescribeMode(on) {
       if (describeBox) describeBox.hidden = !on;
@@ -2203,6 +2243,12 @@
         kindHint.textContent = on
           ? "Leave it and we'll work it out from what you write, or tap one to choose."
           : kindHintForLink;
+      }
+      if (linkTitle) linkTitle.textContent = on ? 'Tell us about your business' : linkTitleText;
+      if (linkSubtitle) {
+        linkSubtitle.textContent = on
+          ? 'No website needed. We turn a sentence or two into your profile, and you can change anything.'
+          : linkSubtitleText;
       }
       const errEl = document.getElementById('wkLinkError');
       if (errEl) errEl.hidden = true;
@@ -2248,7 +2294,16 @@
         else audience.prefill = parsed.audience;
       }
       const price = gapFor('offer.price_range');
-      if (price && parsed.price) price.prefill = parsed.price;
+      if (price && parsed.price) {
+        const chip = priceChipFor(parsed.price, price.suggestions);
+        if (chip) price.preselect = [chip];
+        else price.prefill = parsed.price;
+      }
+      const focus = gapFor('offer.focus');
+      if (focus) {
+        const named = chipsNamedIn(parsed.text, focus.suggestions);
+        if (named.length) focus.preselect = named;
+      }
       if (parsed.channels.length) {
         const toneAt = gaps.findIndex((g) => g.key === 'voice.tone');
         gaps.splice(toneAt < 0 ? gaps.length : toneAt, 0, {

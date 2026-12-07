@@ -212,6 +212,31 @@ SCRIPT = textwrap.dedent(
         out["describe"] = desc
         ctx.close()
 
+        # An artist's sentence: product, price and buyer chips come from their own words.
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        offline(ctx)
+        page = ctx.new_page()
+        page.goto(BASE + "/welcome", wait_until="networkidle")
+        page.click("#wkSkipLinkBtn")
+        art = {"title": page.inner_text("#wkLinkTitle")}
+        page.fill(
+            "#wkDescribeText",
+            "I paint watercolor landscapes of the Maine coast and sell signed prints for $40 on Etsy and Instagram, mostly for gift buyers.",
+        )
+        page.click("#wkDescribeBtn")
+        page.wait_for_selector("#wkScreenGaps:not([hidden])", timeout=5000)
+        pressed = lambda key: page.evaluate(
+            "(k) => [...document.querySelectorAll(`#wkGapsList [data-gap-key='${k}'] .wk-chip[aria-pressed='true']`)].map((b) => b.dataset.chipValue)",
+            key,
+        )
+        art["focus"] = pressed("offer.focus")
+        art["price"] = pressed("offer.price_range")
+        art["audience"] = pressed("audience.who")
+        art["channels"] = pressed("channels.active")
+        art["price_other"] = page.input_value("[data-gap-other='offer.price_range']")
+        out["artist"] = art
+        ctx.close()
+
         browser.close()
     print(json.dumps(out))
     """
@@ -271,3 +296,10 @@ def test_setup_from_link_description_and_known(
     assert desc["tone"] == ["Warm & story-led"]
     assert "B2B SaaS founders" in desc["summary"], desc["summary"]
     assert desc["overflow"] <= 0
+
+    art = out["artist"]
+    assert art["title"] == "Tell us about your business"
+    assert art["focus"] == ["Prints"], art
+    assert art["price"] == ["$35 to $150"] and art["price_other"] == "", art
+    assert art["audience"] == ["Gift buyers"], "'for $40' is a price, not who buys"
+    assert set(art["channels"]) == {"Etsy", "Instagram"}, art
