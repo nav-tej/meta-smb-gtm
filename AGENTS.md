@@ -61,7 +61,44 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `daa3779`, deployment `dpl_4cbV4gqCrJBLuSKBoqDUByMfZSSY` (`meta-smb-eap7208zw`), auto-released Dec 6 (afternoon PT) as PR #27.
+- Production (`meta-smb-gtm.vercel.app`) runs `ddf5be6`, deployment `dpl_5v9chJ6Emee8HncMwy7nwJ5VGvgx` (`meta-smb-7r2b2yfnr`), auto-released Dec 7 (morning PT) as PR #29.
+  - **Before:**
+    - gate 1313 on `d16e9c3` (`ddf5be6` adds docs only);
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 7/7 mutations;
+    - preview 15/15 (`meta-smb-c4cgy2xyo`).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+  - **Contents:**
+    - **Codex's `setup_runs` ledger (PR #28):**
+      - Free setup calls are reserved in `muse_private.setup_runs`, keyed by account, before the
+        call, and settled after it, so tabs, saves and failures can't change the count.
+      - The similar-business check admits through `reserve_scan_crawls(..., use_cache=False)`
+        and `admit_scan_batch()` before any fetch.
+      - `/ingest-storefront` and the YouTube oEmbed reads pass the server-resolved account.
+      - The SQL (`setup_runs.sql`, plus the updated `account_deletion.sql`) is NOT applied.
+        Hosted setup calls fail closed until it is, and `RESEARCH_RUN_LIVE` stays off.
+    - **Antigravity's setup reload:**
+      - The profile response carries saved `research` (an allowlist with no cost, model or
+        count) for the owner while the flag is on.
+      - `/welcome` lands on the latest finished step with no setup POST. "Run again (uses 1
+        run)" sends `rerun: true`.
+      - `muse:workspace-version` now also carries `memoryEntries`, and `profile.js` applies
+        edits and removals to the cards.
+    - **Antigravity's guest demo:**
+      - The guest home reads a pasted link inline (`demo-run.js` / `demo-run.css`
+        `20261206-demo2`) through the guarded `/api/v1/profile/scan`.
+      - A sample dossier is labelled "Sample shop · Nov 3".
+      - `muse.signup_handoff.v1` starts step 2 after sign-up only with `want_research: true`.
+    - **Claude's review:**
+      - Scan and note keywords match whole words (`_GIFT_RE`, `_COMMISSION_RE` in
+        `seller_memory.py`). "art" in "startups" had told a consultant their work may appeal to
+        gift buyers.
+      - Codex's ledger fixture is wired into Antigravity's two new browser tests.
+  - **Versions:** `welcome.js` `20261206-rr2`; `seller-memory.js` and `profile.js`
+    `20261206-rr1`.
+  - **Rollback:** `vercel rollback meta-smb-eap7208zw-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `daa3779`, deployment `dpl_4cbV4gqCrJBLuSKBoqDUByMfZSSY` (`meta-smb-eap7208zw`), auto-released Dec 6 (afternoon PT) as PR #27.
   - **Before:**
     - gate 1277 on `daa3779`;
     - audits 27/27 and 20/20;
