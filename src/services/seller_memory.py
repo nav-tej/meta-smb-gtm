@@ -421,7 +421,8 @@ def extract_scan_proposals(
 
     # Structured v2 offer/book/service entries (offer.item.<n>, books.<n>, services.<n>).
     item_counters: dict[str, int] = {}
-    seen_item_urls: set[str] = set()
+    seen_item_keys: set[tuple[str, str]] = set()
+    seen_item_titles: set[str] = set()
     for raw_item in discovered_items:
         if not isinstance(raw_item, dict):
             continue
@@ -429,12 +430,14 @@ def extract_scan_proposals(
         item_url = str(raw_item.get("url") or source_url or "").strip()[:500]
         if not item_title:
             continue
-        if item_url and item_url in seen_item_urls:
+        norm_title = item_title.lower()
+        dedupe_key = (item_url, norm_title)
+        if norm_title in seen_item_titles or dedupe_key in seen_item_keys:
             continue
         if sum(item_counters.values()) >= MAX_PROFILE_ITEMS:
             break
-        if item_url:
-            seen_item_urls.add(item_url)
+        seen_item_titles.add(norm_title)
+        seen_item_keys.add(dedupe_key)
         prefix, label_prefix = _item_key_prefix(
             raw_item, creator_kind=creator_kind, business_type=business_type
         )
@@ -450,6 +453,7 @@ def extract_scan_proposals(
             "author",
             "description",
             "bucket",
+            "retailer_url",
         ):
             val = raw_item.get(field_name)
             if val:

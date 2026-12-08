@@ -19,7 +19,8 @@ import zlib
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Literal
+from html.parser import HTMLParser
+from typing import Any, Literal
 from urllib.parse import urljoin, urlparse, urlunparse
 from xml.etree.ElementTree import Element  # Type annotation only; parsing uses defusedxml
 
@@ -714,10 +715,28 @@ MAX_TESTIMONIALS_PER_PAGE = 5
 MAX_SOCIALS_PER_PAGE = 12
 MAX_POLICIES_PER_PAGE = 10
 MAX_ABOUT_LINKS_PER_PAGE = 3
+MAX_DISCOVERY_LINKS_PER_PAGE = 16
+MAX_GALLERY_ITEMS_PER_PAGE = 12
+MAX_BOOK_RETAILER_LINKS_PER_PAGE = 12
 
 _LD_ENTITY_TYPES = ("Book", "Product", "Service")
 _ABOUT_TOKENS = ("about", "story", "bio", "meet")
 _P_TAG_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", re.IGNORECASE | re.DOTALL)
+_PARAGRAPH_DIV_RE = re.compile(
+    r"""<div\b[^>]*class\s*=\s*["'][^"']*\b(?:paragraph|wsite-paragraph|artist-statement|about-text|bio-text|bio)\b[^"']*["'][^>]*>((?:(?!</?div\b)[\s\S]){20,25000}?)</div>""",
+    re.IGNORECASE,
+)
+_ABOUT_SECTION_HEADING_RE = re.compile(
+    r"\b(?:about(?:\s+(?:me|us|the\s+(?:artist|author|studio|maker|founder)))?"
+    r"|bio(?:graphy)?|artist\s+statement|my\s+story|our\s+story"
+    r"|meet\s+the\s+(?:artist|author|founder|maker)|who\s+(?:i\s+am|we\s+are))\b",
+    re.IGNORECASE,
+)
+_STORY_BOILERPLATE_RE = re.compile(
+    r"\b(?:click\s+here\s+to\s+visit|all\s+rights\s+reserved|copyright\s*©?"
+    r"|cookie\s+policy|privacy\s+policy|terms\s+of\s+(?:use|service))\b",
+    re.IGNORECASE,
+)
 _H1_TAG_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
 _BLOCKQUOTE_WITH_FOLLOW_RE = re.compile(
     r"<blockquote\b[^>]*>(.*?)</blockquote>([\s\S]{0,260})",
@@ -1007,9 +1026,12 @@ def _extract_marked_testimonials(
 
 def _is_about_page(page_url: str | None, title: str | None, clean_html: str) -> bool:
     if page_url:
+        if classify_url_bucket(page_url) == "blogs":
+            return False
         segs = [s for s in urlparse(page_url).path.lower().split("/") if s]
         for seg in segs:
-            tokens = [t for t in re.split(r"[-_]+", seg) if t]
+            stem = re.sub(r"\.(?:html?|php|aspx)$", "", seg)
+            tokens = [t for t in re.split(r"[-_]+", stem) if t]
             if any(t in _ABOUT_TOKENS for t in tokens):
                 return True
     h1_m = _H1_TAG_RE.search(clean_html)
@@ -1030,6 +1052,38 @@ def _looks_like_byline(text: str) -> bool:
     return "·" in stripped or "|" in stripped or len(stripped) < 90
 
 
+def _collect_story_paragraphs(fragment_html: str) -> list[str]:
+    """Extract up to 3 prose paragraphs from `<p>` or static `<div class="paragraph">` blocks."""
+    candidates: list[tuple[int, str]] = []
+    for match in _P_TAG_RE.finditer(fragment_html):
+        candidates.append((match.start(), _clean_text(match.group(1))))
+    for match in _PARAGRAPH_DIV_RE.finditer(fragment_html):
+        candidates.append((match.start(), _clean_text(match.group(1))))
+    candidates.sort(key=lambda pair: pair[0])
+
+    paragraphs: list[str] = []
+    for _, text in candidates:
+        if len(text) < 20:
+            continue
+        if _looks_like_byline(text) or _STORY_BOILERPLATE_RE.search(text):
+            continue
+        if text not in paragraphs:
+            paragraphs.append(text)
+        if len(paragraphs) >= 3:
+            break
+    return paragraphs
+
+
+def _trim_story(paragraphs: list[str]) -> str | None:
+    if not paragraphs:
+        return None
+    joined = "\n\n".join(paragraphs)
+    if len(joined) <= MAX_ABOUT_CHARS:
+        return joined
+    trimmed = joined[: MAX_ABOUT_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return f"{trimmed}…" if trimmed else joined[:MAX_ABOUT_CHARS]
+
+
 def _extract_story_excerpt(clean_html: str, page_url: str | None, title: str | None) -> str | None:
     if not _is_about_page(page_url, title, clean_html):
         return None
@@ -1040,24 +1094,30 @@ def _extract_story_excerpt(clean_html: str, page_url: str | None, title: str | N
         clean_html,
         flags=re.IGNORECASE,
     )
-    paragraphs: list[str] = []
-    for match in _P_TAG_RE.finditer(body_html):
-        text = _clean_text(match.group(1))
-        if len(text) < 20:
+    return _trim_story(_collect_story_paragraphs(body_html))
+
+
+def _extract_home_about_section(clean_html: str) -> str | None:
+    """Fallback About story from an 'About' / 'Bio' / 'Artist statement' / 'My story' section."""
+    body_html = re.sub(
+        r"<(?:nav|header|footer)\b[\s\S]*?</(?:nav|header|footer)>",
+        "",
+        clean_html,
+        flags=re.IGNORECASE,
+    )
+    for h_match in _HEADING_RE.finditer(body_html):
+        heading_text = _visible_text(h_match.group(2))
+        if not heading_text or len(heading_text) > 80:
             continue
-        if _looks_like_byline(text):
+        if not _ABOUT_SECTION_HEADING_RE.search(heading_text):
             continue
-        if text not in paragraphs:
-            paragraphs.append(text)
-        if len(paragraphs) >= 3:
-            break
-    if not paragraphs:
-        return None
-    joined = "\n\n".join(paragraphs)
-    if len(joined) <= MAX_ABOUT_CHARS:
-        return joined
-    trimmed = joined[: MAX_ABOUT_CHARS - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    return f"{trimmed}…" if trimmed else joined[:MAX_ABOUT_CHARS]
+        tail = body_html[h_match.end() : h_match.end() + 4500]
+        stop_m = re.search(r"<(?:h[1-3]|section|footer)\b", tail, re.IGNORECASE)
+        section_html = tail[: stop_m.start()] if stop_m else tail
+        excerpt = _trim_story(_collect_story_paragraphs(section_html))
+        if excerpt:
+            return excerpt
+    return None
 
 
 def _classify_social_link(resolved_url: str) -> dict[str, str] | None:
@@ -1174,6 +1234,111 @@ MAX_NEWSLETTER_LINKS_PER_PAGE = 4
 MAX_ARTICLE_LINKS_PER_PAGE = 12
 
 
+_BOOK_RETAILER_DOMAINS = (
+    "bookshop.org",
+    "barnesandnoble.com",
+    "indiebound.org",
+    "powells.com",
+    "waterstones.com",
+    "kobo.com",
+    "audible.com",
+    "sketchbookproject.com",
+)
+_BOOK_LINK_TEXT_RE = re.compile(
+    r"\b(?:book|books|hardcover|paperback|ebook|kindle|audiobook|buy\s+the\s+book"
+    r"|order\s+now|order\s+the\s+book|read\s+on\s+goodreads)\b",
+    re.IGNORECASE,
+)
+_DISCOVERY_PATH_TOKENS = frozenset(
+    {
+        "gallery",
+        "galleries",
+        "portfolio",
+        "books",
+        "novels",
+        "publications",
+        "shop",
+        "store",
+        "products",
+        "product",
+        "art",
+        "artwork",
+        "artworks",
+        "paintings",
+        "prints",
+        "drawings",
+        "murals",
+        "portraits",
+        "sculptures",
+        "ceramics",
+        "pottery",
+        "jewelry",
+        "works",
+        "services",
+        "service",
+        "coaching",
+        "programs",
+        "courses",
+        "workshops",
+        "gurus",
+    }
+)
+_ARCHIVE_OR_BOILERPLATE_SEGMENTS = frozenset(
+    {
+        "tag",
+        "tags",
+        "tagged",
+        "category",
+        "categories",
+        "book-genre",
+        "author",
+        "authors",
+        "privacy",
+        "privacy-policy",
+        "gdpr-privacy",
+        "terms",
+        "terms-of-service",
+        "terms-of-use",
+        "cookie-policy",
+        "cookies",
+        "ccpa",
+        "disclaimers",
+        "disclaimer",
+        "legal",
+        "search",
+        "cart",
+        "checkout",
+        "login",
+        "signin",
+        "account",
+        "feed",
+        "wp-json",
+    }
+)
+_YEAR_SEG_RE = re.compile(r"^(?:19|20)\d{2}$")
+
+
+def is_book_retailer_url(url: str, anchor_text: str = "") -> bool:
+    """True when `url` points to a book retailer or Goodreads book page (never /quotes/)."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    path = parsed.path.lower()
+    segs = [s for s in path.split("/") if s]
+    if not host:
+        return False
+    if host == "goodreads.com":
+        return bool(segs and segs[0] in {"book", "series"})
+    if any(host == dom or host.endswith(f".{dom}") for dom in _BOOK_RETAILER_DOMAINS):
+        return True
+    if host.startswith("amazon."):
+        if segs and segs[0] in {"author", "stores"}:
+            return False
+        if "/dp/" in path or "/gp/product/" in path or "/exec/obidos/" in path:
+            return True
+        return bool(_BOOK_LINK_TEXT_RE.search(anchor_text))
+    return False
+
+
 def _extract_links_and_signals(
     clean_html: str, page_url: str | None
 ) -> tuple[
@@ -1183,11 +1348,13 @@ def _extract_links_and_signals(
     list[dict[str, str]],
     list[dict[str, str]],
     list[str],
+    list[str],
+    list[dict[str, str]],
     bool,
     bool,
     bool,
 ]:
-    """Extract social, policy, contact, newsletter, article, and about links plus signals."""
+    """Extract social, policy, contact, newsletter, article, about, discovery & book links."""
     socials: list[dict[str, str]] = []
     seen_social: set[str] = set()
     policies: list[dict[str, str]] = []
@@ -1200,6 +1367,10 @@ def _extract_links_and_signals(
     seen_articles: set[str] = set()
     about_links: list[str] = []
     seen_about: set[str] = set()
+    discovery_links: list[str] = []
+    seen_discovery: set[str] = set()
+    book_retailer_links: list[dict[str, str]] = []
+    seen_book_retailers: set[str] = set()
 
     base_host = (urlparse(page_url).hostname or "").lower().removeprefix("www.") if page_url else ""
     has_email_signup = bool(_EMAIL_INPUT_RE.search(clean_html))
@@ -1219,6 +1390,14 @@ def _extract_links_and_signals(
         link_host = (parsed.hostname or "").lower().removeprefix("www.")
         path_lower = parsed.path.lower()
 
+        if (
+            is_book_retailer_url(resolved, anchor_text)
+            and resolved not in seen_book_retailers
+            and len(book_retailer_links) < MAX_BOOK_RETAILER_LINKS_PER_PAGE
+        ):
+            seen_book_retailers.add(resolved)
+            book_retailer_links.append({"label": anchor_text or link_host, "url": resolved})
+
         social = _classify_social_link(resolved)
         if social and social["platform"] not in seen_social and len(socials) < MAX_SOCIALS_PER_PAGE:
             seen_social.add(social["platform"])
@@ -1235,18 +1414,44 @@ def _extract_links_and_signals(
         # About / story link discovery (same-origin only)
         if same_site:
             is_about_path = any(
-                any(tok in _ABOUT_TOKENS for tok in re.split(r"[-_]+", seg)) for seg in path_segs
+                any(
+                    tok in _ABOUT_TOKENS
+                    for tok in re.split(r"[-_]+", re.sub(r"\.(?:html?|php|aspx)$", "", seg))
+                )
+                for seg in path_segs
             )
             is_about_text = bool(
                 re.search(r"\b(?:about|story|bio|meet)\b", anchor_text, re.IGNORECASE)
             )
             if (
                 (is_about_path or is_about_text)
+                and classify_url_bucket(resolved) != "blogs"
                 and resolved not in seen_about
                 and len(about_links) < MAX_ABOUT_LINKS_PER_PAGE
             ):
                 seen_about.add(resolved)
                 about_links.append(resolved)
+
+            # Priority work-showcase pages (gallery, books, shop, portfolio, services)
+            if (
+                path_segs
+                and resolved not in seen_discovery
+                and len(discovery_links) < MAX_DISCOVERY_LINKS_PER_PAGE
+                and classify_url_bucket(resolved) != "blogs"
+                and not any(
+                    seg in _ARCHIVE_OR_BOILERPLATE_SEGMENTS or _YEAR_SEG_RE.match(seg)
+                    for seg in path_segs
+                )
+            ):
+                seg_tokens = {
+                    tok
+                    for seg in path_segs
+                    for tok in re.split(r"[-_]+", re.sub(r"\.(?:html?|php|aspx)$", "", seg))
+                    if tok
+                }
+                if seg_tokens & _DISCOVERY_PATH_TOKENS:
+                    seen_discovery.add(resolved)
+                    discovery_links.append(resolved)
 
             # Same-origin links to individual articles (/blog/<slug>, /articles/<slug>, etc.)
             # are blog posts, never store policies (e.g. an article about "revenue delivery").
@@ -1319,6 +1524,8 @@ def _extract_links_and_signals(
         newsletters,
         articles,
         about_links,
+        discovery_links,
+        book_retailer_links,
         has_email_signup,
         has_cart,
         has_media_kit,
@@ -1337,6 +1544,7 @@ class PageMetadata:
     isbn: str | None = None
     author: str | None = None
     story_excerpt: str | None = None
+    home_story_excerpt: str | None = None
     testimonials: list[dict[str, str]] = field(default_factory=list)
     social_links: list[dict[str, str]] = field(default_factory=list)
     policy_links: list[dict[str, str]] = field(default_factory=list)
@@ -1344,6 +1552,9 @@ class PageMetadata:
     newsletter_links: list[dict[str, str]] = field(default_factory=list)
     article_links: list[dict[str, str]] = field(default_factory=list)
     about_links: list[str] = field(default_factory=list)
+    discovery_links: list[str] = field(default_factory=list)
+    book_retailer_links: list[dict[str, str]] = field(default_factory=list)
+    gallery_items: list[dict[str, Any]] = field(default_factory=list)
     has_email_signup: bool = False
     has_cart: bool = False
     has_media_kit: bool = False
@@ -1495,6 +1706,7 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
 
     image_url = og_image or ld_details["image_url"]
     story_excerpt = _extract_story_excerpt(clean_html, page_url, final_title)
+    home_story_excerpt = None if story_excerpt else _extract_home_about_section(clean_html)
     testimonials = _extract_marked_testimonials(clean_html, page_url, ld_reviews)
     (
         socials,
@@ -1503,11 +1715,20 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         newsletters,
         articles,
         about_links,
+        discovery_links,
+        book_retailer_links,
         has_email,
         has_cart,
         has_media_kit,
     ) = _extract_links_and_signals(clean_html, page_url)
     has_address = ld_has_address or bool(_ADDRESS_TAG_RE.search(clean_html))
+    gallery_items = _extract_gallery_items(
+        clean_html,
+        page_url=page_url,
+        page_title=final_title,
+        site_name=og_site_name,
+        schema_type=ld_details["schema_type"],
+    )
 
     return PageMetadata(
         title=final_title,
@@ -1520,6 +1741,7 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         isbn=ld_details["isbn"],
         author=ld_details["author"],
         story_excerpt=story_excerpt,
+        home_story_excerpt=home_story_excerpt,
         testimonials=testimonials,
         social_links=socials,
         policy_links=policies,
@@ -1527,6 +1749,9 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         newsletter_links=newsletters,
         article_links=articles,
         about_links=about_links,
+        discovery_links=discovery_links,
+        book_retailer_links=book_retailer_links,
+        gallery_items=gallery_items,
         has_email_signup=has_email,
         has_cart=has_cart,
         has_media_kit=has_media_kit,
@@ -1641,5 +1866,864 @@ async def crawl_listing_page_fallback(
         )
         if len(entries) >= max_urls:
             break
+
+    return entries
+
+
+# ---------------------------------------------------------------------------
+# Plain gallery / listing extraction & 12-page coverage prioritization (Dec 8)
+# ---------------------------------------------------------------------------
+
+_SKIP_TREE_TAGS = frozenset(
+    {"script", "style", "noscript", "svg", "template", "nav", "header", "footer"}
+)
+_VOID_HTML_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+_SKIP_CONTAINER_ATTR_RE = re.compile(
+    r"(?:^|\s)(?:navbar|main-nav|site-nav|nav-menu|wsite-menu(?:-wrap)?|site-header|site-footer"
+    r"|page-footer|breadcrumb(?:s)?|cookie[-_](?:banner|notice|consent)|social[-_]links?"
+    r"|share[-_]buttons?|widget-area|site-sidebar)(?=$|\s)",
+    re.IGNORECASE,
+)
+_NEVER_SKIP_TAGS = frozenset({"html", "body", "main", "article"})
+_DECORATIVE_IMG_RE = re.compile(
+    r"(?:logo|favicon|sprite|avatar|badge|emoji|spacer|pixel|arrow|chevron|gravatar"
+    r"|spinner|loader|placeholder|paypal|visa|mastercard|amex|stripe|facebook|instagram"
+    r"|twitter|youtube|linkedin|pinterest|tiktok|social[-_]?icon|icon[-_])",
+    re.IGNORECASE,
+)
+_GENERIC_ITEM_TITLES = frozenset(
+    {
+        "picture",
+        "image",
+        "photo",
+        "img",
+        "thumbnail",
+        "thumb",
+        "icon",
+        "logo",
+        "banner",
+        "background",
+        "slide",
+        "hero",
+        "untitled",
+        "click here",
+        "read more",
+        "buy now",
+        "shop now",
+        "learn more",
+        "view",
+        "view more",
+        "see more",
+        "more",
+        "order now",
+        "order",
+        "buy",
+        "shop",
+        "home",
+        "about",
+        "contact",
+        "view details",
+        "details",
+        "buy the book",
+        "order the book",
+    }
+)
+_STRICT_GALLERY_ATTR_RE = re.compile(
+    r"(?:gallery[-_]?image|gallery[-_]?item|gallery[-_]?tile|gallery[-_]?card"
+    r"|portfolio[-_]?item|artwork|work[-_]?card|work[-_]?item|book[-_]?card|book[-_]?item"
+    r"|product[-_]?card|product[-_]?item|shop[-_]?item|listing[-_]?card)",
+    re.IGNORECASE,
+)
+_GENERIC_CARD_ATTR_RE = re.compile(
+    r"(?:one-third|one-half|one-fourth|grid[-_]?item|column|card)",
+    re.IGNORECASE,
+)
+_NON_ITEM_LINK_SEGMENTS = frozenset(
+    {
+        "blog",
+        "blogs",
+        "article",
+        "articles",
+        "post",
+        "posts",
+        "news",
+        "press",
+        "video",
+        "videos",
+        "watch",
+        "podcast",
+        "podcasts",
+        "episode",
+        "episodes",
+        "newsletter",
+        "newsletters",
+        "donate",
+        "giving",
+        "giving-back",
+        "team",
+        "careers",
+        "jobs",
+        "about",
+        "contact",
+        "privacy",
+        "terms",
+        "cookie",
+        "faq",
+        "review",
+        "reviews",
+        "show",
+        "book-notes",
+    }
+)
+_CAPTION_CLASS_RE = re.compile(
+    r"(?:caption|gallerycaptioninnertext|item[-_]?title|product[-_]?title|book[-_]?title"
+    r"|work[-_]?title|card[-_]?title)",
+    re.IGNORECASE,
+)
+_CARD_PRICE_RE = re.compile(
+    r"(?:(?:US|CA|AU|NZ)?\$\s?\d{1,4}(?:,\d{3})*(?:\.\d{2})?(?!\s*[KkMmBb+])"
+    r"|(?:£|€|¥|₹)\s?\d{1,5}(?:,\d{3})*(?:\.\d{2})?(?!\s*[KkMmBb+]))"
+)
+_GALLERY_PAGE_PATH_TOKENS = frozenset(
+    {
+        "gallery",
+        "galleries",
+        "portfolio",
+        "books",
+        "novels",
+        "publications",
+        "shop",
+        "store",
+        "art",
+        "artwork",
+        "artworks",
+        "paintings",
+        "prints",
+        "drawings",
+        "murals",
+        "portraits",
+        "sculptures",
+        "ceramics",
+        "pottery",
+        "jewelry",
+        "works",
+        "gurus",
+        "sikh",
+        "abstract",
+        "functional",
+        "goddess",
+        "public",
+        "women",
+        "catalog",
+        "catalogue",
+    }
+)
+_BOOK_PAGE_TOKENS = frozenset({"books", "novels", "novel", "publications", "bibliography"})
+_BOOK_NOTES_SEG_RE = re.compile(
+    r"/(?:book-notes|book-summar(?:y|ies)|book-reviews?|reading-list)\b", re.IGNORECASE
+)
+_BOOK_TEXT_CUES_RE = re.compile(
+    r"\b(?:hardcover|paperback|ebook|audiobook|isbn|buy\s+the\s+book|order\s+the\s+book"
+    r"|bookshop|goodreads|barnes\s*&\s*noble)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass
+class _MiniNode:
+    tag: str
+    attrs: dict[str, str] = field(default_factory=dict)
+    children: list[_MiniNode] = field(default_factory=list)
+    texts: list[str] = field(default_factory=list)
+
+    def full_text(self) -> str:
+        parts: list[str] = []
+        self._collect_text(parts)
+        return " ".join(" ".join(parts).split())
+
+    def _collect_text(self, out: list[str]) -> None:
+        if self.texts:
+            out.extend(self.texts)
+        for child in self.children:
+            child._collect_text(out)
+
+    def iter_descendants(self) -> list[_MiniNode]:
+        out: list[_MiniNode] = []
+        stack = list(reversed(self.children))
+        while stack:
+            node = stack.pop()
+            out.append(node)
+            if node.children:
+                stack.extend(reversed(node.children))
+        return out
+
+
+class _MiniDOMBuilder(HTMLParser):
+    """Lightweight HTML tree builder that skips nav/header/footer/script/style subtrees."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = _MiniNode("root")
+        self._stack: list[_MiniNode] = [self.root]
+        self._skip_depth = 0
+        self._node_count = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if self._skip_depth > 0:
+            if tag_l not in _VOID_HTML_TAGS:
+                self._skip_depth += 1
+            return
+        if self._node_count > 4000:
+            return
+        attr_map = {k.lower(): (v or "").strip() for k, v in attrs if k}
+        cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')}".strip()
+        if tag_l in _SKIP_TREE_TAGS or (
+            tag_l not in _NEVER_SKIP_TAGS and cls_id and _SKIP_CONTAINER_ATTR_RE.search(cls_id)
+        ):
+            if tag_l not in _VOID_HTML_TAGS:
+                self._skip_depth = 1
+            return
+        node = _MiniNode(tag_l, attr_map)
+        self._stack[-1].children.append(node)
+        self._node_count += 1
+        if tag_l not in _VOID_HTML_TAGS:
+            self._stack.append(node)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if self._skip_depth > 0 or self._node_count > 4000 or tag_l in _SKIP_TREE_TAGS:
+            return
+        attr_map = {k.lower(): (v or "").strip() for k, v in attrs if k}
+        cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')}".strip()
+        if cls_id and _SKIP_CONTAINER_ATTR_RE.search(cls_id):
+            return
+        self._stack[-1].children.append(_MiniNode(tag_l, attr_map))
+        self._node_count += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_l = tag.lower()
+        if self._skip_depth > 0:
+            if tag_l not in _VOID_HTML_TAGS:
+                self._skip_depth = max(0, self._skip_depth - 1)
+            return
+        if tag_l in _VOID_HTML_TAGS:
+            return
+        for idx in range(len(self._stack) - 1, 0, -1):
+            if self._stack[idx].tag == tag_l:
+                del self._stack[idx:]
+                break
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0 or not data or not data.strip():
+            return
+        self._stack[-1].texts.append(data.strip())
+
+
+def _parse_dim(val: str) -> int | None:
+    cleaned = val.strip().lower().removesuffix("px")
+    return int(cleaned) if cleaned.isdigit() else None
+
+
+def _is_content_image(img: _MiniNode, page_url: str | None) -> str | None:
+    """Return resolved image URL if `img` is a real artwork/product/book photo, else None."""
+    raw_src = (
+        img.attrs.get("src") or img.attrs.get("data-src") or img.attrs.get("data-lazy-src") or ""
+    ).strip()
+    if not raw_src or raw_src.lower().startswith("data:"):
+        return None
+    resolved = _resolve_http_url(raw_src, page_url)
+    if not resolved:
+        return None
+    path_l = urlparse(resolved).path.lower()
+    if path_l.endswith(".svg"):
+        return None
+    cls = img.attrs.get("class", "")
+    alt = img.attrs.get("alt", "")
+    if _DECORATIVE_IMG_RE.search(f"{path_l} {cls} {alt}"):
+        return None
+    w = _parse_dim(img.attrs.get("width", "") or img.attrs.get("_width", ""))
+    h = _parse_dim(img.attrs.get("height", "") or img.attrs.get("_height", ""))
+    if (w is not None and w < 48) or (h is not None and h < 48):
+        return None
+    return resolved
+
+
+def _clean_item_title(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    text = " ".join(raw.split()).strip(" -–—|:•·")
+    if not text or len(text) < 2:
+        return None
+    low = text.lower()
+    if low in _GENERIC_ITEM_TITLES or low.startswith(("http://", "https://", "www.")):
+        return None
+    return text[:140]
+
+
+def _title_from_work_url(
+    url: str, *, site_name: str | None = None, page_title: str | None = None
+) -> str | None:
+    """Derive a clean artwork/book/product title from recognizable item listing URLs."""
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    segs = [s for s in parsed.path.split("/") if s]
+    if not segs:
+        return None
+
+    raw_slug: str | None = None
+    first = segs[0].lower()
+    if host in {"fineartamerica.com", "pixels.com"} or host.endswith(".pixels.com"):
+        if first == "featured" and len(segs) >= 2:
+            raw_slug = segs[1]
+    elif host == "saatchiart.com" and first == "art" and len(segs) >= 2:
+        raw_slug = re.sub(
+            r"^(?:painting|print|drawing|photography|sculpture|collage)-",
+            "",
+            segs[1],
+            flags=re.IGNORECASE,
+        )
+    elif host == "etsy.com" and first == "listing" and len(segs) >= 3:
+        raw_slug = segs[2]
+    elif (
+        first
+        in {
+            "products",
+            "product",
+            "books",
+            "book",
+            "artworks",
+            "artwork",
+            "paintings",
+            "prints",
+            "works",
+            "portfolio",
+            "gallery",
+        }
+        and len(segs) >= 2
+    ):
+        raw_slug = segs[-1]
+
+    if not raw_slug:
+        return None
+    for ext in (".html", ".htm", ".php"):
+        if raw_slug.lower().endswith(ext):
+            raw_slug = raw_slug[: -len(ext)]
+            break
+    words = [w for w in re.split(r"[-_+]+", raw_slug) if w]
+    if not words or all(w.isdigit() for w in words):
+        return None
+    # Strip trailing artist/brand name repeated at the end of marketplace slugs
+    # (e.g. "purple-mountain-sarabjit-singh" on artofsarabjitsingh.com -> "Purple Mountain").
+    brand_words = {
+        w.lower()
+        for src in (site_name or "", page_title or "")
+        for w in re.findall(r"[a-zA-Z]{3,}", src)
+    }
+    while len(words) >= 2 and words[-1].lower() in brand_words:
+        words.pop()
+    title = " ".join(words).title()
+    return _clean_item_title(title)
+
+
+def _page_path_tokens(page_url: str | None) -> set[str]:
+    if not page_url:
+        return set()
+    segs = [s for s in urlparse(page_url).path.lower().split("/") if s]
+    tokens: set[str] = set()
+    for seg in segs:
+        stem = re.sub(r"\.(?:html?|php|aspx)$", "", seg)
+        tokens.update(t for t in re.split(r"[-_]+", stem) if t)
+    return tokens
+
+
+def _extract_gallery_items(
+    clean_html: str,
+    *,
+    page_url: str | None,
+    page_title: str | None = None,
+    site_name: str | None = None,
+    schema_type: str | None = None,
+) -> list[dict[str, Any]]:
+    """Extract artworks, books, or items from plain HTML galleries, figures, and cards.
+
+    Never invents a price: `price_hint` is set only when printed inside the item's own card.
+    """
+    # Single-item JSON-LD pages are already extracted via schema; skip to avoid "related items".
+    if schema_type in {"Product", "Book", "Service"}:
+        return []
+    if page_url and _BOOK_NOTES_SEG_RE.search(urlparse(page_url).path):
+        return []
+    bucket = classify_url_bucket(page_url) if page_url else "other"
+    path_tokens = _page_path_tokens(page_url)
+    is_book_page = bool(path_tokens & _BOOK_PAGE_TOKENS)
+    is_gallery_page = bool(path_tokens & _GALLERY_PAGE_PATH_TOKENS) or bucket in {
+        "products",
+        "listings",
+    }
+    # Never mine gallery items from blog posts, about, contact, or legal pages unless explicitly a
+    # gallery/books/shop page.
+    if not is_gallery_page and (
+        bucket in {"blogs", "pages", "services", "case_studies"}
+        or bool(path_tokens & (_ARCHIVE_OR_BOILERPLATE_SEGMENTS | set(_ABOUT_TOKENS) | {"contact"}))
+    ):
+        return []
+
+    builder = _MiniDOMBuilder()
+    try:
+        builder.feed(clean_html)
+    except Exception:
+        return []
+
+    items: list[dict[str, Any]] = []
+    seen_titles: set[str] = set()
+    seen_images: set[str] = set()
+
+    def _record_item(container: _MiniNode) -> bool:
+        if len(items) >= MAX_GALLERY_ITEMS_PER_PAGE:
+            return False
+        descendants = container.iter_descendants()
+        if container.tag == "a":
+            descendants = [container, *descendants]
+        imgs = [n for n in descendants if n.tag == "img"]
+        content_imgs: list[tuple[_MiniNode, str]] = []
+        for img in imgs:
+            img_url = _is_content_image(img, page_url)
+            if img_url:
+                content_imgs.append((img, img_url))
+        # A real item tile/figure/card holds 1 (at most 2) content image, not the whole page.
+        if not (1 <= len(content_imgs) <= 2):
+            return False
+        img_node, img_url = content_imgs[0]
+        if img_url in seen_images:
+            return False
+
+        # Skip testimonial/quote figures (e.g. <figure><blockquote>...</blockquote></figure>).
+        if any(n.tag == "blockquote" for n in descendants):
+            return False
+
+        anchors = [n for n in descendants if n.tag == "a" and n.attrs.get("href")]
+        item_url = page_url or ""
+        retailer_url = ""
+        anchor_title: str | None = None
+        for a in anchors:
+            raw_href = a.attrs.get("href", "").strip()
+            if not raw_href or raw_href.startswith(("#", "javascript:", "mailto:", "tel:")):
+                continue
+            resolved_a = _resolve_http_url(raw_href, page_url)
+            if not resolved_a:
+                continue
+            if _classify_social_link(resolved_a):
+                continue
+            a_text = a.full_text()
+            if is_book_retailer_url(resolved_a, a_text):
+                if not retailer_url:
+                    retailer_url = resolved_a
+                if item_url == (page_url or ""):
+                    item_url = resolved_a
+            elif item_url == (page_url or ""):
+                item_url = resolved_a
+            if not anchor_title and a.attrs.get("title"):
+                anchor_title = _clean_item_title(a.attrs.get("title"))
+
+        if item_url and item_url != (page_url or ""):
+            item_path_segs = [s for s in urlparse(item_url).path.lower().split("/") if s]
+            if classify_url_bucket(item_url) == "blogs" or (
+                item_path_segs and item_path_segs[0] in _NON_ITEM_LINK_SEGMENTS
+            ):
+                return False
+
+        # Title priority: caption -> heading -> <a title> -> concise img[alt] -> work URL slug.
+        title: str | None = None
+        for n in descendants:
+            if n.tag == "figcaption" or (
+                n.attrs.get("class") and _CAPTION_CLASS_RE.search(n.attrs.get("class", ""))
+            ):
+                cand = _clean_item_title(n.full_text())
+                if cand:
+                    title = cand
+                    break
+        if not title:
+            for n in descendants:
+                if n.tag in {"h2", "h3", "h4"}:
+                    cand = _clean_item_title(n.full_text())
+                    if cand:
+                        title = cand
+                        break
+        if not title and anchor_title:
+            title = anchor_title
+        if not title:
+            raw_alt = (img_node.attrs.get("alt") or "").strip()
+            if raw_alt and len(raw_alt) <= 110 and not raw_alt.startswith(('"', "\u201c", "'")):
+                title = _clean_item_title(raw_alt)
+        if not title and item_url and item_url != (page_url or ""):
+            title = _title_from_work_url(item_url, site_name=site_name, page_title=page_title)
+        if not title:
+            return False
+
+        # Remove trailing price from title if caption combined them (e.g. "Misty Vase — $48").
+        container_text = container.full_text()
+        price_m = _CARD_PRICE_RE.search(container_text)
+        price_hint = price_m.group(0).strip() if price_m else None
+        if price_hint and price_hint in title:
+            stripped = title.replace(price_hint, "").strip(" -–—|:•·()")
+            if len(stripped) >= 2:
+                title = stripped
+
+        norm_title = title.lower()
+        if norm_title in seen_titles:
+            return False
+        seen_titles.add(norm_title)
+        seen_images.add(img_url)
+
+        is_book = (
+            is_book_page or bool(retailer_url) or bool(_BOOK_TEXT_CUES_RE.search(container_text))
+        )
+        items.append(
+            {
+                "title": title,
+                "image_url": img_url,
+                "url": item_url or (page_url or ""),
+                "price_hint": price_hint,
+                "schema_type": "Book" if is_book else None,
+                "retailer_url": retailer_url or None,
+                "from_gallery": True,
+            }
+        )
+        return True
+
+    # Walk tree top-down, preferring smallest explicit item containers so wrapper divs are skipped.
+    all_nodes = builder.root.iter_descendants()
+    # Pass 1: <figure> elements and explicit gallery/product/book cards (plus generic grid cards
+    # on dedicated gallery/books/shop/portfolio pages).
+    for node in all_nodes:
+        if len(items) >= MAX_GALLERY_ITEMS_PER_PAGE:
+            break
+        cls_id = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".strip()
+        is_explicit_card = node.tag == "figure" or (
+            node.tag in {"div", "article", "li", "section"}
+            and bool(
+                cls_id
+                and (
+                    _STRICT_GALLERY_ATTR_RE.search(cls_id)
+                    or (is_gallery_page and _GENERIC_CARD_ATTR_RE.search(cls_id))
+                )
+            )
+        )
+        if is_explicit_card:
+            _record_item(node)
+
+    # Pass 2: On gallery/books/shop/collections pages, check <article>, <li>, or linked <a><img>.
+    if len(items) < MAX_GALLERY_ITEMS_PER_PAGE and is_gallery_page:
+        for node in all_nodes:
+            if len(items) >= MAX_GALLERY_ITEMS_PER_PAGE:
+                break
+            if node.tag in {"article", "li", "a"}:
+                _record_item(node)
+
+    return items
+
+
+def _sitemap_tokens(url: str) -> set[str]:
+    path = urlparse(url).path.lower().replace("sitemap", "")
+    return {t for t in re.split(r"[/._-]+", path) if t and not t.isdigit()}
+
+
+def prioritize_child_sitemaps(urls: list[str]) -> list[str]:
+    """Order `<sitemapindex>` child sitemaps so products, books, galleries and pages come first.
+
+    Uses whole-token matching so `sitemap_articles_1.xml` never matches `art`.
+    """
+
+    def _rank(sitemap_url: str) -> tuple[int, str]:
+        tokens = _sitemap_tokens(sitemap_url)
+        path_l = urlparse(sitemap_url).path.lower()
+        if tokens & {
+            "taxonomy",
+            "taxonomies",
+            "category",
+            "categories",
+            "tag",
+            "tags",
+            "user",
+            "users",
+            "author",
+            "authors",
+            "attachment",
+            "image",
+            "video",
+            "archive",
+        }:
+            return (4, path_l)
+        if tokens & {
+            "product",
+            "products",
+            "listing",
+            "listings",
+            "featured",
+            "book",
+            "books",
+            "shop",
+            "store",
+            "gallery",
+            "galleries",
+            "portfolio",
+            "art",
+            "prints",
+            "works",
+            "service",
+            "services",
+        }:
+            return (0, path_l)
+        if tokens & {"page", "pages"}:
+            return (1, path_l)
+        if tokens & {"collection", "collections", "case", "studies"}:
+            return (2, path_l)
+        if tokens & {"blog", "blogs", "article", "articles", "post", "posts", "news", "journal"}:
+            return (3, path_l)
+        return (2, path_l)
+
+    return sorted(urls, key=_rank)
+
+
+def profile_url_priority(url: str, bucket: str | None = None) -> tuple[int, int]:
+    """Rank candidate pages inside the 12-page scan budget, preserving original order per tier.
+
+    Lower tier wins:
+    0: About / bio / story pages (non-blog)
+    1: Gallery, books, shop, products, listings, services, portfolio, coaching/programs
+    2: Case studies, collections (non-taxonomy), short top-level pages
+    3: Blog / articles / press / newsletter pages
+    4: Date archives (/2005/...), tag/category/genre archives, legal/boilerplate
+    """
+    parsed = urlparse(url)
+    path = parsed.path.lower()
+    segs = [s for s in path.split("/") if s]
+    b = bucket or classify_url_bucket(url)
+
+    if not segs or segs == ["index.html"] or segs == ["index.htm"]:
+        return (4, 99)
+
+    # Archive / taxonomy / legal boilerplate always rank last.
+    if any(seg in _ARCHIVE_OR_BOILERPLATE_SEGMENTS or _YEAR_SEG_RE.match(seg) for seg in segs) or (
+        len(segs) >= 2 and segs[-2] == "page" and segs[-1].isdigit()
+    ):
+        return (4, len(segs))
+
+    seg_tokens: set[str] = set()
+    for seg in segs:
+        stem = re.sub(r"\.(?:html?|php|aspx)$", "", seg)
+        seg_tokens.update(t for t in re.split(r"[-_]+", stem) if t)
+
+    # Legal/boilerplate pages (e.g. /cookie-policy-programs) always rank last.
+    if seg_tokens & {
+        "cookie",
+        "cookies",
+        "privacy",
+        "terms",
+        "gdpr",
+        "ccpa",
+        "disclaimer",
+        "disclaimers",
+        "legal",
+    }:
+        return (4, len(segs))
+
+    # Blog / press / news / newsletter / book-notes archives rank after work-showcase pages.
+    if (
+        b == "blogs"
+        or segs[0] in {"press", "newsletter", "newsletters", "book-notes", "archive"}
+        or bool(_BOOK_NOTES_SEG_RE.search(path))
+    ):
+        return (3, len(segs))
+
+    # About / bio / story pages (non-blog).
+    if seg_tokens & set(_ABOUT_TOKENS):
+        return (0, len(segs))
+
+    # Bare /book is typically a booking redirect, not a books catalog.
+    if segs == ["book"]:
+        return (3, 1)
+
+    # Gallery, books, shop, products, listings, services, portfolio, coaching/programs.
+    if b in {"products", "listings", "services"} or bool(
+        seg_tokens & (_GALLERY_PAGE_PATH_TOKENS | _DISCOVERY_PATH_TOKENS)
+    ):
+        return (1, len(segs))
+
+    # Collections hub pages rank after direct products/gallery/books pages.
+    if b == "collections":
+        return (2, len(segs))
+
+    # Contact-only or FAQ-only pages rank below showcase pages.
+    if seg_tokens & {"contact", "faq", "shipping", "returns"}:
+        return (3, len(segs))
+
+    # Case studies and other short top-level pages.
+    return (2, len(segs))
+
+
+def select_profile_pages(
+    candidates: list[tuple[str, str | None]],
+    *,
+    primary_url: str,
+    max_pages: int = 12,
+    max_about: int = 2,
+) -> list[tuple[str, str, bool]]:
+    """Select up to `max_pages - 1` prioritized pages, putting gallery/books/shop/about first."""
+    budget = max(0, max_pages - 1)
+    if budget == 0:
+        return []
+
+    root_key = primary_url.rstrip("/")
+    deduped: list[tuple[str, str, tuple[int, int]]] = []
+    seen: set[str] = {root_key}
+    for raw_url, raw_bucket in candidates:
+        norm = raw_url.strip()
+        if not norm:
+            continue
+        parsed = urlparse(norm)
+        path_l = parsed.path.lower()
+        if path_l in {"/index.html", "/index.htm"} and (
+            f"{parsed.scheme}://{parsed.netloc}".rstrip("/") == root_key
+        ):
+            continue
+        key = norm.rstrip("/")
+        if key in seen:
+            continue
+        seen.add(key)
+        bucket = raw_bucket or classify_url_bucket(norm)
+        deduped.append((norm, bucket, profile_url_priority(norm, bucket)))
+
+    deduped.sort(key=lambda item: item[2])
+
+    about_picked: list[tuple[str, str, bool]] = []
+    other_picked: list[tuple[str, str, bool]] = []
+    for url, bucket, prio in deduped:
+        is_about = prio[0] == 0
+        if is_about:
+            if len(about_picked) < max_about:
+                about_picked.append((url, "pages", True))
+        else:
+            other_picked.append((url, bucket, False))
+
+    combined = about_picked + other_picked
+    return combined[:budget]
+
+
+async def discover_profile_sitemap_entries(
+    origin: str,
+    client: httpx.AsyncClient,
+    *,
+    robots: RobotsPolicy,
+    max_urls: int = 80,
+    per_child_limit: int = 25,
+    max_child_sitemaps: int = 4,
+    resolver: ResolverFn | None = None,
+    rate_limiter: HostRateLimiter | None = None,
+) -> list[SitemapEntry]:
+    """Discover prioritized sitemap URLs for profile scanning (honouring robots.txt & SSRF).
+
+    When a `<sitemapindex>` has multiple children (e.g. Shopify products + pages + articles, or
+    WordPress pages + posts + categories), samples top-ranked children first so blog archives and
+    tag pages never starve gallery, books, shop, and about pages.
+    """
+    candidates: list[str] = list(robots.sitemap_urls) if robots.sitemap_urls else []
+    candidates.extend([f"{origin}/sitemap.xml", f"{origin}/sitemap_index.xml"])
+
+    seed_docs: list[tuple[str, ParsedSitemap]] = []
+    seen_seeds: set[str] = set()
+    for cand in candidates:
+        if cand in seen_seeds:
+            continue
+        seen_seeds.add(cand)
+        try:
+            xml_bytes = await fetch_sitemap(
+                cand, client, resolver=resolver, rate_limiter=rate_limiter
+            )
+            doc = parse_sitemap_document(xml_bytes, max_urls=max(max_urls, 1))
+            seed_docs.append((cand, doc))
+            break
+        except SitemapError:
+            continue
+
+    if not seed_docs:
+        return []
+
+    entries: list[SitemapEntry] = []
+    seen_locs: set[str] = set()
+    queue: list[tuple[str, int, ParsedSitemap | None]] = [(u, 0, d) for u, d in seed_docs]
+    visited: set[str] = set()
+    children_fetched = 0
+
+    while queue and len(entries) < max_urls:
+        sm_url, depth, prefetched = queue.pop(0)
+        if sm_url in visited or depth > 2:
+            continue
+        visited.add(sm_url)
+
+        doc = prefetched
+        if doc is None:
+            if children_fetched >= max_child_sitemaps:
+                continue
+            children_fetched += 1
+            try:
+                xml_bytes = await fetch_sitemap(
+                    sm_url, client, resolver=resolver, rate_limiter=rate_limiter
+                )
+                doc = parse_sitemap_document(xml_bytes, max_urls=per_child_limit)
+            except SitemapError:
+                continue
+
+        if doc.kind == "index":
+            ordered = prioritize_child_sitemaps(doc.child_sitemaps)
+            # Sample at most 2 child sitemaps per bucket (e.g. products + pages) so a 3-shard
+            # product sitemap does not starve the studio's /pages/ (About) sitemap.
+            picked: list[str] = []
+            overflow: list[str] = []
+            bucket_counts: dict[str, int] = {}
+            for child in ordered:
+                toks = _sitemap_tokens(child)
+                group = (
+                    "products"
+                    if toks & {"product", "products", "listing", "listings"}
+                    else ("pages" if toks & {"page", "pages"} else "other")
+                )
+                if bucket_counts.get(group, 0) < 2:
+                    bucket_counts[group] = bucket_counts.get(group, 0) + 1
+                    picked.append(child)
+                else:
+                    overflow.append(child)
+            for child in (picked + overflow)[: max_child_sitemaps * 2]:
+                if child not in visited:
+                    queue.append((child, depth + 1, None))
+        elif doc.kind == "urlset":
+            added_here = 0
+            limit_here = per_child_limit if depth > 0 else max_urls
+            for entry in doc.entries:
+                if entry.loc in seen_locs or not robots.is_allowed(entry.loc):
+                    continue
+                seen_locs.add(entry.loc)
+                entries.append(entry)
+                added_here += 1
+                if len(entries) >= max_urls or added_here >= limit_here:
+                    break
 
     return entries
