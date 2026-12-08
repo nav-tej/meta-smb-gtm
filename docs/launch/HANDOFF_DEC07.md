@@ -28,6 +28,34 @@ The test's emails don't exist. Free setup calls also share the $100 budget payin
 **The word for the paid switch:** "live AI" (for example "Turn on live AI (uses 1 run…)"), unless
 Nav picks another one here before the agents start.
 
+## Update, Dec 8
+
+- **Antigravity:** done with `antigravity-setup-loop-dec07.md` (both branches pushed). Claude
+  merges and releases them. **Next:** `antigravity-profile-quality-dec08.md`, on branch
+  `gemini/profile-quality-dec08`, which starts after the merge (the brief has the check).
+- **Codex:** stopped on a usage limit Dec 7 with uncommitted work. `setup_runs.sql` is applied
+  in production now, so the daily budget moves to a new `setup_daily_pool.sql`. Skip the
+  `seller_memory.py` copy rows; Antigravity has them.
+
+**Antigravity prompt:**
+
+> Read AGENTS.md and docs/launch/antigravity-profile-quality-dec08.md on
+> origin/claude/ux-gap-ad-loop-nov17. Run the "Start only from" check in the brief; if it prints
+> ready, do the brief on a new branch gemini/profile-quality-dec08 from that tip and open a PR into
+> claude/ux-gap-ad-loop-nov17. Local server only (127.0.0.1), no SQL, env, Vercel or live Muse
+> calls, and no third-party site text in the repo. Commit and push after each part, leave nothing
+> uncommitted, and tell Nav "done" with the PR link.
+
+**Codex resume prompt:**
+
+> Resume codex/trial-pool-emails-dec07 in /Users/nav/muse-worktrees/trial-pool-emails-dec07.
+> setup_runs.sql is applied in production: don't edit it. Revert your setup_runs.sql and
+> setup_runs_rollback.sql edits and move the daily budget into a new
+> supabase/migrations/setup_daily_pool.sql plus rollback (see the updated
+> docs/launch/codex-trial-pool-emails-dec07.md on origin/claude/ux-gap-ad-loop-nov17). Skip the
+> seller_memory.py copy rows. Finish the lifecycle service so the routes import, run the checks,
+> then commit, push and open the PR.
+
 **Claude changed setup while you work (released Dec 7 as PR #31, `379fd83`):**
 - `welcome.html`, `welcome.js` and `welcome.css` (`20261207-sm1`): the profile summary, the
   describe path, the email prefill and evidence-only chip pre-selection;
