@@ -34,6 +34,8 @@ CHECKS = {
     "monitor_cron",
     "digest_cron",
     "youtube_purge_cron",
+    "lifecycle_cron",
+    "checkin",
     "saved_competitor",
     "remove_competitor",
     "youtube_channel",
@@ -108,9 +110,12 @@ def release_server(
         watchlist_status: int | None = None,
         watchlist_on: bool = False,
         cron_on: bool = False,
+        lifecycle_on: bool = False,
     ) -> tuple[str, list[str]]:
         monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ENABLED", str(watchlist_on).lower())
         monkeypatch.setenv("CRON_SECRET", "local-checker-fixture-secret" if cron_on else "")
+        monkeypatch.setenv("LIFECYCLE_EMAIL_ENABLED", str(lifecycle_on).lower())
+        monkeypatch.setenv("EMAIL_LINK_SECRET", "local-lifecycle-test-signing-secret")
         get_settings.cache_clear()
         fixture_app = copy.copy(app)
         fixture_app.router = copy.copy(app.router)
@@ -160,6 +165,7 @@ def release_server(
                 "/api/v1/digest/send",
                 "/api/v1/watchlist/run",
                 "/api/v1/youtube/purge",
+                "/api/v1/lifecycle/run",
             }:
                 assert request.method == "GET"
                 assert not request.headers.get("authorization")
@@ -168,6 +174,7 @@ def release_server(
                 "/api/v1/monitor/run",
                 "/api/v1/digest/send",
                 "/api/v1/youtube/purge",
+                "/api/v1/lifecycle/run",
             }:
                 return Response(status_code=int(mutation.removeprefix("cron_")))
             if (
@@ -176,6 +183,8 @@ def release_server(
             ):
                 assert request.method == "POST"
                 return Response(status_code=int(mutation.removeprefix("youtube_")))
+            if mutation.startswith("checkin_") and path == "/api/v1/checkin":
+                return Response(status_code=int(mutation.removeprefix("checkin_")))
             if mutation.startswith("research_") and path == "/api/v1/setup/market":
                 assert request.method == "POST"
                 return Response(status_code=int(mutation.removeprefix("research_")))
@@ -248,6 +257,7 @@ def run_check(
     json_output: bool = True,
     watchlist: str = "off",
     cron: str | None = None,
+    lifecycle: str = "off",
 ) -> subprocess.CompletedProcess[str]:
     assert SCRIPT.is_file(), (
         "Parent must finish scripts/release_check.py before running these tests"
@@ -265,6 +275,7 @@ def run_check(
         "--watchlist",
         watchlist,
     ]
+    command += ["--lifecycle", lifecycle]
     if json_output:
         command.append("--json")
     if skip_oauth:
@@ -795,3 +806,22 @@ def test_cron_off_rejects_success_mismatch_and_5xx(
     assert checks["monitor_cron"]["ok"] is False
     assert checks["digest_cron"]["ok"] is False
     assert checks["youtube_purge_cron"]["ok"] is False
+
+
+@pytest.mark.parametrize("lifecycle", ["off", "on"])
+def test_lifecycle_release_check_modes(release_server: Callable[..., Any], lifecycle: str) -> None:
+    base, requests = release_server(cron_on=True, lifecycle_on=lifecycle == "on")
+    result = run_check(base, cron="on", lifecycle=lifecycle)
+    assert result.returncode == 0, result.stdout + result.stderr
+    checks = report(result)
+    assert checks["checkin"]["ok"] and checks["lifecycle_cron"]["ok"]
+    assert "GET /api/v1/checkin" in requests
+    assert "POST /api/v1/checkin" not in requests
+
+
+@pytest.mark.parametrize("status", [200, 302, 401, 403, 500, 503])
+def test_checkin_release_check_rejects_wrong_status(
+    release_server: Callable[..., Any], status: int
+) -> None:
+    base, _ = release_server(f"checkin_{status}", lifecycle_on=True)
+    assert not report(run_check(base, lifecycle="on"))["checkin"]["ok"]

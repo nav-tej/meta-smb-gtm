@@ -19,6 +19,9 @@ from src.config import get_settings
 
 logger = logging.getLogger(__name__)
 RUNS_UNAVAILABLE = "Muse couldn't check your remaining runs. Try again in a minute."
+SETUP_DAILY_BUSY = (
+    "Free setup research is busy today. Try again tomorrow, or fill in the details yourself."
+)
 LIVE_REQUEST_INVALID = "Muse couldn't start that live request. Try again, or use a saved result."
 RUN_FINISH_FAILED = "Muse couldn't finish recording this run. Try again in a minute."
 # Reviewed server copy only; never return arbitrary database response text.
@@ -50,9 +53,23 @@ class UsageLimitError(Exception):
 class UsageContext:
     operation_id: str
     user_id: str
+    setup_reservation_id: str | None = None
 
 
 _request_context: ContextVar[UsageContext | None] = ContextVar("muse_usage_context", default=None)
+_setup_context: ContextVar[tuple[str, str] | None] = ContextVar("muse_setup_context", default=None)
+
+
+def bind_setup_reservation(user_id: str, reservation_id: str) -> None:
+    """Carry a server-reserved free lease into operation authorization in this request."""
+    _setup_context.set((user_id, reservation_id))
+
+
+def clear_setup_reservation() -> None:
+    """Remove pending setup admission, including after failure or a paid rerun."""
+    _setup_context.set(None)
+
+
 _MODEL_KINDS = {
     "muse-spark-1.3": frozenset({"spark", "text", "chat"}),
     "muse-image-1.0": frozenset({"image"}),
@@ -64,6 +81,7 @@ _MODEL_KINDS = {
 def clear_request_context() -> None:
     """Clear identity after every request, including rejected requests and cleanup failures."""
     _request_context.set(None)
+    clear_setup_reservation()
 
 
 def current_operation_id() -> str | None:
@@ -96,6 +114,7 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
                 status = 503
             message = result.get("message")
             messages = {
+                "setup_daily_pool": SETUP_DAILY_BUSY,
                 "global_attempt_limit": (
                     "Live Muse is busy right now. View saved results or try again later."
                 ),
@@ -138,16 +157,20 @@ async def authorize_operation(
     session_id: str | None = None,
 ) -> str:
     """Reserve a daily operation for an already server-verified Supabase user."""
+    setup = _setup_context.get()
     clear_request_context()
+    if setup is not None and setup[0] != user_id:
+        raise UsageLimitError(403, LIVE_REQUEST_INVALID)
     if not getattr(get_settings(), "accounts_required", False):
         return ""
     result = await _rpc(
-        "muse_begin_operation",
+        "muse_begin_setup_operation" if setup else "muse_begin_operation",
         {
             "p_user_id": user_id,
             "p_ip_hash": ip_hash,
             "p_request_id": request_id,
             "p_session_id": session_id,
+            **({"p_reservation_id": setup[1]} if setup else {}),
         },
     )
     try:
@@ -155,7 +178,7 @@ async def authorize_operation(
     except (KeyError, ValueError, TypeError, AttributeError) as err:
         logger.warning("Run identity response invalid (%s)", type(err).__name__)
         raise UsageLimitError(503, RUNS_UNAVAILABLE) from err
-    _request_context.set(UsageContext(operation_id=operation_id, user_id=user_id))
+    _request_context.set(UsageContext(operation_id, user_id, setup[1] if setup else None))
     return operation_id
 
 
@@ -175,13 +198,18 @@ async def reserve_provider(kind: str, model: str, amount_micros: int) -> dict[st
         logger.warning("Live request reservation failed model/amount validation")
         raise UsageLimitError(400, LIVE_REQUEST_INVALID)
     return await _rpc(
-        "muse_reserve_provider",
+        "muse_reserve_setup_provider" if context.setup_reservation_id else "muse_reserve_provider",
         {
             "p_operation_id": context.operation_id,
             "p_kind": kind,
             "p_amount_micros": amount_micros,
             "p_model": model,
             "p_call_id": str(uuid4()),
+            **(
+                {"p_reservation_id": context.setup_reservation_id}
+                if context.setup_reservation_id
+                else {}
+            ),
         },
     )
 

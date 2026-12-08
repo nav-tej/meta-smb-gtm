@@ -203,6 +203,8 @@ async def _setup_rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
         raise ResearchRunError(
             SETUP_UNAVAILABLE
             if err.status_code != 429
+            else err.detail
+            if err.detail == usage_meter.SETUP_DAILY_BUSY
             else (
                 "Your free setup budget is used or another setup step is running. Try again later."
             ),
@@ -219,6 +221,7 @@ async def reserve_setup_call(
 
     Legacy totals only seed upward in SQL. Reruns never touch the free ledger.
     """
+    usage_meter.clear_setup_reservation()
     if rerun:
         return None
     settings = get_settings()
@@ -237,10 +240,12 @@ async def reserve_setup_call(
             "p_legacy_calls": calls,
             "p_legacy_cost_micros": cost,
             "p_reserved_micros": SETUP_RESERVED_MICROS,
+            "p_daily_pool_micros": max(0, math.floor(settings.setup_daily_pool_usd * 1_000_000)),
         },
     )
     if not isinstance(result.get("reservation_id"), str) or not result["reservation_id"]:
         raise ResearchRunError(SETUP_UNAVAILABLE, status_code=503)
+    usage_meter.bind_setup_reservation(user_id, result["reservation_id"])
     return result
 
 
@@ -269,6 +274,7 @@ async def settle_setup_call(
     user_id: str, reservation: dict[str, Any], *, success: bool, cost_usd: float
 ) -> dict[str, Any]:
     """Settle by reservation id before saving, so failed saves cannot erase paid calls."""
+    usage_meter.clear_setup_reservation()
     cost = max(0, math.ceil(cost_usd * 1_000_000)) if success else 0
     if reservation.get("local"):
         return {
