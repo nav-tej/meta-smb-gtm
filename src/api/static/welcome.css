@@ -1052,6 +1052,85 @@ body.wk-body {
   }
 }
 
+.wk-watch-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--clear-ink, #0f2a1d);
+  cursor: pointer;
+}
+
+.wk-watch-toggle input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #0f4d2e;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.wk-watch-unverified {
+  margin: 2px 0 6px;
+  font-size: 0.84rem;
+  color: var(--clear-muted, #4a5a51);
+}
+
+.wk-feedback-card {
+  margin-top: 18px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid #d6dfd9;
+  background: #ffffff;
+  display: grid;
+  gap: 12px;
+}
+
+.wk-feedback-q {
+  display: grid;
+  gap: 6px;
+}
+
+.wk-feedback-label {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #0f2a1d;
+}
+
+.wk-feedback-opts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wk-feedback-opt {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1.5px solid #9ab5a5;
+  background: #ffffff;
+  color: #0f2a1d;
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wk-feedback-opt[aria-pressed="true"] {
+  background: #0f4d2e;
+  border-color: #0f4d2e;
+  color: #ffffff;
+}
+
+.wk-feedback-status {
+  margin: 0;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: #0f4d2e;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     transition-duration: 0.01ms !important;

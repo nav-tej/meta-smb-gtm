@@ -11,11 +11,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from datetime import UTC, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 
 from src.api.intel import reserve_scan_crawls
 from src.api.seller_memory import _dump_preserving_workspace_extras, _load_account_state
@@ -543,3 +544,88 @@ async def mark_setup_post_posted(
         what_happens_next=WHAT_HAPPENS_NEXT_LOG,
         version=new_version,
     )
+
+
+class SetupFeedbackRequest(BaseModel):
+    """Two optional one-tap quality questions under Step 4's first posts."""
+
+    profile_right: Literal["yes", "mostly", "no"] | None = None
+    post_as_is: Literal["yes", "with_edits", "no"] | None = None
+    started_at: str | None = Field(default=None, max_length=64)
+    expected_owner: str | None = Field(default=None, max_length=120)
+    expected_version: int | None = None
+
+
+class SetupFeedbackResponse(BaseModel):
+    """Saved feedback state and updated workspace version."""
+
+    feedback: dict[str, Any]
+    version: int
+
+
+@router.post("/feedback", response_model=SetupFeedbackResponse)
+async def save_setup_feedback(
+    body: SetupFeedbackRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> SetupFeedbackResponse | JSONResponse:
+    """Save the seller's optional one-tap answers under Step 4's first posts."""
+    response.headers["Cache-Control"] = "no-store"
+    _require_research_live()
+    if body.profile_right is None and body.post_as_is is None:
+        raise HTTPException(422, "Pick at least one answer before saving.")
+
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner)
+
+    ws, cur_pref, cur_voice, _cur_comps, _signals = await _load_account_state(account)
+    ws_version = int(ws.get("version") or 0)
+    if body.expected_version is not None and body.expected_version != ws_version:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": "Your profile changed in another tab. Reload before saving feedback.",
+                "server_version": ws_version,
+            },
+        )
+
+    doc = dict(ws.get("document") or {})
+    existing_meta = _profile_meta_from_doc(doc)
+    research_meta = (
+        dict(existing_meta.get("research"))
+        if isinstance(existing_meta.get("research"), dict)
+        else {}
+    )
+    prev_fb = (
+        dict(research_meta.get("feedback"))
+        if isinstance(research_meta.get("feedback"), dict)
+        else {}
+    )
+    now = datetime.now(UTC).isoformat()
+    next_fb: dict[str, Any] = {
+        "profile_right": body.profile_right
+        if body.profile_right is not None
+        else prev_fb.get("profile_right"),
+        "post_as_is": body.post_as_is if body.post_as_is is not None else prev_fb.get("post_as_is"),
+        "answered_at": now,
+    }
+    next_research = {**research_meta, "feedback": next_fb}
+    if body.started_at and not next_research.get("started_at"):
+        next_research["started_at"] = body.started_at.strip()[:64]
+
+    next_meta = {**existing_meta, "research": next_research}
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, cur_pref, cur_voice)
+    merged_pref["profile_meta"] = next_meta
+    doc["preferences"] = merged_pref
+    doc["voice_profile"] = merged_voice
+
+    saved = await save_workspace(
+        account,
+        doc,
+        expected_version=ws.get("version"),
+        expected_owner=account.user_id,
+    )
+    new_version = int(saved.get("version") or ws_version + 1)
+    return SetupFeedbackResponse(feedback=next_fb, version=new_version)

@@ -456,6 +456,7 @@ def step_c_server(
 
     for mod_path in (
         "src.api.accounts",
+        "src.api.intel",
         "src.api.onboarding",
         "src.api.profile",
         "src.api.seller_memory",

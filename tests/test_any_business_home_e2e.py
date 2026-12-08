@@ -324,7 +324,7 @@ with sync_playwright() as p:
         assert "This week's plan" in body
         assert "What changed at sites you watch" in body
         assert "North Star Advisory: not checked yet." not in body  # two competitors watched
-        assert "2 competitors: not checked yet." in body, body
+        assert "2 sites: not checked yet." in body, body
         kicker = page.locator("#activeWorkspaceKicker").inner_text().strip().lower()
         assert kicker == "your business", kicker
         assert not page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
@@ -556,7 +556,7 @@ with sync_playwright() as p:
         # no longer sits above it, and the hosted subtitle survives the account check.
         assert not page.locator(".monitoring-bar").is_visible(), width
         assert page.locator("[data-hero-subtitle]").inner_text().startswith(
-            "Muse checks what similar sellers changed"), width
+            "We check what similar sellers changed"), width
         plans = page.locator(".hero-path [data-open-pricing]")
         assert plans.inner_text() == "See plans"
         assert plans.bounding_box()["height"] >= 44, width
@@ -726,7 +726,7 @@ with sync_playwright() as p:
         "document.documentElement.dataset.museMode === 'guest_entry'", timeout=20000)
     page.wait_for_timeout(800)
     text = page.locator("[data-hero-subtitle]").inner_text()
-    assert text.startswith("Muse checks what similar sellers changed"), text
+    assert text.startswith("We check what similar sellers changed"), text
     browser.close()
 print("SUBTITLE_OK")
 """

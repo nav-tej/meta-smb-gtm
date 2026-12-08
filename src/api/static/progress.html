@@ -829,6 +829,18 @@
         }
       });
 
+      try {
+        const prefillTitle = new URLSearchParams(location.search).get('title');
+        const titleInput = $('pgFormTitle');
+        if (prefillTitle && titleInput && !titleInput.value.trim()) {
+          titleInput.value = prefillTitle.trim().slice(0, 120);
+          if (modal && !modal.open) {
+            if (typeof modal.showModal === 'function') modal.showModal();
+            else modal.hidden = false;
+          }
+        }
+      } catch (_) {}
+
       if (window.museModes?.subscribe) {
         window.museModes.subscribe(() => { syncAccount(); });
       }

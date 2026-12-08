@@ -904,6 +904,7 @@ def build_profile_cards(
             "title": sell_title,
             "hidden": False,
             "is_guess": False,
+            "keys": ["offer.*", "books.*", "services.*"],
             "entries": _serialize(buckets["what_you_sell"]),
             "main_offer": main_offer.model_dump(mode="json") if main_offer else None,
             "free_resources": _serialize(free_resources),
@@ -913,6 +914,7 @@ def build_profile_cards(
             "title": "Who it's for",
             "hidden": len(who_entries) == 0,
             "is_guess": who_is_guess,
+            "keys": ["audience.*", "audience", "audience_hypothesis"],
             "entries": _serialize(who_entries),
         },
         {
@@ -923,6 +925,7 @@ def build_profile_cards(
                 e.confidence == "inferred" or e.kind == "interpretation"
                 for e in buckets["how_you_talk"]
             ),
+            "keys": ["voice.*", "caption_length", "subjects_to_avoid"],
             "entries": _serialize(buckets["how_you_talk"]),
         },
         {
@@ -930,6 +933,7 @@ def build_profile_cards(
             "title": "What makes you different",
             "hidden": False,
             "is_guess": False,
+            "keys": ["story.*"],
             "entries": _serialize(buckets["what_makes_you_different"]),
         },
         {
@@ -937,6 +941,7 @@ def build_profile_cards(
             "title": "What people say",
             "hidden": len(buckets["what_people_say"]) == 0,
             "is_guess": False,
+            "keys": ["proof.*"],
             "entries": _serialize(buckets["what_people_say"]),
         },
         {
@@ -944,6 +949,7 @@ def build_profile_cards(
             "title": "Where you sell and post",
             "hidden": False,
             "is_guess": False,
+            "keys": ["channels.*", "linked_socials", "channels"],
             "entries": _serialize(buckets["where_you_sell"]),
         },
         {
@@ -951,6 +957,7 @@ def build_profile_cards(
             "title": "Policies",
             "hidden": len(buckets["policies"]) == 0,
             "is_guess": False,
+            "keys": ["policy.*"],
             "entries": _serialize(buckets["policies"]),
         },
     ]
@@ -1691,6 +1698,8 @@ _RESEARCH_PUBLIC_KEYS = (
     "selected_audience_id",
     "market_completed_at",
     "posts_completed_at",
+    "feedback",
+    "started_at",
 )
 
 

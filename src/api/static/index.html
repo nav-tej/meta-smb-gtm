@@ -1177,18 +1177,18 @@
   <link rel="stylesheet" href="/static/portal-journey.css?v=20261130-a11y1">
   <link rel="stylesheet" href="/static/reco-actions.css?v=20261130-a11y1">
 
-  <link rel="stylesheet" href="/static/pricing-modal.css?v=20261109-ux">
+  <link rel="stylesheet" href="/static/pricing-modal.css?v=20261207-sl1">
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1">
-  <link rel="stylesheet" href="/static/demo-run.css?v=20261206-demo2">
+  <link rel="stylesheet" href="/static/demo-run.css?v=20261207-sl1">
   <script src="/static/analytics.js?v=20261129-ag2" defer></script>
   <script src="/static/reco-actions.js?v=20261121-uxgap19" defer></script>
   <script src="/static/account.js?v=20261203-ec1" defer></script>
   <script src="/static/workspace-modes.js?v=20261117-uxgap6" defer></script>
   <script src="/static/muse-shell.js?v=20261204-d3" defer></script>
-  <script src="/static/welcome.js?v=20261207-sm1" defer></script>
-  <script src="/static/demo-run.js?v=20261206-demo2" defer></script>
+  <script src="/static/welcome.js?v=20261208-sl2" defer></script>
+  <script src="/static/demo-run.js?v=20261207-sl1" defer></script>
   <script src="/static/seller-memory.js?v=20261206-rr1" defer></script>
 </head>
 <body>
@@ -1230,7 +1230,7 @@
     <div class="logged-out-hero-inner">
       <div class="logged-out-eyebrow">✦ AI growth help for small businesses &amp; creators</div>
       <h1 id="loggedOutHeroTitle">Your week’s marketing, drafted for you.</h1>
-      <p class="hero-subtitle" data-hero-subtitle>Muse checks what similar sellers changed, picks one move that fits your time, and drafts the post. You review it and post it yourself.</p>
+      <p class="hero-subtitle" data-hero-subtitle>We check what similar sellers changed, pick one move that fits your time, and draft the post. You review it and post it yourself.</p>
       <div class="demo-entry-box" id="demoEntryBox">
         <p class="demo-promise">Paste your website or shop link. We read your public pages right here so you can see what we pick up first. No account. No card. Nothing is posted for you.</p>
         <form class="demo-entry-form" id="demoEntryForm" novalidate>
@@ -1250,20 +1250,13 @@
           </div>
           <p class="demo-error" id="demoEntryError" role="alert" hidden></p>
         </form>
-        <div class="demo-chips-row" role="group" aria-label="Optional business type">
-          <span class="demo-chips-label">Business type:</span>
-          <button type="button" class="demo-type-chip" data-shop-type="fine_artist" aria-pressed="false">Fine artist</button>
-          <button type="button" class="demo-type-chip" data-shop-type="handmade_maker" aria-pressed="false">Handmade maker</button>
-          <button type="button" class="demo-type-chip" data-shop-type="etsy_seller" aria-pressed="false">Etsy seller</button>
-          <button type="button" class="demo-type-chip" data-shop-type="services" aria-pressed="false">Services</button>
-        </div>
         <div class="demo-alt-row">
           <button type="button" class="demo-alt-btn" id="demoExploreSampleBtn">Preview the sample shop dossier</button>
         </div>
       </div>
       <!-- Nov 30 critique: one primary and one secondary action; plans sit on the Starter step and in the nav. -->
       <div class="logged-out-hero-ctas">
-        <a href="/today" class="hero-btn-primary" id="heroStartFreeBtn" data-hero-primary data-track="hero_primary">Make today’s post →</a>
+        <a href="/today" class="hero-btn-outline" id="heroStartFreeBtn" data-hero-primary data-track="hero_primary">Make today’s post →</a>
         <a class="hero-btn-ghost" href="#journey">Explore the free demo ↓</a>
       </div>
       <ol class="hero-path" aria-label="How it works">

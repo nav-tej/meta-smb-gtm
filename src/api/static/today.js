@@ -92,6 +92,7 @@
     source: bootAsSample ? 'Suggested from the artist example' : 'Suggested from my workspace',
     shopWebsiteUrl: '', cta: '', why_this: '', idea_id: null,
     handoffId: null, handoff: null,
+    setupPostId: null, setupPostTitle: '', draftBaselineText: '',
     channel: 'instagram',
     format: 'image',
     goal: 'visits',
@@ -110,13 +111,13 @@
   };
 
   const draftNamespace = 'daily';
-  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff'].map(key => [key, state[key]])) }; }
+  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText'].map(key => [key, state[key]])) }; }
   const isDraftObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
   function applyDocument(data) {
     if (!data || (data.schema !== undefined && data.schema !== 1) || typeof data.product?.title !== 'string' || (data.original !== '' && !imageSource(data.original))) throw new Error('Unsupported daily draft.');
     for (const key of ['plans', 'edits', 'posted', 'offers']) if (data[key] !== undefined && !isDraftObject(data[key])) throw new Error('Invalid daily draft fields.');
-    state.plans = {}; state.edits = {}; state.posted = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
-      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff']) if (data[key] !== undefined) state[key] = data[key];
+    state.plans = {}; state.edits = {}; state.posted = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.draftBaselineText = ''; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
+      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText']) if (data[key] !== undefined) state[key] = data[key];
       if (!isDraftObject(state.handoff)) state.handoff = null;
       if (!isDraftObject(state.imageFrame)) state.imageFrame = { fit: 'contain', x: 0, y: 0 };
       state.channel = Object.hasOwn(names, data.channel) ? data.channel : 'instagram';
@@ -623,12 +624,35 @@
     line.append(msg, btn);
     line.hidden = false;
   }
-  function trackActivation(eventName) {
+  function computeEditedShare(baseline, current) {
+    const norm = (s) => String(s || '').trim().replace(/\s+/g, ' ');
+    const a = norm(baseline);
+    const b = norm(current);
+    if (!a || a === b) return 'none';
+    const wa = a.split(' ');
+    const wb = b.split(' ');
+    const counts = new Map();
+    wa.forEach((w) => counts.set(w, (counts.get(w) || 0) + 1));
+    let overlap = 0;
+    wb.forEach((w) => {
+      const c = counts.get(w) || 0;
+      if (c > 0) {
+        overlap += 1;
+        counts.set(w, c - 1);
+      }
+    });
+    const denom = Math.max(wa.length, wb.length, 1);
+    const changed = 1 - overlap / denom;
+    if (changed <= 0) return 'none';
+    return changed < 0.5 ? 'under_half' : 'over_half';
+  }
+  function trackActivation(eventName, extra = {}) {
     window.museTrack?.(eventName, {
       page: 'today',
       workspace: isEffectiveSample() ? 'sample' : 'own',
       platform: state.channel || 'instagram',
       from_move: Boolean(state.handoffId || state.handoff || state.idea_id),
+      ...extra,
     });
   }
   function syncCustomPostLink() {
@@ -739,6 +763,7 @@
     state.source = 'Selected recommendation';
     const hook = handoff.title || (state.product.placeholder ? '' : state.product.title) || (isSampleMode() ? 'Featured Artwork' : 'Something new to share');
     const caption = handoff.action || state.product.description || 'Share your work directly with buyers.';
+    state.draftBaselineText = `${hook}\n${caption}`.trim();
     ['image', 'video', 'text'].forEach((fmt) => {
       state.edits[`${state.channel}:0:${fmt}`] = { hook, caption };
     });
@@ -1608,7 +1633,36 @@
   $('format').addEventListener('change', () => { state.format = $('format').value; invalidate(); render(); persist(); });
   $('getPost').addEventListener('click', getPost);
   $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); trackActivation('post_copied'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
-  $('markPosted').addEventListener('click', () => { if (state.busy || !reviewed()) return; state.posted[postIdentity()] = new Date().toISOString(); persist(); render(); trackActivation('post_marked_posted'); markIdeaExported(); notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: '/progress', text: 'Log result →' }); });
+  async function markSetupPostPostedOnServer(postId) {
+    if (!postId || !draftOwner || isEffectiveSample()) return;
+    try {
+      await fetch(`/api/v1/setup/posts/${encodeURIComponent(postId)}/posted`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': draftOwner },
+        body: JSON.stringify({ expected_owner: draftOwner }),
+      });
+    } catch (_) {
+      /* non-blocking: device posted state is already saved */
+    }
+  }
+  $('markPosted').addEventListener('click', () => {
+    if (state.busy || !reviewed()) return;
+    state.posted[postIdentity()] = new Date().toISOString();
+    persist();
+    render();
+    const post = currentPost();
+    const baseline =
+      state.draftBaselineText ||
+      (post ? `${post.hook || ''}\n${post.caption || ''}` : `${state.product?.title || ''}\n${state.product?.description || ''}`);
+    const finalCopy = `${$('postHook')?.value || ''}\n${$('postCaption')?.value || ''}`;
+    trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
+    markIdeaExported();
+    if (state.setupPostId) markSetupPostPostedOnServer(state.setupPostId);
+    const titleHint = String(state.setupPostTitle || state.product?.title || '').trim();
+    const progressHref = titleHint ? `/progress?title=${encodeURIComponent(titleHint)}` : '/progress';
+    notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: progressHref, text: 'Log result →' });
+  });
   $('downloadPlan').addEventListener('click', () => { const plan = currentPlan(); if (!plan || state.busy) return; const rows = plan.posts.map((post, i) => { const edited = state.edits[`${state.channel}:${i}:${post.format}`]; return `${post.day_offset === 0 ? 'Today' : `In ${post.day_offset} days`} · ${names[post.channel]} · ${post.format}\n${edited?.hook || post.hook}\n${edited?.caption || post.caption}\n${post.visual_direction}\n${post.posting_tip}`; }); saveBlob(new Blob([`${state.product.title}\n${plan.mode === 'muse' ? 'Muse Spark plan' : 'Starter plan'} · manual posting\n\n${rows.join('\n\n')}\n\nDestination: ${safeURL(state.product.destination_url)}\nSuggested days, not scheduled posts. Add only offers you can fulfill.`], { type: 'text/plain' }), 'posting-plan.txt'); });
   $('resultsForm').addEventListener('submit', async event => { event.preventDefault(); if (state.busy) return; const values = {}; for (const key of ['views', 'clicks', 'inquiries', 'sales']) values[key] = Number($(key).value) || 0; if (Object.values(values).some(value => !Number.isSafeInteger(value) || value < 0)) { notice('Use whole, non-negative counts.', true); return; } state.performance = values; state.plans = {}; invalidate(); await buildPlan(false, true); persist(); $('resultsDetails').open = false; });
   $('clearResults').addEventListener('click', async () => { if (state.busy) return; state.performance = null; for (const key of ['views', 'clicks', 'inquiries', 'sales']) $(key).value = ''; state.plans = {}; invalidate(); await buildPlan(false, true); persist(); $('resultsDetails').open = false; });
@@ -1879,10 +1933,19 @@
           .filter(e => e.status === 'accepted' && String(e.key || '').startsWith('voice.sample.') && String(e.value || '').trim())
           .map(e => String(e.value).trim())
           .slice(0, 4);
-        const requestedProfileItemId = (() => {
-          try { return new URLSearchParams(location.search).get('item') || ''; }
-          catch (_) { return ''; }
+        const requestedParams = (() => {
+          try { return new URLSearchParams(location.search); }
+          catch (_) { return new URLSearchParams(); }
         })();
+        const requestedFrom = requestedParams.get('from') || '';
+        const requestedSetupPostId = requestedFrom === 'setup' ? (requestedParams.get('post') || '') : '';
+        const requestedProfileItemId = requestedParams.get('item') || '';
+        const setupFirstPosts = Array.isArray(ws?.document?.preferences?.profile_meta?.research?.first_posts)
+          ? ws.document.preferences.profile_meta.research.first_posts
+          : [];
+        const matchedSetupPost = requestedSetupPostId
+          ? setupFirstPosts.find(p => p && typeof p === 'object' && String(p.id || '') === requestedSetupPostId) || null
+          : null;
         const offerEntries = activeEntries.filter(e => /^(offer\.item\.|books\.|services\.)/.test(String(e.key || '')));
         let chosenProfileItem = null;
         if (requestedProfileItemId) {
@@ -1906,7 +1969,63 @@
         }
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
-        if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
+        if (matchedSetupPost) {
+          const setupHook = String(matchedSetupPost.hook || '').trim();
+          const setupCaption = [matchedSetupPost.caption, matchedSetupPost.cta]
+            .map(s => String(s || '').trim())
+            .filter(Boolean)
+            .join('\n\n');
+          const setupTitle = String(matchedSetupPost.offer_ref || setupHook || shopName || 'Your first post').trim().slice(0, 180);
+          const rawChannel = String(matchedSetupPost.channel || '').toLowerCase();
+          const rawFormat = String(matchedSetupPost.format || '').toLowerCase();
+          applyingDraft = true;
+          try {
+            if (Object.hasOwn(names, rawChannel)) {
+              state.channel = rawChannel;
+            }
+            if (rawFormat.includes('text')) {
+              state.format = 'text';
+            } else if (rawFormat.includes('video') || rawFormat.includes('reel') || rawChannel === 'tiktok') {
+              state.format = 'video';
+            } else if (rawChannel === 'x') {
+              state.format = 'text';
+            } else {
+              state.format = 'image';
+            }
+            state.selected = 0;
+            state.setupPostId = String(matchedSetupPost.id);
+            state.setupPostTitle = setupTitle.slice(0, 120);
+            state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
+            state.product = {
+              title: setupTitle,
+              description: setupCaption.slice(0, 1500),
+              seller: shopName || state.product.seller || '',
+              collection: '',
+              price: state.product.price || '',
+              destination_url: safeURL(state.shopWebsiteUrl) || '',
+              destination: 'website',
+              placeholder: false,
+            };
+            const photoUrl = safeURL(matchedSetupPost.photo_url || '');
+            if (photoUrl) {
+              state.original = photoUrl;
+              state.image = photoUrl;
+              state.imageMode = 'original';
+            }
+            state.source = 'From your setup';
+            state.why_this = String(matchedSetupPost.why_this_post || 'Drafted during setup. Edit or copy when ready.');
+            state.cta = String(matchedSetupPost.cta || '');
+            ['image', 'video', 'text'].forEach(fmt => {
+              state.edits[`${state.channel}:0:${fmt}`] = { hook: setupHook, caption: setupCaption };
+            });
+            state.plans = {};
+            setImportFailLine(false);
+            populateSetup();
+            render();
+          } finally {
+            applyingDraft = false;
+          }
+        } else if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
           const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
           if (itemTitle) {
             applyingDraft = true;

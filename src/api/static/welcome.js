@@ -714,6 +714,32 @@
     let chosenMainChannel = null;
     let researchBusy = false;
     let railLogs = [];
+    const SETUP_STARTED_KEY = 'muse.setup_started_at.v1';
+    let setupStartedAt = (() => {
+      const fromDoc = server.doc?.preferences?.profile_meta?.research?.started_at;
+      if (typeof fromDoc === 'string' && fromDoc.trim()) return fromDoc.trim();
+      try {
+        const stored = localStorage.getItem(SETUP_STARTED_KEY);
+        if (stored && stored.trim()) return stored.trim();
+      } catch (_) {}
+      return null;
+    })();
+    function noteSetupStarted() {
+      if (setupStartedAt) return setupStartedAt;
+      setupStartedAt = new Date().toISOString();
+      try { localStorage.setItem(SETUP_STARTED_KEY, setupStartedAt); } catch (_) {}
+      return setupStartedAt;
+    }
+    function setupMinutesBucket(startedIso, completedIso) {
+      const startMs = Date.parse(startedIso || '');
+      const endMs = Date.parse(completedIso || '') || Date.now();
+      if (!Number.isFinite(startMs) || endMs < startMs) return 'under_5';
+      const mins = (endMs - startMs) / 60000;
+      if (mins < 5) return 'under_5';
+      if (mins < 10) return 'under_10';
+      if (mins < 20) return 'under_20';
+      return 'over_20';
+    }
 
     function isVerifiedUser(user) {
       return Boolean(user && user.id && user.email_verified !== false);
@@ -757,6 +783,9 @@
       if (saved.selected_audience_id) {
         selectedAudienceId = saved.selected_audience_id;
       }
+      if (typeof saved.started_at === 'string' && saved.started_at.trim() && !setupStartedAt) {
+        setupStartedAt = saved.started_at.trim();
+      }
       if (
         saved.posts_completed_at ||
         (Array.isArray(saved.first_posts) && saved.first_posts.length)
@@ -767,6 +796,7 @@
           drafts,
           audience_id: saved.selected_audience_id || selectedAudienceId || null,
           posts_completed_at: saved.posts_completed_at || null,
+          feedback: saved.feedback && typeof saved.feedback === 'object' ? saved.feedback : null,
           what_happens_next: anyPosted ? WHAT_HAPPENS_NEXT_LOG : WHAT_HAPPENS_NEXT_POST,
         };
       }
@@ -1983,6 +2013,7 @@
         }
         return;
       }
+      noteSetupStarted();
 
       const linesEl = document.getElementById('wkReadingLines');
       const blockedBox = document.getElementById('wkBlockedBox');
@@ -2833,6 +2864,32 @@
               card.appendChild(p);
             }
 
+            const isVerifiedSite = site.verified !== false;
+            if (typeof site._watch !== 'boolean') site._watch = isVerifiedSite;
+            const watchLabel = document.createElement('label');
+            watchLabel.className = 'wk-watch-toggle';
+            const watchInput = document.createElement('input');
+            watchInput.type = 'checkbox';
+            watchInput.checked = Boolean(site._watch);
+            watchInput.dataset.watchSimilar = site.id || site.domain || '';
+            watchInput.addEventListener('change', () => {
+              site._watch = watchInput.checked;
+              site._watchSaved = false;
+            });
+            const watchText = document.createElement('span');
+            watchText.textContent = 'Watch for changes (free)';
+            watchLabel.append(watchInput, watchText);
+            card.appendChild(watchLabel);
+
+            if (!isVerifiedSite) {
+              const whyUnverified = document.createElement('p');
+              whyUnverified.className = 'wk-watch-unverified';
+              whyUnverified.textContent =
+                site.unverified_reason ||
+                'We could not check this website automatically, so it starts unchecked.';
+              card.appendChild(whyUnverified);
+            }
+
             card.appendChild(
               makeCardActions({
                 confirmed: Boolean(site._accepted),
@@ -3071,6 +3128,13 @@
       if (nextText && postsData?.what_happens_next) {
         nextText.textContent = postsData.what_happens_next;
       }
+      const openCreateBtn = document.getElementById('wkPostsOpenCreateBtn');
+      if (openCreateBtn) {
+        const nextUnposted = drafts.find((d) => d && d.id && !d.posted) || drafts.find((d) => d && d.id);
+        openCreateBtn.href = nextUnposted
+          ? `/today?from=setup&post=${encodeURIComponent(nextUnposted.id)}`
+          : '/today';
+      }
 
       drafts.forEach((draft, idx) => {
         const card = document.createElement('article');
@@ -3143,11 +3207,126 @@
         postedBtn.disabled = Boolean(draft.posted);
         postedBtn.addEventListener('click', () => markDraftPosted(draft, postedBtn));
 
-        actions.append(copyBtn, dlBtn, postedBtn);
+        const editInCreateLink = document.createElement('a');
+        editInCreateLink.className = 'wk-btn wk-btn-outline wk-btn-sm';
+        editInCreateLink.dataset.postAction = 'edit_in_create';
+        editInCreateLink.href = `/today?from=setup&post=${encodeURIComponent(draft.id)}`;
+        editInCreateLink.textContent = 'Edit in Create';
+
+        actions.append(editInCreateLink, copyBtn, dlBtn, postedBtn);
         card.append(hookEl, capEl, ctaEl, whyEl, actions);
         list.appendChild(card);
       });
+      renderPostsFeedbackCard(drafts);
       updateRail(currentScreenName);
+    }
+
+    async function saveSetupFeedback(patch) {
+      if (!isVerifiedUser(currentUser)) return;
+      const statusEl = document.getElementById('wkFeedbackStatus');
+      const prev = postsData?.feedback && typeof postsData.feedback === 'object' ? postsData.feedback : {};
+      const nextLocal = { ...prev, ...patch };
+      if (postsData) postsData.feedback = nextLocal;
+      renderPostsFeedbackCard(postsData?.drafts || []);
+      try {
+        const resp = await fetch('/api/v1/setup/feedback', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            profile_right: nextLocal.profile_right || undefined,
+            post_as_is: nextLocal.post_as_is || undefined,
+            started_at: setupStartedAt || undefined,
+            expected_owner: currentUser.id,
+            expected_version: workspaceVersion || undefined,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.feedback) {
+          workspaceVersion = Number(data.version || workspaceVersion);
+          if (postsData) postsData.feedback = data.feedback;
+          renderPostsFeedbackCard(postsData?.drafts || [], 'Saved. Thanks for telling us.');
+          trackEvent('setup_feedback', {
+            profile_right: data.feedback.profile_right || null,
+            post_as_is: data.feedback.post_as_is || null,
+          });
+        } else if (statusEl) {
+          statusEl.textContent = data.detail || 'Could not save your answer right now.';
+          statusEl.hidden = false;
+        }
+      } catch (_) {
+        if (statusEl) {
+          statusEl.textContent = 'Could not save your answer right now.';
+          statusEl.hidden = false;
+        }
+      }
+    }
+
+    function renderPostsFeedbackCard(drafts, statusMsg = '') {
+      const box = document.getElementById('wkPostsFeedbackCard');
+      if (!box) return;
+      if (!drafts.length || !isVerifiedUser(currentUser)) {
+        box.hidden = true;
+        box.textContent = '';
+        return;
+      }
+      box.hidden = false;
+      box.textContent = '';
+      const fb = postsData?.feedback && typeof postsData.feedback === 'object' ? postsData.feedback : {};
+      const questions = [
+        {
+          field: 'profile_right',
+          label: 'Is this right about you?',
+          options: [
+            ['yes', 'Yes'],
+            ['mostly', 'Mostly'],
+            ['no', 'No'],
+          ],
+        },
+        {
+          field: 'post_as_is',
+          label: 'Would you post this as-is?',
+          options: [
+            ['yes', 'Yes'],
+            ['with_edits', 'With a few edits'],
+            ['no', 'No'],
+          ],
+        },
+      ];
+      questions.forEach((q) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'wk-feedback-q';
+        wrap.dataset.feedbackField = q.field;
+        const lbl = document.createElement('span');
+        lbl.className = 'wk-feedback-label';
+        lbl.textContent = q.label;
+        const row = document.createElement('div');
+        row.className = 'wk-feedback-opts';
+        row.setAttribute('role', 'group');
+        row.setAttribute('aria-label', q.label);
+        q.options.forEach(([val, text]) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'wk-feedback-opt';
+          btn.dataset.feedbackQuestion = q.field;
+          btn.dataset.feedbackValue = val;
+          btn.setAttribute('aria-pressed', fb[q.field] === val ? 'true' : 'false');
+          btn.textContent = text;
+          btn.addEventListener('click', () => saveSetupFeedback({ [q.field]: val }));
+          row.appendChild(btn);
+        });
+        wrap.append(lbl, row);
+        box.appendChild(wrap);
+      });
+      const st = document.createElement('p');
+      st.id = 'wkFeedbackStatus';
+      st.className = 'wk-feedback-status';
+      st.setAttribute('role', 'status');
+      st.setAttribute('aria-live', 'polite');
+      const msg = statusMsg || (fb.answered_at ? 'Saved. Thanks for telling us.' : '');
+      st.textContent = msg;
+      st.hidden = !msg;
+      box.appendChild(st);
     }
 
     async function startStep2(verifiedAccount, { rerun = false } = {}) {
@@ -3306,8 +3485,64 @@
           posts_completed_at: data.posts_completed_at || new Date().toISOString(),
         };
         workspaceVersion = Number(data.version || workspaceVersion);
+        if (!state.completed_at && isVerifiedUser(currentUser)) {
+          const kind = selectedKind();
+          const bizType = state.business_type || businessTypeFor(kind);
+          const bizName =
+            state.business_name ||
+            profileData?.business_name ||
+            deriveBusinessName(state.shop_urls?.[0] || '') ||
+            'My business';
+          try {
+            const buildResp = await fetch('/api/v1/onboarding/build', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: authHeaders(),
+              body: JSON.stringify({
+                business_name: bizName,
+                shop_urls: state.shop_urls || [],
+                socials: state.socials || [],
+                competitors: state.competitors || [],
+                business_type: bizType,
+                creator_kind: kind,
+                goal: selectedGoal || state.goal || null,
+                edit: false,
+                step: 5,
+              }),
+            });
+            if (buildResp.ok) {
+              const built = await buildResp.json().catch(() => ({}));
+              state.completed_at = built.completed_at || postsData.posts_completed_at;
+              if (Number.isFinite(Number(built.workspace?.version))) {
+                workspaceVersion = Number(built.workspace.version);
+              }
+              if (built.workspace && window.museModes?.noteSetup) {
+                window.museModes.noteSetup(currentUser.id, built.workspace);
+              }
+              if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+                window.dispatchEvent(
+                  new CustomEvent('muse:workspace-version', {
+                    detail: { owner: currentUser.id, version: workspaceVersion },
+                  })
+                );
+              }
+            }
+          } catch (_) {
+            /* non-blocking: first posts are already persisted */
+          }
+          if (!state.completed_at) state.completed_at = postsData.posts_completed_at;
+          writeLocalOnboarding(state, currentUser);
+        }
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
+        if (!rerun) {
+          trackEvent('setup_completed', {
+            minutes: setupMinutesBucket(
+              setupStartedAt || researchData?.market_completed_at,
+              postsData.posts_completed_at
+            ),
+          });
+        }
         renderPostsScreen();
         return data;
       } catch (_) {
@@ -3378,7 +3613,84 @@
       renderProfileScreen();
       showScreen('profile');
     });
-    document.getElementById('wkToAudiencesBtn')?.addEventListener('click', () => {
+    async function saveCheckedSimilarBusinesses() {
+      const errEl = document.getElementById('wkMarketError');
+      if (errEl) errEl.hidden = true;
+      if (!isVerifiedUser(currentUser)) return true;
+      const toSave = (researchData?.similar_businesses || []).filter(
+        (site) => site && !site._dismissed && site._watch === true && !site._watchSaved && safeHttpHref(site.url)
+      );
+      if (!toSave.length) return true;
+
+      const btn = document.getElementById('wkToAudiencesBtn');
+      if (btn) btn.disabled = true;
+      let savedAny = false;
+      let lastVersion = workspaceVersion;
+      const errors = [];
+      try {
+        for (const site of toSave) {
+          try {
+            const resp = await fetch('/api/v1/competitors/saved', {
+              method: 'PUT',
+              credentials: 'same-origin',
+              headers: authHeaders(),
+              body: JSON.stringify({
+                competitor_url: safeHttpHref(site.url),
+                name: site.name || site.domain || '',
+              }),
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok) {
+              errors.push(
+                typeof data.detail === 'string' && data.detail.trim()
+                  ? data.detail.trim()
+                  : `Could not save ${site.name || site.domain || 'that site'}.`
+              );
+              continue;
+            }
+            site._watchSaved = true;
+            savedAny = true;
+            if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
+              lastVersion = Number(data.version);
+            }
+            state.competitors = Array.isArray(state.competitors) ? state.competitors : [];
+            const savedUrl = safeHttpHref(site.url);
+            if (!state.competitors.some((c) => c && compKey(c.url) === compKey(savedUrl))) {
+              state.competitors.push({
+                name: site.name || site.domain || deriveBusinessName(savedUrl),
+                url: savedUrl,
+                selected: true,
+              });
+            }
+          } catch (_) {
+            errors.push(`Could not save ${site.name || site.domain || 'that site'} right now.`);
+          }
+        }
+        if (savedAny) {
+          workspaceVersion = lastVersion;
+          writeLocalOnboarding(state, currentUser);
+          if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+            window.dispatchEvent(
+              new CustomEvent('muse:workspace-version', {
+                detail: { owner: currentUser.id, version: workspaceVersion },
+              })
+            );
+          }
+        }
+        if (errors.length && errEl) {
+          errEl.textContent = errors[0];
+          errEl.hidden = false;
+          return false;
+        }
+        return true;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    document.getElementById('wkToAudiencesBtn')?.addEventListener('click', async () => {
+      const ok = await saveCheckedSimilarBusinesses();
+      if (!ok) return;
       renderAudiencesScreen();
       showScreen('audiences');
     });
@@ -4070,7 +4382,15 @@
     });
   }
 
-  function injectLoginDialogSwitcher(onboarding, user) {
+  function hasCompletedSetup(onboarding, doc) {
+    return Boolean(
+      onboarding?.completed_at ||
+      doc?.onboarding?.completed_at ||
+      doc?.preferences?.profile_meta?.research?.posts_completed_at
+    );
+  }
+
+  function injectLoginDialogSwitcher(onboarding, user, doc) {
     const loginDialog = document.getElementById('loginDialog');
     if (!loginDialog) return;
     const inner = loginDialog.querySelector('.dialog-inner');
@@ -4081,7 +4401,7 @@
     if (!sampleOpt) return;
 
     // Until setup is finished there is no workspace of their own to open: point to the wizard.
-    const setupDone = Boolean(onboarding?.completed_at);
+    const setupDone = hasCompletedSetup(onboarding, doc);
     const ownBtn = document.createElement('button');
     ownBtn.type = 'button';
     ownBtn.id = 'ownWorkspaceOptionBtn';
@@ -4216,7 +4536,7 @@
       const latest = done.map((c) => c.checked_at).filter(Boolean).sort().pop();
       const changed = done.filter((c) => c.status === 'changed').map((c) => c.name || c.url);
       if (!done.length) {
-        changedText = [`${watched.length === 1 ? name : `${watched.length} competitors`}: not checked yet.`, 'Checking is free.'];
+        changedText = [`${watched.length === 1 ? name : `${watched.length} sites`}: not checked yet.`, 'Checking is free.'];
         changedAction = link('Check for changes', own('/digest'));
       } else if (changed.length) {
         changedText = [`New or updated pages at ${changed.slice(0, 2).join(' and ')}${changed.length > 2 ? ' and others' : ''}.`, latest ? `Checked ${shortDate(latest)}.` : ''];
@@ -4243,15 +4563,51 @@
       : ['We are picking this week’s move.', 'We rank moves by your goal and your time.'];
     row('move', 'Move', moveText, link('Review profile', own('/profile'), 'first-move-btn tw-quiet'));
 
-    const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
-    const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
-    post.id = 'thisWeekPostBtn';
-    row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
+    const firstPosts = Array.isArray(prefs.profile_meta?.research?.first_posts)
+      ? prefs.profile_meta.research.first_posts.filter((p) => p && typeof p === 'object' && p.id)
+      : [];
+    const nextSetupPostIdx = firstPosts.findIndex((p) => !p.posted);
+    const nextSetupPost = nextSetupPostIdx >= 0 ? firstPosts[nextSetupPostIdx] : null;
 
-    // 4. Result: the newest logged result, or a nudge to log one.
-    const newest = outcomes.slice().sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))).pop();
+    if (nextSetupPost) {
+      const postHref = own(`/today?from=setup&post=${encodeURIComponent(nextSetupPost.id)}`);
+      const post = link('Open this post', postHref, 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      row(
+        'post',
+        'Post',
+        [
+          `Post ${nextSetupPostIdx + 1} of ${firstPosts.length} is ready`,
+          nextSetupPost.hook || 'Ready from setup. Review it and post it yourself.',
+        ],
+        post
+      );
+    } else {
+      const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
+      const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
+    }
+
+    // 4. Result: newest logged result, or a pre-filled log nudge for a recently posted setup post.
+    const newest = outcomes.slice().sort((a, b) => String(a.created_at || a.date || '').localeCompare(String(b.created_at || b.date || ''))).pop();
+    const postedSetupPosts = firstPosts
+      .filter((p) => p.posted)
+      .sort((a, b) => String(a.posted_at || '').localeCompare(String(b.posted_at || '')));
+    const latestSetupPosted = postedSetupPosts.length ? postedSetupPosts[postedSetupPosts.length - 1] : null;
+    const newestOutcomeTs = String(newest?.created_at || newest?.date || '');
+    const setupPostedNewer = Boolean(
+      latestSetupPosted && (!newest || String(latestSetupPosted.posted_at || '') > newestOutcomeTs)
+    );
     let resultText;
-    if (newest) {
+    let resultLinkLabel = 'Log a result';
+    let resultHref = own('/progress');
+    if (setupPostedNewer) {
+      const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
+      resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
+      resultLinkLabel = 'Log how it did';
+      resultHref = own(`/progress?title=${encodeURIComponent(postedTitle)}`);
+    } else if (newest) {
       const bits = [];
       if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);
       if (Number(newest.clicks) > 0) bits.push(`${newest.clicks} ${Number(newest.clicks) === 1 ? 'click' : 'clicks'}`);
@@ -4259,7 +4615,7 @@
     } else {
       resultText = ['No results logged yet.', 'Posted something? Logging how it did takes 30 seconds.'];
     }
-    row('result', 'Result', resultText.filter(Boolean), link('Log a result', own('/progress')));
+    row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref));
 
     // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
     const tracked = { changed: 'this_week_changes_opened', post: 'this_week_post_opened', result: 'this_week_result_opened' };
@@ -4436,7 +4792,7 @@
     const isSignedIn = Boolean(server.user && server.user.id);
     const onboarding = isSignedIn ? (server.doc?.onboarding || null) : null;
 
-    const setupPending = isSignedIn && !(onboarding && onboarding.completed_at);
+    const setupPending = isSignedIn && !hasCompletedSetup(onboarding, server.doc);
 
     // Setup not finished. Arriving from sign-in (the /account landing, an OAuth return, or a
     // sign-in on this page) still goes to the wizard. A seller who comes back to the dashboard
@@ -4466,7 +4822,7 @@
         resetSignedOutHomeWorkspace({ preserveMode: true });
       }
       if (isSignedIn) {
-        injectLoginDialogSwitcher(onboarding, server.user);
+        injectLoginDialogSwitcher(onboarding, server.user, server.doc);
         const wsBar = document.getElementById('workspaceBar');
         const wsLabel = document.getElementById('activeWorkspaceLabel');
         if (wsBar) wsBar.hidden = false;
@@ -4477,7 +4833,7 @@
       if (lastRenderedUserId && lastRenderedUserId !== server.user.id) {
         resetSignedOutHomeWorkspace({ preserveMode: true });
       }
-      injectLoginDialogSwitcher(onboarding, server.user);
+      injectLoginDialogSwitcher(onboarding, server.user, server.doc);
       const applyFn = () => renderSignedInHomeWorkspace(onboarding || defaultOnboardingState(), server.user);
       window.__museApplySignedInWorkspace = applyFn;
       applyFn();
@@ -4536,11 +4892,11 @@
     if (snap && snap.user?.id !== user.id) return;
     // Authoritative check on server document: no cross-account local leak
     const onb = server.doc?.onboarding || null;
-    if (!onb || !onb.completed_at) {
+    if (!hasCompletedSetup(onb, server.doc)) {
       window.location.assign('/welcome');
     } else {
-      injectLoginDialogSwitcher(onb, user);
-      renderSignedInHomeWorkspace(onb, user);
+      injectLoginDialogSwitcher(onb, user, server.doc);
+      renderSignedInHomeWorkspace(onb || defaultOnboardingState(), user);
     }
   });
 

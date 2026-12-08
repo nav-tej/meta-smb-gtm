@@ -98,6 +98,30 @@
   box-shadow: 0 12px 30px rgba(27, 110, 68, 0.55);
 }
 
+.hero-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  padding: 0.72rem 1.45rem;
+  border-radius: 12px;
+  color: #ffffff;
+  background: transparent;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  text-decoration: none;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.hero-btn-outline:hover {
+  transform: translateY(-2px);
+  border-color: #c9efb6;
+  background: rgba(201, 239, 182, 0.12);
+}
+
 .hero-btn-gold {
   display: inline-flex;
   align-items: center;
@@ -115,7 +139,7 @@
   transition: transform 0.18s ease, filter 0.18s ease;
 }
 .hero-btn-gold:hover { transform: translateY(-2px); filter: brightness(1.06); }
-.hero-btn-primary:focus-visible, .hero-btn-gold:focus-visible, .hero-btn-ghost:focus-visible {
+.hero-btn-primary:focus-visible, .hero-btn-outline:focus-visible, .hero-btn-gold:focus-visible, .hero-btn-ghost:focus-visible {
   outline: 3px solid #f5d58f;
   outline-offset: 3px;
 }
@@ -722,7 +746,7 @@
   .pricing-dialog[open] {
     animation: none;
   }
-  .tier-card:hover, .hero-btn-primary:hover, .hero-btn-secondary:hover {
+  .tier-card:hover, .hero-btn-primary:hover, .hero-btn-outline:hover, .hero-btn-secondary:hover {
     transform: none;
   }
 }
