@@ -599,8 +599,17 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             ps.click("#wkReadPagesBtn")
             ps.wait_for_selector("#wkScreenGaps:not([hidden])", timeout=15000)
             assert "Help us fill in the gaps" in ps.locator("#wkGapsTitle").inner_text()
-            preselected = ps.locator("#wkGapsList .wk-chip[aria-pressed='true']").count()
-            assert preselected >= 3, f"Expected pre-selected chips on sparse site, got {{preselected}}"
+            # Dec 7: only evidence is pre-selected (the style default, plus channels we found).
+            # Never a product type, price or buyer the seller didn't give.
+            for gap_key in ("offer.focus", "offer.price_range", "audience.who"):
+                pressed = ps.locator(
+                    f"#wkGapsList [data-gap-key='{{gap_key}}'] .wk-chip[aria-pressed='true']"
+                ).count()
+                assert pressed == 0, f"{{gap_key}} must not be pre-selected without evidence"
+            tone_pressed = ps.locator(
+                "#wkGapsList [data-gap-key='voice.tone'] .wk-chip[aria-pressed='true']"
+            ).count()
+            assert tone_pressed == 1, tone_pressed
             # No evidence on the site: we ask, with nothing chosen, and the seller's pick sticks.
             kind_box = ps.locator("#wkGapsKindGuess")
             assert "What do you offer?" in kind_box.inner_text(), kind_box.inner_text()

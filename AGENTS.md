@@ -57,11 +57,73 @@
     - `tests/account_ui_contract.cjs`.
   - **Release checker:** `cross_site_code` (a cross-site POST must get 403), so the checker has 14 checks on a preview and 15 with `--logs`.
   - **Go-live order:** `NAV_GO_LIVE.md` step 6 (SQL, then the template line, then the flag).
+- **Hosted SQL, Dec 7 (Nav: "Apply SQL now"):**
+  - **Applied:** `setup_runs.sql`, then `account_deletion.sql` (now also covering `setup_runs`,
+    `account_scan_reservations` and `email_code_attempts`, each skipped while missing). Recorded
+    as migrations `20261207170001` and `20261207170002`.
+  - **How:** Nav's Chrome SQL editor, SHA-256 checked in the page.
+  - **After:** checked with read-only SQL:
+    - RLS is on;
+    - only service_role can execute or read;
+    - the billing foreign keys are still `on delete set null`.
+
+    Production still runs `ddf5be6`; `release_check.py --logs --cron on` passes 16/16.
+  - **Still off:** `RESEARCH_RUN_LIVE` (Nav's OK and a ~$0.05 live test first).
 - **Hosted SQL, Dec 3 (evening PT; Nav: "go ahead on the supabase stuff"):** `abuse_controls.sql`, `digest_send_lease.sql` and `account_deletion.sql` are applied, recorded as migrations `20261203230001` to `…03`. Production still runs `0c02536`; `release_check.py --logs --cron on` after the SQL: 14/14.
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `ddf5be6`, deployment `dpl_5v9chJ6Emee8HncMwy7nwJ5VGvgx` (`meta-smb-7r2b2yfnr`), auto-released Dec 7 (morning PT) as PR #29.
+- Production (`meta-smb-gtm.vercel.app`) runs `379fd83`, deployment `dpl_Dt9Xptu2q9DUeaQnhdQKNd3hzQQG` (`meta-smb-7ktdx07vv`), auto-released Dec 7 (afternoon PT) as PR #31.
+  - **Before:**
+    - gate 1320 on `379fd83`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 10/10 mutations;
+    - preview 15/15 (`meta-smb-l6kfsofo4`).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+  - **Contents (Claude; Nav: setup "is still not as smooth as the explee experience for onboarding
+    from a url or context or from known"):**
+    - **From a link:**
+      - The profile opens with `#wkProfileSummary` ("<business> in one look", up to 7 rows from
+        the cards, guesses labelled) and the actions row right under it. The cards follow as
+        "Everything we read". `#wkProfileGoalBanner` now sits there too.
+      - Continue (`wkToRecsBtn`, `wkStartMarketBtn`) first calls `confirmReadFacts()`, which
+        sends one `POST /api/v1/profile/confirm {entry_ids, expected_owner, expected_version}`.
+      - The route accepts only `proposed` + `observed` + non-interpretation entries, in one
+        save. With nothing to confirm it does not save and does not bump the version.
+      - A 409 gets one retry at `server_version`.
+      - Guests update locally.
+    - **From a description:** `#wkSkipLinkBtn` ("No website? Describe your business
+      instead") opens `#wkDescribeBox`; the link field and "Read my pages" step aside, so
+      there is one filled button.
+      - `parseDescription()` in `welcome.js` reads, deterministically:
+        - the kind;
+        - channels;
+        - who it's for (never a price, channel or duration);
+        - the price;
+        - product chips the seller names.
+      - The results become the gap questions' `preselect` and `prefill`.
+      - A bare link is scanned instead.
+    - **From what we know:** a signed-in work email's domain fills `#wkWorkLink` (hint "From
+      your email address…"); it is not read until the seller presses the button. Free mail,
+      `.edu`/`.gov`, `.test` and `example.*` fill nothing.
+    - **Gap chips are pre-selected only from `gap.preselect`:**
+      - channels found;
+      - the default tone;
+      - the seller's own words.
+
+      Before, the first chip was pre-selected, which invented "Products" and "Under $35".
+      `tests/test_setup_v2_e2e.py` now asserts none for focus, price and buyers.
+    - **The About story** skips byline paragraphs (`_looks_like_byline` in
+      `src/utils/sitemap.py`).
+  - **Versions:** `welcome.js` and `welcome.css` are at `20261207-sm1`.
+  - **Tests:** `tests/test_setup_smooth.py` (route, byline, preselect) and
+    `tests/test_setup_smooth_e2e.py` (Chromium 375 and 1440: summary, Continue above the cards,
+    one confirm, describe, prefill).
+  - **Not yet in `release_check.py`:** the new route (Codex owns the checker this round). Claude
+    adds a signed-out check after Codex's PR merges.
+  - **Rollback:** `vercel rollback meta-smb-7r2b2yfnr-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `ddf5be6`, deployment `dpl_5v9chJ6Emee8HncMwy7nwJ5VGvgx` (`meta-smb-7r2b2yfnr`), auto-released Dec 7 (morning PT) as PR #29.
   - **Before:**
     - gate 1313 on `d16e9c3` (`ddf5be6` adds docs only);
     - audits 27/27 and 20/20;

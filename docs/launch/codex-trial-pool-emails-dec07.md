@@ -20,7 +20,15 @@ tests are offline or local PGlite.
 
 ## 1. The daily budget for free setup calls
 
-`setup_runs.sql` is **not applied yet**, so extend it in place; Nav approves one file, not two.
+**Changed Dec 7: `setup_runs.sql` IS applied in production** (Nav's OK, migration `20261207170001`).
+Don't edit it. Put the budget in a new `supabase/migrations/setup_daily_pool.sql`, plus a rollback:
+- it creates the table below;
+- it `create or replace`s `muse_reserve_setup_call` and `muse_settle_setup_call` with the pool
+  checks, keeping their grants;
+- the rollback restores the two functions exactly as `setup_runs.sql` defines them, then drops the
+  table.
+
+Test it in PGlite on top of `setup_runs.sql`.
 
 **The SQL:**
 - **Table:** `muse_private.setup_daily_spend (day date primary key, spent_micros bigint not null
@@ -32,7 +40,6 @@ tests are offline or local PGlite.
   - "Today" is UTC.
 - **`muse_settle_setup_call`** adds the actual successful cost to today's `spent_micros`. A
   failure adds nothing.
-- **The rollback** drops the table too.
 - **`account_deletion.sql`:** the table holds no per-account data. Classify it in
   `scripts/delete_account.py`'s `TABLE_POLICIES` as "global daily total, no owner data", and say so
   in the PR.
@@ -131,7 +138,7 @@ passing, and update pinned tests in the same commit.
 
 - `src/services/research_run.py`, `src/services/usage_meter.py`;
 - the new lifecycle modules and routes, `src/config.py` and `.env.example`;
-- `supabase/migrations/setup_runs*.sql`, the new `lifecycle_emails*.sql`, `account_deletion*.sql`
+- the new `setup_daily_pool*.sql` and `lifecycle_emails*.sql`, `account_deletion*.sql`
   and `scripts/delete_account.py`;
 - `vercel.json` crons, `scripts/release_check.py`, `scripts/lifecycle_dry_run.py`;
 - your tests;
@@ -142,7 +149,7 @@ Antigravity owns `src/api/static/`, `setup_steps.py` and `seller_profile.py` thi
 ## Report
 
 `docs/launch/CODEX_TRIAL_POOL_EMAILS_DEC07.md`:
-- the apply order for Nav: `setup_runs.sql`, then `lifecycle_emails.sql`, then
+- the apply order for Nav: `setup_daily_pool.sql`, then `lifecycle_emails.sql`, then
   `account_deletion.sql`; then `EMAIL_LINK_SECRET`; then the Resend domain and keys;
 - the dry-run files;
 - the full gate, both audits, the 8 Node contracts, PGlite and the 6 mutations.
