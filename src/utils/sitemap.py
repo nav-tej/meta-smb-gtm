@@ -2332,6 +2332,16 @@ def _extract_gallery_items(
                 continue
             if _classify_social_link(resolved_a):
                 continue
+            # Lightbox zoom links pointing directly to an image file aren't work pages; keep
+            # the gallery page URL so "Source:" opens the artist's gallery page.
+            if (
+                urlparse(resolved_a)
+                .path.lower()
+                .endswith((".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif"))
+            ):
+                if not anchor_title and a.attrs.get("title"):
+                    anchor_title = _clean_item_title(a.attrs.get("title"))
+                continue
             a_text = a.full_text()
             if is_book_retailer_url(resolved_a, a_text):
                 if not retailer_url:

@@ -1723,10 +1723,9 @@ def infer_distribution_goals(
             return
         goals.append({"goal": goal, "confidence": confidence, "evidence": clean_ev[:4]})
 
-    # 1. sales: cart/checkout signals or priced product offers.
-    priced_products = [
-        e for e in active if e.key.startswith("offer.item.") and bool((e.price or "").strip())
-    ]
+    # 1. sales: cart/checkout signals, priced product offers, or a gallery of 3+ works.
+    offer_items = [e for e in active if e.key.startswith("offer.item.")]
+    priced_products = [e for e in offer_items if bool((e.price or "").strip())]
     sales_ev: list[dict[str, str]] = []
     if sig.get("has_cart") and fallback_url:
         sales_ev.append(
@@ -1739,6 +1738,14 @@ def infer_distribution_goals(
                 "source_url": e.source_url or e.url or fallback_url,
             }
         )
+    if not sales_ev and len(offer_items) >= 3:
+        for e in offer_items[:2]:
+            sales_ev.append(
+                {
+                    "label": f'your gallery work: "{e.title or e.value}"',
+                    "source_url": e.source_url or e.url or fallback_url,
+                }
+            )
     if sales_ev:
         _add_goal(
             "sales",
@@ -1769,7 +1776,12 @@ def infer_distribution_goals(
             readers_ev.append(
                 {"label": "you picked books as what you make", "source_url": fallback_url}
             )
-        _add_goal("readers", "high" if book_entries else "medium", readers_ev)
+        readers_conf = (
+            "high"
+            if (book_entries and (kind == "books" or len(book_entries) >= len(offer_items)))
+            else ("low" if len(offer_items) > len(book_entries) else "medium")
+        )
+        _add_goal("readers", readers_conf, readers_ev)
 
     # 3. leads: services pages or booking/contact links.
     service_entries = [e for e in active if e.key.startswith("services.")]
