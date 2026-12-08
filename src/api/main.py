@@ -23,6 +23,7 @@ from src.api import (
     digest_email,
     directives,
     intel,
+    lifecycle_email,
     media,
     monitor,
     onboarding,
@@ -371,6 +372,7 @@ app.include_router(daily_brief.router, prefix=API_PREFIX)
 app.include_router(credits.router, prefix=API_PREFIX)
 app.include_router(monitor.router, prefix=API_PREFIX)
 app.include_router(digest_email.router, prefix=API_PREFIX)
+app.include_router(lifecycle_email.router, prefix=API_PREFIX)
 app.include_router(directives.router, prefix=API_PREFIX)
 app.include_router(onboarding.router, prefix=API_PREFIX)
 app.include_router(preferences.router, prefix=API_PREFIX)

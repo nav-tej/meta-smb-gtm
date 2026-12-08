@@ -260,6 +260,7 @@ def check_api(
     skip_oauth: bool,
     cron: str = "off",
     research: str = "off",
+    lifecycle: str = "off",
 ) -> list[Check]:
     checks = []
     for name in (
@@ -270,6 +271,8 @@ def check_api(
         "monitor_cron",
         "digest_cron",
         "youtube_purge_cron",
+        "lifecycle_cron",
+        "checkin",
         "saved_competitor",
         "remove_competitor",
         "youtube_channel",
@@ -320,11 +323,12 @@ def check_api(
                     status == expected,
                     f"HTTP {status}; expected {expected} (cron {cron}, watchlist {watchlist})",
                 )
-            elif name in {"monitor_cron", "digest_cron", "youtube_purge_cron"}:
+            elif name in {"monitor_cron", "digest_cron", "youtube_purge_cron", "lifecycle_cron"}:
                 path = {
                     "monitor_cron": "/api/v1/monitor/run",
                     "digest_cron": "/api/v1/digest/send",
                     "youtube_purge_cron": "/api/v1/youtube/purge",
+                    "lifecycle_cron": "/api/v1/lifecycle/run",
                 }[name]
                 reply = transport.request(path)
                 expected = 401 if cron == "on" else 404
@@ -332,6 +336,17 @@ def check_api(
                     name,
                     reply.status == expected,
                     f"HTTP {reply.status}; expected {expected} (cron {cron})",
+                )
+            elif name == "checkin":
+                reply = transport.request("/api/v1/checkin?t=invalid-release-check")
+                expected = 400 if lifecycle == "on" else 404
+                plain = lifecycle == "off" or "This link is no longer valid" in reply.body.decode(
+                    "utf-8", errors="replace"
+                )
+                check = Check(
+                    name,
+                    reply.status == expected and plain,
+                    f"HTTP {reply.status}; expected {expected} (lifecycle {lifecycle})",
                 )
             elif name == "saved_competitor":
                 status = transport.request(
@@ -500,6 +515,7 @@ def main() -> int:
     parser.add_argument("--watchlist", choices=("on", "off"), default="off")
     parser.add_argument("--cron", choices=("off", "on"), default="off")
     parser.add_argument("--research", choices=("off", "on"), default="off")
+    parser.add_argument("--lifecycle", choices=("off", "on"), default="off")
     parser.add_argument("--transport", choices=("http", "vercel"), default="http")
     args = parser.parse_args()
     base = args.base.rstrip("/")
@@ -520,7 +536,7 @@ def main() -> int:
         parser.error("--skip-oauth is only allowed on loopback")
     transport = Transport(base, args.transport)
     checks = check_surfaces(transport) + check_api(
-        transport, args.watchlist, args.skip_oauth, args.cron, args.research
+        transport, args.watchlist, args.skip_oauth, args.cron, args.research, args.lifecycle
     )
     if args.logs:
         checks.append(check_logs())

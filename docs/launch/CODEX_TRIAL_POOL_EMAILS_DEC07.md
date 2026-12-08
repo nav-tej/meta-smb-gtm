@@ -29,3 +29,11 @@
 - Free setup has dedicated lease-bound operation/provider RPCs, preserving attempt limits without debiting the paying-seller pool. Paid reruns remain on the existing paid path. A read-budget response-envelope fix lives only in the new migration.
 - Focused setup/runtime suite: **64 passed in 5.08s**. PGlite: **35/35**, including base-then-upgrade, exact rollback/reapply, preserved rows and paid-pool isolation. Both required pool mutations caught: ignored live leases and charging daily cost for failure.
 - All lifecycle/config/routes files remain in progress for the next checkpoint. Full gate pending; no completion claim for the overall task.
+
+## Parts 2–4 checkpoint
+- Day-3 and Day-7 emails, scanner-safe signed check-in forms, unsubscribe and bounded lease-based delivery are implemented; flag defaults off. Delivery addresses are resolved from verified Auth users. Responses and email bookkeeping never change workspace versions.
+- Stable delivery IDs and token issue dates are reused on retry. Unknown delivery results stop automatic retries after 23 hours, before Resend's idempotency window ends; this avoids duplicate sends at the cost of requiring operator review for a stuck delivery.
+- Focused lifecycle suite **56 passed**; route/release checker **87 passed**; additive SQL/deletion/setup integration **68 passed**. Lifecycle SQL contract and deletion handling exercised locally. No hosted execution.
+- All six requested mutations caught/restored: live leases omitted; failure charged to daily pool; GET saves answer; altered signed payload; lifecycle deletion skipped (pytest driver through account_deletion_sql.mjs); flag-off job side effects.
+- Apply order supersedes earlier notes: existing setup_runs is already applied. Approve/apply NEW setup_daily_pool.sql, then lifecycle_emails.sql, then account_deletion.sql. Set EMAIL_LINK_SECRET, then verified Resend domain/key/postal address, then separately approve email flag. None done by this task.
+- Core checkpoint ready; merging current integration for final gate/audits next. Optional broad server-copy pass deferred to keep this financial/email change bounded.

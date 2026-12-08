@@ -30,6 +30,8 @@ from src.config import Settings, get_operator_settings  # noqa: E402
 
 # Every application table is classified, including non-owner tables to expose future omissions.
 TABLE_POLICIES = {
+    "muse_private.lifecycle_emails": "delete owner lifecycle delivery, answers and opt-outs",
+    "muse_private.setup_daily_spend": "keep global daily total, no owner data",
     "muse_private.setup_runs": "delete owner setup budget and completion",
     "muse_private.account_scan_reservations": "delete account scan reservations",
     "public.muse_workspaces": "delete owner workspace",
@@ -50,13 +52,15 @@ TABLE_POLICIES = {
     "muse_private.billing_events": "keep global financial event history",
     "muse_private.credit_pool": "keep global spending total; never refund provider costs",
     "muse_private.workspace_storage_budget": "keep global counter; workspace trigger adjusts it",
-    "muse_private.job_leases": "keep global monitor lease",
+    "muse_private.job_leases": "keep global monitor/purge leases; delete owner lifecycle leases",
 }
 STORAGE_POLICIES = {
     "muse-media": "delete recursively under exact owner UUID prefix",
     "muse-state": "keep shared public-shop monitor/digest snapshots; no owner prefix",
 }
 DELETE_TABLES = {name for name, policy in TABLE_POLICIES.items() if policy.startswith("delete")}
+# Mixed ownership: count/delete only lifecycle names; retain global job rows.
+INVENTORY_TABLES = DELETE_TABLES | {"muse_private.job_leases"}
 KEEP_TABLES = {name for name in TABLE_POLICIES if ".billing_" in name}
 HASH_RE = re.compile(r"^[a-f0-9]{64}$")
 
@@ -167,7 +171,7 @@ class OperatorBackend:
             value = Inventory.model_validate(raw)
             if (
                 not value.allowed
-                or set(value.counts) != DELETE_TABLES
+                or set(value.counts) != INVENTORY_TABLES
                 or set(value.kept) != KEEP_TABLES
                 or any(n < 0 for n in [*value.counts.values(), *value.kept.values()])
             ):

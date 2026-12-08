@@ -1,0 +1,102 @@
+[
+  {
+    "slug": "artist",
+    "user_id": "00000000-0000-4000-8000-000000000001",
+    "document": {
+      "onboarding": {
+        "business_name": "Cedar Studio",
+        "business_type": "products",
+        "creator_kind": "art"
+      },
+      "preferences": {
+        "profile_meta": {
+          "research": {
+            "posts_completed_at": "2026-12-01T12:00:00Z",
+            "first_posts": [
+              {
+                "id": "post-1",
+                "hook": "Inside the new print",
+                "caption": "A look at the layers and materials in my latest print.",
+                "cta": "Tell me what you think.",
+                "posted": false
+              }
+            ]
+          }
+        }
+      },
+      "outcomes": [
+        {
+          "title": "Shared the studio post",
+          "date": "2026-12-05",
+          "clicks": 4,
+          "orders": 0
+        }
+      ]
+    },
+    "free_account": true
+  },
+  {
+    "slug": "consultant",
+    "user_id": "00000000-0000-4000-8000-000000000002",
+    "document": {
+      "onboarding": {
+        "business_name": "Northside Advice",
+        "business_type": "services",
+        "creator_kind": "services"
+      },
+      "preferences": {
+        "profile_meta": {
+          "research": {
+            "posts_completed_at": "2026-12-01T12:00:00Z",
+            "first_posts": [
+              {
+                "id": "post-2",
+                "hook": "A useful planning question",
+                "caption": "What is the one customer problem your next project should solve?",
+                "cta": "Tell me what you think.",
+                "posted": false
+              }
+            ]
+          }
+        }
+      },
+      "outcomes": []
+    },
+    "free_account": false
+  },
+  {
+    "slug": "author",
+    "user_id": "00000000-0000-4000-8000-000000000003",
+    "document": {
+      "onboarding": {
+        "business_name": "River Books",
+        "business_type": "products",
+        "creator_kind": "books"
+      },
+      "preferences": {
+        "profile_meta": {
+          "research": {
+            "posts_completed_at": "2026-12-01T12:00:00Z",
+            "first_posts": [
+              {
+                "id": "post-3",
+                "hook": "Meet the opening scene",
+                "caption": "Here is what inspired the opening scene of my next story.",
+                "cta": "Tell me what you think.",
+                "posted": false
+              }
+            ]
+          }
+        }
+      },
+      "outcomes": []
+    },
+    "free_account": true
+  },
+  {
+    "slug": "empty",
+    "user_id": "00000000-0000-4000-8000-000000000004",
+    "document": {},
+    "free_account": true
+  }
+]

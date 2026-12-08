@@ -50,6 +50,10 @@ begin
         execute 'select exists(select 1 from muse_private.digest_subscribers where encode(extensions.digest(email,''sha256''),''hex'')=$1 and claimed_until>clock_timestamp())' into r using p_email_hash;
         if r.exists then v_blocked:='work_in_progress'; end if;
     end if;
+    if to_regclass('muse_private.job_leases') is not null then
+        execute 'select exists(select 1 from muse_private.job_leases where name in (''lifecycle:day3_checkin:''||$1::text,''lifecycle:week2_pack:''||$1::text) and claimed_until>clock_timestamp())' into r using p_user_id;
+        if r.exists then v_blocked:='work_in_progress'; end if;
+    end if;
     select coalesce(jsonb_agg(customer_id),'[]') into v_customers from (
         select customer_id from muse_private.billing_customers where user_id=p_user_id or deleted_owner_hash=encode(extensions.digest(p_user_id::text,'sha256'),'hex')
         union select customer_id from muse_private.billing_subscriptions where user_id=p_user_id or deleted_owner_hash=encode(extensions.digest(p_user_id::text,'sha256'),'hex')
@@ -67,6 +71,8 @@ begin
         ('muse_private.research_cache','account_id=$1'),
         ('muse_private.account_scan_reservations','user_id=$1'),
         ('muse_private.setup_runs','user_id=$1'),
+        ('muse_private.lifecycle_emails','user_id=$1'),
+        ('muse_private.job_leases','name in (''lifecycle:day3_checkin:''||$1::text,''lifecycle:week2_pack:''||$1::text)'),
         ('muse_private.digest_subscribers','encode(extensions.digest(email,''sha256''),''hex'')=$2'),
         ('muse_private.public_work_reservations','address_hash=$2'),
         ('muse_private.email_code_attempts','address_hash=$2')
@@ -96,6 +102,8 @@ begin
             ('muse_private.research_cache','account_id=$1'),
             ('muse_private.account_scan_reservations','user_id=$1'),
             ('muse_private.setup_runs','user_id=$1'),
+            ('muse_private.lifecycle_emails','user_id=$1'),
+            ('muse_private.job_leases','name in (''lifecycle:day3_checkin:''||$1::text,''lifecycle:week2_pack:''||$1::text)'),
             ('muse_private.digest_subscribers','encode(extensions.digest(email,''sha256''),''hex'')=$2'),
             ('muse_private.public_work_reservations','address_hash=$2'),
             ('muse_private.email_code_attempts','address_hash=$2')

@@ -154,9 +154,13 @@ Antigravity built it (Dec 3). Claude's review added:
   stricter account budgets still need the separate abuse v2 SQL and flag (step 2).
 
 **What's left, in order (each needs your OK):**
-1. **SQL:** apply `supabase/migrations/setup_runs.sql`, then the updated
-   `supabase/migrations/account_deletion.sql` (it now also deletes an owner's `setup_runs` row).
-   Claude can paste both into the Supabase SQL editor in your Chrome, as on Dec 3.
+1. **SQL: done Dec 7** (your OK). Claude applied `setup_runs.sql`, then the updated
+   `account_deletion.sql` (it now also deletes an owner's `setup_runs` row), in the Supabase SQL
+   editor with matching SHA-256. They are recorded as migrations `20261207170001` and `…02`.
+   The additive `setup_daily_pool.sql` (the $5-a-day free setup budget) follows as its own
+   file. Apply it, then `lifecycle_emails.sql`, then the updated `account_deletion.sql` before
+   releasing their dependent runtime. Do not reapply or edit `setup_runs.sql`. The daily total
+   has no owner data; deletion retains it. Both new migrations are unapplied.
 2. **The flag:** set `RESEARCH_RUN_LIVE=true` for Production, then Claude redeploys.
 3. **One live test on your account:**
    - steps 2 and 4 on `/welcome`, about $0.05;
@@ -189,3 +193,21 @@ Account deletion skips a missing table, so it keeps working either way.
 Before enabling imports: (1) approve and apply `youtube_channel_purge.sql` after its `digest_send_lease.sql` prerequisite; (2) release the purge code; (3) set `CRON_SECRET` as in step 3; (4) create a restricted YouTube Data API key; (5) set `YOUTUBE_API_KEY`; (6) have the release coordinator run `release_check.py --logs`. Codex has not applied SQL, configured keys, or run hosted checks. Nav must review the privacy sentence before release.
 
 The fourth cron runs daily at 12:00 UTC (Hobby may invoke within the hour). Snapshot reads expire at 29 days. Each run deletes at most 10,000 expired snapshots in 500-row batches, with a 240-second timeout and 300-second lease. Missing RPCs fail closed. Monitor daily completion/counts; a failed or saturated job must be rerun by the operator before the 30-day retention deadline. The schedule alone cannot guarantee deletion during an outage or backlog.
+
+## Test emails (built, off)
+
+1. Approve/apply the SQL order in step 7: `setup_daily_pool.sql`, `lifecycle_emails.sql`, then
+   `account_deletion.sql`. Release matching code with `LIFECYCLE_EMAIL_ENABLED=false`.
+2. Set `EMAIL_LINK_SECRET`, then verify the Resend sending domain and set `RESEND_API_KEY`
+   and `EMAIL_POSTAL_ADDRESS`. Do not enable sending without the postal address.
+3. Review offline previews from `scripts/lifecycle_dry_run.py` and the proposed privacy
+   sentence in `CODEX_TRIAL_POOL_EMAILS_DEC07.md` before approving any real email.
+4. With Nav's separate approval, enable the lifecycle flag. The daily cron uses the existing
+   `CRON_SECRET`; verified accounts receive the Day-3 check-in and Day-7 pack after their saved
+   first posts. Unsubscribe, durable delivery IDs and job leases apply to both emails.
+5. Check release behavior with `--lifecycle on --cron on`. Signed links expire after 14 days;
+   opening a check-in link never records an answer. Only Save (POST) writes it.
+
+Rollback: disable lifecycle mail and drain workers before rolling back runtime. Keep its ledger
+for delivery/unsubscribe history. The SQL rollback drops that history and can allow repeat mail
+if recreated. No SQL, mail or flags were changed by this implementation task.

@@ -11,21 +11,21 @@ const db=new PGlite({extensions:{pgcrypto}});
 const sql=p=>readFile(new URL('../supabase/'+p,import.meta.url),'utf8');
 await db.exec(`create role anon;create role authenticated;create role service_role bypassrls;
  create schema auth;create schema extensions;create schema storage;
- create table auth.users(id uuid primary key,email text);
+ create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
  create function auth.uid() returns uuid language sql as 'select null::uuid';
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);`);
 const migrations=['muse_schema.sql','migrations/billing_repair.sql','migrations/run_refunds.sql',
  'migrations/digest_subscribers.sql','migrations/digest_send_lease.sql','migrations/watchlist_checks.sql',
  'migrations/ad_account_connections.sql','migrations/research_cache.sql','migrations/abuse_controls.sql',
  'migrations/media_storage.sql','migrations/durable_state.sql','migrations/email_code_attempts.sql',
- 'migrations/abuse_controls_v2.sql','migrations/setup_runs.sql','migrations/account_deletion.sql'];
+ 'migrations/abuse_controls_v2.sql','migrations/setup_runs.sql','migrations/setup_daily_pool.sql','migrations/lifecycle_emails.sql','migrations/account_deletion.sql'];
 for(const file of migrations)await db.exec(await sql(file));
 await db.exec(await sql('migrations/account_deletion.sql'));
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
 async function seed(){
  for(const [id,label] of [[A,'a'],[B,'b']]){
   const mail=label+'@fixture.invalid',customer='cus_'+label,sub='sub_'+label;
-  await db.query('insert into auth.users values($1,$2)',[id,mail]);
+  await db.query('insert into auth.users(id,email) values($1,$2)',[id,mail]);
   await db.query(`insert into public.muse_workspaces(user_id,document)values($1,$2)`,[id,{private:'draft '+label}]);
   await db.query(`insert into muse_private.entitlements(user_id,stripe_customer_id)values($1,$2)`,[id,customer]);
   const op=(await db.query(`insert into muse_private.operations(user_id,ip_hash,request_id,status)
@@ -48,6 +48,8 @@ async function seed(){
    values(repeat($1,64),'daily_brief',$2,'{}')`,[label,id]);
   await db.query(`insert into muse_private.public_work_reservations(kind,ip_hash,address_hash,units)
    values('email',repeat('a',64),encode(extensions.digest($1,'sha256'),'hex'),1)`,[mail]);
+  await db.query(`insert into muse_private.lifecycle_emails(user_id,kind,delivery_id,sent_at,answer,why,answered_at)
+   values($1,'day3_checkin',gen_random_uuid(),now(),'posted','fixture reason',now())`,[id]);
   await db.query('insert into muse_private.setup_runs(user_id,calls_used,cost_micros,market_completed_at) values($1,1,20000,now())',[id]);
   await db.query('insert into muse_private.account_scan_reservations(user_id,units) values($1,1)',[id]);
   await db.query(`insert into muse_private.email_code_attempts(ip_hash,address_hash)
