@@ -170,3 +170,30 @@ def test_confirm_with_nothing_to_confirm_does_not_bump_the_version(confirm_clien
     assert resp.status_code == 200
     assert resp.json()["confirmed_count"] == 0
     assert store["saves"] == 0
+
+
+def test_channel_answers_save_as_channel_ids() -> None:
+    """Dec 8: "My own website" was saved as the channel "my own website", so moves read
+    "Post on My Own Website"; chip labels now map to the ids the ranker and editors use."""
+    from src.api.profile import _sync_accepted_entry_to_prefs
+    from src.models.seller import SellerPreferences
+    from src.models.voice import VoiceProfile
+
+    pref = SellerPreferences()
+    entry = _entry(
+        "user-channels",
+        "channels.active",
+        value="LinkedIn, My own website, Amazon Author, Newsletter, Instagram and TikTok, LinkedIn",
+        status="accepted",
+        source="user_input",
+        confidence="confirmed",
+    )
+    _sync_accepted_entry_to_prefs(entry, pref, VoiceProfile())
+    assert pref.access.channels == [
+        "linkedin",
+        "website",
+        "amazon_author",
+        "newsletter",
+        "instagram",
+        "tiktok",
+    ]

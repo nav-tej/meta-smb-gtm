@@ -2269,6 +2269,9 @@
   const SETUP_CHANNEL_LABELS = {
     linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', x: 'X', instagram: 'Instagram',
     facebook: 'Facebook', website: 'Website', email: 'Email', pinterest: 'Pinterest',
+    // Ids saved from setup's channel chips since Dec 8 (profile.py _channel_ids).
+    etsy: 'Etsy', substack: 'Substack', goodreads: 'Goodreads', newsletter: 'Newsletter',
+    amazon_author: 'Amazon Author',
   };
 
   // Examples under "Your context" follow the business (Nav, Dec 3: a consulting site was shown

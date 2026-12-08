@@ -10,6 +10,7 @@ Endpoints:
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
@@ -99,6 +100,30 @@ def _profile_meta_from_doc(doc: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+# Setup's channel chips are labels ("My own website", "Amazon Author"); the ranker and editors
+# use ids ("website", "amazon_author"). Before Dec 8 the label was saved lowercased, so moves
+# read "Post on My Own Website".
+_CHANNEL_LABEL_TO_ID = {
+    "my own website": "website",
+    "my website": "website",
+    "own website": "website",
+    "amazon author": "amazon_author",
+    "amazon": "amazon_author",
+}
+
+
+def _channel_ids(value: str) -> list[str]:
+    ids: list[str] = []
+    for part in re.split(r",|/|&|\band\b", value, flags=re.IGNORECASE):
+        label = " ".join(part.strip().lower().split())
+        if not label:
+            continue
+        channel = _CHANNEL_LABEL_TO_ID.get(label, label.replace(" ", "_"))
+        if channel not in ids:
+            ids.append(channel)
+    return ids
+
+
 def _sync_accepted_entry_to_prefs(
     entry: SellerMemoryEntry, pref: SellerPreferences, voice: VoiceProfile
 ) -> None:
@@ -112,7 +137,7 @@ def _sync_accepted_entry_to_prefs(
     elif entry.key in {"audience.who", "audience"}:
         pref.audience = entry.value[:180]
     elif entry.key == "channels.active":
-        channels = [ch.strip().lower() for ch in entry.value.split(",") if ch.strip()]
+        channels = _channel_ids(entry.value)
         if channels:
             pref.access.channels = channels[:8]
 
