@@ -28,6 +28,40 @@ The test's emails don't exist. Free setup calls also share the $100 budget payin
 **The word for the paid switch:** "live AI" (for example "Turn on live AI (uses 1 run…)"), unless
 Nav picks another one here before the agents start.
 
+## Update, Dec 8 (second round)
+
+- **Done:** Antigravity `gemini/profile-quality-dec08` (0 wrong on all six scored sites) and Codex
+  PR #32 (`setup_daily_pool.sql` and the lifecycle emails, both off). Claude merges and releases
+  both. Each new brief checks that its previous work is in before starting.
+- **Antigravity next:** `antigravity-plain-pages-dec08.md`.
+  - Find items and the About story on plain pages without schema: artofsarabjitsingh.com showed
+    none.
+  - Books without `Book` JSON-LD.
+  - Page choice within the 12-page budget.
+  - The coach site guessed as art.
+- **Codex next:** `codex-creator-test-report-dec08.md`.
+  - A read-only operator report that scores the 10-creator test against plan v2's four bars.
+  - A `profile_confirm` release check.
+  - The server wording rows skipped on Dec 7.
+
+**Antigravity prompt:**
+
+> Read AGENTS.md and docs/launch/antigravity-plain-pages-dec08.md on
+> origin/claude/ux-gap-ad-loop-nov17. Run the "Start only from" check in the brief; if it prints
+> ready, do the brief on a new branch gemini/plain-pages-dec08 from that tip and open a PR into
+> claude/ux-gap-ad-loop-nov17. Local server only (127.0.0.1), no SQL, env, Vercel or live Muse
+> calls, and no third-party site text in the repo. Commit and push after each part, leave nothing
+> uncommitted, and tell Nav "done" with the PR link.
+
+**Codex prompt:**
+
+> Read AGENTS.md and docs/launch/codex-creator-test-report-dec08.md on
+> origin/claude/ux-gap-ad-loop-nov17. Run the "Start only from" check in the brief; if it prints
+> ready, do the brief on a new branch codex/creator-test-report-dec08 from that tip. Read-only
+> against hosted data, no SQL applied, no env or Vercel changes, no live Muse calls, no emails.
+> Push after each part, open a PR into claude/ux-gap-ad-loop-nov17, leave nothing uncommitted,
+> and tell Nav "done" with the PR link.
+
 ## Update, Dec 8
 
 - **Antigravity:** done with `antigravity-setup-loop-dec07.md` (both branches pushed). Claude
