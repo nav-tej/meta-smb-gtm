@@ -67,7 +67,7 @@ def test_steer_card_copy_and_every_focus_has_an_answer() -> None:
     card = index[card_start : index.index("</article>", card_start)]
     for jargon in ("Parse directive", "Confirm &amp; Apply", "Track I", "Steerable research"):
         assert jargon not in card, jargon
-    assert "Ask Muse what to do next" in card
+    assert "Ask what to do next" in card
     assert 'id="jrSteerAnswer"' in card
     assert "—" not in card
 

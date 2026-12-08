@@ -64,14 +64,14 @@
     401: 'Your session expired. Sign in again to continue; your work is safe on this device.',
     402: 'You are out of runs. Saved results are still free to view.',
     403: 'This needs a live session. Saved results still work.',
-    408: 'Muse is taking longer than expected. Your inputs are safe; try again in a minute.',
+    408: 'This is taking longer than expected. Your inputs are safe; try again in a minute.',
     413: 'That upload is too large. Try a smaller image.',
     415: 'That request was not in the expected format. Please try again.',
     422: 'Some details need fixing before this can run.',
     429: 'Too many live runs this hour. Saved results still work; try again later.',
     500: 'Something went wrong on our side. Your work is safe; please try again.',
-    502: 'Muse could not finish this right now. Your inputs are safe; try again in a minute.',
-    503: 'Muse is busy or not available right now. Saved results still work.',
+    502: "We couldn't finish this right now. Your inputs are safe; try again in a minute.",
+    503: 'Live AI is busy or unavailable right now. Saved results still work.',
     504: 'This took too long. Your inputs are safe; try again in a minute.',
   };
   let forcedOffline = false;
@@ -126,7 +126,7 @@
       } catch (error) {
         lastError = error?.name === 'AbortError'
           ? new Error(STATUS_MESSAGES[504])
-          : new Error(isOffline() ? 'You appear to be offline. Your work is saved on this device. Reconnect and try again.' : 'You seem to be offline or Muse could not be reached. Your work is safe; try again.');
+          : new Error(isOffline() ? 'You appear to be offline. Your work is saved on this device. Reconnect and try again.' : "You seem to be offline, or we couldn't connect. Your work is safe; try again.");
         if (attempt === attempts - 1) throw lastError;
       } finally { if (timer) clearTimeout(timer); }
       await wait(400 * 3 ** attempt);
@@ -236,7 +236,7 @@
       menu = el('div', { class: 'ms-credits-menu', hidden: '' });
       menu.appendChild(el('strong', {}, 'Runs'));
       menu.appendChild(el('p', {}, '1 run = one competitor analysis, refinement, re-run or ad scene. Viewing results you already have is free.'));
-      menu.appendChild(el('p', { class: 'ms-muted' }, 'Muse checks your runs before any live call. Ask for the same result again within 24 hours and you get the saved result with the run given back.'));
+      menu.appendChild(el('p', { class: 'ms-muted' }, 'We check your runs before any live call. Ask for the same result again within 24 hours and you get the saved result with the run given back.'));
       menu.appendChild(el('p', { class: 'ms-muted ms-credit-note' }, creditNote));
       const more = el('button', { type: 'button', class: 'ms-link ms-more' }, 'Get more runs →');
       more.addEventListener('click', () => { closeMenu(); openPricing(); });
@@ -271,7 +271,7 @@
     const items = steps.map((step) => { const li = el('li', {}, step); list.appendChild(li); return li; });
     card.appendChild(list);
     const bar = el('div', { class: 'ms-bar' }); const fill = el('i', {}); bar.appendChild(fill); card.appendChild(bar);
-    card.appendChild(el('small', {}, 'Loading saved Muse results · no live call'));
+    card.appendChild(el('small', {}, 'Loading saved results · no live call'));
     document.body.appendChild(card);
     // A timer, not requestAnimationFrame: background and throttled tabs may never run rAF callbacks.
     setTimeout(() => { card.classList.add('in'); fill.style.transitionDuration = `${duration}ms`; fill.style.width = '100%'; }, 20);
@@ -288,7 +288,7 @@
   // ---------- Pricing ----------
   // Starter is the only plan on sale; Growth/Unlimited return when they have Stripe prices.
   const PLAN_RUNS = { starter: 20, growth: 50, unlimited: 999 };
-  const STARTER_POINTS = ['20 Muse runs every month', 'Competitor analysis and ready-to-post ads', 'Cancel anytime'];
+  const STARTER_POINTS = ['20 live runs every month', 'Competitor analysis and ready-to-post ads', 'Cancel anytime'];
   const PLANS = [
     { id: 'starter', interval: 'month', name: 'Starter · Monthly', price: '$12', per: '/month', runs: '20 runs a month', points: STARTER_POINTS },
     { id: 'starter', interval: 'year', name: 'Starter · Annual', price: '$9', per: '/month, billed $108 yearly', runs: '20 runs a month · save 25%', points: STARTER_POINTS, featured: true, tag: 'Best value' },
@@ -347,7 +347,7 @@
       }
     });
     const noteText = pricingDialog.querySelector('.ms-pricing-note-text') || pricingDialog.querySelector('.ms-muted');
-    if (noteText && comingSoon) { noteText.textContent = 'Paid plans open soon. Your 3 free Muse runs work now.'; return; }
+    if (noteText && comingSoon) { noteText.textContent = 'Paid plans open soon. Your 3 free runs work now.'; return; }
     if (noteText) noteText.textContent = serverMode()
       ? 'Secure checkout via Stripe for n Plus Alpha LLC. Cancel anytime; runs reset monthly. 1 run = one competitor analysis, ad generation or budget review.'
       : 'Demo checkout: no card is needed and no payment is taken; runs are added to your demo balance. 1 run = one analysis, refinement, re-run or ad scene.';
@@ -489,7 +489,7 @@
       const demo = el('button', { type: 'button', class: 'ms-link ms-demo-user' }, 'Or continue as the demo user (Art of Sarabjit Singh) →');
       demo.addEventListener('click', () => { createAccount('demo@artofsarabjitsingh.example', 'Art of Sarabjit Singh'); signupDialog.close(); });
       signupDialog.appendChild(demo);
-      signupDialog.appendChild(el('p', { class: 'ms-muted' }, 'Demo mode: your account is saved in this browser and Muse counts your runs. No email is sent and no password is stored.'));
+      signupDialog.appendChild(el('p', { class: 'ms-muted' }, 'Demo mode: your account is saved in this browser and we count your runs. No email is sent and no password is stored.'));
       signupDialog.addEventListener('click', (event) => { if (event.target === signupDialog) signupDialog.close(); });
       document.body.appendChild(signupDialog);
     }
@@ -704,7 +704,7 @@
     const open = item.querySelector('.ms-dismiss-reasons');
     if (open) { open.remove(); button.setAttribute('aria-expanded', 'false'); return; }
     const row = el('div', { class: 'ms-dismiss-reasons' });
-    row.appendChild(el('span', {}, 'Why dismiss? (helps Muse refine recommendations)'));
+    row.appendChild(el('span', {}, 'Why dismiss? (helps us improve your suggestions)'));
     const btns = el('div', { class: 'ms-dismiss-row' });
     const reasons = [
       { key: 'not_my_style', label: 'Not my style' },
@@ -932,9 +932,9 @@
 
   // ---------- Portal: first-visit tour ----------
   const TOUR = [
-    { stage: null, kicker: 'Welcome back', title: 'Art of Sarabjit Singh', body: 'Muse is your growth loop: research similar sellers, create a post, improve with ranked ideas, then go again. This tour takes 20 seconds.', art: '✦' },
+    { stage: null, kicker: 'Welcome back', title: 'Art of Sarabjit Singh', body: 'This is your growth loop: research similar sellers, create a post, improve with ranked ideas, then go again. This tour takes 20 seconds.', art: '✦' },
     { stage: 'loop-research', kicker: 'Step 1 · Research', title: 'See who sells similar art', body: 'Four competitors are on your watchlist, with what they charge next to your $14–$22 Pixels prints, and what is new at each shop.', art: '1' },
-    { stage: 'loop-create', kicker: 'Step 2 · Create', title: 'Start from ads Muse already made', body: 'Muse Image staged your paintings in collector rooms. Open one, then make your own ready-to-post image and caption.', art: '2' },
+    { stage: 'loop-create', kicker: 'Step 2 · Create', title: 'Start from ads we already made', body: 'Muse Image staged your paintings in collector rooms. Open one, then make your own ready-to-post image and caption.', art: '2' },
     { stage: 'loop-improve', kicker: 'Step 3 · Improve', title: 'Pick the next move', body: 'Muse Spark ranks five ideas by impact, like featuring your Empowering Women series, which competitors don’t have.', art: '3' },
     { stage: 'loop-iterate', kicker: 'Step 4 · Iterate', title: 'Learn, then go again', body: 'Log how a post did in Create, try the next idea and re-check competitors. Each run uses 1 credit.', art: '4' },
   ];
@@ -1020,7 +1020,7 @@
     const titleBox = el('div');
     titleBox.appendChild(el('p', { class: 'ms-eyebrow' }, `Your daily growth brief · ${today}`));
     const SAMPLE_TITLE = 'What changed at the shops you watch';
-    const SAMPLE_PLAN = 'Built once a day from your watchlist, the competitor monitor and campaign trends. No Muse credit is used to read it.';
+    const SAMPLE_PLAN = 'Built once a day from your watchlist, the competitor monitor and campaign trends. Reading it uses no runs.';
     const titleEl = el('h2', { id: 'msBriefTitle' }, SAMPLE_TITLE);
     const planEl = el('p', { class: 'ms-brief-plan' }, SAMPLE_PLAN);
     titleBox.append(titleEl, planEl);
@@ -1035,7 +1035,7 @@
     head.append(titleBox, actions);
     const body = el('div', { class: 'ms-brief-body', id: 'msBriefBody' });
     const list = el('ul', { class: 'ms-watch' });
-    const CHIP = { new: 'New', first: 'First check', fresh: 'Fresh Muse brief', changed: 'Changed', unchecked: 'Not checked yet', unchanged: 'No change', failed: 'Couldn’t check' };
+    const CHIP = { new: 'New', first: 'First check', fresh: 'Fresh brief', changed: 'Changed', unchecked: 'Not checked yet', unchanged: 'No change', failed: 'Couldn’t check' };
     const renderItems = (items) => {
       list.replaceChildren();
       for (const item of items) {
@@ -1295,7 +1295,7 @@
       meta.lastChild.textContent = 'My workspace';
       moveChip.textContent = 'Today';
       moveTitle.textContent = 'Start today’s post from your website';
-      moveReason.textContent = 'Pick an item or service from your site and Muse drafts the words. Nothing is posted until you post it yourself.';
+      moveReason.textContent = 'Pick an item or service from your site and we draft the words. Nothing is posted until you post it yourself.';
       linkTo(go, 'editor', 'Start today’s post ↓');
       linkTo(goAlt, 'sample', 'See a sample brief');
       goAlt.hidden = false;
@@ -1364,7 +1364,7 @@
         moveReason.textContent = 'SikhiArt keeps adding warrior and guru editions but has no group for women’s stories.';
         linkTo(go, '/create?workspace=sample&idea=idea-1-empowering-women', 'Make this post →');
         setMoveIdea(true);
-        sourceNote.textContent = 'From saved public snapshots captured Nov 3. Muse checks again when you run a re-check; it does not watch continuously.';
+        sourceNote.textContent = "From saved public snapshots captured Nov 3. We check again when you run a re-check; we don't watch continuously.";
         recheck.disabled = false;
         loadBrief(false);
         loadWeekly();
@@ -1376,7 +1376,7 @@
       if (s.isAuthenticated) {
         showOwnPlaceholder();
       } else {
-        showBriefFrame('See what a daily brief looks like', 'The sample shop’s brief shows what changed at the four shops it watches and three things to do today. Reading a brief never uses a Muse credit.', false);
+        showBriefFrame('See what a daily brief looks like', 'The sample shop’s brief shows what changed at the four shops it watches and three things to do today. Reading a brief never uses a run.', false);
         meta.lastChild.textContent = 'Not signed in · your own workspace starts empty';
         moveChip.textContent = 'Get started';
         moveTitle.textContent = 'Open the sample brief';
@@ -1613,14 +1613,14 @@
     if (subtitle) {
       if (subtitle.dataset.hostedCopy === undefined) subtitle.dataset.hostedCopy = subtitle.textContent;
       subtitle.textContent = known && !serverMode()
-        ? 'Prepare a post, see what similar sellers do, and get your next best move. Everything here runs on saved Muse results, free.'
+        ? 'Prepare a post, see what similar sellers do, and get your next best move. Everything here runs on saved results, free.'
         : subtitle.dataset.hostedCopy;
     }
     if (accountStep) {
       const [, strong, detail] = accountStep.children;
       if (known && !serverMode()) { strong.textContent = 'Try a demo profile'; detail.textContent = 'Saved results, in this browser'; }
       else if (snap?.user && snap.usage && Number.isFinite(snap.usage.remaining)) { strong.textContent = `${Math.max(0, snap.usage.remaining)} of ${snap.usage.limit} runs left`; detail.textContent = 'Your account'; }
-      else { strong.textContent = '3 live Muse runs'; detail.textContent = 'On your own products'; }
+      else { strong.textContent = '3 live runs'; detail.textContent = 'On your own products'; }
     }
   }
   function mountPlanLinks() {
@@ -2208,7 +2208,7 @@
           'aria-live': 'polite',
           hidden: '',
         },
-        'You appear to be offline. Your work is saved on this device. Reconnect to generate with Muse.'
+        'You appear to be offline. Your work is saved on this device. Reconnect to generate.'
       );
       document.body.prepend(offlineBannerNode);
     }
@@ -2219,7 +2219,7 @@
     } else {
       offlineBannerNode.setAttribute('hidden', '');
       offlineBannerNode.hidden = true;
-      if (announceOnline) toast('Back online. You can continue with Muse.');
+      if (announceOnline) toast('Back online. You can carry on.');
     }
   }
   function mountOfflineBanner() {

@@ -145,7 +145,7 @@ def test_digest_controls_and_account_requirement() -> None:
     assert 'id="digestAccountGate"' in html
     assert 'id="digestAccountInfo"' in html
     assert 'id="digestSignInBtn"' in html
-    assert "A free Muse account is required to subscribe" in html
+    assert "You need a free account to subscribe" in html
 
     # Revision 4: No free-text email input
     assert 'type="email"' not in html

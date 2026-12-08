@@ -205,7 +205,7 @@
     if (amt > 500 && bHint) {
       bHint.textContent = 'High test budget (over $500): double-check before entering this in Meta Ads Manager.';
     } else if (bHint) {
-      bHint.textContent = `Planned ${state.budgetType} test cap: $${amt.toFixed(2)} USD (entered manually in Meta Ads Manager; Muse spends $0).`;
+      bHint.textContent = `Planned ${state.budgetType} test cap: $${amt.toFixed(2)} USD (entered manually in Meta Ads Manager; we spend $0).`;
     }
 
     if (!state.startDate) {
@@ -254,7 +254,7 @@
       items.push({
         ok: false,
         manual: true,
-        text: 'Manual Meta setup required: Meta Ads Manager account, linked Facebook Page / Instagram account, and payment method (Muse cannot verify or log into Meta).',
+        text: "Manual Meta setup required: Meta Ads Manager account, linked Facebook Page / Instagram account, and payment method (we can't check these or log into Meta).",
       });
       if (state.outcome === 'sales') {
         items.push({
@@ -698,7 +698,7 @@
     const prereqs = buildPrerequisites().map((p) => `- [${p.ok ? 'READY' : 'MISSING/MANUAL'}] ${p.text}`).join('\n');
     const txt = [
       'MUSE: RUN YOUR FIRST AD (MANUAL ADS MANAGER HANDOFF)',
-      'STATUS: NOT PUBLISHED (Draft only: Muse did not connect to Meta or spend any money)',
+      'STATUS: NOT PUBLISHED (Draft only: nothing was sent to Meta and no money was spent)',
       `PROVENANCE: ${sample ? 'Artist example (checked-in sample)' : 'Suggested starting approach'}`,
       '',
       `Outcome: ${info.label}`,

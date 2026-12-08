@@ -239,7 +239,7 @@ def test_digest_and_today_auto_watchlist_375_and_1440_e2e(
                     if FLAG_ON:
                         page.wait_for_selector("#dgAutoCheckBar")
                         note = page.locator("#dgAutoCheckNote").inner_text()
-                        assert "Muse checks your watchlist once a week." in note, note
+                        assert "We check your watchlist once a week." in note, note
                         assert "Next check: about Mon, Nov 30." in note, note
                         assert "Automatic check" in body, body
                         assert "Checked by you" in body, body

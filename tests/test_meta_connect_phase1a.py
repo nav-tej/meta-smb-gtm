@@ -791,8 +791,8 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
             "cancelled": "You cancelled connecting Meta Ads. Nothing was saved.",
             "expired_state": "That connection request timed out. Try connecting Meta Ads again.",
             "wrong_account": (
-                "That Meta Ads connection was started from a different Muse account. "
-                "Try again from this account."
+                "That Meta Ads connection was started from a different account. "
+                "Try again from this one."
             ),
             "invalid_state": (
                 "We could not confirm that Meta Ads connection request. Please try again."
@@ -911,7 +911,7 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
                                 status=429,
                                 content_type="application/json",
                                 body=json.dumps({{
-                                    "detail": "Meta asked Muse to slow down. Try again in a minute."
+                                    "detail": "Meta asked us to slow down. Try again in a minute."
                                 }}),
                             )
                         elif mode == "permission":
@@ -920,7 +920,7 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
                                 content_type="application/json",
                                 body=json.dumps({{
                                     "detail": (
-                                        "Meta did not give Muse access to this ad account's "
+                                        "Meta didn't give us access to this ad account's "
                                         "results. Reconnect and allow access."
                                     )
                                 }}),
@@ -969,7 +969,7 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
                         page_on.locator("#metaConnectStatus").text_content() or ""
                     ).strip()
                     assert default_status == (
-                        "Read-only: Muse can see your ad results but cannot change anything "
+                        "Read-only: we can see your ad results but can't change anything "
                         "in your ad account."
                     )
                     assert_clean_bar(page_on, width, "default-status")
@@ -997,7 +997,7 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
                         ".textContent.includes('slow down')"
                     )
                     rl_status = (page_on.locator("#metaConnectStatus").text_content() or "").strip()
-                    assert rl_status == "Meta asked Muse to slow down. Try again in a minute."
+                    assert rl_status == "Meta asked us to slow down. Try again in a minute."
                     assert_clean_bar(page_on, width, "rate-limit-status")
 
                     # 2d. Permission denied (403)
@@ -1011,7 +1011,7 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
                         page_on.locator("#metaConnectStatus").text_content() or ""
                     ).strip()
                     assert perm_status == (
-                        "Meta did not give Muse access to this ad account's results. "
+                        "Meta didn't give us access to this ad account's results. "
                         "Reconnect and allow access."
                     )
                     assert_clean_bar(page_on, width, "permission-status")
@@ -1044,7 +1044,7 @@ def test_tab_bids_browser_375_and_1440_flag_off_and_on(live_server_url: str) -> 
                         page_on.locator("#metaConnectStatus").text_content() or ""
                     ).strip()
                     assert disc_status == (
-                        "Disconnected. Muse no longer has access to this ad account."
+                        "Disconnected. We no longer have access to this ad account."
                     )
                     assert_clean_bar(page_on, width, "disconnected-status")
 

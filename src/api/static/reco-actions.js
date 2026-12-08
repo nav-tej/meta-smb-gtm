@@ -22,7 +22,7 @@
       insight_id: 'idea-1-empowering-women',
       source: 'ranked_idea',
       placement: 'instagram_feed',
-      headline: 'Sikh Women of Strength — Mai Bhago & Kaur Legacy',
+      headline: 'Sikh Women of Strength: Mai Bhago & Kaur Legacy',
       caption: 'While mainstream Sikh art galleries feature warrior heroes, our Empowering Women series honors the courage, devotion, and leadership of Sikh women across history. Archival museum-grade prints starting at $18. Tap to discover the full collection on Pixels.',
       cta: 'Explore series',
       image_ref: '/samples/naam_japo_restored_gallery_live.webp',
@@ -42,7 +42,7 @@
         primary_text: 'Sells warrior heroes (Baba Deep Singh, Hari Singh Nalwa) from $59.99 to $2,499. No women collection.',
         price_point: '$59.99 - $2,499.99',
         url: 'https://www.sikhiart.com',
-        note: '[sample] Based on SikhiArt crawl (Nov 3)'
+        note: "[sample] Based on SikhiArt's pages (Nov 3)"
       }
     },
     {
@@ -130,7 +130,7 @@
       source: 'ranked_idea',
       placement: 'instagram_feed',
       headline: 'The Story Behind Ek Onkar: One Infinite Creator',
-      caption: 'Behind every brushstroke is a meditation on unity. When I painted this Ek Onkar piece, I wanted the sacred symbol to emerge from quiet gold and deep crimson — a daily reminder that the Divine dwells in all creation. What feeling does it bring to your quiet space?',
+      caption: 'Behind every brushstroke is a meditation on unity. When I painted this Ek Onkar piece, I wanted the sacred symbol to emerge from quiet gold and deep crimson, a daily reminder that the Divine dwells in all creation. What feeling does it bring to your quiet space?',
       cta: 'Read the story',
       image_ref: '/samples/diptych_ek_onkar_kirat_karo_live.webp',
       evidence: [
@@ -1021,7 +1021,7 @@
         seo: { title: 'Rewrite one listing title', why: 'Make one title say what buyers search for.', path: '/create', cta: 'Open the studio' },
         ads: { title: 'Prepare your first ad', why: 'Pick an outcome, audience and budget, then publish it yourself in Ads Manager.', path: '/first-ad', cta: 'Open the first-ad guide' },
         audience: { title: 'See who your competitors reach', why: 'Check a competitor on this page and see their ads on Meta.', path: '#loop-research', cta: 'Go to competitors' },
-        leads: { title: 'Compare how a competitor wins clients', why: 'Muse reads a competitor\u2019s public pages and shows what they lead with, so you can sharpen how you ask for inquiries.', path: '#loop-research', cta: 'Go to competitors' }
+        leads: { title: 'Compare how a competitor wins clients', why: 'We read a competitor\u2019s public pages and show what they lead with, so you can sharpen how you ask for inquiries.', path: '#loop-research', cta: 'Go to competitors' }
       };
       var modes = function () { return window.museModes || null; };
       var renderSteerAnswer = function (focus) {
@@ -1087,7 +1087,7 @@
             throw new Error(data.detail || 'Could not parse directive.');
           }
           activeDirective = data.directive;
-          if (directiveSummary) directiveSummary.textContent = String(data.summary || '').replace(/^Directive parsed:\s*/, 'Muse understood: ');
+          if (directiveSummary) directiveSummary.textContent = String(data.summary || '').replace(/^Directive parsed:\s*/, 'We understood: ');
           if (directiveCost) directiveCost.textContent = 'No runs used';
           if (directivePreview) directivePreview.hidden = false;
           if (steerStatus) steerStatus.hidden = true;
@@ -1096,7 +1096,7 @@
         } catch (err) {
           if (steerStatus) {
             steerStatus.hidden = false;
-            steerStatus.textContent = 'Muse could not use that question: ' + err.message + ' Try one of the suggestions.';
+            steerStatus.textContent = "We couldn't use that question: " + err.message + ' Try one of the suggestions.';
           }
           if (steerAnswer) steerAnswer.hidden = true;
           track('directive_rejected', { reason: err.message });

@@ -543,7 +543,7 @@ with sync_playwright() as p:
     page.wait_for_selector(".jr-loop-caption", state="visible", timeout=20000)
     assert len(page.evaluate(VISIBLE_STATS)) == 4
     assert page.locator(".jr-loop li em").first.is_visible()
-    assert page.get_attribute("#jrSteerInput", "aria-label") == "Ask Muse what to do next"
+    assert page.get_attribute("#jrSteerInput", "aria-label") == "Ask what to do next"
     # Guest hero (Nov 30 critique): one promise, two actions, and the sample's watchlist bar
     # says it is the sample shop. Plans open from the Starter step.
     for width in (375, 1440):

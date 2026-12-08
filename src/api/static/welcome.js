@@ -118,7 +118,7 @@
         status.textContent = '';
         form.hidden = true;
       } else {
-        status.textContent = result?.detail || 'Muse could not save this link.';
+        status.textContent = result?.detail || "We couldn't save this link.";
       }
     });
     if (AD_PAGE_ID_RE.test(String(comp.ad_library_page_id || ''))) setLinked(String(comp.ad_library_page_id));
@@ -3999,7 +3999,7 @@
 
       statsBoxes[3].innerHTML = '';
       const s3Strong = document.createElement('strong');
-      s3Strong.textContent = priceRange || '—';
+      s3Strong.textContent = priceRange || 'Not found yet';
       const s3Span = document.createElement('span');
       s3Span.textContent = 'price range found on your website';
       statsBoxes[3].append(s3Strong, s3Span);
@@ -4129,7 +4129,7 @@
           }
           remove.disabled = false;
           remove.textContent = label;
-          status.textContent = ` ${result?.detail || 'Muse could not remove them. Try again.'}`;
+          status.textContent = ` ${result?.detail || "We couldn't remove them. Try again."}`;
         });
         const a = document.createElement('a');
         a.href = '/welcome?step=3';
@@ -4200,8 +4200,8 @@
         const p = document.createElement('p');
         p.className = 'jr-note';
         p.textContent = services
-          ? 'Muse found no prices on your website. Many service businesses quote on request, so you can leave this empty.'
-          : 'No public product prices detected yet. Scan your product pages so Muse can compare your price range against competitors.';
+          ? 'We found no prices on your website. Many service businesses quote on request, so you can leave this empty.'
+          : 'No public product prices detected yet. Scan your product pages so we can compare your price range with competitors.';
         const a = document.createElement('a');
         a.className = 'jr-action';
         a.href = '/welcome?step=1';
@@ -4245,7 +4245,7 @@
         link.textContent = 'Analyze watched competitor →';
       } else {
         title.textContent = 'Add a competitor to unlock ranked ideas';
-        desc.textContent = 'Tell Muse which shops sell similar products so it can rank your highest-impact moves.';
+        desc.textContent = 'Tell us which shops sell similar products so we can rank your best moves.';
         link.href = '/welcome?step=3';
         link.textContent = 'Choose competitors →';
       }

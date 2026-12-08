@@ -72,7 +72,7 @@
       }
       return data;
     } catch (error) {
-      if (error.name === 'AbortError') throw new Error('Muse took too long to answer. Your draft is still here.');
+      if (error.name === 'AbortError') throw new Error('This took too long. Your draft is still here.');
       throw error;
     } finally { clearTimeout(timer); }
   }
@@ -163,7 +163,7 @@
     else if (!user.email_verified) quotaLabel.textContent = 'Confirm your email to generate';
     else if (snapshot.usage && snapshot.usage.plan === 'unlimited' && snapshot.live_available) quotaLabel.textContent = 'Unlimited runs';
     else if (snapshot.usage && Number.isFinite(snapshot.usage.remaining)) quotaLabel.textContent = `${Math.max(0, snapshot.usage.remaining)} of ${snapshot.usage.limit} runs left`;
-    else quotaLabel.textContent = snapshot.live_available ? 'Muse generation available' : 'Live generation unavailable';
+    else quotaLabel.textContent = snapshot.live_available ? 'Live AI available' : 'Live generation unavailable';
     syncManageSubscriptionButton();
   }
   function inSampleShopMode() {
@@ -198,8 +198,8 @@
     // The 6-digit code from the confirmation email, typed in this tab (the link still works).
     const codeOnly = mode === 'code';
     const showGoogle = !signedIn && !passwordOnly && !emailOnly && !codeOnly;
-    title.textContent = { signin: 'Welcome back.', signup: 'Make it your studio.', recover: 'Reset your password.', resend: 'Confirm your email.', password: 'Choose a new password.', account: 'Your Muse account', code: 'Check your email.' }[mode];
-    description.textContent = signedIn ? `${snapshot.user?.email || ''}${snapshot.user?.email_verified ? ' · email confirmed' : ' · confirm your email to generate'}` : codeOnly ? `Enter the 6-digit code we sent to ${email.value.trim() || 'your email'}. The link in the email works too.` : mode === 'signup' ? 'Save your work and unlock 3 free Muse runs.' : mode === 'recover' ? 'We’ll send a password reset link if an account exists.' : mode === 'resend' ? 'We’ll send a new confirmation link if this email is waiting to be confirmed.' : passwordOnly ? 'Use at least 12 characters. Your draft stays here.' : 'Sign in to generate with Muse and save your work.';
+    title.textContent = { signin: 'Welcome back.', signup: 'Make it your studio.', recover: 'Reset your password.', resend: 'Confirm your email.', password: 'Choose a new password.', account: 'Your account', code: 'Check your email.' }[mode];
+    description.textContent = signedIn ? `${snapshot.user?.email || ''}${snapshot.user?.email_verified ? ' · email confirmed' : ' · confirm your email to generate'}` : codeOnly ? `Enter the 6-digit code we sent to ${email.value.trim() || 'your email'}. The link in the email works too.` : mode === 'signup' ? 'Save your work and unlock 3 free runs.' : mode === 'recover' ? 'We’ll send a password reset link if an account exists.' : mode === 'resend' ? 'We’ll send a new confirmation link if this email is waiting to be confirmed.' : passwordOnly ? 'Use at least 12 characters. Your draft stays here.' : 'Sign in to generate and save your work.';
     if (googleButton) googleButton.hidden = !showGoogle;
     if (divider) divider.hidden = !showGoogle;
     emailLabel.hidden = passwordOnly || signedIn || codeOnly;
@@ -270,7 +270,7 @@
     if (!snapshot.configured) say('Accounts are not available right now. Your saved demo and draft still work.', true);
   }
   function liveReady() {
-    if (!snapshot.user) { open('signup', 'Create an account or sign in to make a new Muse generation. Your current draft stays here.'); return false; }
+    if (!snapshot.user) { open('signup', 'Create an account or sign in to generate something new. Your current draft stays here.'); return false; }
     if (!snapshot.user.email_verified) { open('account', 'Confirm your email using the signup link, then refresh your account.'); return false; }
     if (!snapshot.live_available || (snapshot.usage && snapshot.usage.remaining !== null && snapshot.usage.remaining <= 0)) {
       const usedUp = snapshot.usage && snapshot.usage.remaining !== null && snapshot.usage.remaining <= 0;
@@ -702,9 +702,9 @@
       const response = await nativeFetch(input, init);
       try {
         if (snapshot.configured) {
-          if (response.status === 401 && snapshot.user) sessionEnded('Your session ended before Muse started, so no run was used. Sign in again; your draft is still here.');
-          else if (response.headers.get('X-Muse-Fallback')) window.museShell?.toast?.('Live Muse was unavailable, so saved results are shown. No run was used.', 'warn');
-          else if (!response.ok && response.status >= 500) window.museShell?.toast?.('Muse could not finish this run, so it was not counted. Your work is still here.', 'warn');
+          if (response.status === 401 && snapshot.user) sessionEnded('Your session ended before we started, so no run was used. Sign in again; your draft is still here.');
+          else if (response.headers.get('X-Muse-Fallback')) window.museShell?.toast?.('Live AI was unavailable, so we showed saved results. No run was used.', 'warn');
+          else if (!response.ok && response.status >= 500) window.museShell?.toast?.("We couldn't finish this run, so it was not counted. Your work is still here.", 'warn');
           if (snapshot.user) setTimeout(() => { refresh().catch(() => {}); }, 1500);
         }
       } catch { /* observing never breaks the request */ }

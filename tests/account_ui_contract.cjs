@@ -191,7 +191,7 @@ function harness(hash = '', opts = {}) {
   await retry.fire(retry.form(), 'submit');
   assert(retry.api.getSnapshot().user);
   retry.api.open('signup');
-  assert.equal(retry.ids.get('ma-title').textContent, 'Your Muse account');
+  assert.equal(retry.ids.get('ma-title').textContent, 'Your account');
   assert(retry.button('Sign out') && !retry.button('Sign out').hidden);
 
   // Signup leaves the address in the form and offers a resend link; resend sends email only.

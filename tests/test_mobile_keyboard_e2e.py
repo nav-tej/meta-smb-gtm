@@ -47,10 +47,10 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
     for page in app_pages:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "account.css?v=20261129-ag2" in html, page
-        assert "account.js?v=20261203-ec1" in html, page
+        assert "account.js?v=20261207-cp2" in html, page
         assert "analytics.js?v=20261129-ag2" in html, page
         assert "muse-shell.css?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261204-d3" in html, page
+        assert "muse-shell.js?v=20261207-cp2" in html, page
 
     assert "today.css?v=20261201-ag2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
