@@ -155,12 +155,27 @@ _CHANNEL_NAMES = {
     "substack": "Substack",
     "goodreads": "Goodreads",
     "amazon_author": "Amazon Author",
+    "newsletter": "Newsletter",
 }
+_YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,}$")
 
 
 def _channel_name(channel: object) -> str:
     key = str(channel or "").strip()
     return _CHANNEL_NAMES.get(key.lower(), key.title())
+
+
+def _format_channel_value(platform: str, handle: str, url: str) -> str:
+    """Format a channel entry value so every surface shows the platform alongside the handle."""
+    plat_name = _channel_name(platform)
+    cleaned = handle.strip()
+    if platform == "youtube" and _YOUTUBE_CHANNEL_ID_RE.fullmatch(cleaned):
+        return f"{plat_name} · Channel linked"
+    if cleaned:
+        return f"{plat_name} · {cleaned}"[:300]
+    if url:
+        return f"{plat_name} · {url}"[:300]
+    return plat_name
 
 
 _PRICE_TOKEN_RE = re.compile(
@@ -250,6 +265,8 @@ MAX_PROFILE_ITEMS = 12
 MAX_PROFILE_QUOTES = 5
 MAX_PROFILE_CHANNELS = 10
 MAX_PROFILE_POLICIES = 8
+MAX_PROFILE_CONTACTS = 4
+MAX_PROFILE_ARTICLES = 6
 
 
 def _item_key_prefix(
@@ -363,6 +380,9 @@ def extract_scan_proposals(
     testimonials: list[dict[str, str]] | None = None,
     social_links: list[dict[str, str]] | None = None,
     policy_links: list[dict[str, str]] | None = None,
+    contact_links: list[dict[str, str]] | None = None,
+    newsletter_links: list[dict[str, str]] | None = None,
+    articles: list[dict[str, str]] | None = None,
     services_signals: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Turn a shop scan into separate observed facts, interpretations, and missing questions."""
@@ -495,7 +515,7 @@ def extract_scan_proposals(
                 id=f"scan-proof-quote-{q_idx}",
                 key=f"proof.quote.{q_idx}",
                 label=f"Quote from {q_author}"[:120],
-                value=f"“{q_text}” — {q_author}"[:600],
+                value=f"“{q_text}”, {q_author}"[:600],
                 kind="observation",
                 scope="shop_default",
                 source="shop_scan",
@@ -525,7 +545,7 @@ def extract_scan_proposals(
                 id=f"scan-channel-{_slugify(platform, 24)}",
                 key=f"channels.{platform}",
                 label=_channel_name(platform),
-                value=(soc_handle or soc_url)[:300],
+                value=_format_channel_value(platform, soc_handle, soc_url),
                 kind="observation",
                 scope="shop_default",
                 source="shop_scan",
@@ -538,7 +558,77 @@ def extract_scan_proposals(
             )
         )
 
-    # Structured v2 policy / booking / contact / newsletter links (policy.<kind>).
+    # Newsletter links belong in channels (not Policies).
+    if "substack" not in seen_platforms and "newsletter" not in seen_platforms:
+        for raw_nl in newsletter_links or []:
+            if not isinstance(raw_nl, dict):
+                continue
+            nl_url = str(raw_nl.get("url") or "").strip()[:500]
+            nl_label = str(raw_nl.get("label") or "").strip()[:100]
+            if not nl_url:
+                continue
+            seen_platforms.add("newsletter")
+            nl_display = (
+                f"Newsletter · {nl_label}"
+                if nl_label and nl_label.lower() != "newsletter"
+                else "Newsletter"
+            )
+            proposals.append(
+                SellerMemoryEntry(
+                    id="scan-channel-newsletter",
+                    key="channels.newsletter",
+                    label="Newsletter",
+                    value=nl_display[:300],
+                    kind="observation",
+                    scope="shop_default",
+                    source="shop_scan",
+                    source_url=nl_url,
+                    scan_date=when,
+                    confidence="observed",
+                    status="proposed",
+                    url=nl_url,
+                    data={
+                        "platform": "newsletter",
+                        "label": nl_label or "Newsletter",
+                        "url": nl_url,
+                    },
+                )
+            )
+            break
+
+    # Contact and booking links ("How people reach you", not Policies).
+    seen_contact_kinds: set[str] = set()
+    for raw_contact in contact_links or []:
+        if not isinstance(raw_contact, dict) or len(seen_contact_kinds) >= MAX_PROFILE_CONTACTS:
+            continue
+        c_kind = str(raw_contact.get("kind") or "").strip().lower()
+        c_label = str(raw_contact.get("label") or "").strip()[:100]
+        c_url = str(raw_contact.get("url") or "").strip()[:500]
+        if not c_kind or not c_url or c_kind in seen_contact_kinds:
+            continue
+        seen_contact_kinds.add(c_kind)
+        display_label = c_label or c_kind.replace("_", " ").title()
+        proposals.append(
+            SellerMemoryEntry(
+                id=f"scan-contact-{_slugify(c_kind, 24)}",
+                key=f"contact.{c_kind}",
+                label="How people reach you",
+                value=f"How people reach you: {display_label}"[:300],
+                kind="observation",
+                scope="shop_default",
+                source="shop_scan",
+                source_url=c_url,
+                scan_date=when,
+                confidence="observed",
+                status="proposed",
+                title=display_label,
+                url=c_url,
+                data={"contact_kind": c_kind, "heading": display_label, "url": c_url},
+            )
+        )
+
+    # Structured v2 real policy links only (policy.faq, policy.shipping, policy.returns,
+    # policy.custom_orders).
     seen_policy_kinds: set[str] = set()
     for raw_pol in policy_links or []:
         if not isinstance(raw_pol, dict) or len(seen_policy_kinds) >= MAX_PROFILE_POLICIES:
@@ -566,6 +656,43 @@ def extract_scan_proposals(
                 title=display_label,
                 url=p_url,
                 data={"policy_kind": p_kind, "heading": display_label, "url": p_url},
+            )
+        )
+
+    # Articles & blog posts written by the seller (content.article.N — never proof.result.N).
+    seen_article_titles: set[str] = set()
+    article_idx = 0
+    combined_articles: list[dict[str, Any]] = [
+        *(articles or []),
+        *((services_signals or {}).get("articles") or []),
+    ]
+    for raw_art in combined_articles:
+        if not isinstance(raw_art, dict) or article_idx >= MAX_PROFILE_ARTICLES:
+            continue
+        art_title = str(raw_art.get("title") or raw_art.get("text") or "").strip().rstrip(".")[:180]
+        art_url = str(raw_art.get("url") or source_url or "").strip()[:500] or None
+        if not art_title:
+            continue
+        norm_art = art_title.lower()
+        if norm_art in seen_article_titles:
+            continue
+        seen_article_titles.add(norm_art)
+        article_idx += 1
+        proposals.append(
+            SellerMemoryEntry(
+                id=f"scan-article-{article_idx}",
+                key=f"content.article.{article_idx}",
+                label=f"Article {article_idx}",
+                value=art_title,
+                kind="observation",
+                scope="shop_default",
+                source="shop_scan",
+                source_url=art_url,
+                scan_date=when,
+                confidence="observed",
+                status="proposed",
+                title=art_title,
+                url=art_url,
             )
         )
 
@@ -723,7 +850,7 @@ def extract_scan_proposals(
         {
             "key": "goal",
             "prompt": "What is your main goal right now?",
-            "why_asked": "Decides whether Muse leads with commissions, gifts, or shop visits.",
+            "why_asked": "Decides whether we lead with commissions, gifts or shop visits.",
         },
         {
             "key": "channels",

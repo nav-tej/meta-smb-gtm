@@ -1078,9 +1078,10 @@
       line.className = 'wk-goal-line';
       const text = document.createElement('span');
       const goalText = GOAL_LABELS[activeGoal] || activeGoal;
-      const evLabel = top && top.goal === activeGoal && top.evidence?.[0]?.label ? top.evidence[0].label : '';
+      const evLabel =
+        top && top.goal === activeGoal && top.evidence?.[0]?.label ? String(top.evidence[0].label).trim() : '';
       text.textContent = evLabel
-        ? `Looks like you want ${goalText} (we saw ${evLabel.toLowerCase()})`
+        ? `Looks like you want ${goalText} (${evLabel})`
         : `Your focus: ${goalText}`;
 
       const changeBtn = document.createElement('button');
@@ -1365,7 +1366,12 @@
           if (idx < 0) return;
           if (action === 'dismiss') {
             card.entries.splice(idx, 1);
-            if (card.id === 'what_people_say' && !card.entries.length) card.hidden = true;
+            if (
+              (card.id === 'what_people_say' || card.id === 'articles_you_wrote' || card.id === 'policies') &&
+              !card.entries.length
+            ) {
+              card.hidden = true;
+            }
           } else if (action === 'accept') {
             card.entries[idx].status = 'accepted';
           } else if (action === 'edit' && editedFields) {
@@ -1781,7 +1787,8 @@
     function summaryList(values, n = 3) {
       const uniq = [...new Set(values.map((v) => String(v || '').trim()).filter(Boolean))];
       if (!uniq.length) return '';
-      const shown = uniq.slice(0, n).join(' · ');
+      const sep = uniq.some((v) => v.includes(' · ')) ? ', ' : ' · ';
+      const shown = uniq.slice(0, n).join(sep);
       return uniq.length > n ? `${shown} and ${uniq.length - n} more` : shown;
     }
 
@@ -1819,8 +1826,21 @@
         });
       }
       const where = live(byId.where_you_sell);
-      if (where.length) {
-        rows.push({ label: 'Where you sell and post', text: summaryList(where.map((e) => e.title || e.value), 4), card: 'where_you_sell' });
+      const whereChannels = where.filter((e) => !String(e.key || '').startsWith('contact.'));
+      const whereReach = where.filter((e) => String(e.key || '').startsWith('contact.'));
+      if (whereChannels.length) {
+        rows.push({
+          label: 'Where you sell and post',
+          text: summaryList(whereChannels.map((e) => e.value || e.title), 4),
+          card: 'where_you_sell',
+        });
+      }
+      if (whereReach.length) {
+        rows.push({
+          label: 'How people reach you',
+          text: summaryList(whereReach.map((e) => e.title || e.value), 2),
+          card: 'where_you_sell',
+        });
       }
       const talk = live(byId.how_you_talk);
       if (talk.length) {

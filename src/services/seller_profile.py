@@ -26,6 +26,7 @@ from src.models.seller import CompetitorEntry, SellerMemoryEntry
 from src.services.brand_tone import BRAND_TONES
 from src.services.competitor_intel import collect_entries
 from src.services.seller_memory import (
+    _YOUTUBE_CHANNEL_ID_RE,
     _channel_name,
     _slugify,
     _today_iso,
@@ -85,6 +86,9 @@ class ProfileScanResult:
     testimonials: list[dict[str, str]] = field(default_factory=list)
     social_links: list[dict[str, str]] = field(default_factory=list)
     policy_links: list[dict[str, str]] = field(default_factory=list)
+    contact_links: list[dict[str, str]] = field(default_factory=list)
+    newsletter_links: list[dict[str, str]] = field(default_factory=list)
+    articles: list[dict[str, str]] = field(default_factory=list)
     signals: dict[str, Any] = field(default_factory=dict)
     proposed_entries: list[SellerMemoryEntry] = field(default_factory=list)
     source_urls: list[str] = field(default_factory=list)
@@ -134,9 +138,40 @@ _RESULT_WORD_RE = re.compile(
     r"|traffic|bookings|users|conversion)\b",
     re.IGNORECASE,
 )
+_RESULTS_PAGE_RE = re.compile(
+    r"\b(?:case\s+stud(?:y|ies)|client\s+(?:results?|stories)|customer\s+stories"
+    r"|results|testimonials|proof|track\s+record)\b",
+    re.IGNORECASE,
+)
+_ARTICLE_TITLE_RE = re.compile(
+    r"^(?:how\s+\S+.*\b(?:scaled|built|grew|went|launched|raised|won|works?)\b"
+    r"|(?:the\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
+    r"(?:systems?|ways?|lessons?|steps?|mistakes?|rules?|things?|reasons?|secrets?|tips?"
+    r"|habits?|frameworks?|playbooks?)\b"
+    r"|what\s+['\"“]?.+['\"”]?\s+actually\s+means"
+    r"|why\s+\S+"
+    r"|building\s+\S+"
+    r"|guide\s+to\b"
+    r"|the\s+.+\s+(?:playbook|framework|guide|handbook)\b)"
+    r"|:\s*the\s+.+(?:playbook|guide|framework|story|lessons?)\b",
+    re.IGNORECASE,
+)
+_CLIENT_OUTCOME_RE = re.compile(
+    r"(?:\b(?:helped|assisted|took|grew|scaled|drove|generated|increased|boosted|cut|reduced"
+    r"|saved|doubled|tripled)\s+(?:a\s+|an\s+|the\s+)?[A-Z0-9][\w&'.-]+(?:\s+[\w&'.-]+){0,4}\s+"
+    r"(?:go\s+from|from|by|to|grow|increase|add|reach)\b"
+    r"|^(?:\d+(?:\.\d+)?\s?(?:×|x\b|%)|\$\s?\d).*\b(?:for|at)\s+(?:a|an|the)\s+[a-z0-9])",
+    re.IGNORECASE,
+)
+_BLOG_CTA_HEADING_RE = re.compile(
+    r"^(?:want\s+to|ready\s+to|subscribe|join\s+(?:our|my|the)|sign\s+up|get\s+in\s+touch"
+    r"|work\s+with\s+(?:me|us)|book\s+a|contact|related\s+(?:posts?|articles?)|latest\s+(?:posts?|articles?))$",
+    re.IGNORECASE,
+)
 MAX_SERVICE_OFFERS = 6
 MAX_FREE_RESOURCES = 3
 MAX_RESULT_HEADLINES = 3
+MAX_ARTICLES = 6
 
 
 def _offer_group(headings: list[tuple[int, str]]) -> list[str]:
@@ -163,12 +198,51 @@ def _offer_group(headings: list[tuple[int, str]]) -> list[str]:
     return []
 
 
+def _extract_blog_page_articles(
+    page_headings: list[tuple[str, str, list[tuple[int, str]]]],
+    article_links: list[dict[str, str]] | None = None,
+) -> list[dict[str, str]]:
+    """Collect blog/article titles from article links and blog/article pages."""
+    articles: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(title: str, url: str) -> None:
+        cleaned = title.strip().rstrip(".")
+        if len(cleaned) < 12 or "?" in cleaned or _BLOG_CTA_HEADING_RE.match(cleaned):
+            return
+        key = cleaned.lower()
+        if key in seen or len(articles) >= MAX_ARTICLES:
+            return
+        seen.add(key)
+        articles.append({"title": cleaned[:180], "url": url})
+
+    for item in article_links or []:
+        _add(str(item.get("title") or ""), str(item.get("url") or ""))
+
+    for url, bucket, headings in page_headings:
+        if bucket != "blogs":
+            continue
+        segs = [s for s in urlparse(url).path.split("/") if s]
+        if len(segs) >= 2:
+            h1 = next((t for lvl, t in headings if lvl == 1), "")
+            if h1:
+                _add(h1, url)
+        else:
+            for lvl, text in headings:
+                if lvl in {2, 3}:
+                    _add(text, url)
+
+    return articles
+
+
 def services_signals(
     page_headings: list[tuple[str, str, list[tuple[int, str]]]],
     cta_counts: dict[str, dict[str, Any]],
     root_title: str | None,
+    *,
+    article_links: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    """Offers, the entry offer, free resources, the buyer line and result headlines of a
+    """Offers, entry offer, free resources, buyer line, real results and articles of a
     services site, read from its headings and buttons only (no Muse call)."""
     offers: list[dict[str, str]] = []
     seen_offers: set[str] = set()
@@ -198,16 +272,31 @@ def services_signals(
             break
     hint_source = next((line for line in lines if audience and audience in line), "")
 
+    articles = _extract_blog_page_articles(page_headings, article_links)
+    article_titles = {a["title"].strip().rstrip(".").lower() for a in articles}
+
     results: list[dict[str, str]] = []
     seen_results: set[str] = set()
-    for url, _bucket, headings in page_headings:
+    for url, bucket, headings in page_headings:
+        # Blog/article pages are never proof results.
+        if bucket == "blogs":
+            continue
+        page_h1 = next((t for lvl, t in headings if lvl == 1), "")
+        is_results_page = bucket == "case_studies" or bool(_RESULTS_PAGE_RE.search(page_h1))
         for _level, text in headings:
-            if text == hint_source or text.lower() in seen_results:
+            cleaned = text.strip().rstrip(".")
+            norm = cleaned.lower()
+            if text == hint_source or norm in seen_results:
                 continue
-            if _RESULT_NUMBER_RE.search(text) and _RESULT_WORD_RE.search(text):
-                seen_results.add(text.lower())
-                if len(results) < MAX_RESULT_HEADLINES:
-                    results.append({"text": text.rstrip("."), "url": url})
+            if norm in article_titles or _ARTICLE_TITLE_RE.search(cleaned):
+                continue
+            if not (_RESULT_NUMBER_RE.search(cleaned) and _RESULT_WORD_RE.search(cleaned)):
+                continue
+            if not (is_results_page or _CLIENT_OUTCOME_RE.search(cleaned)):
+                continue
+            seen_results.add(norm)
+            if len(results) < MAX_RESULT_HEADLINES:
+                results.append({"text": cleaned, "url": url})
     return {
         "offers": offers,
         "entry_offer": {"text": entry["text"], "url": entry.get("url", "")} if entry else None,
@@ -216,6 +305,7 @@ def services_signals(
         if audience and page_headings
         else None,
         "result_headlines": results,
+        "articles": articles,
     }
 
 
@@ -230,6 +320,7 @@ def guess_business_kind(
     discovered_items: list[dict[str, Any]],
     social_links: list[dict[str, str]],
     policy_links: list[dict[str, str]],
+    contact_links: list[dict[str, str]] | None = None,
     page_headings: list[tuple[str, str, list[tuple[int, str]]]],
     cta_counts: dict[str, dict[str, Any]],
     root_title: str | None,
@@ -286,7 +377,7 @@ def guess_business_kind(
                 "source_url": service_page["url"],
             }
         )
-    if any(p.get("kind") == "booking" for p in policy_links):
+    if any(p.get("kind") == "booking" for p in (*(contact_links or []), *policy_links)):
         service_evidence.append(
             {"text": "Your site links to a booking calendar.", "source_url": fallback_url}
         )
@@ -550,6 +641,12 @@ async def scan_site_for_profile(
     seen_socials: set[str] = set()
     policy_links: list[dict[str, str]] = []
     seen_policies: set[str] = set()
+    contact_links: list[dict[str, str]] = []
+    seen_contacts: set[str] = set()
+    newsletter_links: list[dict[str, str]] = []
+    seen_newsletters: set[str] = set()
+    raw_article_links: list[dict[str, str]] = []
+    seen_article_urls: set[str] = set()
     source_urls: list[str] = []
     case_study_pages: list[str] = []
 
@@ -569,6 +666,9 @@ async def scan_site_for_profile(
                 meta.testimonials,
                 meta.social_links,
                 meta.policy_links,
+                meta.contact_links,
+                meta.newsletter_links,
+                meta.article_links,
             )
         ):
             continue
@@ -620,6 +720,24 @@ async def scan_site_for_profile(
                 seen_policies.add(p_kind)
                 policy_links.append(pol)
 
+        for contact in meta.contact_links:
+            c_kind = contact.get("kind", "").lower()
+            if c_kind and c_kind not in seen_contacts and len(contact_links) < 4:
+                seen_contacts.add(c_kind)
+                contact_links.append(contact)
+
+        for nl in meta.newsletter_links:
+            nl_url = nl.get("url", "")
+            if nl_url and nl_url not in seen_newsletters and len(newsletter_links) < 3:
+                seen_newsletters.add(nl_url)
+                newsletter_links.append(nl)
+
+        for art in meta.article_links:
+            art_url = art.get("url", "")
+            if art_url and art_url not in seen_article_urls and len(raw_article_links) < 12:
+                seen_article_urls.add(art_url)
+                raw_article_links.append(art)
+
         # Item extraction: pages with Product/Book/Service JSON-LD or in products/listings/services.
         is_item_page = (
             meta.schema_type in {"Product", "Book", "Service"}
@@ -652,6 +770,7 @@ async def scan_site_for_profile(
             discovered_items=discovered_items,
             social_links=social_links,
             policy_links=policy_links,
+            contact_links=contact_links,
             page_headings=page_headings,
             cta_counts=cta_counts,
             root_title=root_meta.title,
@@ -690,9 +809,13 @@ async def scan_site_for_profile(
             "services" if kind == "services" else ("both" if kind == "mix" else "products")
         )
 
+    articles = _extract_blog_page_articles(page_headings, raw_article_links)
+
     services: dict[str, Any] = {}
     if inferred_biz_type in {"services", "both"}:
-        services = services_signals(page_headings, cta_counts, root_meta.title)
+        services = services_signals(
+            page_headings, cta_counts, root_meta.title, article_links=raw_article_links
+        )
         offer_pages = {o["url"] for o in services["offers"]}
         if offer_pages:
             discovered_items = [
@@ -743,6 +866,9 @@ async def scan_site_for_profile(
         testimonials=testimonials,
         social_links=social_links,
         policy_links=policy_links,
+        contact_links=contact_links,
+        newsletter_links=newsletter_links,
+        articles=articles,
         services_signals=services or None,
     )
 
@@ -772,7 +898,10 @@ async def scan_site_for_profile(
     for soc in social_links[:3]:
         plat_label = _channel_name(soc["platform"])
         handle = soc.get("handle") or ""
-        status_lines.append(f"Found {plat_label} {handle}".strip())
+        if soc["platform"] == "youtube" and _YOUTUBE_CHANNEL_ID_RE.fullmatch(handle):
+            status_lines.append(f"Found {plat_label} channel")
+        else:
+            status_lines.append(f"Found {plat_label} {handle}".strip())
     if policy_links:
         status_lines.append("Found " + ", ".join(p["label"] for p in policy_links[:3]))
 
@@ -804,6 +933,9 @@ async def scan_site_for_profile(
         testimonials=testimonials,
         social_links=social_links,
         policy_links=policy_links,
+        contact_links=contact_links,
+        newsletter_links=newsletter_links,
+        articles=articles,
         signals=signals,
         proposed_entries=proposal_pack["proposed_entries"],
         source_urls=source_urls,
@@ -863,6 +995,7 @@ def build_profile_cards(
         "how_you_talk": [],
         "what_makes_you_different": [],
         "what_people_say": [],
+        "articles_you_wrote": [],
         "where_you_sell": [],
         "policies": [],
     }
@@ -885,7 +1018,9 @@ def build_profile_cards(
             buckets["what_makes_you_different"].append(entry)
         elif k.startswith("proof."):
             buckets["what_people_say"].append(entry)
-        elif k.startswith("channels.") or k in {"linked_socials", "channels"}:
+        elif k.startswith("content.article."):
+            buckets["articles_you_wrote"].append(entry)
+        elif k.startswith(("channels.", "contact.")) or k in {"linked_socials", "channels"}:
             buckets["where_you_sell"].append(entry)
         elif k.startswith("policy."):
             buckets["policies"].append(entry)
@@ -945,11 +1080,19 @@ def build_profile_cards(
             "entries": _serialize(buckets["what_people_say"]),
         },
         {
+            "id": "articles_you_wrote",
+            "title": "Articles you wrote",
+            "hidden": len(buckets["articles_you_wrote"]) == 0,
+            "is_guess": False,
+            "keys": ["content.article.*"],
+            "entries": _serialize(buckets["articles_you_wrote"]),
+        },
+        {
             "id": "where_you_sell",
             "title": "Where you sell and post",
             "hidden": False,
             "is_guess": False,
-            "keys": ["channels.*", "linked_socials", "channels"],
+            "keys": ["channels.*", "contact.*", "linked_socials", "channels"],
             "entries": _serialize(buckets["where_you_sell"]),
         },
         {
@@ -1401,11 +1544,13 @@ def infer_distribution_goals(
     ]
     sales_ev: list[dict[str, str]] = []
     if sig.get("has_cart") and fallback_url:
-        sales_ev.append({"label": "Cart or checkout link on your site", "source_url": fallback_url})
+        sales_ev.append(
+            {"label": "a cart or checkout link on your site", "source_url": fallback_url}
+        )
     for e in priced_products[:3]:
         sales_ev.append(
             {
-                "label": f"Listed price {e.price} for {e.title or e.value}",
+                "label": f'your listed item: "{e.title or e.value}" ({e.price})',
                 "source_url": e.source_url or e.url or fallback_url,
             }
         )
@@ -1423,13 +1568,13 @@ def infer_distribution_goals(
     ]
     readers_ev: list[dict[str, str]] = [
         {
-            "label": f"Book page: {e.title or e.value}",
+            "label": f'your book page: "{e.title or e.value}"',
             "source_url": e.source_url or e.url or fallback_url,
         }
         for e in book_entries[:3]
     ] + [
         {
-            "label": f"{e.label} profile linked",
+            "label": f"your {e.label} profile",
             "source_url": e.url or e.source_url or fallback_url,
         }
         for e in reader_channels[:2]
@@ -1437,41 +1582,49 @@ def infer_distribution_goals(
     if readers_ev or kind == "books":
         if not readers_ev and fallback_url:
             readers_ev.append(
-                {"label": "Selected books as what you make", "source_url": fallback_url}
+                {"label": "you picked books as what you make", "source_url": fallback_url}
             )
         _add_goal("readers", "high" if book_entries else "medium", readers_ev)
 
-    # 3. leads: services pages or booking/contact policy links.
+    # 3. leads: services pages or booking/contact links.
     service_entries = [e for e in active if e.key.startswith("services.")]
-    lead_policies = [e for e in active if e.key in {"policy.booking", "policy.contact"}]
+    lead_contacts = [
+        e
+        for e in active
+        if e.key in {"contact.booking", "contact.contact", "policy.booking", "policy.contact"}
+    ]
     leads_ev: list[dict[str, str]] = [
         {
-            "label": f"Service page: {e.title or e.value}",
+            "label": f'your services page: "{e.title or e.value}"',
             "source_url": e.source_url or e.url or fallback_url,
         }
         for e in service_entries[:2]
     ] + [
         {
-            "label": f"{e.label} link",
+            "label": f'your "{e.title or e.label}" link',
             "source_url": e.url or e.source_url or fallback_url,
         }
-        for e in lead_policies[:2]
+        for e in lead_contacts[:2]
     ]
     if leads_ev or kind == "services" or business_type == "services":
         if not leads_ev and fallback_url:
             leads_ev.append(
-                {"label": "Selected services as what you offer", "source_url": fallback_url}
+                {"label": "you picked services as what you offer", "source_url": fallback_url}
             )
-        _add_goal("leads", "high" if (service_entries and lead_policies) else "medium", leads_ev)
+        _add_goal("leads", "high" if (service_entries and lead_contacts) else "medium", leads_ev)
 
     # 4. subscribers: newsletter link, email signup form, or Substack.
-    sub_entries = [e for e in active if e.key in {"policy.newsletter", "channels.substack"}]
+    sub_entries = [
+        e
+        for e in active
+        if e.key in {"channels.newsletter", "channels.substack", "policy.newsletter"}
+    ]
     sub_ev: list[dict[str, str]] = [
-        {"label": f"{e.label} link", "source_url": e.url or e.source_url or fallback_url}
+        {"label": f"your {e.label} link", "source_url": e.url or e.source_url or fallback_url}
         for e in sub_entries[:2]
     ]
     if sig.get("has_email_signup") and not sub_ev and fallback_url:
-        sub_ev.append({"label": "Email sign-up form on your site", "source_url": fallback_url})
+        sub_ev.append({"label": "an email sign-up form on your site", "source_url": fallback_url})
     if sub_ev:
         _add_goal("subscribers", "medium", sub_ev)
 
@@ -1479,17 +1632,18 @@ def infer_distribution_goals(
     aud_channels = [
         e for e in active if e.key in {"channels.youtube", "channels.tiktok", "channels.instagram"}
     ]
-    aud_ev = [
-        {
-            "label": f"{e.label} linked ({e.value})",
-            "source_url": e.url or e.source_url or fallback_url,
-        }
-        for e in aud_channels[:3]
-    ]
+    aud_ev: list[dict[str, str]] = []
+    for e in aud_channels[:3]:
+        handle = str((e.data or {}).get("handle") or "").strip()
+        if handle and not _YOUTUBE_CHANNEL_ID_RE.fullmatch(handle):
+            aud_label = f"your {e.label} ({handle})"
+        else:
+            aud_label = f"your {e.label} channel"
+        aud_ev.append({"label": aud_label, "source_url": e.url or e.source_url or fallback_url})
     if aud_ev or kind == "creator":
         if not aud_ev and fallback_url:
             aud_ev.append(
-                {"label": "Selected creator as what you make", "source_url": fallback_url}
+                {"label": "you picked creator as what you make", "source_url": fallback_url}
             )
         _add_goal("audience", "high" if kind == "creator" else "medium", aud_ev)
 
@@ -1498,7 +1652,7 @@ def infer_distribution_goals(
         _add_goal(
             "sponsors",
             "medium",
-            [{"label": "Media kit or sponsorship mention", "source_url": fallback_url}],
+            [{"label": "a media kit or sponsor link on your site", "source_url": fallback_url}],
         )
 
     # 7. local: physical address or LocalBusiness schema.
@@ -1506,7 +1660,7 @@ def infer_distribution_goals(
         _add_goal(
             "local",
             "medium",
-            [{"label": "Physical address or local business markup", "source_url": fallback_url}],
+            [{"label": "a physical address on your site", "source_url": fallback_url}],
         )
 
     conf_rank = {"high": 0, "medium": 1, "low": 2}

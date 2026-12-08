@@ -534,12 +534,27 @@ def classify_url_bucket(url: str) -> UrlBucket:
             "client-stories",
             "customer-stories",
             "success-stories",
+            "results",
+            "testimonials",
+            "client-results",
         }
         or "/case-studies/" in path
         or "/case-study/" in path
     ):
         return "case_studies"
-    if first in {"blogs", "blog", "news", "journal", "articles", "article", "posts", "guides"}:
+    if first in {
+        "blogs",
+        "blog",
+        "news",
+        "journal",
+        "articles",
+        "article",
+        "posts",
+        "post",
+        "guides",
+        "writing",
+        "essays",
+    }:
         return "blogs"
     if first in {
         "pages",
@@ -911,6 +926,27 @@ def _strip_quote_marks(text: str) -> str:
     return text.strip().strip('"\u201c\u201d\u2018\u2019').strip()
 
 
+_NON_AUTHOR_LABELS = frozenset(
+    {
+        "permalink",
+        "read more",
+        "continue reading",
+        "share",
+        "reply",
+        "comment",
+        "comments",
+        "link",
+        "source",
+        "more",
+        "here",
+        "top",
+        "back",
+        "previous",
+        "next",
+    }
+)
+
+
 def _extract_marked_testimonials(
     clean_html: str, page_url: str | None, ld_reviews: list[dict[str, str]]
 ) -> list[dict[str, str]]:
@@ -921,7 +957,9 @@ def _extract_marked_testimonials(
     def _add(quote: str, author: str) -> None:
         q = _strip_quote_marks(" ".join(quote.split()))[:400]
         a = " ".join(author.split()).lstrip("-—– ").strip()[:100]
-        if len(q) < 12 or not a:
+        if len(q) < 12 or len(a) < 2:
+            return
+        if a.lower().strip(" .:#→»›") in _NON_AUTHOR_LABELS:
             return
         key = q.lower()
         if key in seen or len(found) >= MAX_TESTIMONIALS_PER_PAGE:
@@ -1065,6 +1103,21 @@ def _classify_social_link(resolved_url: str) -> dict[str, str] | None:
     if host == "substack.com" and segs and segs[0].startswith("@"):
         return {"platform": "substack", "handle": segs[0], "url": resolved_url}
     if host == "goodreads.com" and segs:
+        first_seg = segs[0].lower()
+        if first_seg in {
+            "quotes",
+            "book",
+            "books",
+            "review",
+            "reviews",
+            "list",
+            "group",
+            "genres",
+            "shelf",
+            "search",
+            "choiceawards",
+        }:
+            return None
         handle = segs[-1] if len(segs) >= 2 else segs[0]
         return {"platform": "goodreads", "handle": handle, "url": resolved_url}
     if (
@@ -1089,6 +1142,8 @@ _POLICY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(?:custom\s+orders?|commissions?|bespoke|made\s+to\s+order)\b", re.IGNORECASE
         ),
     ),
+)
+_CONTACT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "booking",
         re.compile(
@@ -1102,29 +1157,51 @@ _POLICY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             r"\b(?:contact|get\s+in\s+touch|inquir(?:e|y)|work\s+with\s+me)\b", re.IGNORECASE
         ),
     ),
-    (
-        "newsletter",
-        re.compile(
-            r"\b(?:newsletter|subscribe|mailing\s+list|email\s+list|reader\s+list)\b",
-            re.IGNORECASE,
-        ),
-    ),
 )
+_NEWSLETTER_RE = re.compile(
+    r"\b(?:newsletter|subscribe|mailing\s+list|email\s+list|reader\s+list)\b",
+    re.IGNORECASE,
+)
+_GENERIC_ARTICLE_ANCHOR_RE = re.compile(
+    r"^(?:read\s+(?:more|article|post|essay|now)|all\s+(?:writing|posts|articles|essays)|"
+    r"view\s+all|continue\s+reading|blog|articles?|writing|essays?|news|journal|more)$",
+    re.IGNORECASE,
+)
+_INNER_HEADING_RE = re.compile(r"<h[1-4]\b[^>]*>([\s\S]*?)</h[1-4]\s*>", re.IGNORECASE)
 _BOOKING_HOSTS = ("calendly.com", "cal.com", "acuityscheduling.com", "tidycal.com", "savvycal.com")
+MAX_CONTACT_LINKS_PER_PAGE = 6
+MAX_NEWSLETTER_LINKS_PER_PAGE = 4
+MAX_ARTICLE_LINKS_PER_PAGE = 12
 
 
 def _extract_links_and_signals(
     clean_html: str, page_url: str | None
-) -> tuple[list[dict[str, str]], list[dict[str, str]], list[str], bool, bool, bool]:
-    """Extract social links, policy/booking/contact links, about links, and page signals."""
+) -> tuple[
+    list[dict[str, str]],
+    list[dict[str, str]],
+    list[dict[str, str]],
+    list[dict[str, str]],
+    list[dict[str, str]],
+    list[str],
+    bool,
+    bool,
+    bool,
+]:
+    """Extract social, policy, contact, newsletter, article, and about links plus signals."""
     socials: list[dict[str, str]] = []
     seen_social: set[str] = set()
     policies: list[dict[str, str]] = []
     seen_policy: set[tuple[str, str]] = set()
+    contacts: list[dict[str, str]] = []
+    seen_contact: set[tuple[str, str]] = set()
+    newsletters: list[dict[str, str]] = []
+    seen_newsletter: set[str] = set()
+    articles: list[dict[str, str]] = []
+    seen_articles: set[str] = set()
     about_links: list[str] = []
     seen_about: set[str] = set()
 
-    base_host = (urlparse(page_url).hostname or "").lower() if page_url else ""
+    base_host = (urlparse(page_url).hostname or "").lower().removeprefix("www.") if page_url else ""
     has_email_signup = bool(_EMAIL_INPUT_RE.search(clean_html))
     has_cart = bool(_CART_SIGNAL_RE.search(clean_html))
     has_media_kit = bool(_MEDIA_KIT_RE.search(clean_html))
@@ -1136,7 +1213,8 @@ def _extract_links_and_signals(
         resolved = _resolve_http_url(html.unescape(raw_href), page_url)
         if not resolved:
             continue
-        anchor_text = _clean_text(match.group(3))[:120]
+        inner_html = match.group(3)
+        anchor_text = _clean_text(inner_html)[:120]
         parsed = urlparse(resolved)
         link_host = (parsed.hostname or "").lower().removeprefix("www.")
         path_lower = parsed.path.lower()
@@ -1149,9 +1227,13 @@ def _extract_links_and_signals(
                 has_email_signup = True
             continue
 
+        same_site = bool(
+            base_host and (link_host == base_host or link_host.endswith(f".{base_host}"))
+        )
+        path_segs = [s for s in path_lower.split("/") if s]
+
         # About / story link discovery (same-origin only)
-        if base_host and (link_host == base_host or link_host.endswith(f".{base_host}")):
-            path_segs = [s for s in path_lower.split("/") if s]
+        if same_site:
             is_about_path = any(
                 any(tok in _ABOUT_TOKENS for tok in re.split(r"[-_]+", seg)) for seg in path_segs
             )
@@ -1166,38 +1248,81 @@ def _extract_links_and_signals(
                 seen_about.add(resolved)
                 about_links.append(resolved)
 
-        # Policy / FAQ / shipping / returns / custom orders / booking / contact / newsletter
+            # Same-origin links to individual articles (/blog/<slug>, /articles/<slug>, etc.)
+            # are blog posts, never store policies (e.g. an article about "revenue delivery").
+            if classify_url_bucket(resolved) == "blogs" and len(path_segs) >= 2:
+                if resolved not in seen_articles and len(articles) < MAX_ARTICLE_LINKS_PER_PAGE:
+                    inner_h = _INNER_HEADING_RE.search(inner_html)
+                    art_title = _clean_text(inner_h.group(1))[:160] if inner_h else anchor_text
+                    art_title = art_title.strip(" →›»>-")
+                    if len(art_title) >= 12 and not _GENERIC_ARTICLE_ANCHOR_RE.match(art_title):
+                        seen_articles.add(resolved)
+                        articles.append({"title": art_title, "url": resolved})
+                continue
+
+        path_words = path_lower.replace("-", " ").replace("_", " ")
+        haystack = f"{path_words} {anchor_text}"
+        # "Start Shipping" on a consultant's site is a call to action, not a shipping
+        # policy: a policy named only by a button's words needs a non-action label.
+        action_label = bool(CTA_START_RE.match(anchor_text.strip()))
+
+        # Real policies only: FAQ, shipping, returns, custom orders.
+        matched_policy: str | None = None
         if len(policies) < MAX_POLICIES_PER_PAGE:
-            matched_kind: str | None = None
-            if any(link_host == bh or link_host.endswith(f".{bh}") for bh in _BOOKING_HOSTS):
-                matched_kind = "booking"
-            else:
-                path_words = path_lower.replace("-", " ").replace("_", " ")
-                haystack = f"{path_words} {anchor_text}"
-                # "Start Shipping" on a consultant's site is a call to action, not a shipping
-                # policy: a policy named only by a button's words needs a non-action label.
-                action_label = bool(CTA_START_RE.match(anchor_text.strip()))
-                for kind, pat in _POLICY_PATTERNS:
-                    if not pat.search(haystack):
-                        continue
-                    if (
-                        kind in {"shipping", "returns"}
-                        and action_label
-                        and not pat.search(path_words)
-                    ):
-                        continue
-                    matched_kind = kind
-                    break
-            if matched_kind:
-                key = (matched_kind, resolved)
+            for kind, pat in _POLICY_PATTERNS:
+                if not pat.search(haystack):
+                    continue
+                if kind in {"shipping", "returns"} and action_label and not pat.search(path_words):
+                    continue
+                matched_policy = kind
+                break
+            if matched_policy:
+                key = (matched_policy, resolved)
                 if key not in seen_policy:
                     seen_policy.add(key)
-                    label = anchor_text or matched_kind.replace("_", " ").title()
-                    policies.append({"kind": matched_kind, "label": label[:100], "url": resolved})
-                    if matched_kind == "newsletter":
-                        has_email_signup = True
+                    label = anchor_text or matched_policy.replace("_", " ").title()
+                    policies.append({"kind": matched_policy, "label": label[:100], "url": resolved})
+                continue
 
-    return socials, policies, about_links, has_email_signup, has_cart, has_media_kit
+        # Contact and booking links (How people reach you — NOT Policies).
+        if len(contacts) < MAX_CONTACT_LINKS_PER_PAGE:
+            matched_contact: str | None = None
+            if any(link_host == bh or link_host.endswith(f".{bh}") for bh in _BOOKING_HOSTS):
+                matched_contact = "booking"
+            else:
+                for kind, pat in _CONTACT_PATTERNS:
+                    if pat.search(haystack):
+                        matched_contact = kind
+                        break
+            if matched_contact:
+                c_key = (matched_contact, resolved)
+                if c_key not in seen_contact:
+                    seen_contact.add(c_key)
+                    label = anchor_text or matched_contact.replace("_", " ").title()
+                    contacts.append(
+                        {"kind": matched_contact, "label": label[:100], "url": resolved}
+                    )
+                continue
+
+        # Newsletter / mailing list links (channel + email signup signal — NOT Policies).
+        if _NEWSLETTER_RE.search(haystack):
+            has_email_signup = True
+            if resolved not in seen_newsletter and len(newsletters) < MAX_NEWSLETTER_LINKS_PER_PAGE:
+                seen_newsletter.add(resolved)
+                label = anchor_text or "Newsletter"
+                newsletters.append({"kind": "newsletter", "label": label[:100], "url": resolved})
+
+    return (
+        socials,
+        policies,
+        contacts,
+        newsletters,
+        articles,
+        about_links,
+        has_email_signup,
+        has_cart,
+        has_media_kit,
+    )
 
 
 @dataclass(slots=True)
@@ -1215,6 +1340,9 @@ class PageMetadata:
     testimonials: list[dict[str, str]] = field(default_factory=list)
     social_links: list[dict[str, str]] = field(default_factory=list)
     policy_links: list[dict[str, str]] = field(default_factory=list)
+    contact_links: list[dict[str, str]] = field(default_factory=list)
+    newsletter_links: list[dict[str, str]] = field(default_factory=list)
+    article_links: list[dict[str, str]] = field(default_factory=list)
     about_links: list[str] = field(default_factory=list)
     has_email_signup: bool = False
     has_cart: bool = False
@@ -1368,9 +1496,17 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
     image_url = og_image or ld_details["image_url"]
     story_excerpt = _extract_story_excerpt(clean_html, page_url, final_title)
     testimonials = _extract_marked_testimonials(clean_html, page_url, ld_reviews)
-    socials, policies, about_links, has_email, has_cart, has_media_kit = _extract_links_and_signals(
-        clean_html, page_url
-    )
+    (
+        socials,
+        policies,
+        contacts,
+        newsletters,
+        articles,
+        about_links,
+        has_email,
+        has_cart,
+        has_media_kit,
+    ) = _extract_links_and_signals(clean_html, page_url)
     has_address = ld_has_address or bool(_ADDRESS_TAG_RE.search(clean_html))
 
     return PageMetadata(
@@ -1387,6 +1523,9 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         testimonials=testimonials,
         social_links=socials,
         policy_links=policies,
+        contact_links=contacts,
+        newsletter_links=newsletters,
+        article_links=articles,
         about_links=about_links,
         has_email_signup=has_email,
         has_cart=has_cart,

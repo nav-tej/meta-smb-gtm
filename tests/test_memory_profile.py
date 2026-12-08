@@ -225,11 +225,15 @@ async def test_consultant_fixture_no_invented_prices_and_leads_goal() -> None:
     # No testimonials -> What people say card hidden.
     assert _card_by_id(payload, "what_people_say")["hidden"] is True
 
-    # LinkedIn + booking + contact extracted.
-    where_keys = {e["key"] for e in _card_by_id(payload, "where_you_sell")["entries"]}
-    assert "channels.linkedin" in where_keys
-    pol_keys = {e["key"] for e in _card_by_id(payload, "policies")["entries"]}
-    assert {"policy.booking", "policy.contact"}.issubset(pol_keys)
+    # LinkedIn + booking + contact extracted under Where you sell and post (NOT Policies).
+    where_entries = _card_by_id(payload, "where_you_sell")["entries"]
+    where_keys = {e["key"] for e in where_entries}
+    assert {"channels.linkedin", "contact.booking", "contact.contact"}.issubset(where_keys)
+    li = next(e for e in where_entries if e["key"] == "channels.linkedin")
+    assert li["value"] == "LinkedIn · david-alvarez-ops"
+    policies_card = _card_by_id(payload, "policies")
+    assert policies_card["hidden"] is True
+    assert policies_card["entries"] == []
 
     # Recommendations: best first_post picks the service with og:image; fix #1 is missing price.
     recs = payload["recommendations"]
@@ -275,9 +279,12 @@ async def test_author_fixture_book_json_ld_goodreads_and_newsletter() -> None:
         assert entry["image"].startswith("https://claire-bennett-books.test/images/")
 
     where_keys = {e["key"] for e in _card_by_id(payload, "where_you_sell")["entries"]}
-    assert {"channels.goodreads", "channels.amazon_author"}.issubset(where_keys)
-    pol_keys = {e["key"] for e in _card_by_id(payload, "policies")["entries"]}
-    assert "policy.newsletter" in pol_keys
+    assert {"channels.goodreads", "channels.amazon_author", "channels.newsletter"}.issubset(
+        where_keys
+    )
+    policies_card = _card_by_id(payload, "policies")
+    assert policies_card["hidden"] is True
+    assert policies_card["entries"] == []
 
     assert payload["completeness"]["sparse"] is False
     recs = payload["recommendations"]
@@ -1191,3 +1198,158 @@ def test_the_scan_route_returns_why_it_guessed(monkeypatch: pytest.MonkeyPatch) 
     body = resp.json()
     assert body["business_type"] == "services"
     assert body["kind_reason"] == reason
+
+
+# --- Dec 8: profile quality fixes (articles vs results, platform-named channels, policies,
+# goal evidence casing, Permalink quote filter, and seller_memory copy rows 498 & 726).
+
+
+@pytest.mark.asyncio
+async def test_article_headings_never_become_proof_results() -> None:
+    """Mutation check #1 guard: article/blog titles stay out of What people say & proof.result.*."""
+    result = await _scan_fixture(
+        "articles_and_channels",
+        "https://brightleaf-gtm.test/",
+        creator_kind="services",
+        business_type="services",
+    )
+    assert not result.blocked
+    payload = build_profile_payload(
+        entries=result.proposed_entries,
+        business_name=result.business_name,
+        business_type=result.business_type,
+        creator_kind=result.creator_kind,
+        website_url=result.primary_url,
+        profile_meta={"signals": result.signals},
+    )
+
+    proof_card = _card_by_id(payload, "what_people_say")
+    assert proof_card["hidden"] is False
+    proof_results = [
+        e["value"] for e in proof_card["entries"] if e["key"].startswith("proof.result.")
+    ]
+    proof_text = " ".join(e["value"] for e in proof_card["entries"])
+
+    # Article/blog/about headings with numbers must NEVER appear as results or in What people say.
+    for article_snippet in (
+        "Five systems behind",
+        "How Acme scaled",
+        "Building Revenue Engines",
+        "7 lessons behind",
+    ):
+        assert article_snippet not in proof_text, (article_snippet, proof_results)
+
+    # Real client outcomes and case-study page results DO count as proof.result.N.
+    assert any("Helped Brightleaf Labs go from $2M to $9M ARR" in r for r in proof_results), (
+        proof_results
+    )
+    assert any("62% higher qualified pipeline in 90 days" in r for r in proof_results), (
+        proof_results
+    )
+
+    # Article and blog titles appear in their own "Articles you wrote" card instead.
+    articles_card = _card_by_id(payload, "articles_you_wrote")
+    assert articles_card["hidden"] is False
+    article_titles = [e["value"] for e in articles_card["entries"]]
+    assert any("How Acme scaled from $10M to $50M ARR" in t for t in article_titles), article_titles
+    assert any("7 lessons behind 3× pipeline conversion" in t for t in article_titles), (
+        article_titles
+    )
+
+    # Real quote has no em dash (copy audit row 498); Permalink blockquote is rejected.
+    quotes = [e["value"] for e in proof_card["entries"] if e["key"].startswith("proof.quote.")]
+    assert len(quotes) == 1, quotes
+    assert "Morgan L., VP Sales" in quotes[0]
+    assert "—" not in quotes[0]
+    assert "Permalink" not in proof_text
+
+
+@pytest.mark.asyncio
+async def test_channel_values_always_name_their_platform() -> None:
+    """Mutation check #2 guard: every channels.<platform> value names its platform."""
+    result = await _scan_fixture(
+        "articles_and_channels",
+        "https://brightleaf-gtm.test/",
+        creator_kind="services",
+        business_type="services",
+    )
+    by_key = {e.key: e for e in result.proposed_entries}
+    assert by_key["channels.linkedin"].value == "LinkedIn · alex-chen-gtm"
+    assert by_key["channels.instagram"].value == "Instagram · @alexstudio"
+    assert by_key["channels.youtube"].value == "YouTube · Channel linked"
+    assert "UC1234567890" not in by_key["channels.youtube"].value
+    assert "channels.goodreads" not in by_key  # /quotes/ links are not author profiles
+
+
+@pytest.mark.asyncio
+async def test_policies_exclude_contact_booking_and_newsletter() -> None:
+    """Mutation check #3 guard: Policies only lists shipping, returns, FAQ, and custom orders."""
+    from src.utils.sitemap import _POLICY_PATTERNS
+
+    assert {kind for kind, _ in _POLICY_PATTERNS} == {
+        "faq",
+        "shipping",
+        "returns",
+        "custom_orders",
+    }
+
+    result = await _scan_fixture(
+        "articles_and_channels",
+        "https://brightleaf-gtm.test/",
+        creator_kind="services",
+        business_type="services",
+    )
+    payload = build_profile_payload(
+        entries=result.proposed_entries,
+        business_name=result.business_name,
+        business_type=result.business_type,
+        creator_kind=result.creator_kind,
+        website_url=result.primary_url,
+        profile_meta={"signals": result.signals},
+    )
+    policies_card = _card_by_id(payload, "policies")
+    assert policies_card["hidden"] is True
+    assert policies_card["entries"] == []
+
+    where_entries = {e["key"]: e for e in _card_by_id(payload, "where_you_sell")["entries"]}
+    assert "contact.contact" in where_entries
+    assert "contact.booking" in where_entries
+    assert "channels.newsletter" in where_entries
+    assert where_entries["contact.contact"]["value"].startswith("How people reach you:")
+
+
+@pytest.mark.asyncio
+async def test_goal_evidence_preserves_page_casing_and_copy_rows() -> None:
+    """Goal evidence keeps the page's own casing; seller_memory row 726 uses 'we' not 'Muse'."""
+    from src.services.seller_memory import extract_scan_proposals
+
+    result = await _scan_fixture(
+        "articles_and_channels",
+        "https://brightleaf-gtm.test/",
+        creator_kind="services",
+        business_type="services",
+    )
+    payload = build_profile_payload(
+        entries=result.proposed_entries,
+        business_name=result.business_name,
+        business_type=result.business_type,
+        creator_kind=result.creator_kind,
+        website_url=result.primary_url,
+        profile_meta={"signals": result.signals},
+    )
+    leads_goal = payload["goal_inference"]["goals"][0]
+    assert leads_goal["goal"] == "leads"
+    assert leads_goal["evidence"][0]["label"] == (
+        'your services page: "Fractional VP Marketing + RevOps"'
+    )
+
+    pack = extract_scan_proposals(
+        business_name="Brightleaf",
+        primary_url="https://brightleaf-gtm.test/",
+        channel_results=[],
+        discovered_items=[],
+        detected_price_hints=[],
+    )
+    goal_q = next(q for q in pack["missing_questions"] if q["key"] == "goal")
+    assert goal_q["why_asked"] == "Decides whether we lead with commissions, gifts or shop visits."
+    assert "Muse" not in goal_q["why_asked"]

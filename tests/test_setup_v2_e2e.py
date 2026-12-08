@@ -545,7 +545,13 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 check_no_banned_on_setup(pc, f"consultant-profile-{{width}}")
                 check_every_card_has_source_link(pc, f"consultant-profile-{{width}}")
                 assert pc.locator("#wkProfileCards [data-card-id='what_people_say']").count() == 0
-                assert "client inquiries" in pc.locator("#wkProfileGoalBanner").inner_text().lower()
+                assert "Five systems behind" in pc.locator("#wkProfileCards [data-card-id='articles_you_wrote']").inner_text()
+                assert "LinkedIn · david-alvarez-ops" in pc.locator("#wkProfileCards [data-card-id='where_you_sell']").inner_text()
+                assert "LinkedIn · david-alvarez-ops" in pc.locator("#wkProfileSummary").inner_text()
+                assert pc.locator("#wkProfileCards [data-card-id='policies']").count() == 0
+                banner_txt = pc.locator("#wkProfileGoalBanner").inner_text()
+                assert "client inquiries" in banner_txt.lower(), banner_txt
+                assert 'your services page: "Two-Week Operations Audit"' in banner_txt, banner_txt
                 ctx_c.close()
 
                 # --- 3. Author fixture: books cards + book wording preserved on /today ---
