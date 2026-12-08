@@ -146,8 +146,8 @@ def test_run_outcome_rules() -> None:
 def test_browser_handles_expiry_fallbacks_and_refunds_for_every_live_call() -> None:
     script = (Path(__file__).resolve().parents[1] / "src/api/static/account.js").read_text()
     assert "window.fetch = async (input, init)" in script
-    assert "Your session ended before Muse started, so no run was used." in script
-    assert "Live Muse was unavailable, so saved results are shown. No run was used." in script
+    assert "Your session ended before we started, so no run was used." in script
+    assert "Live AI was unavailable, so we showed saved results. No run was used." in script
     assert "refresh().catch" in script
 
 

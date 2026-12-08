@@ -323,7 +323,7 @@
       badge.textContent = 'Setup not finished';
       const msg = document.createElement('span');
       msg.className = 'muse-mode-text';
-      msg.textContent = 'Finish setup so Muse can bring in your listings and track the sellers you compare yourself to. It takes 4 steps and uses no runs.';
+      msg.textContent = 'Finish setup so we can bring in your listings and track the sellers you compare yourself to. It takes 4 steps and uses no runs.';
       const actions = document.createElement('div');
       actions.className = 'muse-mode-banner-actions';
       actions.appendChild(buildButton('Finish setup', 'finish-setup', 'primary'));

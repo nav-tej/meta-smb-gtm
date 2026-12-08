@@ -396,12 +396,12 @@
       source: 'ranked_idea',
       placement: 'instagram_feed',
       goal: 'story',
-      headline: 'Sikh Women of Strength — Mai Bhago & Kaur Legacy',
+      headline: 'Sikh Women of Strength: Mai Bhago & Kaur Legacy',
       caption: 'While mainstream Sikh art galleries feature warrior heroes, our Empowering Women series honors the courage, devotion, and leadership of Sikh women across history. Archival museum-grade prints starting at $18. Tap to discover the full collection on Pixels.',
       cta: 'Explore series',
       image_ref: '/samples/naam_japo_restored_gallery_live.webp',
       why_this: 'SikhiArt has 8 shop collections for warriors and saints, but zero for women. Lead with your unique collection.',
-      product_name: 'Mai Bhago — Empowering Women'
+      product_name: 'Mai Bhago: Empowering Women'
     },
     {
       insight_id: 'idea-2-starter-prints',
@@ -445,11 +445,11 @@
       placement: 'instagram_feed',
       goal: 'story',
       headline: 'The Story Behind Ek Onkar: One Infinite Creator',
-      caption: 'Behind every brushstroke is a meditation on unity. When I painted this Ek Onkar piece, I wanted the sacred symbol to emerge from quiet gold and deep crimson — a daily reminder that the Divine dwells in all creation. What feeling does it bring to your quiet space?',
+      caption: 'Behind every brushstroke is a meditation on unity. When I painted this Ek Onkar piece, I wanted the sacred symbol to emerge from quiet gold and deep crimson, a daily reminder that the Divine dwells in all creation. What feeling does it bring to your quiet space?',
       cta: 'Read the story',
       image_ref: '/samples/diptych_ek_onkar_kirat_karo_live.webp',
       why_this: 'Competitors post impersonal product specs. A five-sentence story behind the art builds true emotional connection.',
-      product_name: 'Ek Onkar — One Infinite Creator'
+      product_name: 'Ek Onkar: One Infinite Creator'
     }
   ];
 
@@ -991,9 +991,9 @@
     } finally { URL.revokeObjectURL(url); }
   }
   const SAMPLE_IMAGE_ORIGINALS = [
-    { id: 'sample-orig-ek-onkar', title: 'Ek Onkar — Original artwork', image_data_url: '/samples/ek_onkar_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/guru-nanak-dev-ekonkar.html', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
-    { id: 'sample-orig-naam-japo', title: 'Naam Japo — Original artwork', image_data_url: '/samples/naam_japo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
-    { id: 'sample-orig-kirat-karo', title: 'Kirat Karo — Original artwork', image_data_url: '/samples/kirat_karo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' }
+    { id: 'sample-orig-ek-onkar', title: 'Ek Onkar: Original artwork', image_data_url: '/samples/ek_onkar_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/guru-nanak-dev-ekonkar.html', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
+    { id: 'sample-orig-naam-japo', title: 'Naam Japo: Original artwork', image_data_url: '/samples/naam_japo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
+    { id: 'sample-orig-kirat-karo', title: 'Kirat Karo: Original artwork', image_data_url: '/samples/kirat_karo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' }
   ];
   const SAMPLE_IMAGE_GENERATED = [
     { id: 'sample-gen-ek-onkar', title: 'Ek Onkar collector room (Saved AI scene)', image_data_url: '/samples/ek_onkar_collector_room_live.webp', source_url: 'https://www.artofsarabjitsingh.com/guru-nanak-dev-ekonkar.html', source_label: 'Saved AI ad example (not original painting)', width: 1024, height: 1024, is_low_res: false, provenance: 'sample_generated' },
@@ -1323,7 +1323,7 @@
       if (!current()) return;
       // Too many scans from this connection: Muse did not try, so the next visit tries again.
       if (response.status === 429) {
-        hint.textContent = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : `Muse could not check ${host} right now. Choose “${books ? 'Find books' : 'Find products'}” to try again, or enter the details below.`;
+        hint.textContent = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : `We couldn't check ${host} right now. Choose “${books ? 'Find books' : 'Find products'}” to try again, or enter the details below.`;
         return;
       }
       tried = true;
@@ -1474,8 +1474,8 @@
     if (isOfflineNow()) throw new Error('You appear to be offline. Your edits are saved on this device. Reconnect and try again.');
     const encoded = JSON.stringify(payload); if (new TextEncoder().encode(encoded).length > 3500000) throw new Error('This photo and text are too large together. Choose a smaller image.');
     // Account mode: live runs come from the signed-in account's plan; liveReady() shows sign-in/quota prompts.
-    if (state.live && state.accountLive && window.museAccount?.liveReady && !window.museAccount.liveReady()) throw new Error('Sign in with a confirmed email and runs left to create with Muse.');
-    if (state.live && !window.museAccount && (!state.readiness || state.readiness.default_mode !== 'live')) throw new Error('Live Muse AI requires a signed-in account with remaining runs.');
+    if (state.live && state.accountLive && window.museAccount?.liveReady && !window.museAccount.liveReady()) throw new Error('Sign in with a confirmed email and runs left to use live AI.');
+    if (state.live && !window.museAccount && (!state.readiness || state.readiness.default_mode !== 'live')) throw new Error('Live AI requires a signed-in account with remaining runs.');
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 285000);
     try {
       const response = await fetch('/api/v1/generate-ads' + (state.live ? '?live=true' : ''), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: encoded, signal: controller.signal });
@@ -1486,24 +1486,24 @@
           detail = typeof body.detail === 'string' && !/<html|traceback/i.test(body.detail)
             ? body.detail.slice(0, 350)
             : body.detail?.error === 'media_response_too_large'
-              ? 'Muse finished, but the image was too large to send to this tab. Your original photo is still here. Check your saved output before trying again; do not rerun yet.'
+              ? 'The image finished but was too large to send to this tab. Your original photo is still here. Check your saved output before trying again; do not rerun yet.'
               : '';
         } catch {}
         if (response.status === 401 || response.status === 403) {
-          throw new Error(detail || 'Your session expired before Muse started, so no run was used. Sign in again; your edits are still here.');
+          throw new Error(detail || 'Your session expired before we started, so no run was used. Sign in again; your edits are still here.');
         }
         if (response.status === 402 || response.status === 429) {
           throw new Error(detail || 'You have reached your current run allowance. Check your plan or wait a moment. Your edits are still here.');
         }
         if (response.status >= 500) {
-          throw new Error(detail || 'Muse is temporarily unavailable right now. No run was used and your edits are still here. Please try again shortly.');
+          throw new Error(detail || 'Live AI is unavailable right now. No run was used and your edits are still here. Please try again shortly.');
         }
-        throw new Error(detail || 'Muse could not complete this request right now. Your edits are still here.');
+        throw new Error(detail || "We couldn't complete this request right now. Your edits are still here.");
       }
       return await response.json();
     } catch (error) {
       if (error.name === 'AbortError') throw new Error('This request timed out. It may still be processing and may be billed. Your edits are safe; check completion before generating again.');
-      if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error('You appear to be offline or Muse could not be reached. Your edits are safe on this device. Reconnect and try again.');
+      if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error("You appear to be offline, or we couldn't connect. Your edits are safe on this device. Reconnect and try again.");
       throw error;
     } finally { clearTimeout(timer); }
   }
@@ -1579,31 +1579,31 @@
   async function draft() {
     const ownerEpoch = draftEpoch;
     if (state.busy || !validateProduct()) return;
-    if (!state.live) { notify('Saved mode uses editable starter copy. Enable Live Muse AI below (1 run) to write a new draft.'); return; }
-    if (window.museShell?.canRun && !window.museShell.canRun('Fresh Muse draft')) return;
-    setBusy(true); notify('Muse is writing your draft. Your current words are kept until the new draft is ready…', 'busy');
-    try { const result = await request({ draft: true, product: productPayload(), competitor_brief: promotionResearchContext(), placements: [activePlacement()], variants_per_placement: 1, use_comfyui: false }); if (ownerEpoch !== draftEpoch) return; const variant = result.variants?.[0]; if (!variant) throw new Error('Muse returned no editable draft. Your previous copy is still here.'); state.copyEdited = true; state.sceneEdited = true; state.headline = variant.headline; state.caption = variant.primary_text; state.scene = variant.image_prompt; $('headline').value = state.headline; $('caption').value = state.caption; $('scene').value = state.scene; $('reviewed').checked = false; refreshPreview(); spendLive('Fresh Muse draft'); notify('Fresh Muse draft ready. Read it through and make it sound like you.'); } catch (error) { try { window.museAccount?.refresh?.().catch(() => {}); } catch {} notify(error.message, 'error'); } finally { setBusy(false); }
+    if (!state.live) { notify('Saved mode uses editable starter copy. Turn on Live AI below (1 run) to write a new draft.'); return; }
+    if (window.museShell?.canRun && !window.museShell.canRun('Fresh draft')) return;
+    setBusy(true); notify('Writing your draft. Your current words are kept until the new draft is ready…', 'busy');
+    try { const result = await request({ draft: true, product: productPayload(), competitor_brief: promotionResearchContext(), placements: [activePlacement()], variants_per_placement: 1, use_comfyui: false }); if (ownerEpoch !== draftEpoch) return; const variant = result.variants?.[0]; if (!variant) throw new Error('No editable draft came back. Your previous copy is still here.'); state.copyEdited = true; state.sceneEdited = true; state.headline = variant.headline; state.caption = variant.primary_text; state.scene = variant.image_prompt; $('headline').value = state.headline; $('caption').value = state.caption; $('scene').value = state.scene; $('reviewed').checked = false; refreshPreview(); spendLive('Fresh draft'); notify('Fresh draft ready. Read it through and make it sound like you.'); } catch (error) { try { window.museAccount?.refresh?.().catch(() => {}); } catch {} notify(error.message, 'error'); } finally { setBusy(false); }
   }
   async function generate() {
     const ownerEpoch = draftEpoch;
     if (state.busy || !validateProduct()) return;
     if (!state.live && !state.custom && typeof window !== 'undefined' && window.museShell) { if (window.museShell.requireRun && !window.museShell.requireRun('Ad scene')) return; setBusy(true); try { await window.museShell.progress('Staging your painting', ['Reading the saved Muse Image result', 'Fitting it to the feed layout', 'Adding your words']); } finally { setBusy(false); } }
     if (ownerEpoch !== draftEpoch) return;
-    if (!state.live) { if (state.custom) { originalLayout(); notify('Your original-photo layout is ready. Saved mode does not generate personalized AI scenes.'); } else { state.image = state.sampleImage; state.imageKind = 'saved'; state.provenance = 'Saved Muse image from this example. No new image generated; compare details against the original. Frame and room are staging only.'; refreshPreview(); notify('Saved scene loaded. Your edited copy stays yours.'); } $('reviewed').checked = false; return; }
+    if (!state.live) { if (state.custom) { originalLayout(); notify('Your original-photo layout is ready. Saved mode does not generate personalized AI scenes.'); } else { state.image = state.sampleImage; state.imageKind = 'saved'; state.provenance = 'Saved image from this example. No new image generated; compare details against the original. Frame and room are staging only.'; refreshPreview(); notify('Saved scene loaded. Your edited copy stays yours.'); } $('reviewed').checked = false; return; }
     if (!state.scene || !state.headline || !state.caption) { notify('Add your headline, caption and setting before creating an image.', 'error'); return; }
-    if (window.museShell?.canRun && !window.museShell.canRun('Live Muse scene')) return;
-    setBusy(true); notify('Muse is creating your scene. This can take a few minutes. Please keep this tab open…', 'busy');
+    if (window.museShell?.canRun && !window.museShell.canRun('Live scene')) return;
+    setBusy(true); notify('Creating your scene. This can take a few minutes. Please keep this tab open…', 'busy');
     try {
       const product = { ...productPayload(), image_base64: await sourceData() };
       if (ownerEpoch !== draftEpoch) return;
       const placement = activePlacement();
       const result = await request({ product, draft: false, placements: [placement], variants_per_placement: 1, use_comfyui: false, muse_workflow_mode: 'product_visuals', brief: { product_title: state.product.name, positioning_hook: goalInfo(state.goal)[0], preserve_product_note: isSampleArtist() ? 'Compare generated product details against the original before publishing.' : 'Compare generated details against the original photo before publishing.', estimated_paid_calls: 1, variants: [{ variant_id: 'v1', include: true, placement: placement, headline: state.headline, primary_text: state.caption, image_prompt: state.scene, target_audience: isSampleArtist() ? 'People interested in this product and the maker’s story' : 'People interested in this offer', angle_rationale: 'Seller-selected promotion goal' }] } });
-      const creative = result.creatives?.[0]; if (!creative) throw new Error('Muse returned no image. Your original-photo layout is still available.');
-      if (String(creative.produced_by).startsWith('demo-cache')) throw new Error('The server returned a saved example, not a new image. Live mode was not confirmed. Your original is still available.');
+      const creative = result.creatives?.[0]; if (!creative) throw new Error('No image came back. Your original-photo layout is still available.');
+      if (String(creative.produced_by).startsWith('demo-cache')) throw new Error('We got a saved example, not a new image. Live mode was not confirmed. Your original is still available.');
       const assetUrl = mediaAssetPath(creative.media_asset_url);
       const inlineUrl = validInline(creative.media_data_url) ? creative.media_data_url : '';
       const nextImage = assetUrl || inlineUrl;
-      if (!nextImage) throw new Error('Muse finished, but the image did not come through. Check your saved results before trying again.');
+      if (!nextImage) throw new Error('The image did not come through. Check your saved results before trying again.');
       let chosenImage = nextImage;
       try {
         await imageElement(chosenImage);
@@ -1816,12 +1816,12 @@
   $('liveMode').addEventListener('change', () => {
     if ($('liveMode').checked && state.readiness && !state.readiness.provider_key_configured) {
       $('liveMode').checked = false;
-      notify('Live Muse AI is not available right now. Saved examples and manual editing still work.', 'error');
+      notify('Live AI is not available right now. Saved examples and manual editing still work.', 'error');
     } else if ($('liveMode').checked && window.museAccount?.liveReady && !window.museAccount.liveReady()) {
       $('liveMode').checked = false;
     } else if ($('liveMode').checked && !window.museAccount && !state.defaultLive) {
       $('liveMode').checked = false;
-      notify('Sign in with a verified email and remaining runs to use live Muse AI.', 'error');
+      notify('Sign in with a verified email and remaining runs to use live AI.', 'error');
     }
     state.live = $('liveMode').checked;
     updateMode();
@@ -1832,7 +1832,7 @@
     if (!serverReady) {
       if (state.live) { $('liveMode').checked = false; state.live = false; }
       $('liveMode').disabled = true;
-      if (eligibilityEl) eligibilityEl.textContent = 'Live Muse AI is not available right now. Manual editing and free downloads (0 runs) remain available.';
+      if (eligibilityEl) eligibilityEl.textContent = 'Live AI is not available right now. Manual editing and free downloads (0 runs) remain available.';
       updateMode();
       return;
     }
@@ -1852,15 +1852,15 @@
       }
     }
     if (eligibilityEl) {
-      if (!user) eligibilityEl.textContent = 'Sign in with a confirmed email to use live Muse AI (1 run per live request; manual editing & downloads cost 0 runs).';
-      else if (!user.email_verified) eligibilityEl.textContent = 'Confirm your email first to unlock live Muse AI (1 run per live request).';
+      if (!user) eligibilityEl.textContent = 'Sign in with a confirmed email to use live AI (1 run per live request; manual editing & downloads cost 0 runs).';
+      else if (!user.email_verified) eligibilityEl.textContent = 'Confirm your email first to unlock live AI (1 run per live request).';
       else if (remaining !== null && remaining <= 0) eligibilityEl.textContent = '0 runs remaining this period. Manual editing & downloads remain free (0 runs).';
       else eligibilityEl.textContent = `${remaining === null ? 'Unlimited' : `${remaining} ${remaining === 1 ? 'run' : 'runs'} left`} · Live AI draft or image uses 1 run. Editing & downloads cost 0 runs.`;
     }
     updateMode();
   }
   if (typeof window.addEventListener === 'function') window.addEventListener('account-change', (event) => syncAccountLive(event.detail));
-  function updateMode() { const live = state.live; $('modeBadge').textContent = live ? 'Live Muse AI · 1 run per generation' : 'Free draft'; $('modeBadge').classList.toggle('live', live); $('generateButton').textContent = live ? 'Create my image (1 run)' : previewSceneButtonLabel(); $('draftHint').textContent = live ? 'A live draft uses 1 run with your details. Check every claim before sharing.' : 'Starter & manual editing cost 0 runs. Enable live Muse AI below (1 run) for custom AI writing.'; }
+  function updateMode() { const live = state.live; $('modeBadge').textContent = live ? 'Live AI · 1 run per generation' : 'Free draft'; $('modeBadge').classList.toggle('live', live); $('generateButton').textContent = live ? 'Create my image (1 run)' : previewSceneButtonLabel(); $('draftHint').textContent = live ? 'A live draft uses 1 run with your details. Check every claim before sharing.' : 'Starter & manual editing cost 0 runs. Turn on live AI below (1 run) for custom AI writing.'; }
 
   const SAMPLE_ARTWORK_FALLBACKS = {
     ek_onkar: { id: 'ek_onkar', title: 'Ek Onkar · 12×12-inch print', original_image: '/samples/ek_onkar_original.jpg', staged_image: '/samples/ek_onkar_collector_room_live.webp', series: 'Sikh Sacred Word' },
@@ -1940,7 +1940,7 @@
     state.sampleImage = '';
     if ($('artistChannels')) $('artistChannels').hidden = true;
     if (!preserveShopInput && $('shopUrl') && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
-    $('productFactNote').textContent = 'Your photo and edits stay on this device until you save or request live Muse AI.';
+    $('productFactNote').textContent = 'Your photo and edits stay on this device until you save or request live AI.';
     $('productImageCaption').textContent = 'Your photo will appear here.';
     originalLayout();
     syncDestinationOptions();

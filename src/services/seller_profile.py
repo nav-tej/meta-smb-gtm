@@ -1132,7 +1132,7 @@ def build_profile_recommendations(
             {
                 "kind": "source",
                 "title": "Add your YouTube channel",
-                "detail": ("Bring in recent videos so Muse can suggest posts in your own voice."),
+                "detail": ("Bring in recent videos so we can suggest posts in your own voice."),
                 "action": {"label": "Add YouTube", "href": "/welcome?edit=1#where_you_sell"},
             }
         )

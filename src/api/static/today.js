@@ -249,12 +249,12 @@
       }
     }
     swap(find('.sources > p'), books
-      ? 'Starter drafts use your book and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee copies sold.'
+      ? 'Starter drafts use your book and channel guidance. Live AI can write a fresh plan once you turn it on below. A post or a goal does not guarantee copies sold.'
       : services
-        ? 'Starter drafts use your offer and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee client inquiries or sales.'
+        ? 'Starter drafts use your offer and channel guidance. Live AI can write a fresh plan once you turn it on below. A post or a goal does not guarantee client inquiries or sales.'
         : both
-          ? 'Starter drafts use your product or service and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a goal does not guarantee sales or bookings.'
-          : 'Starter drafts use your item and channel guidance. Live Muse can write a fresh plan after you enable it below. A post or a sales target does not guarantee sales.');
+          ? 'Starter drafts use your product or service and channel guidance. Live AI can write a fresh plan once you turn it on below. A post or a goal does not guarantee sales or bookings.'
+          : 'Starter drafts use your item and channel guidance. Live AI can write a fresh plan once you turn it on below. A post or a sales target does not guarantee sales.');
   }
   const deviceKey = () => `muse-editor-v1:${draftNamespace}:${isEffectiveSample() ? 'sample' : (draftOwner ? 'account:' + encodeURIComponent(draftOwner) : 'guest')}`;
   function persistDraft() {
@@ -408,12 +408,12 @@
       source: 'ranked_idea',
       placement: 'instagram_feed',
       goal: 'story',
-      headline: 'Sikh Women of Strength — Mai Bhago & Kaur Legacy',
+      headline: 'Sikh Women of Strength: Mai Bhago & Kaur Legacy',
       caption: 'While mainstream Sikh art galleries feature warrior heroes, our Empowering Women series honors the courage, devotion, and leadership of Sikh women across history. Archival museum-grade prints starting at $18. Tap to discover the full collection on Pixels.',
       cta: 'Explore series',
       image_ref: '/samples/naam_japo_restored_gallery_live.webp',
       why_this: 'SikhiArt has 8 shop collections for warriors and saints, but zero for women. Lead with your unique collection.',
-      product_name: 'Mai Bhago — Empowering Women'
+      product_name: 'Mai Bhago: Empowering Women'
     },
     {
       insight_id: 'idea-2-starter-prints',
@@ -457,11 +457,11 @@
       placement: 'instagram_feed',
       goal: 'story',
       headline: 'The Story Behind Ek Onkar: One Infinite Creator',
-      caption: 'Behind every brushstroke is a meditation on unity. When I painted this Ek Onkar piece, I wanted the sacred symbol to emerge from quiet gold and deep crimson — a daily reminder that the Divine dwells in all creation. What feeling does it bring to your quiet space?',
+      caption: 'Behind every brushstroke is a meditation on unity. When I painted this Ek Onkar piece, I wanted the sacred symbol to emerge from quiet gold and deep crimson, a daily reminder that the Divine dwells in all creation. What feeling does it bring to your quiet space?',
       cta: 'Read the story',
       image_ref: '/samples/diptych_ek_onkar_kirat_karo_live.webp',
       why_this: 'Competitors post impersonal product specs. A five-sentence story behind the art builds true emotional connection.',
-      product_name: 'Ek Onkar — One Infinite Creator'
+      product_name: 'Ek Onkar: One Infinite Creator'
     }
   ];
 
@@ -809,21 +809,21 @@
       const shell = window.museShell;
       // Saved-mode requests retry on network/5xx errors; billed live requests never auto-retry.
       const response = !live && shell?.fetch ? await shell.fetch(path, init, { safe: true, timeoutMs: 45000 }) : await fetch(path + (live ? '?live=true' : ''), init);
-      if (live) { shell?.syncCredits?.(); if (response.headers?.get?.('X-Muse-Fallback')) shell?.toast?.('Live Muse was unavailable, so saved results are shown. No run was used.', 'warn'); }
+      if (live) { shell?.syncCredits?.(); if (response.headers?.get?.('X-Muse-Fallback')) shell?.toast?.('Live AI was unavailable, so we showed saved results. No run was used.', 'warn'); }
       let data; try { data = await response.json(); } catch { throw new Error('The server could not finish. Your edits are still here.'); }
       if (!response.ok) {
         const detail = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : '';
         // The status travels with the message: a refused website scan (429) is not a finished try.
         const fail = (message) => Object.assign(new Error(message), { status: response.status });
-        if (response.status === 401 || response.status === 403) throw fail(detail || 'Your session expired before Muse started, so no run was used. Sign in again; your edits are still here.');
+        if (response.status === 401 || response.status === 403) throw fail(detail || 'Your session expired before we started, so no run was used. Sign in again; your edits are still here.');
         if (response.status === 402 || response.status === 429) throw fail(detail || 'You have reached your current run allowance. Check your plan or wait a moment; your edits are still here.');
-        if (response.status >= 500) throw fail(detail || 'Muse is temporarily unavailable right now. No run was used and your edits are still here. Please try again shortly.');
+        if (response.status >= 500) throw fail(detail || 'Live AI is unavailable right now. No run was used and your edits are still here. Please try again shortly.');
         throw fail(detail || 'Check the item details and try again.');
       }
       return data;
     } catch (error) {
-      if (error.name === 'AbortError') throw new Error(live ? 'Muse timed out and may still be processing. Check completion before paying for another request.' : 'That site is taking too long. Enter your item below.');
-      if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error('You appear to be offline or Muse could not be reached. Your edits are still here. Reconnect and try again.');
+      if (error.name === 'AbortError') throw new Error(live ? 'This timed out and may still be finishing. Check your saved results before starting another paid request.' : 'That site is taking too long. Enter your item below.');
+      if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error("You appear to be offline, or we couldn't connect. Your edits are still here. Reconnect and try again.");
       throw error;
     }
     finally { clearTimeout(timer); }
@@ -838,13 +838,13 @@
     const channel = state.channel; const revision = state.revision;
     const shouldLock = live || force;
     if (shouldLock) lock(true, live ? 'musePlan' : '');
-    if (live) notice('Muse is writing three posts from your item and goal…', false, true);
+    if (live) notice('Writing three posts from your item and goal…', false, true);
     try {
       const plan = await jsonRequest('/api/v1/content-plan', planPayload(live), live);
       if (!Array.isArray(plan.posts) || plan.posts.length !== 3) throw new Error('No usable plan came back. Your existing post is unchanged.');
       if (state.revision !== revision || state.channel !== channel) return;
       state.plans[channel] = plan; state.selected = 0;
-      if (live) { for (const key of Object.keys(state.edits)) if (key.startsWith(channel + ':')) delete state.edits[key]; notice('Muse plan ready. Check the words and make them yours.'); }
+      if (live) { for (const key of Object.keys(state.edits)) if (key.startsWith(channel + ':')) delete state.edits[key]; notice('Your plan is ready. Check the words and make them yours.'); }
       invalidate(); render(); persist();
     } catch (error) { notice(error.message, true); }
     finally { if (shouldLock) lock(false); }
@@ -1040,9 +1040,9 @@
       : `${shopLabel(next)} keeps its own price and link. Choose the matching page for this ${offerWords()}.`;
   }
   const TODAY_SAMPLE_ORIGINALS = [
-    { id: 'sample-orig-ek-onkar', title: 'Ek Onkar — Original artwork', image_data_url: '/samples/ek_onkar_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/guru-nanak-dev-ekonkar.html', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
-    { id: 'sample-orig-naam-japo', title: 'Naam Japo — Original artwork', image_data_url: '/samples/naam_japo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
-    { id: 'sample-orig-kirat-karo', title: 'Kirat Karo — Original artwork', image_data_url: '/samples/kirat_karo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' }
+    { id: 'sample-orig-ek-onkar', title: 'Ek Onkar: Original artwork', image_data_url: '/samples/ek_onkar_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/guru-nanak-dev-ekonkar.html', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
+    { id: 'sample-orig-naam-japo', title: 'Naam Japo: Original artwork', image_data_url: '/samples/naam_japo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' },
+    { id: 'sample-orig-kirat-karo', title: 'Kirat Karo: Original artwork', image_data_url: '/samples/kirat_karo_original.jpg', source_url: 'https://www.artofsarabjitsingh.com/', source_label: 'Art of Sarabjit Singh · Original artwork', width: 900, height: 900, is_low_res: false, provenance: 'sample_original' }
   ];
   const TODAY_SAMPLE_GENERATED = [
     { id: 'sample-gen-ek-onkar', title: 'Ek Onkar collector room (Saved AI scene)', image_data_url: '/samples/ek_onkar_collector_room_live.webp', source_url: 'https://www.artofsarabjitsingh.com/guru-nanak-dev-ekonkar.html', source_label: 'Saved AI ad example (not original painting)', width: 1024, height: 1024, is_low_res: false, provenance: 'sample_generated' },
@@ -1508,7 +1508,7 @@
       state.live = false;
       if (toggle) { toggle.checked = false; toggle.disabled = true; }
       if (musePlanBtn) musePlanBtn.disabled = true;
-      if (note) note.textContent = 'Live Muse AI is not available yet. Starter plans and exports (0 runs) still work.';
+      if (note) note.textContent = 'Live AI is not available yet. Starter plans and exports (0 runs) still work.';
       return;
     }
     const eligible = !!(snapshot?.user?.email_verified && snapshot?.live_available);
@@ -1527,11 +1527,11 @@
       return;
     }
     if (!snapshot?.user) {
-      note.textContent = 'Starter plans & editing use 0 runs. Sign in with a verified email for live Muse AI (1 run per live request).';
+      note.textContent = 'Starter plans & editing use 0 runs. Sign in with a verified email for live AI (1 run per live request).';
       return;
     }
     if (!snapshot.user.email_verified) {
-      note.textContent = `Signed in as ${snapshot.user.email || 'your account'}. Verify your email to unlock live Muse AI (1 run per live request). Starter plans use 0 runs.`;
+      note.textContent = `Signed in as ${snapshot.user.email || 'your account'}. Verify your email to unlock live AI (1 run per live request). Starter plans use 0 runs.`;
       return;
     }
     if (!snapshot.live_available) {
@@ -1540,7 +1540,7 @@
     }
     const runs = snapshot?.usage && Number.isFinite(snapshot.usage.remaining) ? Math.max(0, snapshot.usage.remaining) : snapshot?.runs_remaining;
     const runsText = typeof runs === 'number' ? `${runs} run${runs === 1 ? '' : 's'} remaining` : 'active plan';
-    note.textContent = `Signed in as ${snapshot.user.email || 'your account'} · ${runsText} · 1 run per live Muse request · Starter plans use 0 runs.`;
+    note.textContent = `Signed in as ${snapshot.user.email || 'your account'} · ${runsText} · 1 run per live request · Starter plans use 0 runs.`;
     void planLabel;
   }
   if (typeof window.addEventListener === 'function') {
@@ -1548,27 +1548,27 @@
     window.addEventListener('account-change', (event) => syncAccountLive(event.detail));
   }
   function liveReady() {
-    if (!state.readiness?.provider_key_configured) { notice('Live Muse AI is not available yet. Starter drafts still work with 0 runs.', true); return false; }
+    if (!state.readiness?.provider_key_configured) { notice('Live AI is not available yet. Starter drafts still work with 0 runs.', true); return false; }
     const needsAccount = state.readiness?.accounts_required === true || typeof window.museAccount !== 'undefined';
     if (!needsAccount) {
-      if (!state.live) { notice('Enable live Muse AI above (uses 1 run per live request) first.', true); return false; }
+      if (!state.live) { notice('Turn on live AI above (uses 1 run per live request) first.', true); return false; }
       return true;
     }
     if (window.museAccount?.liveReady?.() !== true) {
       const snap = window.museAccount?.getSnapshot?.();
-      if (!snap?.user) notice('Sign in to use live Muse AI (1 run per request). Manual editing uses 0 runs.', true);
-      else if (!snap.user.email_verified) notice('Verify your email to unlock live Muse AI (1 run per request).', true);
+      if (!snap?.user) notice('Sign in to use live AI (1 run per request). Manual editing uses 0 runs.', true);
+      else if (!snap.user.email_verified) notice('Verify your email to unlock live AI (1 run per request).', true);
       else notice('No live runs remaining on your plan right now. Starter plans use 0 runs.', true);
       return false;
     }
-    if ($('liveMode') && !$('liveMode').checked) { notice('Turn on Enable live Muse AI above (1 run per live request) first.', true); return false; }
+    if ($('liveMode') && !$('liveMode').checked) { notice('Turn on live AI above (1 run per live request) first.', true); return false; }
     state.live = true;
     return true;
   }
   async function museImage() {
     const ownerEpoch = draftEpoch;
     if (state.busy || !liveReady()) return; if (!state.original) { notice('Add your original photo first.', true, false, { text: 'Add photo', onClick: promptPhotoUpload }); return; }
-    lock(true, 'museImage'); notice('Muse is creating a new scene. This is a billed image request…', false, true);
+    lock(true, 'museImage'); notice('Creating a new scene. This is a paid image request…', false, true);
     try {
       let data = state.original; if (!inline(data)) { const response = await fetch(data); if (!response.ok) throw new Error('Could not load your source photo.'); data = await new Promise((resolve, reject) => { response.blob().then(blob => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(blob); }).catch(reject); }); }
       const copy = currentCopy(); const prompt = $('scenePrompt').value.trim(); if (!prompt || !copy.hook || !copy.caption) throw new Error('Add a scene, opening line and caption first.');
@@ -1591,7 +1591,7 @@
         }
       }
       if (ownerEpoch !== draftEpoch) return;
-      state.image = chosenImage; state.imageMode = 'live'; invalidate(); render(); persist(); notice(isEffectiveSample() ? 'Muse scene ready. Compare the artwork with your original before using it.' : 'Muse scene ready. Compare the image with your original before using it.');
+      state.image = chosenImage; state.imageMode = 'live'; invalidate(); render(); persist(); notice(isEffectiveSample() ? 'New scene ready. Compare the artwork with your original before using it.' : 'New scene ready. Compare the image with your original before using it.');
     } catch (error) { notice(error.message, true); } finally { lock(false); }
   }
   $('openSetup')?.addEventListener('click', openSetup);

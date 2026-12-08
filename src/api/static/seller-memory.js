@@ -1195,7 +1195,7 @@
                 ? el('span', { class: 'sm-badge sm-badge-edited' }, 'Preserved your edit')
                 : el('span', { class: 'sm-badge' }, d.change_type)
             ),
-            el('div', {}, `Before: ${d.before_value || '—'} → New scan: ${d.after_value || '—'}`)
+            el('div', {}, `Before: ${d.before_value || 'Not set'} → New scan: ${d.after_value || 'Not set'}`)
           );
           if (d.preserves_seller_edit && d.after_value) {
             const acceptNewBtn = el('button', {
@@ -2758,9 +2758,9 @@
     }
     backdrop.textContent = '';
     const localGoal = c.local.preferences?.goal || '(unchanged)';
-    const localMins = c.local.preferences?.access?.minutes_per_week ?? '—';
+    const localMins = c.local.preferences?.access?.minutes_per_week ?? 'Not set';
     const srvGoal = c.server.preferences?.goal || '(none)';
-    const srvMins = c.server.preferences?.access?.minutes_per_week ?? '—';
+    const srvMins = c.server.preferences?.access?.minutes_per_week ?? 'Not set';
 
     const keepBtn = el('button', { type: 'button', id: 'smConflictKeepMineBtn', class: 'sm-btn sm-btn-primary' }, 'Keep my changes');
     const useSrvBtn = el('button', { type: 'button', id: 'smConflictUseSavedBtn', class: 'sm-btn' }, 'Use saved elsewhere');

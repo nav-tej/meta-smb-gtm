@@ -384,7 +384,7 @@ async function trigger(id, eventName = 'click') {
   };
   getNode('liveMode').checked = true;
   await trigger('liveMode', 'change');
-  assert.equal(getNode('modeBadge').textContent, 'Live Muse AI · 1 run per generation');
+  assert.equal(getNode('modeBadge').textContent, 'Live AI · 1 run per generation');
   assert.equal(getNode('generateButton').textContent, 'Create my image (1 run)');
 
   console.log('--- TEST 4: Failed Requests Preserve Edits and Reset Busy State ---');

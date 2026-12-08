@@ -34,15 +34,15 @@
       try { data = await response.json(); } catch {}
       if (!response.ok) {
         const detail = typeof data.detail === 'string' && !/<html|traceback/i.test(data.detail) ? data.detail : '';
-        if (response.status === 401 || response.status === 403) throw new Error(detail || 'Your session expired before Muse started, so no run was used. Sign in again; your research is still here.');
+        if (response.status === 401 || response.status === 403) throw new Error(detail || 'Your session expired before we started, so no run was used. Sign in again; your research is still here.');
         if (response.status === 402 || response.status === 429) throw new Error(detail || 'You have reached your current run allowance. Check your plan or wait a moment; your research is still here.');
-        if (response.status >= 500) throw new Error(detail || 'Muse is temporarily unavailable right now. No run was used and your previous results are kept.');
+        if (response.status >= 500) throw new Error(detail || 'Live AI is unavailable right now. No run was used and your previous results are kept.');
         throw new Error(detail || 'Research could not finish. Your previous results are kept.');
       }
       return data;
     } catch (error) {
       if (error.name === 'AbortError') throw new Error('Research timed out and may still be processing. Check completion before running again.');
-      if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error('You appear to be offline or Muse could not be reached. Your previous results are kept.');
+      if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error("You appear to be offline, or we couldn't connect. Your previous results are kept.");
       throw error;
     }
     finally { clearTimeout(timer); window.museAccount?.refresh?.().catch(() => {}); window.museShell?.syncCredits?.(); }
@@ -79,7 +79,7 @@
   });
   async function loadExample() {
     if (busy) return; busy=true;
-    try { const response=await fetch('/api/v1/research-example'); if(!response.ok) throw new Error('The example is unavailable.'); result=await response.json(); $('researchWebsite').value='https://nplusalpha.com'; render(); status('Saved live Muse example. No new call made. These are discovery directories, not verified direct competitors.'); }
+    try { const response=await fetch('/api/v1/research-example'); if(!response.ok) throw new Error('The example is unavailable.'); result=await response.json(); $('researchWebsite').value='https://nplusalpha.com'; render(); status('Saved example. Nothing new was run. These are discovery directories, not verified direct competitors.'); }
     catch(error) {status(error.message);} finally {busy=false;}
   }
   $('researchExample').addEventListener('click', loadExample);

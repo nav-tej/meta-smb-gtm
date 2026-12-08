@@ -120,7 +120,7 @@
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!currentUser) {
-      say('A free Muse account is required to subscribe.', true);
+      say('You need a free account to subscribe.', true);
       try { window.museAccount?.open?.('signup'); } catch (_) {}
       return;
     }

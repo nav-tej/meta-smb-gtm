@@ -109,11 +109,11 @@ def test_error_states_and_durable_media_asset_url_in_node_runtime() -> None:
     assert "const nextImage = assetUrl || inlineUrl;" in today_src
     assert "You appear to be offline. Your work is saved on this device" in shell_src
     assert "You appear to be offline. Your edits are saved on this device" in creator_src
-    assert "Your session expired before Muse started, so no run was used" in creator_src
-    assert "Muse is temporarily unavailable right now. No run was used" in creator_src
+    assert "Your session expired before we started, so no run was used" in creator_src
+    assert "Live AI is unavailable right now. No run was used" in creator_src
     assert "You appear to be offline. Your edits are saved on this device" in today_src
-    assert "Your session expired before Muse started, so no run was used" in today_src
-    assert "Muse is temporarily unavailable right now. No run was used" in today_src
+    assert "Your session expired before we started, so no run was used" in today_src
+    assert "Live AI is unavailable right now. No run was used" in today_src
 
 
 def test_no_raw_error_templates_in_frontend_bundles() -> None:

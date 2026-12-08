@@ -275,8 +275,8 @@
     const noteText = autoCheck.paused
       ? 'Automatic weekly checks are paused. Press Check now (free) whenever you want an update.'
       : (nextStr
-        ? `Muse checks your watchlist once a week. Next check: about ${nextStr}.`
-        : 'Muse checks your watchlist once a week.');
+        ? `We check your watchlist once a week. Next check: about ${nextStr}.`
+        : 'We check your watchlist once a week.');
     bar.appendChild(el('span', { id: 'dgAutoCheckNote', style: 'overflow-wrap:anywhere;' }, noteText));
 
     const label = el('label', {
@@ -383,7 +383,7 @@
       const since = shortDate(sinceIso);
       return {
         title: since ? `No changes at the competitors you watch since ${since}` : 'No changes at the competitors you watch since your last check',
-        body: 'Muse checked their public pages and found no new, removed, or repriced pages.',
+        body: 'We checked their public pages and found no new, removed or repriced pages.',
       };
     }
 
@@ -392,7 +392,7 @@
       const totalPages = firstChecks.reduce((acc, x) => acc + (Number(x.check.page_count) || 0), 0);
       return {
         title: `Baseline saved for ${firstChecks.length} ${firstChecks.length === 1 ? 'competitor' : 'competitors'}`,
-        body: `Muse now knows ${totalPages} public pages across your watchlist. Changes show from the next check.`,
+        body: `We now know ${totalPages} public pages across your watchlist. Changes show from the next check.`,
       };
     }
 
@@ -405,7 +405,7 @@
 
     return {
       title: 'Your watchlist has not been checked yet',
-      body: 'Click Check now (free) below to scan your watched competitors and save a baseline. No Muse runs are used.',
+      body: 'Click Check now (free) below to scan your watched competitors and save a baseline. No runs are used.',
     };
   }
 
@@ -684,7 +684,7 @@
       renderOwnWorkspaceDigest(nextDoc, data.version);
       try { window.museSellerMemory?.reload?.(); } catch {}
     } catch {
-      if (st) { st.textContent = 'Could not reach Muse right now. Try again shortly.'; st.hidden = false; }
+      if (st) { st.textContent = "We couldn't connect right now. Try again shortly."; st.hidden = false; }
     } finally {
       ownState.busy = false;
       if (btn) { btn.disabled = false; btn.textContent = 'Check now (free)'; }

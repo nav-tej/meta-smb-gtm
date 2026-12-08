@@ -52,7 +52,7 @@ def test_root_serves_the_complete_single_file_portal(cached_portal: TestClient) 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/html")
     assert response.text == (ROOT / "src/api/static/index.html").read_text()
-    for marker in ("tab-intel", "tab-creative", "tab-bids", "Saved Muse outputs", "requestStatus"):
+    for marker in ("tab-intel", "tab-creative", "tab-bids", "Saved results", "requestStatus"):
         assert marker in response.text
 
 
