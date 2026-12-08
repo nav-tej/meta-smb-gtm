@@ -2532,7 +2532,21 @@
       return pendingEntrySaves;
     }
 
-    function makeCardActions({ confirmed, onRight, onFixSave, fixLabel, initialValue, onNotMe }) {
+    // Dec 8: "Right" shows only where the click does something the page needs (picking the
+    // audience for the posts). Elsewhere Continue keeps what wasn't fixed or dropped, as on the
+    // profile, so a card asks for at most two quiet actions.
+    function makeCardActions({
+      confirmed,
+      onRight,
+      onFixSave,
+      fixLabel,
+      initialValue,
+      onNotMe,
+      showRight = true,
+      rightLabel = 'Right',
+      rightDoneLabel = 'Right ✓',
+      notMeLabel = 'Not me',
+    }) {
       const wrap = document.createElement('div');
       const row = document.createElement('div');
       row.className = 'wk-card-actions';
@@ -2541,7 +2555,7 @@
       rightBtn.type = 'button';
       rightBtn.className = `wk-btn wk-btn-outline wk-btn-sm${confirmed ? ' is-confirmed' : ''}`;
       rightBtn.dataset.cardAction = 'right';
-      rightBtn.textContent = confirmed ? 'Right ✓' : 'Right';
+      rightBtn.textContent = confirmed ? rightDoneLabel : rightLabel;
       rightBtn.addEventListener('click', () => onRight?.());
 
       const fixBtn = document.createElement('button');
@@ -2554,10 +2568,11 @@
       notMeBtn.type = 'button';
       notMeBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
       notMeBtn.dataset.cardAction = 'not_me';
-      notMeBtn.textContent = 'Not me';
+      notMeBtn.textContent = notMeLabel;
       notMeBtn.addEventListener('click', () => onNotMe?.());
 
-      row.append(rightBtn, fixBtn, notMeBtn);
+      if (showRight) row.append(rightBtn);
+      row.append(fixBtn, notMeBtn);
       wrap.appendChild(row);
 
       const editor = document.createElement('div');
@@ -2757,7 +2772,25 @@
 
           const ul = document.createElement('ul');
           ul.className = 'wk-offer-bullets';
+          const titleKey = String(offer.title || '').trim().toLowerCase();
           (offer.bullets || []).forEach((b) => {
+            // A bullet repeating the title word for word adds nothing; keep only its source.
+            if (String(b?.text || '').trim().toLowerCase() === titleKey) {
+              const href = safeHttpHref(b?.source_url);
+              if (href && !card.querySelector('.wk-offer-source')) {
+                const src = document.createElement('p');
+                src.className = 'wk-offer-source';
+                const a = document.createElement('a');
+                a.className = 'wk-source-link';
+                a.href = href;
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.textContent = 'Source';
+                src.appendChild(a);
+                card.appendChild(src);
+              }
+              return;
+            }
             const li = document.createElement('li');
             li.textContent = `${b.text} `;
             const href = safeHttpHref(b.source_url);
@@ -2777,6 +2810,7 @@
           card.appendChild(
             makeCardActions({
               confirmed: Boolean(offer._accepted),
+              showRight: false,
               initialValue: offer.title || '',
               fixLabel: 'Fix offer summary title',
               onRight: () => {
@@ -2893,6 +2927,8 @@
             card.appendChild(
               makeCardActions({
                 confirmed: Boolean(site._accepted),
+                showRight: false,
+                notMeLabel: 'Not similar',
                 initialValue: site.why_similar || site.name || '',
                 fixLabel: `Fix note for ${site.name || site.domain}`,
                 onRight: () => {
@@ -3014,6 +3050,8 @@
         card.appendChild(
           makeCardActions({
             confirmed: Boolean(aud._accepted || selected),
+            rightLabel: 'Use this one',
+            rightDoneLabel: 'Using this one ✓',
             initialValue: aud.name || '',
             fixLabel: `Fix audience ${aud.name}`,
             onRight: () => {
@@ -3689,6 +3727,13 @@
     }
 
     document.getElementById('wkToAudiencesBtn')?.addEventListener('click', async () => {
+      // Continue keeps the offer summary unless the seller fixed or dropped it.
+      const offer = researchData?.offer;
+      if (offer && !offer._dismissed && !offer._accepted) {
+        offer._accepted = true;
+        // Awaited so the watchlist saves below start from the version this save returns.
+        await persistProfileEntryAction('setup-run-offer-summary', 'accept');
+      }
       const ok = await saveCheckedSimilarBusinesses();
       if (!ok) return;
       renderAudiencesScreen();

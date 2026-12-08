@@ -645,6 +645,14 @@ def test_step_c_full_flow_guest_gate_carryover_and_posts(
 
             sim_before = page.locator("#wkSimilarGrid .wk-similar-card").count()
             assert sim_before == 3, f"Expected 3 similar sites, got {sim_before}"
+            # Dec 8: Continue keeps what wasn't fixed or dropped, so step 2 has no per-card
+            # "Right", similar sites say "Not similar", and the next step stays in reach.
+            right_count = page.locator('#wkScreenMarket button[data-card-action="right"]').count()
+            assert right_count == 0, ("right buttons on step 2", right_count)
+            not_similar = page.locator('#wkSimilarGrid button[data-card-action="not_me"]').first.inner_text()
+            assert not_similar == "Not similar", ("site dismiss label", not_similar)
+            actions_position = page.evaluate("getComputedStyle(document.querySelector('#wkScreenMarket > .wk-actions')).position")
+            assert actions_position == "sticky", ("step 2 actions", actions_position)
             page.locator('#wkSimilarGrid .wk-similar-card[data-similar-id="similar-winningbydesign"] button[data-card-action="not_me"]').click()
             sim_after = page.locator("#wkSimilarGrid .wk-similar-card").count()
             assert sim_after == 2, f"Expected 2 similar sites after Not me, got {sim_after}"
@@ -667,6 +675,8 @@ def test_step_c_full_flow_guest_gate_carryover_and_posts(
 
             second_aud = page.locator("#wkAudiencesGrid .wk-audience-card").first
             assert "Marketing and sales heads" in second_aud.inner_text()
+            pick_label = second_aud.locator('button[data-card-action="right"]').inner_text()
+            assert pick_label in ("Use this one", "Using this one ✓"), ("audience pick label", pick_label)
             second_aud.locator('button[data-card-action="right"]').click()
             check_page_hygiene(page, "step3-audiences")
             if save_shots:

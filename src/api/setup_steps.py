@@ -427,6 +427,11 @@ async def setup_posts_step(
     merged_entries = _merge_setup_run_cards(cur_pref.memory_entries, result.cards)
     next_pref = cur_pref.model_copy(deep=True)
     next_pref.memory_entries = merged_entries
+    # The first posts were written for this channel; with no channels saved yet, it becomes
+    # the seller's channel, so Home's next move doesn't fall back to Instagram (Dec 8).
+    first_channel = str(result.channel or "").strip().lower()
+    if first_channel and not next_pref.access.channels:
+        next_pref.access.channels = [first_channel]
 
     calls_used = int(research_meta.get("onboarding_calls_used") or 0)
     total_cost = float(research_meta.get("onboarding_cost_usd") or 0.0)

@@ -1159,6 +1159,13 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
         assert posts[1].get("posted") is not True, (key, posts[1])
         assert not doc.get("outcomes"), (key, doc.get("outcomes"))
 
+        # Dec 8: the first posts' channel becomes the seller's channel (Home's move followed
+        # Instagram for a LinkedIn consultant when nothing was saved).
+        assert doc["preferences"]["access"]["channels"] == [cfg["channel"]], (
+            key,
+            doc["preferences"].get("access"),
+        )
+
         # Feedback saved cleanly
         fb = research["feedback"]
         assert fb["profile_right"] == "yes", (key, fb)

@@ -1219,3 +1219,49 @@ body.wk-body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Steps 2 and 3 (Dec 8): the next step stays in reach while the seller reads the cards,
+   instead of waiting at the bottom of a page of similar businesses or audiences. */
+#wkScreenMarket > .wk-actions,
+#wkScreenAudiences > .wk-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  margin-top: 20px;
+  padding: 12px 0 calc(12px + env(safe-area-inset-bottom, 0px));
+  background: var(--clear-surface);
+  border-top: 1px solid var(--clear-border);
+}
+
+.wk-offer-source {
+  margin: -4px 0 10px;
+  font-size: 0.9rem;
+}
+
+/* Phones: Back and the next step share one row, so the sticky bar stays one button tall. */
+@media (max-width: 600px) {
+  #wkScreenMarket > .wk-actions,
+  #wkScreenAudiences > .wk-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  #wkScreenMarket > .wk-actions > .wk-btn,
+  #wkScreenAudiences > .wk-actions > .wk-btn {
+    width: auto;
+    flex: 0 1 38%;
+    padding-inline: 10px;
+    font-size: 0.88rem;
+    line-height: 1.2;
+    white-space: normal;
+  }
+  #wkScreenMarket > .wk-actions > .wk-actions-right,
+  #wkScreenAudiences > .wk-actions > .wk-actions-right {
+    width: auto;
+    flex: 1 1 62%;
+    flex-wrap: nowrap;
+  }
+  #wkScreenMarket > .wk-actions .wk-actions-right .wk-btn,
+  #wkScreenAudiences > .wk-actions .wk-actions-right .wk-btn {
+    width: 100%;
+  }
+}
