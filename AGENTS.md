@@ -73,7 +73,34 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `379fd83`, deployment `dpl_Dt9Xptu2q9DUeaQnhdQKNd3hzQQG` (`meta-smb-7ktdx07vv`), auto-released Dec 7 (afternoon PT) as PR #31.
+- Production (`meta-smb-gtm.vercel.app`) runs `d5b11d7`, deployment `dpl_6jKFTnbvve7JLgBWqvkVwATQzuHL` (`meta-smb-dhktc8vc0`), auto-released Dec 8 (morning PT) as PR #33.
+  - **Before:**
+    - gate 1323 on `d5b11d7`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: Antigravity 5/5, plus Claude's 4/4 after the merge;
+    - preview 15/15 (`meta-smb-hfy423wx0`).
+  - **After:** `release_check.py --logs --cron on` 16/16.
+  - **Contents:** Antigravity's `gemini/setup-loop-dec07` and `gemini/page-copy-dec07` (report:
+    `docs/launch/ANTIGRAVITY_SETUP_LOOP_DEC07.md`).
+    - **Guest hero:** one filled button, with chips after the scan.
+    - **Setup feeds the loop:**
+      - "Watch for changes (free)" saves similar businesses through `PUT /competitors/saved`;
+      - `/today?from=setup&post=` opens a first post;
+      - "I posted this" marks the setup post posted;
+      - Home shows "Post N of 3 is ready" and a pre-filled log link.
+    - **The test's measures:**
+      - `POST /api/v1/setup/feedback` (404 with the flag off; stored in
+        `research.feedback`);
+      - `edited_share` on `post_marked_posted`;
+      - a `setup_completed` minutes bucket.
+    - **Profile:** cards place new items from "What we remember" (`card.keys`).
+    - **Copy:** the audit's page rows ("we", "live AI"), guarded by
+      `tests/test_seller_copy_we.py`. Legal pages untouched.
+  - **Versions:** `welcome.js` `20261208-cp3`, `welcome.css` `20261208-sl2`, `today.js` and
+    `profile.js` `20261207-sl1`.
+  - **Rollback:** `vercel rollback meta-smb-7ktdx07vv-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `379fd83`, deployment `dpl_Dt9Xptu2q9DUeaQnhdQKNd3hzQQG` (`meta-smb-7ktdx07vv`), auto-released Dec 7 (afternoon PT) as PR #31.
   - **Before:**
     - gate 1320 on `379fd83`;
     - audits 27/27 and 20/20;
