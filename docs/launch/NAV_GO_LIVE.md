@@ -154,13 +154,26 @@ Antigravity built it (Dec 3). Claude's review added:
   stricter account budgets still need the separate abuse v2 SQL and flag (step 2).
 
 **What's left, in order (each needs your OK):**
-1. **SQL: done Dec 7** (your OK). Claude applied `setup_runs.sql`, then the updated
-   `account_deletion.sql` (it now also deletes an owner's `setup_runs` row), in the Supabase SQL
-   editor with matching SHA-256. They are recorded as migrations `20261207170001` and `…02`.
-   The additive `setup_daily_pool.sql` (the $5-a-day free setup budget) follows as its own
-   file. Apply it, then `lifecycle_emails.sql`, then the updated `account_deletion.sql` before
-   releasing their dependent runtime. Do not reapply or edit `setup_runs.sql`. The daily total
-   has no owner data; deletion retains it. Both new migrations are unapplied.
+1. **SQL: all done** (your OK each time). Claude applied each file in the Supabase SQL editor
+   with matching SHA-256, then checked it with read-only queries.
+   - **Dec 7:** `setup_runs.sql`, then the updated `account_deletion.sql` (migrations
+     `20261207170001` and `…02`).
+   - **Dec 8:**
+     - `setup_daily_pool.sql`: the $5-a-day free setup budget, the 6-argument reserve
+       function (the old 5-argument one is dropped), and two new functions for free setup
+       operations;
+     - `lifecycle_emails.sql`: the email ledger, plus a widened `job_leases` name rule and
+       `muse_claim_job`, which now also accepts `youtube_purge` and lifecycle leases;
+     - the updated `account_deletion.sql` (now also covering `lifecycle_emails` and lifecycle
+       leases).
+
+     These are migrations `20261208210001` to `…03`.
+   - **Verified:**
+     - RLS is on, and only service_role can execute or read;
+     - a dry run of the deletion function for a random id executes over every table;
+     - all 17 live tables are classified in `scripts/delete_account.py`;
+     - production `release_check.py --logs --cron on` passes 18/18 afterwards.
+   - Do not reapply or edit `setup_runs.sql`.
 2. **The flag:** set `RESEARCH_RUN_LIVE=true` for Production, then Claude redeploys.
 3. **One live test on your account:**
    - steps 2 and 4 on `/welcome`, about $0.05;
@@ -196,8 +209,9 @@ The fourth cron runs daily at 12:00 UTC (Hobby may invoke within the hour). Snap
 
 ## Test emails (built, off)
 
-1. Approve/apply the SQL order in step 7: `setup_daily_pool.sql`, `lifecycle_emails.sql`, then
-   `account_deletion.sql`. Release matching code with `LIFECYCLE_EMAIL_ENABLED=false`.
+1. **Done Dec 8:** the SQL in step 7 (`setup_daily_pool.sql`, `lifecycle_emails.sql`, then
+   `account_deletion.sql`) is applied, and the matching code is live (PR #34) with
+   `LIFECYCLE_EMAIL_ENABLED=false`.
 2. Set `EMAIL_LINK_SECRET`, then verify the Resend sending domain and set `RESEND_API_KEY`
    and `EMAIL_POSTAL_ADDRESS`. Do not enable sending without the postal address.
 3. Review offline previews from `scripts/lifecycle_dry_run.py` and the proposed privacy

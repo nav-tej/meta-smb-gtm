@@ -57,6 +57,32 @@
     - `tests/account_ui_contract.cjs`.
   - **Release checker:** `cross_site_code` (a cross-site POST must get 403), so the checker has 14 checks on a preview and 15 with `--logs`.
   - **Go-live order:** `NAV_GO_LIVE.md` step 6 (SQL, then the template line, then the flag).
+- **Hosted SQL, Dec 8 (Nav: "yes" to applying all three):**
+  - **Applied, in order:**
+    - `setup_daily_pool.sql`;
+    - `lifecycle_emails.sql`;
+    - `account_deletion.sql`.
+
+    They are recorded as migrations `20261208210001` to `20261208210003`, with SHA-256 checked
+    in the page.
+  - **Before applying,** Claude checked against production:
+    - every column the new functions use exists;
+    - the constraints accept their inserts (`billing_plan` `trial`, `provider_attempts` ≤ 12,
+      the `ip_hash` format, `status` defaulting to `active`);
+    - `job_leases` was empty;
+    - the new `muse_claim_job` matches the old one for `monitor`.
+  - **After:**
+    - only the 6-argument `muse_reserve_setup_call` remains;
+    - the four security-definer lifecycle functions are executable by service_role only;
+    - a dry run of `muse_account_deletion` executes over every table;
+    - all 17 live tables are classified in `scripts/delete_account.py`;
+    - `release_check.py --logs --cron on` 18/18.
+  - **Side effect, checked:** the YouTube purge cron can now claim its lease. Its purge RPC is
+    still missing (`youtube_channel_purge.sql` is not applied), so it logs once, deletes
+    nothing and releases the lease (no 5xx).
+  - **Still off:** `RESEARCH_RUN_LIVE` (Nav's OK and the ~$0.05 live test) and
+    `LIFECYCLE_EMAIL_ENABLED` (`EMAIL_LINK_SECRET`, the Resend domain and keys, and the
+    postal address first).
 - **Hosted SQL, Dec 7 (Nav: "Apply SQL now"):**
   - **Applied:** `setup_runs.sql`, then `account_deletion.sql` (now also covering `setup_runs`,
     `account_scan_reservations` and `email_code_attempts`, each skipped while missing). Recorded
