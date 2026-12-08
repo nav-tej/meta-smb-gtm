@@ -1322,6 +1322,8 @@ def build_profile_completeness(
                 "key": "channels.active",
                 "question": "Where do you sell and post?",
                 "suggestions": ordered_platforms,
+                # Only channels we found are pre-selected; the rest wait for the seller.
+                "preselect": list(dict.fromkeys(detected_channels)),
                 "multi": True,
                 "allow_other": True,
             }
@@ -1333,6 +1335,8 @@ def build_profile_completeness(
                 "key": "voice.tone",
                 "question": "How do you want your posts to sound?",
                 "suggestions": [tone.label for tone in BRAND_TONES.values()],
+                # A style default, not a fact about the business.
+                "preselect": [BRAND_TONES["warm_story"].label],
                 "multi": False,
                 "allow_other": False,
             }

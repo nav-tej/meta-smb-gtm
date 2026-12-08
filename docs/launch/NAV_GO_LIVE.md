@@ -154,9 +154,10 @@ Antigravity built it (Dec 3). Claude's review added:
   stricter account budgets still need the separate abuse v2 SQL and flag (step 2).
 
 **What's left, in order (each needs your OK):**
-1. **SQL:** apply `supabase/migrations/setup_runs.sql`, then the updated
-   `supabase/migrations/account_deletion.sql` (it now also deletes an owner's `setup_runs` row).
-   Claude can paste both into the Supabase SQL editor in your Chrome, as on Dec 3.
+1. **SQL: done Dec 7** (your OK). Claude applied `setup_runs.sql`, then the updated
+   `account_deletion.sql` (it now also deletes an owner's `setup_runs` row), in the Supabase SQL
+   editor with matching SHA-256. They are recorded as migrations `20261207170001` and `…02`.
+   Codex's `setup_daily_pool.sql` (the $5-a-day free setup budget) follows as its own file.
 2. **The flag:** set `RESEARCH_RUN_LIVE=true` for Production, then Claude redeploys.
 3. **One live test on your account:**
    - steps 2 and 4 on `/welcome`, about $0.05;

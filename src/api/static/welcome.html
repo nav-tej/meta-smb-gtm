@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Set Up Your Business | Muse Growth Studio</title>
   <meta name="robots" content="noindex" />
-  <link rel="stylesheet" href="/static/welcome.css?v=20261207-sl1" />
+  <link rel="stylesheet" href="/static/welcome.css?v=20261208-sl2" />
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1" />
@@ -13,7 +13,7 @@
   <script src="/static/account.js?v=20261207-cp2" defer></script>
   <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
   <script src="/static/muse-shell.js?v=20261207-cp2" defer></script>
-  <script src="/static/welcome.js?v=20261207-cp2" defer></script>
+  <script src="/static/welcome.js?v=20261208-cp3" defer></script>
   <script src="/static/seller-memory.js?v=20261207-cp2" defer></script>
 </head>
 <body class="wk-body">
@@ -69,7 +69,7 @@
     <section class="wk-screen" id="wkScreenLink" aria-labelledby="wkLinkTitle">
       <p class="wk-kicker">Free</p>
       <h1 class="wk-title" id="wkLinkTitle">Where can we see your work?</h1>
-      <p class="wk-subtitle">Paste your website, Etsy, Shopify, Amazon author or Bookshop page, YouTube channel, or Instagram handle. We read your public pages so you can check facts instead of typing them.</p>
+      <p class="wk-subtitle" id="wkLinkSubtitle">Paste your website, Etsy, Shopify, Amazon author or Bookshop page, YouTube channel, or Instagram handle. We read your public pages so you can check facts instead of typing them.</p>
 
       <div class="wk-field">
         <label class="wk-label" for="wkWorkLink">Your website, shop, channel, or handle</label>
@@ -83,6 +83,19 @@
           maxlength="300"
         />
         <span class="wk-hint" id="wkLinkHint">One link is enough to start. You can add another source later.</span>
+      </div>
+
+      <!-- No website? A sentence or two becomes the same profile (Dec 7, Explee-style "from context"). -->
+      <div class="wk-field wk-describe-box" id="wkDescribeBox" hidden>
+        <label class="wk-label" for="wkDescribeText">What you make or do, and who it's for</label>
+        <textarea
+          class="wk-textarea"
+          id="wkDescribeText"
+          rows="4"
+          maxlength="600"
+          placeholder="e.g. I paint watercolor landscapes of the Maine coast and sell signed prints for $40 on Etsy and Instagram."
+        ></textarea>
+        <span class="wk-hint">A sentence or two is enough: what you make or do, and who it's for. You can paste your Instagram bio or LinkedIn About.</span>
       </div>
 
       <fieldset class="wk-field wk-kind-group" id="wkKindField">
@@ -116,10 +129,11 @@
 
       <div class="wk-primary-row">
         <button type="button" class="wk-btn wk-btn-primary" id="wkReadPagesBtn">Read my pages (free)</button>
+        <button type="button" class="wk-btn wk-btn-primary" id="wkDescribeBtn" hidden>Build my profile (free)</button>
       </div>
 
       <div class="wk-quiet-row">
-        <button type="button" class="wk-btn wk-btn-quiet" id="wkSkipLinkBtn">No link yet? Fill in a few quick details</button>
+        <button type="button" class="wk-btn wk-btn-quiet" id="wkSkipLinkBtn" aria-controls="wkDescribeBox" aria-expanded="false">No website? Describe your business instead</button>
         <a class="wk-btn wk-btn-quiet" href="/?workspace=sample">View Sample shop</a>
       </div>
     </section>
@@ -146,7 +160,7 @@
       <div class="wk-goal-banner" id="wkGapsGoalBanner" hidden></div>
       <p class="wk-kicker">Quick check · Free</p>
       <h1 class="wk-title" id="wkGapsTitle">Help us fill in the gaps</h1>
-      <p class="wk-subtitle" id="wkGapsSubtitle">We pre-selected a few likely options. Tap to keep, adjust, or add your own.</p>
+      <p class="wk-subtitle" id="wkGapsSubtitle">Tap what fits, or add your own. Everything here is optional.</p>
       <div class="wk-kind-guess" id="wkGapsKindGuess" hidden></div>
 
       <div class="wk-status-strip" id="wkGapsScanSummary" hidden></div>
@@ -172,16 +186,14 @@
     <!-- SCREEN 3: PROFILE CARDS ("HERE'S WHAT WE LEARNED.") -->
     <section class="wk-screen" id="wkScreenProfile" aria-labelledby="wkProfileTitle" hidden>
       <div class="wk-edit-banner" id="wkEditBanner" role="status" hidden></div>
-      <div class="wk-goal-banner" id="wkProfileGoalBanner" hidden></div>
 
       <p class="wk-kicker" id="wkProfileKicker">Your profile · Free</p>
       <h1 class="wk-title" id="wkProfileTitle">Here’s what we learned.</h1>
-      <p class="wk-subtitle" id="wkProfileSubtitle">Check each card. Everything you confirm shapes your posts. You can edit or remove anything.</p>
+      <p class="wk-subtitle" id="wkProfileSubtitle">Your business in one look. Continue if it looks right; anything marked as a guess stays unconfirmed until you check it.</p>
       <div class="wk-kind-guess" id="wkKindGuess" hidden></div>
 
-      <div class="wk-status-strip" id="wkProfileScanSummary" hidden></div>
-
-      <div class="wk-cards-grid" id="wkProfileCards" aria-live="polite"></div>
+      <!-- Summary first, so the next step is one tap away (Explee-style); the cards are the detail. -->
+      <section class="wk-profile-summary" id="wkProfileSummary" aria-labelledby="wkProfileSummaryTitle" hidden></section>
 
       <p class="wk-error" id="wkProfileError" role="alert" hidden></p>
 
@@ -205,6 +217,11 @@
           <button type="button" class="wk-btn wk-btn-primary" id="wkToRecsBtn">See what to do first</button>
         </div>
       </div>
+
+      <h2 class="wk-details-heading" id="wkProfileDetailsTitle">Everything we read <span class="wk-details-optional">(check anything you like)</span></h2>
+      <div class="wk-goal-banner" id="wkProfileGoalBanner" hidden></div>
+      <div class="wk-status-strip" id="wkProfileScanSummary" hidden></div>
+      <div class="wk-cards-grid" id="wkProfileCards" aria-live="polite" aria-labelledby="wkProfileDetailsTitle"></div>
     </section>
 
     <!-- STEP 2: YOUR OFFER, PRESETS, BUYER SEARCHES & SIMILAR BUSINESSES -->
