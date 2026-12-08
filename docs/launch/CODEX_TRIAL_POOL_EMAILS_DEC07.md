@@ -37,3 +37,9 @@
 - All six requested mutations caught/restored: live leases omitted; failure charged to daily pool; GET saves answer; altered signed payload; lifecycle deletion skipped (pytest driver through account_deletion_sql.mjs); flag-off job side effects.
 - Apply order supersedes earlier notes: existing setup_runs is already applied. Approve/apply NEW setup_daily_pool.sql, then lifecycle_emails.sql, then account_deletion.sql. Set EMAIL_LINK_SECRET, then verified Resend domain/key/postal address, then separately approve email flag. None done by this task.
 - Core checkpoint ready; merging current integration for final gate/audits next. Optional broad server-copy pass deferred to keep this financial/email change bounded.
+
+## Integration checkpoint
+- Integrated current origin `079c539`, preserving Antigravity's setup smoothing/UI work. The only merge conflict was NAV_GO_LIVE's new migration note; retained the applied-migration history and new additive apply order. No owned frontend changes authored here.
+- Lifecycle PGlite contract: **101 checks passed**. Deletion omission caught through the pytest driver using account_deletion_sql.mjs; the bridge alone does not execute assertions without its driver. All six mutations now caught.
+- Plans URL follows the brief (`/?plans=1`). Current shell exposes the plans button but does not auto-open the dialog from that query; flag this for Antigravity/coordinator before email activation, without editing their reserved static scope.
+- Final full gate and fresh audits/contracts on integrated code are next.

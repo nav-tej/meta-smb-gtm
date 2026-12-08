@@ -1006,6 +1006,8 @@
               key: 'voice.tone',
               question: 'How do you want your posts to sound?',
               suggestions: ['Warm & story-led', 'Expert & clear', 'Polished & premium', 'Direct & offer-led'],
+              // A style default (brand_tone.py), not a fact about the business.
+              preselect: ['Warm & story-led'],
               multi: false,
               allow_other: false,
             },
@@ -1154,8 +1156,10 @@
             btn.className = 'wk-chip';
             btn.dataset.chipValue = label;
             btn.textContent = label;
-            // Pre-select the first sensible default chip so sellers confirm with 1 tap.
-            const preselected = sIdx === 0 && !/rather not say/i.test(label);
+            // Pre-select only what we have evidence for (gap.preselect): a channel we found, a
+            // style default, or what the seller wrote. Never the first chip by position: for a
+            // seller with no website that invented "Products" and "Under $35" (Dec 7).
+            const preselected = Array.isArray(gap.preselect) && gap.preselect.includes(label);
             btn.setAttribute('aria-pressed', preselected ? 'true' : 'false');
             btn.addEventListener('click', () => {
               if (!gap.multi) {
@@ -1196,6 +1200,9 @@
             field.placeholder = 'Add your own…';
           }
           field.maxLength = gap.key === 'story.about' ? 600 : 240;
+          if (typeof gap.prefill === 'string' && gap.prefill.trim()) {
+            field.value = gap.prefill.trim().slice(0, field.maxLength);
+          }
           block.append(lbl, field);
         }
 
@@ -1398,11 +1405,17 @@
           }
         } else if (kindSource === 'link') {
           line.append(' From your link.');
+        } else if (kindSource === 'text') {
+          line.append(' From what you wrote.');
         }
       } else {
         strong.textContent = 'What do you offer?';
         line.appendChild(strong);
-        line.append(" We couldn't tell from your pages. Pick one so your posts fit.");
+        line.append(
+          profileData?.website_url
+            ? " We couldn't tell from your pages. Pick one so your posts fit."
+            : ' Pick one so your posts fit.'
+        );
       }
       box.appendChild(line);
 
@@ -1473,6 +1486,7 @@
       renderGoalBanner(document.getElementById('wkProfileGoalBanner'));
       renderScanStrip(document.getElementById('wkProfileScanSummary'));
       renderKindLine('wkKindGuess');
+      renderProfileSummary();
       updateRail(currentScreenName);
 
       if (editBanner) {
@@ -1662,6 +1676,261 @@
       });
     }
 
+    // ---- Summary first (Dec 7, Nav: "not as smooth as the Explee experience") ----------------
+    // One look at the business and one tap on. "Continue" confirms what we read from the
+    // seller's own pages in one save; guesses (inferred, interpretation) stay theirs to check.
+    function profileEntryPool(card) {
+      if (!card) return [];
+      return [
+        ...(Array.isArray(card.entries) ? card.entries : []),
+        ...(card.main_offer ? [card.main_offer] : []),
+        ...(Array.isArray(card.free_resources) ? card.free_resources : []),
+      ].filter((e) => e && typeof e === 'object' && e.id);
+    }
+
+    function readFactIds() {
+      const ids = [];
+      (profileData?.cards || []).forEach((card) => {
+        profileEntryPool(card).forEach((e) => {
+          if ((e.status || 'proposed') === 'proposed' && e.confidence === 'observed' && e.kind !== 'interpretation') {
+            ids.push(e.id);
+          }
+        });
+      });
+      return [...new Set(ids)];
+    }
+
+    async function confirmReadFacts() {
+      const ids = readFactIds();
+      if (!ids.length || !profileData) return;
+      if (!currentUser) {
+        // Guest: on this device only, carried across sign-up like the per-card buttons.
+        const wanted = new Set(ids);
+        (profileData.cards || []).forEach((card) => {
+          profileEntryPool(card).forEach((e) => {
+            if (wanted.has(e.id)) e.status = 'accepted';
+          });
+        });
+        return;
+      }
+      const send = (version) =>
+        fetch('/api/v1/profile/confirm', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(),
+          body: JSON.stringify({ entry_ids: ids, expected_owner: currentUser.id, expected_version: version }),
+        });
+      try {
+        let resp = await send(workspaceVersion);
+        if (resp.status === 409) {
+          // Another tab saved first. The server only flips these read facts from proposed to
+          // confirmed, so one retry at its version can't undo the other tab's change.
+          const conflict = await resp.json().catch(() => ({}));
+          const serverVersion = Number(conflict.server_version);
+          if (!Number.isFinite(serverVersion)) return;
+          workspaceVersion = serverVersion;
+          resp = await send(serverVersion);
+        }
+        if (!resp.ok) return; // Continue anyway: confirming is a convenience, not a gate.
+        const data = await resp.json();
+        workspaceVersion = Number(data.version || workspaceVersion);
+        profileData = { ...profileData, ...data };
+      } catch (_) {
+        /* offline or blocked: the seller can still confirm card by card */
+      }
+    }
+
+    function firstSentence(text, max = 140) {
+      const t = String(text || '').replace(/\s+/g, ' ').trim();
+      if (!t) return '';
+      const m = t.match(/^(.{20,}?[.!?])(\s|$)/);
+      const s = m ? m[1] : t;
+      return s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s;
+    }
+
+    function summaryList(values, n = 3) {
+      const uniq = [...new Set(values.map((v) => String(v || '').trim()).filter(Boolean))];
+      if (!uniq.length) return '';
+      const shown = uniq.slice(0, n).join(' · ');
+      return uniq.length > n ? `${shown} and ${uniq.length - n} more` : shown;
+    }
+
+    function renderProfileSummary() {
+      const box = document.getElementById('wkProfileSummary');
+      if (!box) return;
+      box.textContent = '';
+      const cards = Array.isArray(profileData?.cards) ? profileData.cards : [];
+      const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
+      const live = (card) =>
+        card && !card.hidden ? (card.entries || []).filter((e) => e && e.status !== 'dismissed') : [];
+      const rows = [];
+      const sell = byId.what_you_sell;
+      if (sell?.main_offer && sell.main_offer.status !== 'dismissed') {
+        rows.push({ label: 'Main offer', text: sell.main_offer.title || sell.main_offer.value, card: 'what_you_sell' });
+      }
+      const sold = live(sell);
+      if (sold.length) {
+        rows.push({ label: sell.title || 'What you sell', text: summaryList(sold.map((e) => e.title || e.value)), card: 'what_you_sell' });
+      }
+      const who = live(byId.who_its_for);
+      if (who.length) {
+        rows.push({ label: "Who it's for", text: who[0].value || who[0].title, card: 'who_its_for', guess: Boolean(byId.who_its_for.is_guess) });
+      }
+      const different = live(byId.what_makes_you_different);
+      if (different.length) {
+        rows.push({ label: 'What makes you different', text: firstSentence(different[0].value), card: 'what_makes_you_different' });
+      }
+      const quotes = live(byId.what_people_say).filter((e) => String(e.key || '').startsWith('proof.quote'));
+      if (quotes.length) {
+        rows.push({
+          label: 'What people say',
+          text: quotes.length === 1 ? '1 quote from your pages' : `${quotes.length} quotes from your pages`,
+          card: 'what_people_say',
+        });
+      }
+      const where = live(byId.where_you_sell);
+      if (where.length) {
+        rows.push({ label: 'Where you sell and post', text: summaryList(where.map((e) => e.title || e.value), 4), card: 'where_you_sell' });
+      }
+      const talk = live(byId.how_you_talk);
+      if (talk.length) {
+        rows.push({ label: 'How you sound', text: talk[0].value || talk[0].title, card: 'how_you_talk', guess: Boolean(byId.how_you_talk.is_guess) });
+      }
+
+      const shown = rows.filter((r) => String(r.text || '').trim());
+      box.hidden = !shown.length;
+      if (!shown.length) return;
+
+      const title = document.createElement('h2');
+      title.className = 'wk-summary-title';
+      title.id = 'wkProfileSummaryTitle';
+      const name = String(profileData?.business_name || '').trim();
+      title.textContent = name && name !== 'Your business' ? `${name} in one look` : 'Your business in one look';
+
+      const list = document.createElement('dl');
+      list.className = 'wk-summary-list';
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      shown.forEach((row) => {
+        const item = document.createElement('div');
+        item.className = 'wk-summary-row';
+        item.dataset.summaryCard = row.card;
+        const dt = document.createElement('dt');
+        dt.textContent = row.label;
+        const dd = document.createElement('dd');
+        const text = document.createElement('span');
+        text.className = 'wk-summary-text';
+        text.textContent = row.text;
+        dd.appendChild(text);
+        if (row.guess) {
+          const badge = document.createElement('span');
+          badge.className = 'wk-guess-badge';
+          badge.textContent = 'A guess';
+          dd.append(' ', badge);
+        }
+        const change = document.createElement('button');
+        change.type = 'button';
+        change.className = 'wk-btn wk-btn-quiet wk-btn-sm wk-summary-change';
+        change.textContent = 'Change';
+        change.setAttribute('aria-label', `Change ${row.label}`);
+        change.addEventListener('click', () => {
+          const target = document.getElementById(row.card);
+          if (!target) return;
+          target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+          target.querySelector('[data-entry-action="edit"]')?.focus({ preventScroll: true });
+        });
+        dd.appendChild(change);
+        item.append(dt, dd);
+        list.appendChild(item);
+      });
+
+      box.append(title, list);
+    }
+
+    // ---- From what the seller writes (no website) -------------------------------------------
+    // Free and deterministic: kind, channels, who it's for and a price from a sentence or two.
+    // Everything lands in the gap questions, pre-filled and editable; nothing is invented.
+    const DESCRIBE_KIND_WORDS = {
+      services: /\b(coach(es|ing)?|consult(ant|ing|ancy)?|fractional|freelanc\w*|agency|therap\w*|counsel\w*|tutor\w*|advis(or|er|ory)|bookkeep\w*|accountant|lawyer|attorney|trainer|photographer|designer|clients?)\b/i,
+      books: /\b(author|novel(s|ist)?|books?|poet(ry|s)?|memoir|writer)\b/i,
+      art: /\b(paint(s|ing|ings|er)?|prints?|pottery|ceramics?|artist|artwork|illustrat\w*|handmade|jewel(le)?ry|knit\w*|candles?|sculpt\w*|quilt\w*|maker)\b/i,
+      creator: /\b(creator|youtuber|podcaster|my (youtube )?channel|my podcast|my newsletter)\b/i,
+    };
+    const DESCRIBE_CHANNELS = [
+      ['Instagram', /\binstagram|\big\b/i],
+      ['Facebook', /\bfacebook\b/i],
+      ['LinkedIn', /\blinked\s?in\b/i],
+      ['YouTube', /\byoutube\b/i],
+      ['TikTok', /\btik\s?tok\b/i],
+      ['Etsy', /\betsy\b/i],
+      ['Pinterest', /\bpinterest\b/i],
+      ['Substack', /\bsubstack\b/i],
+      ['Newsletter', /\bnewsletter|email list\b/i],
+      ['Amazon Author', /\bamazon\b/i],
+      ['Goodreads', /\bgoodreads\b/i],
+      ['My own website', /\b(my|our) (own )?(web)?site\b/i],
+    ];
+
+    function parseDescription(raw) {
+      const text = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 600);
+      const hits = Object.entries(DESCRIBE_KIND_WORDS)
+        .filter(([, re]) => re.test(text))
+        .map(([k]) => k);
+      let kind = null;
+      if (hits.includes('art') && hits.includes('services')) kind = 'mix';
+      else if (hits.length === 1) kind = hits[0];
+      else if (hits.length) kind = ['books', 'services', 'art', 'creator'].find((k) => hits.includes(k)) || null;
+      const channels = DESCRIBE_CHANNELS.filter(([, re]) => re.test(text)).map(([name]) => name);
+      // "for gift buyers", "helping B2B SaaS founders": the first one that names people, not a
+      // price ("for $40"), a channel ("on Etsy") or a time ("for 10 years").
+      let audience = '';
+      for (const m of text.matchAll(/\b(?:for|helping|help|serve|serving|work with|working with)\s+([^.,;!?()]{3,80})/gi)) {
+        const candidate = m[1]
+          .split(/\s(?:to|who|that|so|with|by|in|on|at|from|through|grow|grows|scale|scales|get|gets|find|build|builds|turn|make|sell|across)\b/i)[0]
+          .replace(/^(?:mostly|mainly|usually|people like|the)\s+/i, '')
+          .trim()
+          .split(' ')
+          .slice(0, 6)
+          .join(' ');
+        if (candidate.length < 3 || /^[$€£\d]/.test(candidate)) continue;
+        if (/\b(years?|months?|weeks?|days?|hours?|minutes?)\b/i.test(candidate)) continue;
+        if (DESCRIBE_CHANNELS.some(([, re]) => re.test(candidate))) continue;
+        audience = candidate;
+        break;
+      }
+      const price = (text.match(/\$\s?\d[\d,.]*(?:\s?(?:-|–|to)\s?\$?\s?\d[\d,.]*)?/) || [''])[0].trim();
+      return { text, kind, channels, audience, price };
+    }
+
+    // Chips the seller's own words name ("prints" picks "Prints"); evidence, not a guess.
+    const CHIP_STOP_WORDS = new Set(['your', 'with', 'from', 'that', 'this', 'some', 'each', 'other', 'items']);
+    function chipsNamedIn(text, chips) {
+      return chips.filter((chip) => {
+        const words = chip.toLowerCase().match(/[a-z]{4,}/g) || [];
+        return words.some(
+          (w) => !CHIP_STOP_WORDS.has(w) && new RegExp(`\\b${w.replace(/s$/, '')}s?\\b`, 'i').test(text)
+        );
+      });
+    }
+
+    // "$40" picks "$35 to $150"; buckets read from the chip labels themselves.
+    function priceChipFor(priceText, chips) {
+      const first = String(priceText || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);
+      const amount = first ? Number(first[0]) : NaN;
+      if (!Number.isFinite(amount) || amount <= 0) return null;
+      const num = (v) => Number(String(v).replace(/,/g, ''));
+      return (
+        chips.find((chip) => {
+          const under = chip.match(/^Under \$([\d,]+)/i);
+          if (under) return amount < num(under[1]);
+          const range = chip.match(/^\$([\d,]+)\s+to\s+\$([\d,]+)/i);
+          if (range) return amount >= num(range[1]) && amount <= num(range[2]);
+          const plus = chip.match(/^\$([\d,]+)\+/);
+          if (plus) return amount >= num(plus[1]);
+          return false;
+        }) || null
+      );
+    }
+
     function renderRecsScreen() {
       const list = document.getElementById('wkRecsList');
       const guestBox = document.getElementById('wkGuestSaveNote');
@@ -1812,6 +2081,7 @@
     async function finishOnboardingForRecs() {
       const errEl = document.getElementById('wkProfileError');
       if (errEl) errEl.hidden = true;
+      await confirmReadFacts();
       const kind = profileData?.creator_kind || state.creator_kind || selectedKind();
       const bizType = profileData?.business_type || KIND_TO_TYPE[kind] || 'products';
       const websiteUrl = profileData?.website_url || (state.shop_urls && state.shop_urls[0]) || '';
@@ -1921,12 +2191,136 @@
       runProfileScan(workLinkInput?.value || '');
     });
 
-    document.getElementById('wkSkipLinkBtn')?.addEventListener('click', () => {
-      const kind = selectedKind();
+    // From what we already know: a signed-in seller's work email usually names their site.
+    // Filled in, never read until they press "Read my pages"; free mail and schools are skipped.
+    const FREE_MAIL_HOST =
+      /^(gmail|googlemail|yahoo|ymail|rocketmail|hotmail|outlook|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|email|yandex|zoho|fastmail|hey|qq|163|126|comcast|verizon|att|sbcglobal|bellsouth|btinternet|web|t-online|orange|free|laposte|libero|rediffmail|naver|daum)\./i;
+    function domainFromEmail(email) {
+      const parts = String(email || '').toLowerCase().trim().split('@');
+      if (parts.length !== 2) return '';
+      const host = parts[1].replace(/^mail\./, '');
+      if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/.test(host)) return '';
+      if (FREE_MAIL_HOST.test(host) || /\.(edu|gov|mil|ac\.[a-z]{2})$/.test(host)) return '';
+      // Reserved names are never a seller's site (RFC 2606/6761).
+      if (/\.(test|example|invalid|localhost|local)$/.test(host) || /^example\.(com|org|net)$/.test(host)) return '';
+      return host;
+    }
+    if (workLinkInput && !workLinkInput.value.trim() && !editParam) {
+      const knownDomain = domainFromEmail(currentUser?.email);
+      if (knownDomain) {
+        workLinkInput.value = knownDomain;
+        workLinkInput.dataset.fromEmail = 'true';
+        const hint = document.getElementById('wkLinkHint');
+        if (hint) hint.textContent = 'From your email address. Change it if your work lives somewhere else.';
+      }
+    }
+
+    // No website: describe the business instead (Dec 7). One filled button per view, so the
+    // link field and "Read my pages" step aside while the description box is open.
+    const describeBox = document.getElementById('wkDescribeBox');
+    const describeText = document.getElementById('wkDescribeText');
+    const describeBtn = document.getElementById('wkDescribeBtn');
+    const readPagesBtn = document.getElementById('wkReadPagesBtn');
+    const skipLinkBtn = document.getElementById('wkSkipLinkBtn');
+    const linkField = workLinkInput?.closest('.wk-field');
+    const kindHint = document.getElementById('wkKindHint');
+    const kindHintForLink = kindHint?.textContent || '';
+    const linkTitle = document.getElementById('wkLinkTitle');
+    const linkTitleText = linkTitle?.textContent || '';
+    const linkSubtitle = document.getElementById('wkLinkSubtitle');
+    const linkSubtitleText = linkSubtitle?.textContent || '';
+
+    function setDescribeMode(on) {
+      if (describeBox) describeBox.hidden = !on;
+      if (linkField) linkField.hidden = on;
+      if (readPagesBtn) readPagesBtn.hidden = on;
+      if (describeBtn) describeBtn.hidden = !on;
+      if (skipLinkBtn) {
+        skipLinkBtn.textContent = on ? 'I have a website or shop link' : 'No website? Describe your business instead';
+        skipLinkBtn.setAttribute('aria-expanded', on ? 'true' : 'false');
+      }
+      if (kindHint) {
+        kindHint.textContent = on
+          ? "Leave it and we'll work it out from what you write, or tap one to choose."
+          : kindHintForLink;
+      }
+      if (linkTitle) linkTitle.textContent = on ? 'Tell us about your business' : linkTitleText;
+      if (linkSubtitle) {
+        linkSubtitle.textContent = on
+          ? 'No website needed. We turn a sentence or two into your profile, and you can change anything.'
+          : linkSubtitleText;
+      }
+      const errEl = document.getElementById('wkLinkError');
+      if (errEl) errEl.hidden = true;
+      (on ? describeText : workLinkInput)?.focus();
+    }
+
+    function buildFromDescription() {
+      const errEl = document.getElementById('wkLinkError');
+      if (errEl) errEl.hidden = true;
+      const parsed = parseDescription(describeText?.value || '');
+      // A pasted link is better read than described.
+      if (/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(parsed.text)) {
+        setDescribeMode(false);
+        if (workLinkInput) workLinkInput.value = parsed.text;
+        runProfileScan(parsed.text);
+        return;
+      }
+      if (parsed.text.length < 12) {
+        if (errEl) {
+          errEl.textContent = 'Write a sentence or two about what you make or do, and who it is for.';
+          errEl.hidden = false;
+        }
+        describeText?.focus();
+        return;
+      }
+      let kind = selectedKind();
+      if (!kind && parsed.kind) {
+        kind = parsed.kind;
+        setSelectedKind(kind);
+        kindSource = 'text';
+        state.creator_kind = kind;
+        state.business_type = KIND_TO_TYPE[kind];
+      }
       profileData = defaultSparseProfile('', kind, false, '');
+      const gaps = profileData.completeness.gaps;
+      const gapFor = (key) => gaps.find((g) => g.key === key);
+      const about = gapFor('story.about');
+      if (about) about.prefill = parsed.text;
+      const audience = gapFor('audience.who');
+      if (audience && parsed.audience) {
+        const match = audience.suggestions.find((s) => s.toLowerCase() === parsed.audience.toLowerCase());
+        if (match) audience.preselect = [match];
+        else audience.prefill = parsed.audience;
+      }
+      const price = gapFor('offer.price_range');
+      if (price && parsed.price) {
+        const chip = priceChipFor(parsed.price, price.suggestions);
+        if (chip) price.preselect = [chip];
+        else price.prefill = parsed.price;
+      }
+      const focus = gapFor('offer.focus');
+      if (focus) {
+        const named = chipsNamedIn(parsed.text, focus.suggestions);
+        if (named.length) focus.preselect = named;
+      }
+      if (parsed.channels.length) {
+        const toneAt = gaps.findIndex((g) => g.key === 'voice.tone');
+        gaps.splice(toneAt < 0 ? gaps.length : toneAt, 0, {
+          key: 'channels.active',
+          question: 'Where do you sell and post?',
+          suggestions: [...new Set([...parsed.channels, 'Instagram', 'My own website', 'Facebook'])],
+          preselect: parsed.channels,
+          multi: true,
+          allow_other: true,
+        });
+      }
       renderGapsScreen();
       showScreen('gaps');
-    });
+    }
+
+    skipLinkBtn?.addEventListener('click', () => setDescribeMode(describeBox ? describeBox.hidden : true));
+    describeBtn?.addEventListener('click', buildFromDescription);
 
     // Wire Screen 2 (blocked fallback)
     document.getElementById('wkAddMyselfBtn')?.addEventListener('click', () => {
@@ -2963,7 +3357,10 @@
         }
       });
     });
-    document.getElementById('wkStartMarketBtn')?.addEventListener('click', () => startStep2(currentUser));
+    document.getElementById('wkStartMarketBtn')?.addEventListener('click', async () => {
+      await confirmReadFacts();
+      startStep2(currentUser);
+    });
     document.getElementById('wkRerunMarketBtn')?.addEventListener('click', () => startStep2(currentUser, { rerun: true }));
     document.getElementById('wkGuestGateSignupBtn')?.addEventListener('click', () => {
       saveSignupHandoff({

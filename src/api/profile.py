@@ -71,6 +71,12 @@ class ProfileEntryActionRequest(BaseModel):
     expected_owner: str | None = None
 
 
+class ProfileConfirmRequest(BaseModel):
+    entry_ids: list[str] = Field(default_factory=list, max_length=200)
+    expected_version: int | None = None
+    expected_owner: str | None = None
+
+
 class ProfileAnswerItem(BaseModel):
     key: str = Field(min_length=1, max_length=80)
     label: str | None = Field(default=None, max_length=120)
@@ -408,6 +414,83 @@ async def update_profile_entry(
         "entry": updated_entry.model_dump(mode="json"),
         **profile_payload,
     }
+
+
+def _confirmable(entry: SellerMemoryEntry) -> bool:
+    """Read from the seller's own pages and not yet decided; guesses stay for the seller."""
+    return (
+        entry.status == "proposed"
+        and entry.confidence == "observed"
+        and entry.kind != "interpretation"
+    )
+
+
+@router.post("/confirm")
+async def confirm_profile_entries(
+    body: ProfileConfirmRequest,
+    request: Request,
+    response: Response,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    """Confirm, in one save, the listed entries read from the seller's own pages.
+
+    Setup's "Continue" sends the ids it showed. Guesses (inferred or interpretation entries),
+    removed entries and anything the seller already decided are left as they are.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    account = await resolve_account(request, response, require_verified=True)
+    assert account is not None
+    verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)
+
+    ws, cur_pref, cur_voice, cur_comps, _signals = await _load_account_state(account)
+    ws_version = int(ws.get("version") or 0)
+    if body.expected_version is None or body.expected_version != ws_version:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "detail": (
+                    "We could not confirm your profile because it changed. "
+                    "Reload before trying again."
+                ),
+                "server_version": ws_version,
+            },
+        )
+
+    wanted = set(body.entry_ids)
+    next_pref = cur_pref.model_copy(deep=True)
+    next_voice = cur_voice.model_copy(deep=True)
+    today = _today_iso()
+    confirmed = 0
+    for idx, entry in enumerate(next_pref.memory_entries):
+        if entry.id not in wanted or not _confirmable(entry):
+            continue
+        updated = entry.model_copy(update={"status": "accepted", "updated_at": today})
+        next_pref.memory_entries[idx] = updated
+        _sync_accepted_entry_to_prefs(updated, next_pref, next_voice)
+        confirmed += 1
+
+    if not confirmed:
+        # Nothing to change: no save, so the workspace version stays where the page has it.
+        unchanged = _build_from_workspace(
+            ws=ws, pref=cur_pref, comps=cur_comps, owner_id=account.user_id
+        )
+        return {"success": True, "confirmed_count": 0, **unchanged}
+
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
+    doc = dict(ws.get("document") or {})
+    doc["preferences"] = merged_pref
+    doc["voice_profile"] = merged_voice
+    saved = await save_workspace(
+        account,
+        doc,
+        expected_version=ws.get("version"),
+        expected_owner=account.user_id,
+    )
+    saved_ws = {**ws, "document": doc, "version": int(saved.get("version") or ws_version + 1)}
+    profile_payload = _build_from_workspace(
+        ws=saved_ws, pref=next_pref, comps=cur_comps, owner_id=account.user_id
+    )
+    return {"success": True, "confirmed_count": confirmed, **profile_payload}
 
 
 @router.post("/answers")

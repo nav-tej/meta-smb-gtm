@@ -28,6 +28,16 @@ The test's emails don't exist. Free setup calls also share the $100 budget payin
 **The word for the paid switch:** "live AI" (for example "Turn on live AI (uses 1 run…)"), unless
 Nav picks another one here before the agents start.
 
+**Claude changed setup while you work (released Dec 7 as PR #31, `379fd83`):**
+- `welcome.html`, `welcome.js` and `welcome.css` (`20261207-sm1`): the profile summary, the
+  describe path, the email prefill and evidence-only chip pre-selection;
+- `src/api/profile.py` (new `/confirm`) and `src/services/seller_profile.py` (`preselect` on two
+  gaps);
+- `src/utils/sitemap.py`.
+
+Antigravity: rebase or merge the integration tip before opening your PR, keep both changes in
+`welcome.*`, and bump past `20261207-sm1`. Claude resolves anything left at merge.
+
 ## Yours (no file is shared)
 
 - **Antigravity:**
@@ -38,7 +48,7 @@ Nav picks another one here before the agents start.
 - **Codex:**
   - `src/services/research_run.py`, `src/services/usage_meter.py`;
   - new lifecycle email modules and routes, `src/config.py`, `.env.example`;
-  - `supabase/migrations/setup_runs*.sql`, the new `lifecycle_emails*.sql`, `account_deletion*.sql`,
+  - the new `setup_daily_pool*.sql` and `lifecycle_emails*.sql`, `account_deletion*.sql`,
     `scripts/delete_account.py`;
   - `vercel.json` crons, `scripts/release_check.py`, `scripts/lifecycle_dry_run.py`;
   - the server copy rows, outside Antigravity's two Python files.
@@ -69,10 +79,10 @@ Nav picks another one here before the agents start.
 ## Waiting on Nav
 
 - **Turning on setup research** (`NAV_GO_LIVE.md` step 7; the code is live):
-  - one SQL batch: `setup_runs.sql`, now with the daily budget once Codex lands, then
-    `account_deletion.sql`;
+  - `setup_runs.sql` and `account_deletion.sql`: **applied Dec 7** (Nav's OK);
   - set `RESEARCH_RUN_LIVE=true`;
-  - one live test on your account, about $0.05.
+  - one live test on your account, about $0.05;
+  - Codex's `setup_daily_pool.sql`, when it lands.
 - **For the test emails, once Codex lands:**
   - `lifecycle_emails.sql`;
   - `EMAIL_LINK_SECRET`;

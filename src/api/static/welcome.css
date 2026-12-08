@@ -1058,3 +1058,85 @@ body.wk-body {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Summary first (Dec 7): the business in one look, with Continue right under it. */
+.wk-profile-summary {
+  margin: 0 0 18px;
+  padding: 20px;
+  border-radius: var(--clear-radius-card);
+  border: 1.5px solid var(--clear-border-strong);
+  background: var(--clear-surface);
+}
+
+.wk-summary-title {
+  margin: 0 0 12px;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: var(--clear-ink);
+  overflow-wrap: anywhere;
+}
+
+.wk-summary-list {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.wk-summary-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 30%) 1fr;
+  gap: 2px 16px;
+  align-items: baseline;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--clear-border);
+}
+
+.wk-summary-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.wk-summary-row dt {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--clear-ink-soft);
+}
+
+.wk-summary-row dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--clear-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.wk-summary-text {
+  flex: 1 1 12rem;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wk-details-heading {
+  margin: 28px 0 12px;
+  font-size: 1.05rem;
+  font-weight: 800;
+  color: var(--clear-ink);
+}
+
+.wk-details-optional {
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--clear-ink-soft);
+}
+
+@media (max-width: 520px) {
+  .wk-summary-row {
+    grid-template-columns: 1fr;
+  }
+}
