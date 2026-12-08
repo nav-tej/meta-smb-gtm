@@ -1530,6 +1530,7 @@ async def test_coach_service_headings_and_consult_cta_outweigh_collection_urls()
             {"url": "https://coach.test/collections/a", "title": "A", "bucket": "collections"},
             {"url": "https://coach.test/collections/b", "title": "B", "bucket": "collections"},
             {"url": "https://coach.test/collections/c", "title": "C", "bucket": "collections"},
+            {"url": "https://coach.test/collections/d", "title": "D", "bucket": "collections"},
         ],
         social_links=[],
         policy_links=[],
