@@ -1,0 +1,31 @@
+# Trial pool and lifecycle emails — December 7
+
+## Start checkpoint
+- Branch `codex/trial-pool-emails-dec07`, base `6e91120`, durable worktree `/Users/nav/muse-worktrees/trial-pool-emails-dec07`. Read AGENTS.md, HANDOFF_DEC07.md and the assigned brief. Dec 6 assignments are complete per the coordinator; this new scope is claimed by Codex.
+- Faraday owns the pool SQL/runtime/tests; Dalton owns lifecycle service and reusable weekly plan renderer/tests; Schrodinger owns lifecycle SQL/deletion/tests. Coordinator owns config, routes, preview generator, release checker, report and verification. Antigravity's UI/setup_steps/seller_profile scope is untouched.
+- No hosted SQL, env/settings changes, deployment, live Muse calls or real email. Both lifecycle emails default off. Test clients are mocked; previews render locally.
+- Next: agree RPC interfaces, finish isolated slices, run focused tests/mutations, push each completed part, full gate/audits/contracts, open integration PR.
+
+
+## Route/config checkpoint
+- Added `SETUP_DAILY_POOL_USD=5.0` (finite, nonnegative), `LIFECYCLE_EMAIL_ENABLED=false`, and empty `EMAIL_LINK_SECRET` defaults and `.env.example` documentation. No actual environment values changed.
+- New lifecycle API routes are mounted. GET check-in/unsubscribe render only; explicit POSTs write. No-store, no-referrer and restrictive CSP protect signed links. Cron checks the existing bearer-secret rule before the disabled response.
+- Added lifecycle/check-in modes to the release checker and local-server assertions. Added route tests for scanner GETs, malformed forms, flag-off and cron auth. Verification awaits service completion.
+- Privacy review: current page describes digest subscription emails and names Resend, but does not describe account check-ins/plan packs or saved answers. Proposed sentence for Nav (NOT applied): “We use Resend to send account check-ins and plan emails based on your saved workspace; we store your check-in answers and optional reasons in your account, and every email includes an unsubscribe link.” Legal pages unchanged.
+- Supabase changelog and RLS documentation reviewed; no relevant SDK/CLI migration is needed for these existing SQL/RPC patterns. All database verification remains local PGlite.
+
+## Resume after usage interruption
+- All three workers stopped on a usage-limit error. Existing edits preserved; no part is claimed complete or tested yet. Lifecycle service and test files are still missing, so the new route import is not runnable until that slice is restored.
+- Resume workers in their original disjoint scopes; coordinator finishes previews, runbook and integration. No SQL/env/settings/email actions occurred.
+
+## December 8 resume: applied migration boundary
+- Nav confirmed `setup_runs.sql` is applied in production. The updated brief requires a NEW `setup_daily_pool.sql` and rollback, tested on top of the unchanged applied migration. Faraday resumed this conversion; lifecycle scopes are now owned by the coordinator after the interrupted workers stopped.
+- Restored lifecycle verification: 56 tests passed (service, renderer, routes, offline preview, PGlite wrapper). Prior account/guest audits completed 27/27 and 20/20; all eight Node contracts passed. No final full-gate claim yet.
+- Preview generator rendered 20 fixture files in `outputs/lifecycle-preview`, without loading .env or sending/networking. GET-write mutation caught; remaining mandatory mutations being finalized.
+- Next: finish additive migration, verify rollback restores the applied functions, commit/push checkpoints and integrate current origin before final gate. No hosted changes or live calls.
+
+## Part 1 checkpoint — additive migration complete
+- `setup_runs.sql` and its rollback are byte-for-byte unchanged from the applied upstream files. New `setup_daily_pool.sql` creates the UTC daily pool and replaces allocation/settlement; the new rollback restores the exact applied function definitions and privileges while preserving setup and provider history.
+- Free setup has dedicated lease-bound operation/provider RPCs, preserving attempt limits without debiting the paying-seller pool. Paid reruns remain on the existing paid path. A read-budget response-envelope fix lives only in the new migration.
+- Focused setup/runtime suite: **64 passed in 5.08s**. PGlite: **35/35**, including base-then-upgrade, exact rollback/reapply, preserved rows and paid-pool isolation. Both required pool mutations caught: ignored live leases and charging daily cost for failure.
+- All lifecycle/config/routes files remain in progress for the next checkpoint. Full gate pending; no completion claim for the overall task.

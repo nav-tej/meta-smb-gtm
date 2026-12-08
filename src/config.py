@@ -4,7 +4,7 @@ import os
 from functools import lru_cache
 
 from dotenv import load_dotenv
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Settings(BaseModel):
@@ -94,6 +94,8 @@ class Settings(BaseModel):
     email_reply_to: str = "help@nplusalpha.com"
     email_token_secret: str = ""
     email_postal_address: str = ""
+    lifecycle_email_enabled: bool = False
+    email_link_secret: str = ""
     alert_email: str = "help@nplusalpha.com"
     # PostHog product analytics: off unless a project key is set. The key is public by design.
     posthog_key: str = ""
@@ -112,6 +114,7 @@ class Settings(BaseModel):
     # the paid calls; while off, /setup/market and /setup/posts answer 404 and /welcome keeps
     # the step-1 flow.
     research_run_live: bool = False
+    setup_daily_pool_usd: float = Field(default=5.0, ge=0, allow_inf_nan=False)
 
 
 @lru_cache

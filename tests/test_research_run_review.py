@@ -98,7 +98,7 @@ def _setup(monkeypatch: pytest.MonkeyPatch, *, live: bool) -> dict[str, Any]:
                 free_ledger["calls_used"] += 1
                 free_ledger["cost_micros"] += params["p_cost_micros"]
             return {"allowed": True, "settled": True, **free_ledger}
-        if name == "muse_begin_operation":
+        if name in {"muse_begin_operation", "muse_begin_setup_operation"}:
             return {"allowed": True, "operation_id": str(uuid4())}
         return {"allowed": True, "reservation_id": str(uuid4())}
 
@@ -158,8 +158,8 @@ def test_free_setup_calls_go_through_the_ledger_and_charge_no_run(
         names
         == [
             "muse_reserve_setup_call",
-            "muse_begin_operation",
-            "muse_reserve_provider",
+            "muse_begin_setup_operation",
+            "muse_reserve_setup_provider",
             "muse_settle_setup_call",
             "muse_finish_operation",
         ]
