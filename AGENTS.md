@@ -73,7 +73,44 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `d5b11d7`, deployment `dpl_6jKFTnbvve7JLgBWqvkVwATQzuHL` (`meta-smb-dhktc8vc0`), auto-released Dec 8 (morning PT) as PR #33.
+- Production (`meta-smb-gtm.vercel.app`) runs `6a78fcc`, deployment `dpl_5cUuRtbrCd165KKCidrAjtBnW97c` (`meta-smb-ldgxxmy7v`), auto-released Dec 8 (afternoon PT) as PR #34.
+  - **Before:**
+    - gate 1408 on `6a78fcc`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: Codex 6/6, Antigravity 4/4, and Claude's 4/4 after the merge;
+    - preview 17/17 (`meta-smb-2vsbb0mxf`).
+  - **After:** `release_check.py --logs --cron on` 18/18 (new: `lifecycle_cron` 401, `checkin`
+    404 with lifecycle off).
+  - **Contents:**
+    - **Codex PR #32:**
+      - the daily free-setup pool (`setup_daily_pool.sql` + rollback, NOT applied);
+      - the Day-3 check-in and week-2 pack emails behind `LIFECYCLE_EMAIL_ENABLED` (off), in
+        `src/services/lifecycle_email.py`, `src/api/lifecycle_email.py` and
+        `src/services/weekly_plan_email.py`;
+      - the `lifecycle_emails.sql` table (NOT applied), the daily `/api/v1/lifecycle/run`
+        cron and `scripts/lifecycle_dry_run.py`.
+    - **Antigravity `gemini/profile-quality-dec08`:** the six-site scorecard, then:
+      - articles move out of "What people say" into "Articles you wrote";
+      - every channel names its platform;
+      - Contact and newsletter are no longer policies;
+      - no "Permalink" quotes;
+      - the goal banner keeps the page's words.
+    - **Claude:**
+      - step 2 has no per-card "Right" (Continue accepts the offer, then saves the
+        watchlist), with "Not similar" and no repeated offer title;
+      - step 3 says "Use this one";
+      - steps 2 and 3 have sticky actions;
+      - the posts step saves its channel when none is saved.
+  - **Go-live order now:** `setup_daily_pool.sql`, `lifecycle_emails.sql`, the updated
+    `account_deletion.sql`, then `RESEARCH_RUN_LIVE`.
+    - The runtime passes `p_daily_pool_micros`, so until the pool SQL is applied a setup call
+      fails closed with no paid call.
+    - The deletion function only checks that live tables are a subset of the script's list, so
+      the newer script is compatible.
+  - **Versions:** `welcome.js` `20261208-pq2`, `welcome.css` `20261208-cl1`.
+  - **Rollback:** `vercel rollback meta-smb-dhktc8vc0-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `d5b11d7`, deployment `dpl_6jKFTnbvve7JLgBWqvkVwATQzuHL` (`meta-smb-dhktc8vc0`), auto-released Dec 8 (morning PT) as PR #33.
   - **Before:**
     - gate 1323 on `d5b11d7`;
     - audits 27/27 and 20/20;
