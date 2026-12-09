@@ -156,6 +156,14 @@ def test_a_retry_with_the_same_request_id_returns_the_same_campaign() -> None:
     )
     assert created and not created_again
     assert again.id == first.id and again_doc is doc
+    # A late retry (the first response was lost) after the seller already paused it: still the
+    # same campaign, not a second active one.
+    paused_doc, _c, _ = service.update(doc, first.id, CampaignUpdateRequest(status="paused"))
+    late_doc, late, created_late = service.create(
+        paused_doc, create_body(audience_id="aud-cafe-owners")
+    )
+    assert not created_late and late.id == first.id and late.status == "paused"
+    assert late_doc is paused_doc
 
 
 def test_one_active_campaign_per_audience_and_channel() -> None:
