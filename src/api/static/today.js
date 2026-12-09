@@ -1034,7 +1034,7 @@
   async function getPost() {
     if (state.busy || !reviewed()) return; lock(true, 'getPost');
     try {
-      if (state.format === 'text') { await copyText(); trackActivation('post_copied'); notice('Text ready. Paste it into your post.'); return; }
+      if (state.format === 'text') { const copied = await copyText(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Text ready. Paste it into your post.' : 'We saved your text as a .txt file. Open it and paste it into your post.'); return; }
       notice(state.format === 'video' ? 'Preparing your six-second clip… Keep this tab open.' : 'Preparing your post…', false, true);
       const blob = state.format === 'video' ? await makeClip() : await new Promise(async (resolve, reject) => { try { (await layout(canvasHeight())).toBlob(value => value ? resolve(value) : reject(new Error('Could not export the image.')), 'image/png'); } catch (error) { reject(error); } });
       saveBlob(blob, state.format === 'video' ? `clip.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}` : 'feed.png'); const copied = await copyText();
@@ -1727,7 +1727,7 @@
   });
   $('format').addEventListener('change', () => { state.format = $('format').value; invalidate(); render(); persist(); });
   $('getPost').addEventListener('click', getPost);
-  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); trackActivation('post_copied'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
+  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
   async function markSetupPostPostedOnServer(postId) {
     if (!postId || !draftOwner || isEffectiveSample()) return;
     try {
