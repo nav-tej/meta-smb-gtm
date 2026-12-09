@@ -215,7 +215,7 @@ def test_blocked_hosts_get_an_honest_note(scans: dict[str, Any]) -> None:
     resp = _ingest(client, "https://www.etsy.com/shop/wildmeadow")
     note = resp.json()["channels"][0]["note"]
     assert note == (
-        "www.etsy.com does not allow automated reading, so Muse did not scan it. "
+        "www.etsy.com does not allow automated reading, so we didn't read it. "
         "Add items from it yourself."
     )
     assert scans["crawled"] == []

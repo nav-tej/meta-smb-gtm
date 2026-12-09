@@ -81,7 +81,7 @@ def watchlist_harness(
                         "url": "https://rival-alpha.example",
                         "status": "first_check",
                         "checked_at": "2026-11-20T10:00:00Z",
-                        "summary": "First check: Muse now knows 1 of their pages.",
+                        "summary": "First check: We now know 1 of their pages.",
                         "error": "",
                         "pages": [
                             {
@@ -353,7 +353,7 @@ def test_flag_on_button_saves_to_table_without_workspace_write_and_uses_legacy_f
         "/api/v1/daily-brief?workspace=own", headers={"X-Test-Auth": "verified"}
     )
     assert brief.status_code == 200
-    assert brief.json()["overnight_note"].startswith("Muse checks your watchlist once a week.")
+    assert brief.json()["overnight_note"].startswith("We check your watchlist once a week.")
 
     # Pause route toggles paused=True -> brief reverts to manual wording
     p = watchlist_harness.client.post(
@@ -596,7 +596,7 @@ def test_failed_table_read_during_check_returns_503_and_saves_nothing(
     assert btn.status_code == 503
     assert (
         btn.json()["detail"]
-        == "Muse couldn't check your watchlist right now. Try again in a few minutes."
+        == "We couldn't check your watchlist right now. Try again in a few minutes."
     )
     watchlist_harness.save_checks_mock.assert_not_awaited()
     watchlist_harness.save_ws_mock.assert_not_awaited()

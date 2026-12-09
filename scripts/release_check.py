@@ -29,7 +29,7 @@ PAGES = (
     "/api/v1/health",
 )
 SOCIAL_REFUSAL = (
-    "That is a Facebook or Instagram link. Muse can't read those pages, so use the "
+    "That is a Facebook or Instagram link. We can't read those pages, so use the "
     "competitor's own website instead. No run was used."
 )
 CHECK_USER_AGENT = "Muse-Release-Check/1.0"

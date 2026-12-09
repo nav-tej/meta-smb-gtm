@@ -93,7 +93,7 @@ def test_diff_first_check_new_removed_price_change_and_unchanged() -> None:
     assert res1["counts"] == {"new_listing": 0, "removed_listing": 0, "price_change": 0}
     assert (
         res1["summary"]
-        == "First check: Muse now knows 2 of their pages. Changes show from the next check."
+        == "First check: We now know 2 of their pages. Changes show from the next check."
     )
     assert compute_top_insight([res1], "2026-11-20T10:00:00Z")["kind"] == "first_check"
 
@@ -238,7 +238,7 @@ def test_big_site_window_shift_never_invents_removed_or_new_pages() -> None:
     )
     assert res2["counts"] == {"new_listing": 0, "removed_listing": 0, "price_change": 0}
     assert res2["status"] == "unchanged"
-    assert "does not report removed pages" in res2["summary"]
+    assert "do not report removed pages" in res2["summary"]
 
     # A page dated on or after the last check does count, as "new or updated".
     res3, _ = diff_competitor_pages(
@@ -408,7 +408,7 @@ def test_competitors_check_route_auth_429_409_and_diff(monkeypatch: pytest.Monke
     d1 = r1.json()
     assert d1["version"] == 4
     assert d1["competitors"][0]["status"] == "first_check"
-    assert "First check: Muse now knows 2 of their pages." in d1["competitors"][0]["summary"]
+    assert "First check: We now know 2 of their pages." in d1["competitors"][0]["summary"]
 
     # 5. Second check -> real diff (1 new page, 1 price change), version 5
     crawl_state["round"] = 2
@@ -661,7 +661,7 @@ def test_own_digest_competitor_checks_e2e(own_digest_server: tuple[str, dict[str
                     page.locator("#dgCheckNowBtn").click()
                 page.wait_for_function(
                     "() => (document.querySelector('#dgCompetitors')?.textContent || '')"
-                    ".includes('First check: Muse now knows 2 of their pages')",
+                    ".includes('First check: We now know 2 of their pages')",
                     timeout=15000,
                 )
                 hero_first = page.locator("#dgHeroTitle").inner_text()

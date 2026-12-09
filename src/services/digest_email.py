@@ -156,7 +156,7 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
         detail = messages.get(
             str(result.get("code") or ""),
             (
-                "Muse couldn't update your email digest. "
+                "We couldn't update your email digest. "
                 "Check your settings and try again in a minute."
             ),
         )
@@ -490,7 +490,7 @@ def render_digest(
                 title = html.escape(change.title or change.url or "Listing")
                 if change.kind == "price_change":
                     title += (
-                        f" — {html.escape(str(change.before))} → {html.escape(str(change.after))}"
+                        f": {html.escape(str(change.before))} → {html.escape(str(change.after))}"
                     )
                 link = _safe_link(change.url)
                 body.append(
@@ -511,7 +511,7 @@ def render_digest(
         text.append(f"Runs remaining this month: {runs_left}")
     body.append(
         f'<p style="margin-top:22px"><a href="{html.escape(app)}/create" style="color:#1b6e44;'
-        'font-weight:600">Turn this into a post in Muse →</a></p>'
+        'font-weight:600">Turn this into a post →</a></p>'
     )
     leave = unsubscribe_url(subscriber_id)
     footer = (

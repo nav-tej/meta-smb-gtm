@@ -378,15 +378,15 @@ async def _rpc(
         code = str(result.get("code") or "ad_connection_error")
         messages = {
             "invalid_connection": (
-                "Muse couldn't save that Meta ad account connection. Try connecting it again."
+                "We couldn't save that Meta ad account connection. Try connecting it again."
             ),
             "invalid_status": (
-                "Muse couldn't update that Meta ad account connection. Try again in a minute."
+                "We couldn't update that Meta ad account connection. Try again in a minute."
             ),
             "not_found": "That ad account is not connected to your workspace.",
         }
         msg = messages.get(
-            code, ("Muse couldn't update that Meta ad account connection. Try again in a minute.")
+            code, ("We couldn't update that Meta ad account connection. Try again in a minute.")
         )
         if result.get("message") == "That ad account is not connected to your workspace.":
             msg = "That ad account is not connected to your workspace."
@@ -441,7 +441,7 @@ async def save_meta_connection(
     if not isinstance(conn_obj, dict):
         logger.warning("Ad account storage returned an invalid connection record")
         raise AdConnectionError(
-            503, ("Muse couldn't save that Meta ad account connection. Try connecting it again.")
+            503, ("We couldn't save that Meta ad account connection. Try connecting it again.")
         )
     return AdConnectionSummary.model_validate(conn_obj)
 

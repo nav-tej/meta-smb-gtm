@@ -253,7 +253,7 @@ def snapshot_competitor_brief(url: str) -> CompetitorBrief | None:
                 "Run a live analysis for content gaps and positioning; this snapshot only "
                 "counts listings and prices."
             ),
-            why="Snapshot briefs are computed in Python and do not read the pages with Muse.",
+            why="Snapshot briefs use saved pages; no new analysis was run.",
             priority="low",
         )
     )
@@ -266,7 +266,7 @@ def snapshot_competitor_brief(url: str) -> CompetitorBrief | None:
             f"Saved snapshot of {name} on {platform} (captured {captured}): {len(entries)} pages, "
             f"{buckets.get('products', 0)} product pages"
             + (f", prices ${prices[0]:.2f}–${prices[-1]:.2f}" if prices else "")
-            + ". Computed in Python from the snapshot; no Muse call was made."
+            + ". Built from the saved snapshot; nothing new was run."
         ),
         product_categories=subjects,
         pricing_signals=pricing,

@@ -145,8 +145,8 @@ _SAVED_CHECK_STATUS_MAP: dict[str, Literal["first", "changed", "unchanged", "fai
 }
 
 _UNCHECKED_WATCH_NOTE = "Not checked yet. Check now (free) on your digest."
-_OWN_OVERNIGHT_NOTE = "Muse checks your watchlist when you press Check now (free) on your digest."
-_AUTO_OVERNIGHT_NOTE = "Muse checks your watchlist once a week."
+_OWN_OVERNIGHT_NOTE = "We check your watchlist when you press Check now (free) on your digest."
+_AUTO_OVERNIGHT_NOTE = "We check your watchlist once a week."
 
 
 def _parse_iso_timestamp(raw: Any) -> datetime | None:
@@ -376,7 +376,7 @@ def _watch_items(today: date) -> tuple[list[WatchItem], int]:
                     url=url,
                     where=platform,
                     status="fresh",
-                    note=f"Fresh Muse brief ({_age(time.time() - live[2])}): {live[1][:180]}",
+                    note=f"Fresh brief ({_age(time.time() - live[2])}): {live[1][:180]}",
                 )
             )
             continue
@@ -615,12 +615,8 @@ def build_daily_brief(
     )
     source = (
         f"Built {today.isoformat()} from saved Nov 3 snapshots{monitored}"
-        + (
-            f" and {fresh_count} fresh live Muse analyses from the 24-hour cache"
-            if fresh_count
-            else ""
-        )
-        + ". No new Muse call was made to build this brief."
+        + (f" and {fresh_count} fresh analyses saved in the last day" if fresh_count else "")
+        + ". Nothing new was run to build this brief."
     )
     return DailyBrief(
         date=today.isoformat(),

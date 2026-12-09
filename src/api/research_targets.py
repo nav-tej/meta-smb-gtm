@@ -29,5 +29,5 @@ def research_example() -> ResearchTargets:
     """Return the saved nplusalpha.com rehearsal without crawling or spending credits."""
     path = Path(__file__).resolve().parents[2] / "data/samples/nplusalpha_research_live.json"
     result = ResearchTargets.model_validate_json(path.read_text())
-    result.provenance = "Saved live Muse rehearsal for nplusalpha.com. No new research or API call."
+    result.provenance = "Saved example for nplusalpha.com. No new research was run."
     return result

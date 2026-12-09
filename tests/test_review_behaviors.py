@@ -197,7 +197,7 @@ def test_failed_onboarding_save_surfaces_error_and_refunds_hold(
     # stays in the server log, never in the response.
     assert resp.status_code == 500
     detail = resp.json()["detail"]
-    assert detail == "Muse couldn't finish saving your setup. Try saving again in a minute."
+    assert detail == "We couldn't finish saving your setup. Try saving again in a minute."
     assert "Database connection dropped" not in detail and "RuntimeError" not in detail
     # Zero debits or holds attempted
     assert len(reserved_holds) == 0

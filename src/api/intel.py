@@ -105,7 +105,7 @@ def get_competitor_intel_service() -> CompetitorIntelService:
 
 SOCIAL_LINK_HOSTS = ("facebook.com", "fb.com", "fb.me", "instagram.com")
 SOCIAL_LINK_REFUSAL = (
-    "That is a Facebook or Instagram link. Muse can't read those pages, so use the "
+    "That is a Facebook or Instagram link. We can't read those pages, so use the "
     "competitor's own website instead. No run was used."
 )
 
@@ -379,7 +379,7 @@ async def ingest_storefront(
                     "status": "vision_or_manual",
                     "pages_found": 0,
                     "note": (
-                        f"{host} does not allow automated reading, so Muse did not scan it. "
+                        f"{host} does not allow automated reading, so we didn't read it. "
                         "Add items from it yourself."
                     ),
                 }
@@ -668,12 +668,12 @@ async def check_own_competitors(
         except SupabaseError as err:
             raise HTTPException(
                 status_code=503,
-                detail="Muse couldn't check your watchlist right now. Try again in a few minutes.",
+                detail="We couldn't check your watchlist right now. Try again in a few minutes.",
             ) from err
         if table_data is None:
             raise HTTPException(
                 status_code=503,
-                detail="Muse couldn't check your watchlist right now. Try again in a few minutes.",
+                detail="We couldn't check your watchlist right now. Try again in a few minutes.",
             )
         existing_checks = _merge_previous_snapshots(table_data, legacy_checks)
     else:
@@ -1182,7 +1182,7 @@ async def get_demo_presets(response: Response) -> dict[str, Any]:
                         "staged_image": "/samples/naam_japo_restored_gallery_live.webp",
                         "mask_image": "/samples/naam_japo_original.jpg",
                         "exhibited_at": "Triton Museum of Art · Kala Sangam Gallery UK",
-                        "headline": "The Original Sold — Own one of 100 Signed 18k Gold Prints",
+                        "headline": "The Original Sold: Own one of 100 Signed 18k Gold Prints",
                         "primary_text": (
                             "Naam Japo (Meditation) from the Guru Nanak 550th Anniversary series. "
                             "Original canvas is in a private collection—now available as a "
@@ -1217,7 +1217,7 @@ async def get_demo_presets(response: Response) -> dict[str, Any]:
                         "staged_image": "/samples/kirat_karo_collector_room_live.webp",
                         "mask_image": "/samples/kirat_karo_original.jpg",
                         "exhibited_at": "Triton Museum of Art · Faiz Art Festival Lahore",
-                        "headline": "Kirat Karo — Sacred Punjabi Heritage for Your Dining Room",
+                        "headline": "Kirat Karo: Sacred Punjabi Heritage for Your Dining Room",
                         "primary_text": (
                             "Celebrate the dignity of honest work and Punjabi roots. Signed & "
                             "numbered collector edition by Sarabjit Singh, ready to frame above "

@@ -480,10 +480,10 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
         recommended_format=posts[0].format,
         reason=(
             "Start with the book you selected and a channel you already use. "
-            "This is a starter template, not a new Muse analysis."
+            "This is a starter template, not a new analysis."
             if _is_books(request)
             else "Start with the item you selected and a channel you already use. "
-            "This is a starter template, not a new Muse analysis."
+            "This is a starter template, not a new analysis."
         ),
         posts=posts,
         insight=performance_insight(request),
@@ -526,7 +526,7 @@ class ContentPlanService:
             post.channel not in request.channels for post in draft.posts
         ):
             raise MetaAPIError(
-                "Muse returned a channel you did not select. Your existing post is unchanged."
+                "The new plan was for a channel you didn't pick. Your existing post is unchanged."
             )
         return ContentPlan(
             **draft.model_dump(),

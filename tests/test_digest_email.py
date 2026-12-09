@@ -256,7 +256,7 @@ async def test_weekly_run_baselines_then_reports_changes_once_per_shop(
     await digest_email.run_weekly(fetch_entries=fetch, store=store, now=week1 + timedelta(days=7))
     message = mail[0]
     assert message["subject"] == "Competitor digest: 3 changes this week"
-    assert "Print A — $40 → $45" in message["text"]
+    assert "Print A: $40 → $45" in message["text"]
     assert "&lt;script&gt;" in message["html"] and "<script>" not in message["html"]
     assert "Removed listings (1)" in message["text"]
     assert "https://muse.test/api/v1/digest/unsubscribe?" in message["html"]

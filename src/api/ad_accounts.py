@@ -366,7 +366,7 @@ async def _fetch_connected_insights(
         raise HTTPException(
             status_code=422,
             detail=(
-                "This ad account has more results than Muse can load at once. "
+                "This ad account has more results than we can load at once. "
                 "Try a shorter date range."
             ),
         ) from err

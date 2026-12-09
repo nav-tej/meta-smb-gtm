@@ -115,7 +115,7 @@ CONFIRMATION_SENT = (
 )
 CONFIRMATION_RESENT = (
     "If that email is waiting for confirmation, a new link is on its way. "
-    "Check spam too; the link opens Muse signed in."
+    "Check spam too; the link opens your account signed in."
 )
 CODE_SENT = (
     "We emailed you a 6-digit code and a link. Enter the code here, or tap the link. "

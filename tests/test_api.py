@@ -82,7 +82,7 @@ def test_analyze_competitors_unreadable_site(client: TestClient) -> None:
 
     assert response.status_code == 422
     # A plain sentence for the seller; the internal reason stays in the logs.
-    assert response.json()["detail"].startswith("Muse couldn't read that site's public pages.")
+    assert response.json()["detail"].startswith("We couldn't read that site's public pages.")
     assert "No competitor URLs" not in response.json()["detail"]
 
 

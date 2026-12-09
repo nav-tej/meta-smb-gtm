@@ -70,7 +70,7 @@ async def bid_advice_csv(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
-                "Muse couldn't read the campaign file. Export daily results from Meta Ads Manager "
+                "We couldn't read the campaign file. Export daily results from Meta Ads Manager "
                 "as a CSV with dates, campaign and ad set names, impressions and spend, "
                 "then try again."
             ),

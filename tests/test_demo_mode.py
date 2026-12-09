@@ -170,7 +170,7 @@ def test_csv_validation_edge_cases_return_422_in_demo_mode(
         json={"csv_text": bad_csv, "competitor_brief": brief_json},
     )
     assert resp.status_code == 422
-    assert "Muse couldn't read the campaign file." in resp.json()["detail"]
+    assert "We couldn't read the campaign file." in resp.json()["detail"]
 
 
 def test_public_portal_and_all_sample_assets_resolve(demo_client: TestClient) -> None:

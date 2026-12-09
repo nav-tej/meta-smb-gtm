@@ -299,5 +299,12 @@ def test_sample_api_json_matches_740d1fe_at_fixed_date(
     monkeypatch.setattr(service.competitor_monitor, "changes_since", lambda *args: [])
     response = TestClient(app).get("/api/v1/daily-brief?workspace=sample")
     assert response.status_code == 200
-    canonical = json.dumps(response.json(), sort_keys=True, separators=(",", ":"))
+    payload = response.json()
+    assert payload["source"].endswith("Nothing new was run to build this brief.")
+    # Preserve the historical full-payload comparison except the deliberate copy update.
+    payload["source"] = payload["source"].replace(
+        "Nothing new was run to build this brief.",
+        "No new Muse call was made to build this brief.",
+    )
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     assert hashlib.sha256(canonical.encode()).hexdigest() == SAMPLE_SHA256

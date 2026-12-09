@@ -57,11 +57,11 @@ _PRODUCT_LD_TYPES = {
 
 
 PRODUCT_UNREADABLE = (
-    "Muse couldn't read that product page. Check the address, try another public product page, "
+    "We couldn't read that product page. Check the address, try another public product page, "
     "or add the product details and upload its photo yourself."
 )
 PRODUCT_BLOCKED = (
-    "That site doesn't allow automated reading, so Muse can't import this product. "
+    "That site doesn't allow automated reading, so we can't import this product. "
     "Try another public product page, or add the details and upload its photo yourself."
 )
 PRODUCT_MISSING = (
@@ -69,7 +69,7 @@ PRODUCT_MISSING = (
     "or add the details and upload its photo yourself."
 )
 PRODUCT_ADDRESS = (
-    "Muse couldn't use that address. Enter a public product page starting with https://."
+    "We couldn't use that address. Enter a public product page starting with https://."
 )
 
 
