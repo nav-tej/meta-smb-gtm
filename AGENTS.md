@@ -99,7 +99,22 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `18de683`, deployment `dpl_CJumKc3FCAFtGyyPurzuLxwUhtpd` (`meta-smb-2e0poem1n`), auto-released Dec 9 (afternoon PT) as PR #41.
+- Production (`meta-smb-gtm.vercel.app`) runs `fa0081c`, deployment `dpl_Bj9UmeWK26nX7gwxbryUJfw5Z71Z` (`meta-smb-5ual4mqho`), auto-released Dec 9 (late afternoon PT) as PR #42.
+  - **Before:**
+    - gate 1681 on `fa0081c`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 2/2 mutations;
+    - preview 22/22 (`meta-smb-af69hib5k`).
+  - **After:** `release_check.py --logs --cron on` 23/23.
+  - **Contents (Claude, from Codex's efficacy review):**
+    - **The copy event:** Create records `post_copied` only when the clipboard worked. The
+      `.txt` fallback records `post_downloaded`, and the event properties are unchanged.
+    - **The notice:** the text path no longer says "Text ready" after saving a file.
+    - **Version:** `today.js` `20261209-ce1`.
+    - **Guard:** `tests/test_copy_events_e2e.py`.
+  - **Rollback:** `vercel rollback meta-smb-2e0poem1n-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `18de683`, deployment `dpl_CJumKc3FCAFtGyyPurzuLxwUhtpd` (`meta-smb-2e0poem1n`), auto-released Dec 9 (afternoon PT) as PR #41.
   - **Before:**
     - gate 1680 on `4afbcc4` (`18de683` adds documents);
     - audits 27/27 and 20/20;
