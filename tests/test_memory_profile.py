@@ -1388,11 +1388,13 @@ async def test_static_gallery_extracts_works_and_homepage_statement_without_sche
     ):
         assert expected in titles, titles
     assert len(titles) == len(set(t.lower() for t in titles))
-    # Every artwork has an image and link; nav logo and social icon are never extracted.
+    # Every artwork has an image and link; nav banner/logo and social icon are never extracted.
+    assert "Studio Nav Banner" not in titles, titles
     for entry in sell["entries"]:
         assert entry["image"] and entry["image"].startswith("https://sunlit-studio.test/uploads/")
         assert entry["url"] and entry["url"].startswith("https://")
         assert "logo" not in entry["image"].lower()
+        assert "nav-studio-banner" not in entry["image"].lower()
         assert "instagram-icon" not in entry["image"].lower()
 
     # No /about page exists: homepage "Artist statement" fills About story, skipping the byline.

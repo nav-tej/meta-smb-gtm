@@ -54,17 +54,6 @@ _BLOCKED_HOSTNAMES = frozenset(
 )
 _CGNAT_NETWORK = ipaddress.ip_network("100.64.0.0/10")
 
-_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
-_META_TAG_RE = re.compile(r"<meta\s+([^>]+)>", re.IGNORECASE)
-_ATTR_RE = re.compile(r"""([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
-_ANCHOR_RE = re.compile(
-    r"""<a\s+[^>]*href\s*=\s*(?:"([^"]+)"|'([^']+)')[^>]*>(.*?)</a>""",
-    re.IGNORECASE | re.DOTALL,
-)
-_HTML_TAG_RE = re.compile(r"<[^>]+>")
-_LD_JSON_RE = re.compile(
-    r"<script[^>]+application/ld\+json[^>]*>(.*?)</script>", re.IGNORECASE | re.DOTALL
-)
 _ZERO_AMOUNT_RE = re.compile(r"0+(?:\.0+)?")
 _PRICE_TEXT_RE = re.compile(r"(?:USD\s*\$|\$|£|€)\s?\d{1,5}(?:,\d{3})*(?:\.\d{2})?")
 
@@ -721,9 +710,8 @@ MAX_BOOK_RETAILER_LINKS_PER_PAGE = 12
 
 _LD_ENTITY_TYPES = ("Book", "Product", "Service")
 _ABOUT_TOKENS = ("about", "story", "bio", "meet")
-_P_TAG_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", re.IGNORECASE | re.DOTALL)
-_PARAGRAPH_DIV_RE = re.compile(
-    r"""<div\b[^>]*class\s*=\s*["'][^"']*\b(?:paragraph|wsite-paragraph|artist-statement|about-text|bio-text|bio)\b[^"']*["'][^>]*>((?:(?!</?div\b)[\s\S]){20,25000}?)</div>""",
+_PARAGRAPH_DIV_CLASS_RE = re.compile(
+    r"\b(?:paragraph|wsite-paragraph|artist-statement|about-text|bio-text|bio)\b",
     re.IGNORECASE,
 )
 _ABOUT_SECTION_HEADING_RE = re.compile(
@@ -737,33 +725,471 @@ _STORY_BOILERPLATE_RE = re.compile(
     r"|cookie\s+policy|privacy\s+policy|terms\s+of\s+(?:use|service))\b",
     re.IGNORECASE,
 )
-_H1_TAG_RE = re.compile(r"<h1\b[^>]*>(.*?)</h1>", re.IGNORECASE | re.DOTALL)
-_BLOCKQUOTE_WITH_FOLLOW_RE = re.compile(
-    r"<blockquote\b[^>]*>(.*?)</blockquote>([\s\S]{0,260})",
-    re.IGNORECASE | re.DOTALL,
-)
-_CITE_TAG_RE = re.compile(
-    r"<(?:cite|figcaption|footer)\b[^>]*>(.*?)</(?:cite|figcaption|footer)>",
-    re.IGNORECASE | re.DOTALL,
-)
-_AUTHOR_ATTR_TAG_RE = re.compile(
-    r"""<([a-z0-9]+)\b[^>]*(?:class|id)\s*=\s*["'][^"']*\b(?:author|cite|source|attribution|reviewer|quote-author|client-name)\b[^"']*["'][^>]*>(.*?)</\1>""",
-    re.IGNORECASE | re.DOTALL,
-)
-_REVIEW_CONTAINER_RE = re.compile(
-    r"""<(?P<tag>div|article|section|li|figure)\b[^>]*(?:class|id)\s*=\s*["'][^"']*\b(?:reviews?|testimonials?)\b[^"']*["'][^>]*>(?P<body>[\s\S]{1,2000}?)</(?P=tag)>""",
+_AUTHOR_ATTR_CLASS_RE = re.compile(
+    r"\b(?:author|cite|source|attribution|reviewer|quote-author|client-name)\b",
     re.IGNORECASE,
 )
-_EMAIL_INPUT_RE = re.compile(r"""<input\b[^>]*type\s*=\s*["']?email["']?""", re.IGNORECASE)
-_ADDRESS_TAG_RE = re.compile(r"<address\b[^>]*>([\s\S]{5,400}?)</address>", re.IGNORECASE)
-_CART_SIGNAL_RE = re.compile(
-    r"""(?:href\s*=\s*["'][^"']*/(?:cart|checkout)\b|add[-_\s]to[-_\s]cart|class\s*=\s*["'][^"']*\b(?:cart|add-to-cart|shopify-payment)\b)""",
-    re.IGNORECASE,
-)
+_REVIEW_CONTAINER_CLASS_RE = re.compile(r"\b(?:reviews?|testimonials?)\b", re.IGNORECASE)
+_CART_HREF_RE = re.compile(r"/(?:cart|checkout)\b", re.IGNORECASE)
+_CART_CLASS_RE = re.compile(r"\b(?:cart|add-to-cart|shopify-payment)\b", re.IGNORECASE)
+_CART_TEXT_RE = re.compile(r"add[-_\s]to[-_\s]cart", re.IGNORECASE)
 _MEDIA_KIT_RE = re.compile(
     r"\b(?:media\s+kit|press\s+kit|sponsorships?|sponsor\s+(?:this|my|us)|brand\s+partnerships?)\b",
     re.IGNORECASE,
 )
+
+_RAW_SKIP_TAGS = frozenset({"script", "style", "noscript", "svg", "template"})
+_CHROME_TAGS = frozenset({"nav", "header", "footer"})
+_GALLERY_SKIP_CHROME_TAGS = frozenset({"nav", "header", "footer"})
+_KEEP_HTML_ATTRS = frozenset(
+    {
+        "type",
+        "property",
+        "name",
+        "content",
+        "href",
+        "title",
+        "class",
+        "id",
+        "src",
+        "data-src",
+        "data-lazy-src",
+        "alt",
+        "width",
+        "_width",
+        "height",
+        "_height",
+    }
+)
+_P_AUTO_CLOSE_TAGS = frozenset(
+    {
+        "address",
+        "article",
+        "aside",
+        "blockquote",
+        "div",
+        "dl",
+        "fieldset",
+        "figure",
+        "footer",
+        "form",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "header",
+        "hr",
+        "main",
+        "nav",
+        "ol",
+        "p",
+        "pre",
+        "section",
+        "table",
+        "ul",
+    }
+)
+_MAX_DOM_NODES = 25_000
+_MAX_DOM_DEPTH = 64
+_MAX_ATTR_VALUE_CHARS = 2_000
+_VOID_HTML_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+_SKIP_CONTAINER_ATTR_RE = re.compile(
+    r"(?:^|\s)(?:navbar|main-nav|site-nav|nav-menu|wsite-menu(?:-wrap)?|site-header|site-footer"
+    r"|page-footer|breadcrumb(?:s)?|cookie[-_](?:banner|notice|consent)|social[-_]links?"
+    r"|share[-_]buttons?|widget-area|site-sidebar)(?=$|\s)",
+    re.IGNORECASE,
+)
+_NEVER_SKIP_TAGS = frozenset({"html", "body", "main", "article"})
+
+
+@dataclass(slots=True)
+class _DocNode:
+    tag: str
+    attrs: dict[str, str] = field(default_factory=dict)
+    children: list[_DocNode] = field(default_factory=list)
+    parts: list[str | _DocNode] = field(default_factory=list)
+    in_chrome: bool = False
+    skip_gallery: bool = False
+    order: int = 0
+    end_order: int = 0
+    subtree_imgs: int = 0
+    has_div_descendant: bool = False
+
+    def iter_text_pieces(self, *, exclude: _DocNode | None = None) -> list[str]:
+        out: list[str] = []
+        stack: list[str | _DocNode] = list(reversed(self.parts))
+        while stack:
+            item = stack.pop()
+            if isinstance(item, str):
+                stripped = " ".join(item.split())
+                if stripped:
+                    out.append(stripped)
+            elif item is not exclude and item.parts:
+                stack.extend(reversed(item.parts))
+        return out
+
+    def full_text(self, *, exclude: _DocNode | None = None) -> str:
+        return " ".join(self.iter_text_pieces(exclude=exclude))
+
+
+@dataclass(slots=True)
+class _PageDocument:
+    root: _DocNode
+    preorder: list[_DocNode]
+    title: str | None = None
+    meta_tags: list[dict[str, str]] = field(default_factory=list)
+    ld_json_blocks: list[str] = field(default_factory=list)
+    has_email_input: bool = False
+    has_address_tag: bool = False
+    has_cart: bool = False
+    has_media_kit: bool = False
+
+
+class _PageHTMLParser(HTMLParser):
+    """Single-pass O(n) HTML parser producing metadata, JSON-LD, signals, and a bounded DOM."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = _DocNode("root")
+        self._stack: list[_DocNode] = [self.root]
+        self._node_count = 0
+        self._raw_skip_tag: str | None = None
+        self._raw_skip_depth = 0
+        self._in_ld_json = False
+        self._ld_chunks: list[str] = []
+        self._in_title = False
+        self._title_chunks: list[str] = []
+        self.title: str | None = None
+        self.meta_tags: list[dict[str, str]] = []
+        self.ld_json_blocks: list[str] = []
+        self.has_email_input = False
+        self.has_cart = False
+        self.has_media_kit = False
+
+    def _extract_kept_attrs(self, attrs: list[tuple[str, str | None]]) -> dict[str, str]:
+        attr_map: dict[str, str] = {}
+        for k, v in attrs:
+            if not k:
+                continue
+            kl = k.lower()
+            if kl in _KEEP_HTML_ATTRS and kl not in attr_map:
+                attr_map[kl] = (v or "").strip()[:_MAX_ATTR_VALUE_CHARS]
+        return attr_map
+
+    def _open_element(
+        self, tag: str, attrs: list[tuple[str, str | None]], *, self_closing: bool
+    ) -> None:
+        tag_l = tag.lower()
+        if self._raw_skip_tag is not None:
+            if not self_closing and tag_l == self._raw_skip_tag:
+                self._raw_skip_depth += 1
+            return
+
+        if tag_l in _RAW_SKIP_TAGS:
+            if not self_closing:
+                self._raw_skip_tag = tag_l
+                self._raw_skip_depth = 1
+                if tag_l == "script":
+                    for k, v in attrs:
+                        if k and k.lower() == "type" and v and "application/ld+json" in v.lower():
+                            self._in_ld_json = True
+                            self._ld_chunks = []
+                            break
+            return
+
+        attr_map = self._extract_kept_attrs(attrs)
+
+        if tag_l == "title":
+            if not self_closing and self.title is None:
+                self._in_title = True
+                self._title_chunks = []
+            return
+
+        if tag_l == "meta":
+            if attr_map:
+                self.meta_tags.append(attr_map)
+            return
+
+        if tag_l == "input" and attr_map.get("type", "").lower() == "email":
+            self.has_email_input = True
+
+        if not self.has_cart:
+            href = attr_map.get("href", "")
+            cls = attr_map.get("class", "")
+            elem_id = attr_map.get("id", "")
+            if (
+                (href and _CART_HREF_RE.search(href))
+                or (cls and (_CART_CLASS_RE.search(cls) or _CART_TEXT_RE.search(cls)))
+                or (elem_id and _CART_TEXT_RE.search(elem_id))
+            ):
+                self.has_cart = True
+
+        if self._node_count >= _MAX_DOM_NODES:
+            return
+
+        # Minimal HTML5 implicit closes to keep broken pages shallow and accurate.
+        if len(self._stack) > 1:
+            top_tag = self._stack[-1].tag
+            if (
+                (top_tag == "p" and tag_l in _P_AUTO_CLOSE_TAGS)
+                or (top_tag == "li" and tag_l == "li")
+                or (top_tag == "a" and tag_l == "a")
+            ):
+                self._stack.pop()
+
+        parent = self._stack[-1]
+        in_chrome = parent.in_chrome or (tag_l in _CHROME_TAGS)
+        cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')}".strip()
+        skip_gallery = (
+            parent.skip_gallery
+            or (tag_l in _GALLERY_SKIP_CHROME_TAGS)
+            or (
+                tag_l not in _NEVER_SKIP_TAGS
+                and bool(cls_id)
+                and bool(_SKIP_CONTAINER_ATTR_RE.search(cls_id))
+            )
+        )
+        node = _DocNode(tag_l, attr_map, in_chrome=in_chrome, skip_gallery=skip_gallery)
+        parent.children.append(node)
+        parent.parts.append(node)
+        self._node_count += 1
+        if not self_closing and tag_l not in _VOID_HTML_TAGS and len(self._stack) < _MAX_DOM_DEPTH:
+            self._stack.append(node)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._open_element(tag, attrs, self_closing=False)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._open_element(tag, attrs, self_closing=True)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_l = tag.lower()
+        if self._raw_skip_tag is not None:
+            if tag_l == self._raw_skip_tag:
+                if self._in_ld_json and tag_l == "script":
+                    raw = "".join(self._ld_chunks).strip()
+                    if raw:
+                        self.ld_json_blocks.append(raw)
+                    self._in_ld_json = False
+                    self._ld_chunks = []
+                self._raw_skip_depth -= 1
+                if self._raw_skip_depth <= 0:
+                    self._raw_skip_tag = None
+                    self._raw_skip_depth = 0
+            return
+
+        if tag_l == "title":
+            if self._in_title:
+                collapsed = " ".join("".join(self._title_chunks).split())
+                if collapsed:
+                    self.title = collapsed[:200]
+                self._in_title = False
+                self._title_chunks = []
+            return
+
+        if tag_l in _VOID_HTML_TAGS:
+            return
+
+        for idx in range(len(self._stack) - 1, 0, -1):
+            if self._stack[idx].tag == tag_l:
+                del self._stack[idx:]
+                break
+
+    def handle_data(self, data: str) -> None:
+        if not data:
+            return
+        if self._in_ld_json:
+            self._ld_chunks.append(data)
+            return
+        if self._raw_skip_tag is not None:
+            return
+        if self._in_title:
+            self._title_chunks.append(data)
+            return
+        if not self.has_cart and _CART_TEXT_RE.search(data):
+            self.has_cart = True
+        if not self.has_media_kit and _MEDIA_KIT_RE.search(data):
+            self.has_media_kit = True
+        parent = self._stack[-1]
+        if parent.parts and isinstance(parent.parts[-1], str):
+            parent.parts[-1] += data
+        else:
+            parent.parts.append(data)
+
+
+def _parse_html_document(html_text: str) -> _PageDocument:
+    """Parse `html_text` once in O(n) time into a `_PageDocument` with subtree metadata."""
+    parser = _PageHTMLParser()
+    try:
+        parser.feed(html_text)
+        parser.close()
+    except Exception:
+        pass
+
+    preorder: list[_DocNode] = []
+    stack: list[_DocNode] = [parser.root]
+    while stack:
+        node = stack.pop()
+        node.order = len(preorder)
+        preorder.append(node)
+        if node.children:
+            stack.extend(reversed(node.children))
+
+    has_address_tag = False
+    for node in reversed(preorder):
+        imgs = 1 if node.tag == "img" else 0
+        has_div = False
+        for child in node.children:
+            imgs += child.subtree_imgs
+            if child.tag == "div" or child.has_div_descendant:
+                has_div = True
+        node.subtree_imgs = imgs
+        node.has_div_descendant = has_div
+        node.end_order = node.children[-1].end_order if node.children else node.order
+        if not has_address_tag and node.tag == "address":
+            addr_len = len(node.full_text())
+            if 5 <= addr_len <= 400:
+                has_address_tag = True
+
+    return _PageDocument(
+        root=parser.root,
+        preorder=preorder,
+        title=parser.title,
+        meta_tags=parser.meta_tags,
+        ld_json_blocks=parser.ld_json_blocks,
+        has_email_input=parser.has_email_input,
+        has_address_tag=has_address_tag,
+        has_cart=parser.has_cart,
+        has_media_kit=parser.has_media_kit,
+    )
+
+
+class _LdJsonParser(HTMLParser):
+    """Linear O(n) `<script type="application/ld+json">` extractor."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.blocks: list[str] = []
+        self._in_ld_json = False
+        self._chunks: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "script":
+            return
+        for k, v in attrs:
+            if k and k.lower() == "type" and v and "application/ld+json" in v.lower():
+                self._in_ld_json = True
+                self._chunks = []
+                return
+
+    def handle_data(self, data: str) -> None:
+        if self._in_ld_json:
+            self._chunks.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._in_ld_json:
+            self._in_ld_json = False
+            raw = "".join(self._chunks).strip()
+            self._chunks = []
+            if raw:
+                self.blocks.append(raw)
+
+
+class _AnchorExtractor(HTMLParser):
+    """Linear O(n) `<a href="...">text</a>` extractor for listing fallback pages."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.anchors: list[tuple[str, str]] = []
+        self._skip_tag: str | None = None
+        self._skip_depth = 0
+        self._current_href: str | None = None
+        self._chunks: list[str] = []
+
+    def _flush_anchor(self) -> None:
+        if self._current_href is not None:
+            text = " ".join(" ".join(self._chunks).split())
+            self.anchors.append((self._current_href, text))
+            self._current_href = None
+            self._chunks = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if self._skip_tag is not None:
+            if tag_l == self._skip_tag:
+                self._skip_depth += 1
+            return
+        if tag_l in _RAW_SKIP_TAGS:
+            self._skip_tag = tag_l
+            self._skip_depth = 1
+            return
+        if tag_l == "a":
+            self._flush_anchor()
+            for k, v in attrs:
+                if k and k.lower() == "href" and v:
+                    self._current_href = v.strip()[:_MAX_ATTR_VALUE_CHARS]
+                    self._chunks = []
+                    return
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._skip_tag is not None or tag.lower() != "a":
+            return
+        for k, v in attrs:
+            if k and k.lower() == "href" and v:
+                self.anchors.append((v.strip()[:_MAX_ATTR_VALUE_CHARS], ""))
+                return
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_l = tag.lower()
+        if self._skip_tag is not None:
+            if tag_l == self._skip_tag:
+                self._skip_depth -= 1
+                if self._skip_depth <= 0:
+                    self._skip_tag = None
+                    self._skip_depth = 0
+            return
+        if tag_l == "a":
+            self._flush_anchor()
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_tag is not None or self._current_href is None or not data:
+            return
+        self._chunks.append(data)
+
+    def close(self) -> None:
+        super().close()
+        self._flush_anchor()
+
+
+def _extract_ld_json_blocks(html_text: str) -> list[str]:
+    if "<" not in html_text:
+        return []
+    parser = _LdJsonParser()
+    try:
+        parser.feed(html_text)
+        parser.close()
+    except Exception:
+        return parser.blocks
+    return parser.blocks
 
 
 def _ld_node_types(node: dict[str, object]) -> list[str]:
@@ -773,20 +1199,20 @@ def _ld_node_types(node: dict[str, object]) -> list[str]:
     return [str(raw).strip()] if raw else []
 
 
-def _ld_json_all_nodes(html_text: str) -> list[dict[str, object]]:
+def _ld_json_nodes_from_blocks(blocks: list[str]) -> list[dict[str, object]]:
     nodes: list[dict[str, object]] = []
-    for match in _LD_JSON_RE.finditer(html_text):
+    for raw in blocks:
         try:
-            data = json.loads(match.group(1))
+            data = json.loads(raw)
         except ValueError:
             continue
         nodes.extend(_ld_json_nodes(data))
     return nodes
 
 
-def _ld_json_product_offers(html_text: str) -> list[dict[str, object]]:
+def _ld_json_product_offers_from_nodes(nodes: list[dict[str, object]]) -> list[dict[str, object]]:
     found: list[dict[str, object]] = []
-    for node in _ld_json_all_nodes(html_text):
+    for node in nodes:
         types = _ld_node_types(node)
         if not any(t in _LD_ENTITY_TYPES for t in types):
             continue
@@ -822,12 +1248,9 @@ def _price_from_offers(offers: list[dict[str, object]]) -> tuple[str | None, str
 
 def extract_ld_json_price(html_text: str) -> str | None:
     """Price (or 'low - high' range) from schema.org Product/Book/Service offers in JSON-LD."""
-    price, _ = _price_from_offers(_ld_json_product_offers(html_text))
+    nodes = _ld_json_nodes_from_blocks(_extract_ld_json_blocks(html_text))
+    price, _ = _price_from_offers(_ld_json_product_offers_from_nodes(nodes))
     return price
-
-
-def _clean_text(raw_html: str) -> str:
-    return " ".join(html.unescape(_HTML_TAG_RE.sub(" ", raw_html)).split()).strip()
 
 
 def _resolve_http_url(raw_url: str | None, page_url: str | None) -> str | None:
@@ -868,10 +1291,10 @@ def _extract_ld_author(raw_author: object) -> str | None:
 
 
 def _extract_ld_json_details(
-    html_text: str, page_url: str | None
-) -> tuple[dict[str, str | None], list[dict[str, str]], bool]:
-    """Extract Product/Book/Service JSON-LD details, Review testimonials, and address flag."""
-    nodes = _ld_json_all_nodes(html_text)
+    ld_json_blocks: list[str], page_url: str | None
+) -> tuple[dict[str, str | None], list[dict[str, str]], bool, list[dict[str, object]]]:
+    """Extract Product/Book/Service JSON-LD details, Review quotes, address flag, and nodes."""
+    nodes = _ld_json_nodes_from_blocks(ld_json_blocks)
     details: dict[str, str | None] = {
         "schema_type": None,
         "schema_name": None,
@@ -938,7 +1361,7 @@ def _extract_ld_json_details(
             details["isbn"] = details["isbn"] or isbn
             details["author"] = details["author"] or author
 
-    return details, reviews, has_address
+    return details, reviews, has_address, nodes
 
 
 def _strip_quote_marks(text: str) -> str:
@@ -964,10 +1387,20 @@ _NON_AUTHOR_LABELS = frozenset(
         "next",
     }
 )
+_BLOCKQUOTE_BREAK_TAGS = frozenset(
+    {"h1", "h2", "h3", "h4", "h5", "h6", "section", "article", "blockquote"}
+)
+
+
+def _is_author_node(node: _DocNode) -> bool:
+    if node.tag in {"cite", "figcaption", "footer"}:
+        return True
+    cls_id = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".strip()
+    return bool(cls_id and _AUTHOR_ATTR_CLASS_RE.search(cls_id))
 
 
 def _extract_marked_testimonials(
-    clean_html: str, page_url: str | None, ld_reviews: list[dict[str, str]]
+    doc: _PageDocument, page_url: str | None, ld_reviews: list[dict[str, str]]
 ) -> list[dict[str, str]]:
     """Extract testimonials only when marked up (Review JSON-LD, cited quote, or review tag)."""
     found: list[dict[str, str]] = []
@@ -989,42 +1422,82 @@ def _extract_marked_testimonials(
     for rev in ld_reviews:
         _add(rev.get("quote", ""), rev.get("author", ""))
 
+    preorder = doc.preorder
+
     # 1. <blockquote> with a <cite>/<figcaption>/<footer>/author inside or immediately following.
-    for match in _BLOCKQUOTE_WITH_FOLLOW_RE.finditer(clean_html):
-        bq_inner = match.group(1)
-        after = match.group(2)
+    for bq in preorder:
+        if len(found) >= MAX_TESTIMONIALS_PER_PAGE:
+            break
+        if bq.tag != "blockquote":
+            continue
+        desc_end = min(bq.end_order + 1, bq.order + 81)
+        cite_in = next((n for n in preorder[bq.order + 1 : desc_end] if _is_author_node(n)), None)
         author = ""
-        cite_in = _CITE_TAG_RE.search(bq_inner) or _AUTHOR_ATTR_TAG_RE.search(bq_inner)
-        if cite_in:
-            author = _clean_text(cite_in.group(cite_in.lastindex or 1))
-            quote_html = bq_inner[: cite_in.start()] + bq_inner[cite_in.end() :]
+        if cite_in is not None:
+            author = cite_in.full_text()
+            quote_text = bq.full_text(exclude=cite_in)
         else:
-            quote_html = bq_inner
-            cite_after = _CITE_TAG_RE.search(after) or _AUTHOR_ATTR_TAG_RE.search(after)
-            if cite_after:
-                # Only treat as nearby attribution if no new heading/section started before it.
-                gap = after[: cite_after.start()]
-                if not re.search(r"<(?:h[1-6]|section|article|blockquote)\b", gap, re.IGNORECASE):
-                    author = _clean_text(cite_after.group(cite_after.lastindex or 1))
+            quote_text = bq.full_text()
+            chars_seen = 0
+            for nxt in preorder[bq.end_order + 1 : bq.end_order + 25]:
+                if nxt.tag in _BLOCKQUOTE_BREAK_TAGS:
+                    break
+                if _is_author_node(nxt):
+                    author = nxt.full_text()
+                    break
+                for part in nxt.parts:
+                    if isinstance(part, str):
+                        chars_seen += len(part)
+                if chars_seen > 260:
+                    break
         if author:
-            _add(_clean_text(quote_html), author)
+            _add(quote_text, author)
 
     # 2. Explicit class/id containing review or testimonial with both quote and author/source.
-    for match in _REVIEW_CONTAINER_RE.finditer(clean_html):
-        body = match.group("body")
-        author_m = _CITE_TAG_RE.search(body) or _AUTHOR_ATTR_TAG_RE.search(body)
-        if not author_m:
+    for node in preorder:
+        if len(found) >= MAX_TESTIMONIALS_PER_PAGE:
+            break
+        if node.tag not in {"div", "article", "section", "li", "figure"}:
             continue
-        author = _clean_text(author_m.group(author_m.lastindex or 1))
-        quote_region = body[: author_m.start()] + body[author_m.end() :]
-        p_match = _P_TAG_RE.search(quote_region)
-        quote_text = _clean_text(p_match.group(1)) if p_match else _clean_text(quote_region)
-        _add(quote_text, author)
+        cls_id = f"{node.attrs.get('class', '')} {node.attrs.get('id', '')}".strip()
+        if not (cls_id and _REVIEW_CONTAINER_CLASS_RE.search(cls_id)):
+            continue
+        if node.end_order - node.order > 80:
+            continue
+        desc = preorder[node.order + 1 : node.end_order + 1]
+        # Skip outer wrapper sections that contain nested review/testimonial cards.
+        if any(
+            d.tag in {"div", "article", "section", "li", "figure"}
+            and _REVIEW_CONTAINER_CLASS_RE.search(
+                f"{d.attrs.get('class', '')} {d.attrs.get('id', '')}"
+            )
+            for d in desc
+        ):
+            continue
+        author_node = next((d for d in desc if _is_author_node(d)), None)
+        if author_node is None:
+            continue
+        author = author_node.full_text()
+        p_node = next(
+            (
+                d
+                for d in desc
+                if d.tag == "p"
+                and not (author_node.order <= d.order <= author_node.end_order)
+                and not (d.order <= author_node.order <= d.end_order)
+            ),
+            None,
+        )
+        quote_text = (
+            p_node.full_text() if p_node is not None else node.full_text(exclude=author_node)
+        )
+        if len(quote_text) <= 2000:
+            _add(quote_text, author)
 
     return found
 
 
-def _is_about_page(page_url: str | None, title: str | None, clean_html: str) -> bool:
+def _is_about_page(page_url: str | None, title: str | None, doc: _PageDocument) -> bool:
     if page_url:
         if classify_url_bucket(page_url) == "blogs":
             return False
@@ -1034,8 +1507,8 @@ def _is_about_page(page_url: str | None, title: str | None, clean_html: str) -> 
             tokens = [t for t in re.split(r"[-_]+", stem) if t]
             if any(t in _ABOUT_TOKENS for t in tokens):
                 return True
-    h1_m = _H1_TAG_RE.search(clean_html)
-    h1_text = _clean_text(h1_m.group(1)).lower() if h1_m else ""
+    first_h1 = next((n for n in doc.preorder if n.tag == "h1"), None)
+    h1_text = first_h1.full_text().lower() if first_h1 is not None else ""
     check_text = f"{(title or '').lower()} {h1_text}"
     return bool(re.search(r"\b(?:about|our story|my story|biography|bio|meet)\b", check_text))
 
@@ -1052,17 +1525,26 @@ def _looks_like_byline(text: str) -> bool:
     return "·" in stripped or "|" in stripped or len(stripped) < 90
 
 
-def _collect_story_paragraphs(fragment_html: str) -> list[str]:
-    """Extract up to 3 prose paragraphs from `<p>` or static `<div class="paragraph">` blocks."""
-    candidates: list[tuple[int, str]] = []
-    for match in _P_TAG_RE.finditer(fragment_html):
-        candidates.append((match.start(), _clean_text(match.group(1))))
-    for match in _PARAGRAPH_DIV_RE.finditer(fragment_html):
-        candidates.append((match.start(), _clean_text(match.group(1))))
-    candidates.sort(key=lambda pair: pair[0])
-
+def _collect_story_paragraphs_from_nodes(nodes: list[_DocNode]) -> list[str]:
+    """Extract up to 3 prose paragraphs from non-chrome `<p>` or static paragraph `<div>` nodes."""
     paragraphs: list[str] = []
-    for _, text in candidates:
+    for node in nodes:
+        if node.in_chrome:
+            continue
+        if node.tag == "p":
+            text = node.full_text()
+        elif (
+            node.tag == "div"
+            and not node.has_div_descendant
+            and _PARAGRAPH_DIV_CLASS_RE.search(node.attrs.get("class", ""))
+        ):
+            if any(child.tag == "p" and len(child.full_text()) >= 20 for child in node.children):
+                continue
+            text = node.full_text()
+            if len(text) > 25000:
+                continue
+        else:
+            continue
         if len(text) < 20:
             continue
         if _looks_like_byline(text) or _STORY_BOILERPLATE_RE.search(text):
@@ -1084,37 +1566,41 @@ def _trim_story(paragraphs: list[str]) -> str | None:
     return f"{trimmed}…" if trimmed else joined[:MAX_ABOUT_CHARS]
 
 
-def _extract_story_excerpt(clean_html: str, page_url: str | None, title: str | None) -> str | None:
-    if not _is_about_page(page_url, title, clean_html):
+def _extract_story_excerpt(
+    doc: _PageDocument, page_url: str | None, title: str | None
+) -> str | None:
+    if not _is_about_page(page_url, title, doc):
         return None
-    # Strip header/nav/footer blocks before collecting body paragraphs.
-    body_html = re.sub(
-        r"<(?:nav|header|footer)\b[\s\S]*?</(?:nav|header|footer)>",
-        "",
-        clean_html,
-        flags=re.IGNORECASE,
-    )
-    return _trim_story(_collect_story_paragraphs(body_html))
+    return _trim_story(_collect_story_paragraphs_from_nodes(doc.preorder))
 
 
-def _extract_home_about_section(clean_html: str) -> str | None:
+def _extract_home_about_section(doc: _PageDocument) -> str | None:
     """Fallback About story from an 'About' / 'Bio' / 'Artist statement' / 'My story' section."""
-    body_html = re.sub(
-        r"<(?:nav|header|footer)\b[\s\S]*?</(?:nav|header|footer)>",
-        "",
-        clean_html,
-        flags=re.IGNORECASE,
-    )
-    for h_match in _HEADING_RE.finditer(body_html):
-        heading_text = _visible_text(h_match.group(2))
+    preorder = doc.preorder
+    total = len(preorder)
+    scanned_budget = 0
+    for node in preorder:
+        if node.in_chrome or node.tag not in {"h1", "h2", "h3"}:
+            continue
+        heading_text = node.full_text()
         if not heading_text or len(heading_text) > 80:
             continue
         if not _ABOUT_SECTION_HEADING_RE.search(heading_text):
             continue
-        tail = body_html[h_match.end() : h_match.end() + 4500]
-        stop_m = re.search(r"<(?:h[1-3]|section|footer)\b", tail, re.IGNORECASE)
-        section_html = tail[: stop_m.start()] if stop_m else tail
-        excerpt = _trim_story(_collect_story_paragraphs(section_html))
+        section_nodes: list[_DocNode] = []
+        chars_seen = 0
+        for idx in range(node.end_order + 1, total):
+            nxt = preorder[idx]
+            if nxt.in_chrome or nxt.tag in {"h1", "h2", "h3", "section", "footer"}:
+                break
+            section_nodes.append(nxt)
+            scanned_budget += 1
+            for part in nxt.parts:
+                if isinstance(part, str):
+                    chars_seen += len(part)
+            if chars_seen > 4500 or len(section_nodes) >= 250 or scanned_budget >= 2000:
+                break
+        excerpt = _trim_story(_collect_story_paragraphs_from_nodes(section_nodes))
         if excerpt:
             return excerpt
     return None
@@ -1227,7 +1713,6 @@ _GENERIC_ARTICLE_ANCHOR_RE = re.compile(
     r"view\s+all|continue\s+reading|blog|articles?|writing|essays?|news|journal|more)$",
     re.IGNORECASE,
 )
-_INNER_HEADING_RE = re.compile(r"<h[1-4]\b[^>]*>([\s\S]*?)</h[1-4]\s*>", re.IGNORECASE)
 _BOOKING_HOSTS = ("calendly.com", "cal.com", "acuityscheduling.com", "tidycal.com", "savvycal.com")
 MAX_CONTACT_LINKS_PER_PAGE = 6
 MAX_NEWSLETTER_LINKS_PER_PAGE = 4
@@ -1340,7 +1825,7 @@ def is_book_retailer_url(url: str, anchor_text: str = "") -> bool:
 
 
 def _extract_links_and_signals(
-    clean_html: str, page_url: str | None
+    doc: _PageDocument, page_url: str | None
 ) -> tuple[
     list[dict[str, str]],
     list[dict[str, str]],
@@ -1373,19 +1858,21 @@ def _extract_links_and_signals(
     seen_book_retailers: set[str] = set()
 
     base_host = (urlparse(page_url).hostname or "").lower().removeprefix("www.") if page_url else ""
-    has_email_signup = bool(_EMAIL_INPUT_RE.search(clean_html))
-    has_cart = bool(_CART_SIGNAL_RE.search(clean_html))
-    has_media_kit = bool(_MEDIA_KIT_RE.search(clean_html))
+    has_email_signup = doc.has_email_input
+    has_cart = doc.has_cart
+    has_media_kit = doc.has_media_kit
 
-    for match in _ANCHOR_RE.finditer(clean_html):
-        raw_href = (match.group(1) or match.group(2) or "").strip()
+    preorder = doc.preorder
+    for node in preorder:
+        if node.tag != "a":
+            continue
+        raw_href = node.attrs.get("href", "").strip()
         if not raw_href or raw_href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
-        resolved = _resolve_http_url(html.unescape(raw_href), page_url)
+        resolved = _resolve_http_url(raw_href, page_url)
         if not resolved:
             continue
-        inner_html = match.group(3)
-        anchor_text = _clean_text(inner_html)[:120]
+        anchor_text = node.full_text()[:120]
         parsed = urlparse(resolved)
         link_host = (parsed.hostname or "").lower().removeprefix("www.")
         path_lower = parsed.path.lower()
@@ -1457,8 +1944,16 @@ def _extract_links_and_signals(
             # are blog posts, never store policies (e.g. an article about "revenue delivery").
             if classify_url_bucket(resolved) == "blogs" and len(path_segs) >= 2:
                 if resolved not in seen_articles and len(articles) < MAX_ARTICLE_LINKS_PER_PAGE:
-                    inner_h = _INNER_HEADING_RE.search(inner_html)
-                    art_title = _clean_text(inner_h.group(1))[:160] if inner_h else anchor_text
+                    desc_end = min(node.end_order + 1, node.order + 41)
+                    inner_h = next(
+                        (
+                            d
+                            for d in preorder[node.order + 1 : desc_end]
+                            if d.tag in {"h1", "h2", "h3", "h4"}
+                        ),
+                        None,
+                    )
+                    art_title = inner_h.full_text()[:160] if inner_h is not None else anchor_text
                     art_title = art_title.strip(" →›»>-")
                     if len(art_title) >= 12 and not _GENERIC_ARTICLE_ANCHOR_RE.match(art_title):
                         seen_articles.add(resolved)
@@ -1564,10 +2059,6 @@ class PageMetadata:
     ctas: list[dict[str, str]] = field(default_factory=list)
 
 
-_HEADING_RE = re.compile(r"<h([1-3])\b[^>]*>([\s\S]*?)</h\1\s*>", re.IGNORECASE)
-_CLICKABLE_RE = re.compile(r"<(a|button)\b([^>]*)>([\s\S]*?)</\1\s*>", re.IGNORECASE)
-_HREF_RE = re.compile(r"""\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""", re.IGNORECASE)
-_TAG_RE = re.compile(r"<[^>]+>")
 # Buttons and links that ask the visitor to act ("Book a GTM audit", "Get the playbook").
 CTA_START_RE = re.compile(
     r"^(?:book|request|schedule|claim|get|start|try|download|grab|join|apply|reserve|order|buy"
@@ -1583,31 +2074,30 @@ MAX_HEADINGS_PER_PAGE = 40
 MAX_CTAS_PER_PAGE = 15
 
 
-def _visible_text(fragment: str) -> str:
-    return " ".join(html.unescape(_TAG_RE.sub(" ", fragment)).split())
-
-
-def _extract_headings(clean_html: str) -> list[tuple[int, str]]:
+def _extract_headings(doc: _PageDocument) -> list[tuple[int, str]]:
     """h1-h3 headings in page order, as (level, text)."""
     headings: list[tuple[int, str]] = []
-    for match in _HEADING_RE.finditer(clean_html):
-        text = _visible_text(match.group(2))
-        if text:
-            headings.append((int(match.group(1)), text[:160]))
-        if len(headings) >= MAX_HEADINGS_PER_PAGE:
-            break
+    for node in doc.preorder:
+        if node.tag in {"h1", "h2", "h3"}:
+            text = node.full_text()
+            if text:
+                headings.append((int(node.tag[1]), text[:160]))
+            if len(headings) >= MAX_HEADINGS_PER_PAGE:
+                break
     return headings
 
 
-def _extract_ctas(clean_html: str, page_url: str | None) -> list[dict[str, str]]:
+def _extract_ctas(doc: _PageDocument, page_url: str | None) -> list[dict[str, str]]:
     """Short links and buttons that invite an action or offer a free resource."""
     ctas: list[dict[str, str]] = []
     seen: set[str] = set()
-    for match in _CLICKABLE_RE.finditer(clean_html):
-        text = _visible_text(match.group(3)).strip(" →›»>-")
+    for node in doc.preorder:
+        if node.tag not in {"a", "button"}:
+            continue
+        text = node.full_text().strip(" →›»>-")
         if FREE_RESOURCE_RE.search(text) and not CTA_START_RE.match(text):
             # A resource card links its title and a subtitle; keep the title part.
-            parts = [_visible_text(p) for p in _TAG_RE.split(match.group(3))]
+            parts = node.iter_text_pieces()
             text = next((p for p in parts if FREE_RESOURCE_RE.search(p)), text).strip(" →›»>-")
         if not (3 <= len(text) <= 60) or not (
             CTA_START_RE.match(text) or FREE_RESOURCE_RE.search(text)
@@ -1617,9 +2107,8 @@ def _extract_ctas(clean_html: str, page_url: str | None) -> list[dict[str, str]]
         if key in seen:
             continue
         seen.add(key)
-        href_match = _HREF_RE.search(match.group(2))
-        raw_href = next((g for g in href_match.groups() if g), "") if href_match else ""
-        url = _resolve_http_url(html.unescape(raw_href), page_url) if raw_href else None
+        raw_href = node.attrs.get("href", "").strip()
+        url = _resolve_http_url(raw_href, page_url) if raw_href else None
         ctas.append({"text": text, "url": url or ""})
         if len(ctas) >= MAX_CTAS_PER_PAGE:
             break
@@ -1634,19 +2123,12 @@ def extract_html_metadata(html_text: str) -> tuple[str | None, str | None]:
 
 def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> PageMetadata:
     """Extract title, price, description, images, JSON-LD, story, proof, socials, and policies."""
-    # Extract JSON-LD before stripping <script> tags.
-    ld_details, ld_reviews, ld_has_address = _extract_ld_json_details(html_text, page_url)
+    doc = _parse_html_document(html_text)
+    ld_details, ld_reviews, ld_has_address, ld_nodes = _extract_ld_json_details(
+        doc.ld_json_blocks, page_url
+    )
 
-    # Strip script and style blocks to prevent injection and script tag leaks
-    clean_html = re.sub(r"<script[\s\S]*?</script>", "", html_text, flags=re.IGNORECASE)
-    clean_html = re.sub(r"<style[\s\S]*?</style>", "", clean_html, flags=re.IGNORECASE)
-
-    title: str | None = None
-    title_match = _TITLE_RE.search(clean_html)
-    if title_match:
-        collapsed = " ".join(html.unescape(title_match.group(1)).split())
-        if collapsed:
-            title = collapsed[:200]
+    title = doc.title
 
     meta_amount: str | None = None
     meta_currency: str | None = None
@@ -1656,13 +2138,7 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
     og_desc: str | None = None
     og_site_name: str | None = None
 
-    for tag_match in _META_TAG_RE.finditer(clean_html):
-        attrs: dict[str, str] = {}
-        for attr_match in _ATTR_RE.finditer(tag_match.group(1)):
-            key = attr_match.group(1).lower()
-            val = attr_match.group(2) or attr_match.group(3) or attr_match.group(4) or ""
-            attrs[key] = html.unescape(val).strip()
-
+    for attrs in doc.meta_tags:
         prop = (attrs.get("property") or attrs.get("name") or "").lower()
         content = attrs.get("content", "")
         if not content:
@@ -1690,14 +2166,16 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         meta_currency = next(
             (
                 str(offer["priceCurrency"]).upper()
-                for offer in _ld_json_product_offers(html_text)
+                for offer in _ld_json_product_offers_from_nodes(ld_nodes)
                 if offer.get("priceCurrency")
             ),
             None,
         )
     price_hint = _format_price(meta_amount, meta_currency) if meta_amount else None
     if price_hint is None:
-        price_hint = ld_details["price_hint"] or extract_ld_json_price(html_text)
+        price_hint = ld_details["price_hint"]
+        if price_hint is None and ld_nodes:
+            price_hint, _ = _price_from_offers(_ld_json_product_offers_from_nodes(ld_nodes))
     if price_hint is None:
         haystack = " ".join(part for part in (final_title, meta_desc) if part)
         price_match = _PRICE_TEXT_RE.search(haystack)
@@ -1705,9 +2183,9 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
             price_hint = price_match.group(0).strip()
 
     image_url = og_image or ld_details["image_url"]
-    story_excerpt = _extract_story_excerpt(clean_html, page_url, final_title)
-    home_story_excerpt = None if story_excerpt else _extract_home_about_section(clean_html)
-    testimonials = _extract_marked_testimonials(clean_html, page_url, ld_reviews)
+    story_excerpt = _extract_story_excerpt(doc, page_url, final_title)
+    home_story_excerpt = None if story_excerpt else _extract_home_about_section(doc)
+    testimonials = _extract_marked_testimonials(doc, page_url, ld_reviews)
     (
         socials,
         policies,
@@ -1720,10 +2198,10 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         has_email,
         has_cart,
         has_media_kit,
-    ) = _extract_links_and_signals(clean_html, page_url)
-    has_address = ld_has_address or bool(_ADDRESS_TAG_RE.search(clean_html))
+    ) = _extract_links_and_signals(doc, page_url)
+    has_address = ld_has_address or doc.has_address_tag
     gallery_items = _extract_gallery_items(
-        clean_html,
+        doc,
         page_url=page_url,
         page_title=final_title,
         site_name=og_site_name,
@@ -1757,8 +2235,8 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         has_media_kit=has_media_kit,
         has_address=has_address,
         site_name=og_site_name,
-        headings=_extract_headings(clean_html),
-        ctas=_extract_ctas(clean_html, page_url),
+        headings=_extract_headings(doc),
+        ctas=_extract_ctas(doc, page_url),
     )
 
 
@@ -1830,11 +2308,17 @@ async def crawl_listing_page_fallback(
     entries: list[SitemapEntry] = []
     seen: set[str] = set()
 
-    for match in _ANCHOR_RE.finditer(html_text):
-        raw_href = (match.group(1) or match.group(2) or "").strip()
+    extractor = _AnchorExtractor()
+    try:
+        extractor.feed(html_text)
+        extractor.close()
+    except Exception:
+        pass
+
+    for raw_href, anchor_text in extractor.anchors:
         if not raw_href or raw_href.startswith(("#", "javascript:", "mailto:", "tel:")):
             continue
-        resolved = urljoin(final_url, html.unescape(raw_href))
+        resolved = urljoin(final_url, raw_href)
         parsed = urlparse(resolved)
         if parsed.scheme.lower() not in {"http", "https"}:
             continue
@@ -1851,7 +2335,6 @@ async def crawl_listing_page_fallback(
             continue
 
         seen.add(clean_loc)
-        anchor_text = " ".join(html.unescape(_HTML_TAG_RE.sub(" ", match.group(3))).split())
         price_match = _PRICE_TEXT_RE.search(anchor_text)
         price_hint = price_match.group(0).strip() if price_match else None
         title = anchor_text[:160] if anchor_text else slug_to_title(clean_loc)
@@ -1874,34 +2357,6 @@ async def crawl_listing_page_fallback(
 # Plain gallery / listing extraction & 12-page coverage prioritization (Dec 8)
 # ---------------------------------------------------------------------------
 
-_SKIP_TREE_TAGS = frozenset(
-    {"script", "style", "noscript", "svg", "template", "nav", "header", "footer"}
-)
-_VOID_HTML_TAGS = frozenset(
-    {
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "param",
-        "source",
-        "track",
-        "wbr",
-    }
-)
-_SKIP_CONTAINER_ATTR_RE = re.compile(
-    r"(?:^|\s)(?:navbar|main-nav|site-nav|nav-menu|wsite-menu(?:-wrap)?|site-header|site-footer"
-    r"|page-footer|breadcrumb(?:s)?|cookie[-_](?:banner|notice|consent)|social[-_]links?"
-    r"|share[-_]buttons?|widget-area|site-sidebar)(?=$|\s)",
-    re.IGNORECASE,
-)
-_NEVER_SKIP_TAGS = frozenset({"html", "body", "main", "article"})
 _DECORATIVE_IMG_RE = re.compile(
     r"(?:logo|favicon|sprite|avatar|badge|emoji|spacer|pixel|arrow|chevron|gravatar"
     r"|spinner|loader|placeholder|paypal|visa|mastercard|amex|stripe|facebook|instagram"
@@ -2046,103 +2501,12 @@ _BOOK_TEXT_CUES_RE = re.compile(
 )
 
 
-@dataclass
-class _MiniNode:
-    tag: str
-    attrs: dict[str, str] = field(default_factory=dict)
-    children: list[_MiniNode] = field(default_factory=list)
-    texts: list[str] = field(default_factory=list)
-
-    def full_text(self) -> str:
-        parts: list[str] = []
-        self._collect_text(parts)
-        return " ".join(" ".join(parts).split())
-
-    def _collect_text(self, out: list[str]) -> None:
-        if self.texts:
-            out.extend(self.texts)
-        for child in self.children:
-            child._collect_text(out)
-
-    def iter_descendants(self) -> list[_MiniNode]:
-        out: list[_MiniNode] = []
-        stack = list(reversed(self.children))
-        while stack:
-            node = stack.pop()
-            out.append(node)
-            if node.children:
-                stack.extend(reversed(node.children))
-        return out
-
-
-class _MiniDOMBuilder(HTMLParser):
-    """Lightweight HTML tree builder that skips nav/header/footer/script/style subtrees."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.root = _MiniNode("root")
-        self._stack: list[_MiniNode] = [self.root]
-        self._skip_depth = 0
-        self._node_count = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        tag_l = tag.lower()
-        if self._skip_depth > 0:
-            if tag_l not in _VOID_HTML_TAGS:
-                self._skip_depth += 1
-            return
-        if self._node_count > 4000:
-            return
-        attr_map = {k.lower(): (v or "").strip() for k, v in attrs if k}
-        cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')}".strip()
-        if tag_l in _SKIP_TREE_TAGS or (
-            tag_l not in _NEVER_SKIP_TAGS and cls_id and _SKIP_CONTAINER_ATTR_RE.search(cls_id)
-        ):
-            if tag_l not in _VOID_HTML_TAGS:
-                self._skip_depth = 1
-            return
-        node = _MiniNode(tag_l, attr_map)
-        self._stack[-1].children.append(node)
-        self._node_count += 1
-        if tag_l not in _VOID_HTML_TAGS:
-            self._stack.append(node)
-
-    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        tag_l = tag.lower()
-        if self._skip_depth > 0 or self._node_count > 4000 or tag_l in _SKIP_TREE_TAGS:
-            return
-        attr_map = {k.lower(): (v or "").strip() for k, v in attrs if k}
-        cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')}".strip()
-        if cls_id and _SKIP_CONTAINER_ATTR_RE.search(cls_id):
-            return
-        self._stack[-1].children.append(_MiniNode(tag_l, attr_map))
-        self._node_count += 1
-
-    def handle_endtag(self, tag: str) -> None:
-        tag_l = tag.lower()
-        if self._skip_depth > 0:
-            if tag_l not in _VOID_HTML_TAGS:
-                self._skip_depth = max(0, self._skip_depth - 1)
-            return
-        if tag_l in _VOID_HTML_TAGS:
-            return
-        for idx in range(len(self._stack) - 1, 0, -1):
-            if self._stack[idx].tag == tag_l:
-                del self._stack[idx:]
-                break
-
-    def handle_data(self, data: str) -> None:
-        if self._skip_depth > 0 or not data or not data.strip():
-            return
-        self._stack[-1].texts.append(data.strip())
-
-
 def _parse_dim(val: str) -> int | None:
     cleaned = val.strip().lower().removesuffix("px")
     return int(cleaned) if cleaned.isdigit() else None
 
 
-def _is_content_image(img: _MiniNode, page_url: str | None) -> str | None:
+def _is_content_image(img: _DocNode, page_url: str | None) -> str | None:
     """Return resolved image URL if `img` is a real artwork/product/book photo, else None."""
     raw_src = (
         img.attrs.get("src") or img.attrs.get("data-src") or img.attrs.get("data-lazy-src") or ""
@@ -2255,7 +2619,7 @@ def _page_path_tokens(page_url: str | None) -> set[str]:
 
 
 def _extract_gallery_items(
-    clean_html: str,
+    doc: _PageDocument,
     *,
     page_url: str | None,
     page_title: str | None = None,
@@ -2286,24 +2650,24 @@ def _extract_gallery_items(
     ):
         return []
 
-    builder = _MiniDOMBuilder()
-    try:
-        builder.feed(clean_html)
-    except Exception:
-        return []
-
+    preorder = doc.preorder
     items: list[dict[str, Any]] = []
     seen_titles: set[str] = set()
     seen_images: set[str] = set()
 
-    def _record_item(container: _MiniNode) -> bool:
+    def _record_item(container: _DocNode) -> bool:
         if len(items) >= MAX_GALLERY_ITEMS_PER_PAGE:
             return False
-        descendants = container.iter_descendants()
+        # Fast O(1) subtree rejection for empty leaves or page-sized wrappers.
+        if container.subtree_imgs == 0 or container.subtree_imgs > 12:
+            return False
+        if container.end_order - container.order > 200:
+            return False
+        descendants = preorder[container.order + 1 : container.end_order + 1]
         if container.tag == "a":
             descendants = [container, *descendants]
         imgs = [n for n in descendants if n.tag == "img"]
-        content_imgs: list[tuple[_MiniNode, str]] = []
+        content_imgs: list[tuple[_DocNode, str]] = []
         for img in imgs:
             img_url = _is_content_image(img, page_url)
             if img_url:
@@ -2419,8 +2783,8 @@ def _extract_gallery_items(
         )
         return True
 
-    # Walk tree top-down, preferring smallest explicit item containers so wrapper divs are skipped.
-    all_nodes = builder.root.iter_descendants()
+    # Walk non-chrome / non-skipped body nodes top-down, preferring smallest explicit containers.
+    all_nodes = [n for n in preorder[1:] if not n.skip_gallery]
     # Pass 1: <figure> elements and explicit gallery/product/book cards (plus generic grid cards
     # on dedicated gallery/books/shop/portfolio pages).
     for node in all_nodes:
