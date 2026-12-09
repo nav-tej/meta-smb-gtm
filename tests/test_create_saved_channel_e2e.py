@@ -1,7 +1,9 @@
-"""Dec 8: Create starts a new draft on the seller's own channel.
+"""Dec 8: Create starts a new draft on the seller's own channel and speaks all eight channels.
 
-A consultant who told setup "LinkedIn" opened Create from the nav on Instagram. A new draft now
-starts on the first saved channel Create offers; a recovered draft and a move handoff keep theirs.
+Setup drafts first posts for Instagram, Facebook, LinkedIn, Newsletter (email), Pinterest, and
+Google Business Profile. Create orders the seller's own channels first, puts the rest under
+"More channels", keeps 44 px targets and arrow-key navigation with zero 375 px overflow, and
+opens saved channels, setup posts, and move handoffs on their matching channel.
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from playwright.sync_api import sync_playwright
 
 BASE, WIDTH = sys.argv[1], int(sys.argv[2])
 USER = {"id": "saved-channel-owner", "email": "owner@seller.example", "email_verified": True}
+LINK = "https://seller.example/work"
 SERVICE = {
     "id": "svc-audit",
     "key": "services.1",
@@ -65,8 +68,66 @@ def pressed(page):
     )
 
 
-def run(browser, kind, channels, entries=(), before=None):
+def assert_channel_layout(page, label):
+    metrics = page.evaluate('''() => {
+      const docOverflow = document.documentElement.scrollWidth > window.innerWidth;
+      const row = document.getElementById('channelPrimaryRow');
+      const rowRect = row ? row.getBoundingClientRect() : null;
+      const rowOverflow = row
+        ? (row.scrollWidth > row.clientWidth + 1 || rowRect.right > window.innerWidth + 1)
+        : false;
+      const buttons = [...document.querySelectorAll('#channelPicker button')]
+        .filter(b => !b.hidden && b.offsetParent !== null);
+      const badButtons = buttons.map(b => {
+        const r = b.getBoundingClientRect();
+        const rowClip = row && row.contains(b) && r.right > rowRect.right + 1;
+        return {
+          id: b.id || b.dataset.channel,
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          right: Math.round(r.right),
+          clipped: r.right > window.innerWidth + 1 || rowClip,
+        };
+      }).filter(b => b.w < 44 || b.h < 44 || b.clipped);
+      const pressedCount = document.querySelectorAll('[data-channel][aria-pressed="true"]').length;
+      return {
+        docOverflow,
+        rowOverflow,
+        badButtons,
+        pressedCount,
+        scrollW: document.documentElement.scrollWidth,
+        innerW: window.innerWidth,
+      };
+    }''')
+    assert not metrics["docOverflow"], (label, metrics)
+    assert not metrics["rowOverflow"], (label, metrics)
+    assert not metrics["badButtons"], (label, metrics)
+    assert metrics["pressedCount"] == 1, (label, metrics)
+
+
+def pick_channel(page, channel):
+    btn = page.locator(f'[data-channel="{channel}"]')
+    if not btn.is_visible():
+        page.click("#moreChannelsBtn")
+        btn.wait_for(state="visible", timeout=5000)
+    btn.click()
+    page.wait_for_timeout(200)
+
+
+def copy_current_text(page):
+    page.select_option("#format", "text")
+    page.check("#reviewed")
+    page.evaluate("window.copiedCaption = null")
+    page.click("#copyOnly")
+    page.wait_for_function("window.copiedCaption !== null", timeout=5000)
+    return page.evaluate("window.copiedCaption")
+
+
+def run(browser, kind, channels, entries=(), first_posts=(), before=None, creator_kind=None):
     ctx = browser.new_context(viewport={"width": WIDTH, "height": 900})
+    ctx.add_init_script('''Object.defineProperty(navigator, 'clipboard', {
+        value: {writeText: async text => {window.copiedCaption = text;}}
+    });''')
     page = ctx.new_page()
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -74,12 +135,18 @@ def run(browser, kind, channels, entries=(), before=None):
         "onboarding": {
             "business_name": "Seller Example",
             "business_type": kind,
-            "shop_urls": ["https://seller.example/"],
+            "creator_kind": creator_kind,
+            "shop_urls": [LINK],
             "completed_at": "2026-12-01T12:00:00Z",
         },
         "preferences": {
             "access": {"minutes_per_week": 30, "channels": list(channels)},
             "memory_entries": list(entries),
+            "profile_meta": {
+                "research": {
+                    "first_posts": list(first_posts),
+                }
+            },
         },
     }
 
@@ -153,7 +220,7 @@ def open_today(page, path="/today?workspace=own"):
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
 
-    # A new services draft starts on LinkedIn (neutral draft, then a draft from a profile item).
+    # 1. A new services draft starts on LinkedIn (neutral draft, then a draft from a profile item).
     for entries in ((), (SERVICE,)):
         ctx, page, errors = run(browser, "services", ["linkedin", "website"], entries)
         open_today(page)
@@ -162,14 +229,23 @@ with sync_playwright() as p:
         assert page.locator("#channelTip").inner_text() == (
             "Add your link to the post. Lead with the point, and reply to the comments you get."
         )
+        assert_channel_layout(page, f"linkedin-collapsed-{WIDTH}")
         if entries:
             assert "Homepage Positioning Audit" in page.locator("#itemTitle").inner_text()
+        # More channels opens with 44 px targets and zero overflow; arrow keys move cleanly.
+        page.click("#moreChannelsBtn")
+        page.wait_for_selector("#channelMoreTray", state="visible", timeout=5000)
+        assert_channel_layout(page, f"linkedin-expanded-{WIDTH}")
+        page.locator('[data-channel="linkedin"]').focus()
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(150)
+        assert pressed(page) != ["linkedin"] and len(pressed(page)) == 1, pressed(page)
         # The seller's own choice is kept on this device: X survives a reload.
-        page.click("[data-channel=x]")
-        page.wait_for_timeout(200)
+        pick_channel(page, "x")
         page.goto(BASE + "/api/v1/health", wait_until="load")
         open_today(page)
         assert pressed(page) == ["x"], pressed(page)
+        assert page.locator('[data-channel="x"]').is_visible()
         if entries:
             # "Make a post" from Profile on a recovered draft keeps the seller's channel too.
             page.goto(BASE + "/api/v1/health", wait_until="load")
@@ -179,41 +255,137 @@ with sync_playwright() as p:
         assert not errors, errors
         ctx.close()
 
-    # The first channel Create offers wins ("website" is not a Create channel).
+    # 2. Saved new channels (email, pinterest, google_business) start there with format & help.
+    saved_cases = [
+        ("products", "books", ["website", "email"], "email", "text", "email text"),
+        (
+            "products",
+            "art",
+            ["pinterest", "instagram"],
+            "pinterest",
+            "image",
+            "destination link field",
+        ),
+        ("services", "services", ["google_business"], "google_business", "image", "post's button"),
+    ]
+    for biz_type, c_kind, saved_chs, expected_ch, expected_fmt, tip_phrase in saved_cases:
+        ctx, page, errors = run(browser, biz_type, saved_chs, creator_kind=c_kind)
+        open_today(page)
+        assert pressed(page) == [expected_ch], (expected_ch, pressed(page))
+        assert page.locator(f'[data-channel="{expected_ch}"]').is_visible()
+        fmt = page.input_value("#format")
+        assert fmt == expected_fmt, (expected_ch, fmt)
+        tip_text = page.locator("#channelTip").inner_text()
+        assert tip_phrase in tip_text.lower(), (expected_ch, tip_text)
+        assert "—" not in tip_text and "muse" not in tip_text.lower(), tip_text
+        assert_channel_layout(page, f"saved-{expected_ch}-{WIDTH}")
+        if expected_ch == "pinterest":
+            dims = page.evaluate(
+                "[document.getElementById('postCanvas').width,"
+                " document.getElementById('postCanvas').height]"
+            )
+            assert dims[1] > dims[0] and dims == [1080, 1620], dims
+        assert not errors, errors
+        ctx.close()
+
+    # 3. Setup posts on email, pinterest, and google_business open there (Mutations #1 & #2).
+    setup_posts = [
+        {
+            "id": "setup-email-1",
+            "channel": "email",
+            "format": "newsletter",
+            "offer_ref": "The Cedar Lighthouse Mystery",
+            "hook": "Chapter one opens in a 1924 storm",
+            "caption": "A short personal note to readers about how this mystery began.",
+            "cta": "Read the first chapter on my website.",
+            "why_this_post": "A direct note for your readers.",
+        },
+        {
+            "id": "setup-pin-1",
+            "channel": "pinterest",
+            "format": "pin",
+            "offer_ref": "Speckled Stoneware Mug",
+            "hook": "Wheel-thrown speckled stoneware mug for slow mornings",
+            "caption": "Glazed in warm oat and river clay, fired at cone 10.",
+            "cta": "Shop the speckled mug.",
+            "why_this_post": "Vertical photo pin for gift searchers.",
+        },
+        {
+            "id": "setup-gbp-1",
+            "channel": "google_business",
+            "format": "post",
+            "offer_ref": "Homepage Positioning Audit",
+            "hook": "Spring slots open for homepage positioning audits",
+            "caption": "A two-week review of your homepage copy and booking flow.",
+            "cta": "Book a review.",
+            "why_this_post": "Local update for nearby founders.",
+        },
+    ]
+    setup_checks = [
+        ("setup-email-1", "email", "text", True),
+        ("setup-pin-1", "pinterest", "image", False),
+        ("setup-gbp-1", "google_business", "image", False),
+    ]
+    for post_id, expected_ch, expected_fmt, expect_url_in_copy in setup_checks:
+        c_kind = "books" if expected_ch == "email" else "art"
+        ctx, page, errors = run(
+            browser, "products", [], first_posts=setup_posts, creator_kind=c_kind
+        )
+        open_today(page, f"/today?workspace=own&from=setup&post={post_id}")
+        assert pressed(page) == [expected_ch], (post_id, pressed(page))
+        assert page.locator(f'[data-channel="{expected_ch}"]').is_visible()
+        assert page.input_value("#format") == expected_fmt, (post_id, page.input_value("#format"))
+        assert_channel_layout(page, f"setup-{expected_ch}-{WIDTH}")
+        copied = copy_current_text(page)
+        low = copied.lower()
+        assert "profile link" not in low and "link in my profile" not in low, (post_id, copied)
+        if expect_url_in_copy:
+            assert LINK in copied, (post_id, copied)
+        else:
+            assert LINK not in copied, (post_id, copied)
+        assert not errors, errors
+        ctx.close()
+
+    # 4. The first channel Create offers wins ("website" is not a Create channel).
     ctx, page, errors = run(browser, "products", ["website", "facebook", "instagram"])
     open_today(page)
     assert pressed(page) == ["facebook"], pressed(page)
     assert not errors, errors
     ctx.close()
 
-    # Nothing saved: Instagram, as before.
+    # 5. Nothing saved: Instagram, as before.
     ctx, page, errors = run(browser, "services", [])
     open_today(page)
     assert pressed(page) == ["instagram"], pressed(page)
+    assert_channel_layout(page, f"default-ig-{WIDTH}")
     assert not errors, errors
     ctx.close()
 
-    # A move handoff's channel wins over the saved one.
-    handoff = {
-        "owner_id": USER["id"],
-        "workspace_mode": "own",
-        "title": "Share one recent project",
-        "action": "Post about one project",
-        "channel": "instagram",
-        "recommendation_id": "move-ig",
-    }
+    # 6. A move handoff's channel wins over the saved one (including new channels).
+    for handoff_ch in ("instagram", "email", "pinterest", "google_business"):
+        handoff = {
+            "owner_id": USER["id"],
+            "workspace_mode": "own",
+            "title": "Share one recent project",
+            "action": "Post about one project",
+            "channel": handoff_ch,
+            "recommendation_id": f"move-{handoff_ch}",
+        }
 
-    def seed_handoff(page):
-        page.evaluate(
-            "([k, v]) => localStorage.setItem(k, JSON.stringify(v))",
-            ["muse.sm.handoff.saved-channel-owner.move-ig", handoff],
-        )
+        def seed_handoff(page, h=handoff):
+            page.evaluate(
+                "([k, v]) => localStorage.setItem(k, JSON.stringify(v))",
+                [f"muse.sm.handoff.saved-channel-owner.{h['recommendation_id']}", h],
+            )
 
-    ctx, page, errors = run(browser, "services", ["linkedin"], before=seed_handoff)
-    open_today(page, "/today?workspace=own&sm_handoff=move-ig")
-    assert pressed(page) == ["instagram"], pressed(page)
-    assert not errors, errors
-    ctx.close()
+        ctx, page, errors = run(browser, "services", ["linkedin"], before=seed_handoff)
+        open_today(page, f"/today?workspace=own&sm_handoff=move-{handoff_ch}")
+        assert pressed(page) == [handoff_ch], (handoff_ch, pressed(page))
+        assert page.locator(f'[data-channel="{handoff_ch}"]').is_visible()
+        assert_channel_layout(page, f"handoff-{handoff_ch}-{WIDTH}")
+        assert not errors, errors
+        ctx.close()
+
     browser.close()
 """
 
@@ -224,6 +396,6 @@ def test_create_starts_on_the_saved_channel(create_server: str, width: int) -> N
         ["/usr/bin/python3", "-c", SCRIPT, create_server, str(width)],
         capture_output=True,
         text=True,
-        timeout=180,
+        timeout=240,
     )
     assert result.returncode == 0, f"STDOUT:\n{result.stdout}\nSTDERR:\n{result.stderr}"

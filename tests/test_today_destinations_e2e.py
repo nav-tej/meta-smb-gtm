@@ -69,6 +69,23 @@ def options(page):
     )
 
 
+def pick_channel(page, channel):
+    btn = page.locator(f'[data-channel="{channel}"]')
+    if not btn.is_visible():
+        page.click("#moreChannelsBtn")
+        btn.wait_for(state="visible", timeout=5000)
+    btn.click()
+    page.wait_for_timeout(120)
+    assert not page.evaluate("document.documentElement.scrollWidth > innerWidth"), (WIDTH, channel)
+    row_ok = page.evaluate("""() => {
+      const row = document.getElementById('channelPrimaryRow');
+      if (!row) return true;
+      const r = row.getBoundingClientRect();
+      return row.scrollWidth <= row.clientWidth + 1 && r.right <= window.innerWidth + 1;
+    }""")
+    assert row_ok, f"channel row overflow at {WIDTH} on {channel}"
+
+
 def copied(page):
     page.select_option("#format", "text")
     page.fill("#postHook", "A clear invitation")
@@ -216,7 +233,7 @@ with sync_playwright() as p:
         # Defaults must not replace a scene typed by the seller during channel renders.
         page.locator(".small-details summary").click()
         page.fill("#scenePrompt", "Use the supplied photo with a plain blue background.")
-        page.click("[data-channel=facebook]")
+        pick_channel(page, "facebook")
         assert (
             page.input_value("#scenePrompt")
             == "Use the supplied photo with a plain blue background."
@@ -224,12 +241,37 @@ with sync_playwright() as p:
         fb = copied(page)
         expected_link = "https://sarabjit-singh.pixels.com/" if sample else LINK
         assert expected_link in fb and "link in my profile" not in fb, fb
-        # Dec 8: LinkedIn posts carry the link in the post, like Facebook.
-        page.click("[data-channel=linkedin]")
+        # Dec 8: LinkedIn and Newsletter (email) carry the link in the text, never profile link.
+        pick_channel(page, "linkedin")
         li = copied(page)
         assert expected_link in li and "link in my profile" not in li, li
+        pick_channel(page, "email")
+        assert page.input_value("#format") == "text", page.input_value("#format")
+        assert "email text" in page.locator("#channelTip").text_content().lower()
+        nl = copied(page)
+        nl_low = nl.lower()
+        assert expected_link in nl and "profile link" not in nl_low, nl
+        assert "link in my profile" not in nl_low, nl
+        # Pinterest puts the link in the pin's destination field, not in the description.
+        pick_channel(page, "pinterest")
+        assert page.input_value("#format") == "image", page.input_value("#format")
+        pin_tip = page.locator("#channelTip").text_content().lower()
+        assert "destination link field" in pin_tip and "not in the description" in pin_tip, pin_tip
+        pin_copy = copied(page)
+        pin_low = pin_copy.lower()
+        assert expected_link not in pin_copy and "profile link" not in pin_low, pin_copy
+        assert "link in my profile" not in pin_low, pin_copy
+        # Google Business Profile puts the link in the post's button.
+        pick_channel(page, "google_business")
+        assert page.input_value("#format") == "image", page.input_value("#format")
+        gbp_tip = page.locator("#channelTip").text_content().lower()
+        assert "post's button" in gbp_tip, gbp_tip
+        gbp_copy = copied(page)
+        gbp_low = gbp_copy.lower()
+        assert expected_link not in gbp_copy and "profile link" not in gbp_low, gbp_copy
+        assert "link in my profile" not in gbp_low, gbp_copy
         for channel in ("instagram", "tiktok"):
-            page.click("[data-channel=" + channel + "]")
+            pick_channel(page, channel)
             caption = copied(page)
             line = (
                 "Explore the work through the link in my profile."
