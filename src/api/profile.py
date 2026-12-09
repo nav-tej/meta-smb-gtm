@@ -26,7 +26,12 @@ from src.api.seller_memory import (
 from src.config import get_settings
 from src.models.seller import SellerMemoryEntry, SellerPreferences
 from src.models.voice import VoiceProfile
-from src.services.accounts import resolve_account, save_workspace, verify_workspace_owner
+from src.services.accounts import (
+    resolve_account,
+    save_workspace,
+    trusted_mutation,
+    verify_workspace_owner,
+)
 from src.services.brand_tone import BRAND_TONES
 from src.services.seller_memory import (
     _slugify,
@@ -438,6 +443,7 @@ async def confirm_profile_entries(
     removed entries and anything the seller already decided are left as they are.
     """
     response.headers["Cache-Control"] = "no-store"
+    trusted_mutation(request)
     account = await resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)

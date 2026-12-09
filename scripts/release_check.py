@@ -99,7 +99,9 @@ class Transport:
         self.base, self.mode = base, mode
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
 
-    def request(self, path: str, method: str = "GET", data: object = None) -> Reply:
+    def request(
+        self, path: str, method: str = "GET", data: object = None, *, origin: str | None = None
+    ) -> Reply:
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("Only same-origin paths are allowed")
         body = json.dumps(data).encode() if data is not None else None
@@ -127,6 +129,8 @@ class Transport:
             ]
             if body is not None:
                 command += ["--header", "Content-Type: application/json", "--data", body.decode()]
+            if origin is not None:
+                command += ["--header", f"Origin: {origin}"]
             result = subprocess.run(command, capture_output=True, timeout=30, check=False)
             if result.returncode:
                 raise ValueError("Vercel transport failed")
@@ -137,6 +141,7 @@ class Transport:
             method=method,
             headers={
                 "User-Agent": CHECK_USER_AGENT,
+                **({"Origin": origin} if origin is not None else {}),
                 **({"Content-Type": "application/json"} if body is not None else {}),
             },
         )
@@ -278,6 +283,8 @@ def check_api(
         "youtube_channel",
         "cross_site_code",
         "setup_research",
+        "profile_confirm",
+        "cross_site_profile_confirm",
     ):
         try:
             if name == "account":
@@ -378,6 +385,22 @@ def check_api(
                     {"email": "release-check@example.invalid", "code": "000000"},
                 ).status
                 check = Check(name, status == 403, f"HTTP {status}; expected cross-site 403")
+            elif name in {"profile_confirm", "cross_site_profile_confirm"}:
+                cross_site = name == "cross_site_profile_confirm"
+                expected = 403 if cross_site else 401
+                status = transport.request(
+                    "/api/v1/profile/confirm",
+                    "POST",
+                    {
+                        "entry_ids": [],
+                        "expected_owner": "release-check-signed-out",
+                        "expected_version": 0,
+                    },
+                    origin="https://release-check.example.invalid"
+                    if cross_site
+                    else transport.base,
+                ).status
+                check = Check(name, status == expected, f"HTTP {status}; expected {expected}")
             elif name == "setup_research":
                 # Setup steps 2 to 4 make paid Muse calls: 404 until RESEARCH_RUN_LIVE is on,
                 # then signed-out 401. Never a 200 for a signed-out request.

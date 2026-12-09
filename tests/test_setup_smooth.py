@@ -134,7 +134,7 @@ def test_confirm_accepts_only_facts_read_from_pages(confirm_client: Any) -> None
     resp = client.post(
         "/api/v1/profile/confirm",
         json={"entry_ids": ids, "expected_owner": "u-1", "expected_version": 7},
-        headers={"X-Muse-Owner": "u-1"},
+        headers={"X-Muse-Owner": "u-1", "Origin": "http://localhost"},
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
@@ -153,7 +153,7 @@ def test_confirm_with_stale_version_is_409_and_saves_nothing(confirm_client: Any
     resp = client.post(
         "/api/v1/profile/confirm",
         json={"entry_ids": ["read-1"], "expected_owner": "u-1", "expected_version": 6},
-        headers={"X-Muse-Owner": "u-1"},
+        headers={"X-Muse-Owner": "u-1", "Origin": "http://localhost"},
     )
     assert resp.status_code == 409
     assert resp.json()["server_version"] == 7
@@ -165,7 +165,7 @@ def test_confirm_with_nothing_to_confirm_does_not_bump_the_version(confirm_clien
     resp = client.post(
         "/api/v1/profile/confirm",
         json={"entry_ids": ["guess-1", "mine-1"], "expected_owner": "u-1", "expected_version": 7},
-        headers={"X-Muse-Owner": "u-1"},
+        headers={"X-Muse-Owner": "u-1", "Origin": "http://localhost"},
     )
     assert resp.status_code == 200
     assert resp.json()["confirmed_count"] == 0

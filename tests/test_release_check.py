@@ -41,6 +41,8 @@ CHECKS = {
     "youtube_channel",
     "cross_site_code",
     "setup_research",
+    "profile_confirm",
+    "cross_site_profile_confirm",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -183,6 +185,27 @@ def release_server(
             ):
                 assert request.method == "POST"
                 return Response(status_code=int(mutation.removeprefix("youtube_")))
+            if path == "/api/v1/profile/confirm":
+                assert request.method == "POST"
+                assert not request.headers.get("authorization")
+                assert not request.headers.get("cookie")
+                assert await request.json() == {
+                    "entry_ids": [],
+                    "expected_owner": "release-check-signed-out",
+                    "expected_version": 0,
+                }
+                origin = request.headers.get("origin")
+                assert origin in {
+                    str(request.base_url).rstrip("/"),
+                    "https://release-check.example.invalid",
+                }
+                prefix = (
+                    "cross_confirm_"
+                    if origin == "https://release-check.example.invalid"
+                    else "confirm_"
+                )
+                if mutation.startswith(prefix):
+                    return Response(status_code=int(mutation.removeprefix(prefix)))
             if mutation.startswith("checkin_") and path == "/api/v1/checkin":
                 return Response(status_code=int(mutation.removeprefix("checkin_")))
             if mutation.startswith("research_") and path == "/api/v1/setup/market":
@@ -322,6 +345,7 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     assert "skipped" in checks["oauth"]["detail"].lower()
     assert "GET /api/v1/account/oauth/google" not in requests
+    assert requests.count("POST /api/v1/profile/confirm") == 2
     assert "POST /api/v1/competitors/saved/remove" in requests
     assert "POST /api/v1/analyze-competitors" in requests
     assert "GET /api/v1/watchlist/run" in requests
@@ -350,6 +374,12 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("code_500", "cross_site_code"),
         ("research_200", "setup_research"),
         ("research_401", "setup_research"),
+        ("confirm_200", "profile_confirm"),
+        ("confirm_403", "profile_confirm"),
+        ("confirm_500", "profile_confirm"),
+        ("cross_confirm_200", "cross_site_profile_confirm"),
+        ("cross_confirm_401", "cross_site_profile_confirm"),
+        ("cross_confirm_500", "cross_site_profile_confirm"),
     ],
 )
 def test_release_mutations_fail_correct_check(
@@ -825,3 +855,56 @@ def test_checkin_release_check_rejects_wrong_status(
 ) -> None:
     base, _ = release_server(f"checkin_{status}", lifecycle_on=True)
     assert not report(run_check(base, lifecycle="on"))["checkin"]["ok"]
+
+
+@pytest.mark.parametrize(
+    "origin", ["https://preview.example.test", "https://release-check.example.invalid"]
+)
+def test_vercel_profile_confirm_sends_origin(
+    checker: dict[str, Any], monkeypatch: pytest.MonkeyPatch, origin: str
+) -> None:
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        assert command[2] == "/api/v1/profile/confirm"
+        assert command[command.index("--request") + 1] == "POST"
+        assert f"Origin: {origin}" in command
+        assert "Authorization:" in command
+        assert "Content-Type: application/json" in command
+        assert json.loads(command[command.index("--data") + 1]) == {"entry_ids": []}
+        return subprocess.CompletedProcess(command, 0, b"HTTP/2 401 Unauthorized\r\n\r\n{}")
+
+    monkeypatch.setattr(subprocess, "run", run)
+    transport = checker["Transport"]("https://preview.example.test", "vercel")
+    assert (
+        transport.request(
+            "/api/v1/profile/confirm", "POST", {"entry_ids": []}, origin=origin
+        ).status
+        == 401
+    )
+
+
+@pytest.mark.parametrize(
+    "name,expected", [("profile_confirm", 401), ("cross_site_profile_confirm", 403)]
+)
+@pytest.mark.parametrize("status", [200, 302, 401, 403, 404, 422, 500, 503])
+def test_profile_confirm_status_contract(
+    checker: dict[str, Any], name: str, expected: int, status: int
+) -> None:
+    from types import SimpleNamespace
+
+    calls = []
+
+    def request(path: str, method: str = "GET", data: object = None, **kwargs: Any) -> Any:
+        if path == "/api/v1/profile/confirm":
+            calls.append((method, data, kwargs))
+            return checker["Reply"](status, {}, b"{}")
+        return checker["Reply"](404, {}, b"{}")
+
+    transport = SimpleNamespace(base="http://127.0.0.1", request=request)
+    checks = {check.name: check for check in checker["check_api"](transport, "off", True)}
+    assert checks[name].ok is (status == expected)
+    assert len(calls) == 2
+    assert all(method == "POST" and data["entry_ids"] == [] for method, data, _ in calls)
+    assert [kwargs["origin"] for _, _, kwargs in calls] == [
+        transport.base,
+        "https://release-check.example.invalid",
+    ]
