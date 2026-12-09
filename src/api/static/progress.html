@@ -79,7 +79,7 @@
   <script src="/static/analytics.js?v=20261129-ag2" defer></script>
   <script src="/static/account.js?v=20261207-cp2" defer></script>
   <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
-  <script src="/static/muse-shell.js?v=20261209-pl1" defer></script>
+  <script src="/static/muse-shell.js?v=20261209-rc1" defer></script>
 </head>
 <body>
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="progress"></header>
@@ -228,6 +228,8 @@
               <option value="tiktok">TikTok</option>
               <option value="x">X</option>
               <option value="email">Email or newsletter</option>
+              <option value="pinterest">Pinterest</option>
+              <option value="google_business">Google Business Profile</option>
               <option value="shop_direct">Website or direct</option>
             </select>
           </label>
@@ -652,7 +654,9 @@
             const CHANNEL_LABELS = {
               instagram_feed: 'Instagram feed', instagram_story: 'Instagram story',
               facebook_feed: 'Facebook feed', linkedin: 'LinkedIn', tiktok: 'TikTok', x: 'X',
-              email: 'Email or newsletter', shop_direct: 'Website or direct', site: 'Website or direct',
+              email: 'Email or newsletter', pinterest: 'Pinterest',
+              google_business: 'Google Business Profile',
+              shop_direct: 'Website or direct', site: 'Website or direct',
             };
             const addMetric = (label, val) => {
               const span = document.createElement('span');
@@ -830,10 +834,20 @@
       });
 
       try {
-        const prefillTitle = new URLSearchParams(location.search).get('title');
+        const prefill = new URLSearchParams(location.search);
+        const prefillTitle = prefill.get('title');
         const titleInput = $('pgFormTitle');
         if (prefillTitle && titleInput && !titleInput.value.trim()) {
           titleInput.value = prefillTitle.trim().slice(0, 120);
+          // Create's channel ids (from "I posted this" and Home's "Log how it did") name the
+          // form's choices; Instagram and Facebook posts are feed posts.
+          const FROM_CREATE = { instagram: 'instagram_feed', facebook: 'facebook_feed' };
+          const rawChannel = String(prefill.get('channel') || '').trim().toLowerCase();
+          const channelValue = FROM_CREATE[rawChannel] || rawChannel;
+          const channelSelect = $('pgFormChannel');
+          if (channelValue && channelSelect && [...channelSelect.options].some((o) => o.value === channelValue)) {
+            channelSelect.value = channelValue;
+          }
           if (modal && !modal.open) {
             if (typeof modal.showModal === 'function') modal.showModal();
             else modal.hidden = false;

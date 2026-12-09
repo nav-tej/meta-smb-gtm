@@ -1137,6 +1137,12 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
                     page.wait_for_selector("#pgFormTitle", state="visible", timeout=10000)
                     prefilled = page.locator("#pgFormTitle").input_value()
                     assert prefilled == expected_title, (key, prefilled, expected_title)
+                    # ...and the post's channel (Create ids; Instagram posts are feed posts).
+                    log_channel = page.locator("#pgFormChannel").input_value()
+                    want_channel = {{"instagram": "instagram_feed"}}.get(
+                        cfg["channel"], cfg["channel"]
+                    )
+                    assert log_channel == want_channel, (key, log_channel, want_channel)
 
                     sw, iw = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
                     assert sw <= iw + 1, f"progress overflow at {{width}}: {{sw}} > {{iw}}"

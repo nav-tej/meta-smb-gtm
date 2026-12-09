@@ -4671,7 +4671,11 @@
       const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
       resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
       resultLinkLabel = 'Log how it did';
-      resultHref = own(`/progress?title=${encodeURIComponent(postedTitle)}`);
+      // The channel picks the right row in Results' log form (a pin is not an Instagram post).
+      const postedChannel = String(latestSetupPosted.channel || '').trim().toLowerCase();
+      const logParams = new URLSearchParams({ title: postedTitle });
+      if (postedChannel) logParams.set('channel', postedChannel);
+      resultHref = own(`/progress?${logParams}`);
     } else if (newest) {
       const bits = [];
       if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);

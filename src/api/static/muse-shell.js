@@ -1204,6 +1204,8 @@
           tiktok: 'TikTok',
           x: 'X',
           email: 'Email or newsletter',
+          pinterest: 'Pinterest',
+          google_business: 'Google Business Profile',
           shop_direct: 'Website or direct',
           instagram: 'Instagram',
           facebook: 'Facebook',

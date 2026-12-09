@@ -343,6 +343,14 @@ with sync_playwright() as p:
             assert LINK in copied, (post_id, copied)
         else:
             assert LINK not in copied, (post_id, copied)
+        # "I posted this" offers a log link that names the post and its channel (Dec 9).
+        page.click("#markPosted")
+        log_link = page.locator("#notice a.notice-action")
+        log_link.wait_for(state="visible", timeout=5000)
+        log_href = log_link.get_attribute("href") or ""
+        assert log_href.startswith("/progress?"), (post_id, log_href)
+        assert f"channel={expected_ch}" in log_href, (post_id, log_href)
+        assert "title=" in log_href, (post_id, log_href)
         assert not errors, errors
         ctx.close()
 
