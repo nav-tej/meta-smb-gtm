@@ -99,7 +99,50 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `3e03adf`, deployment `dpl_3UaanoBPqnd7Qhk7V3tQDYi5yg7p` (`meta-smb-7jusn9u6n`), auto-released Dec 8 (night PT) as PR #36.
+- Production (`meta-smb-gtm.vercel.app`) runs `d4806e9`, deployment `dpl_6im9Hi3ijRrDKgRxn7546vnbm5eN` (`meta-smb-60jlnazes`), auto-released Dec 9 (morning PT) as PR #38.
+  - **Before:**
+    - gate 1632 on `37d1819` (`d4806e9` adds two documents);
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations rerun on `37d1819`: Antigravity 4/4, Claude 11/11, Codex 4/4;
+    - previews 19/19 (`meta-smb-kmk5cz8w0`, `meta-smb-pnxacib1o`).
+  - **After:** `release_check.py --logs --cron on` 20/20, with the new `profile_confirm` (401)
+    and `cross_site_profile_confirm` (403) checks.
+  - **Contents:**
+    - **Antigravity `gemini/create-channels-dec08`:** Create offers Newsletter (`email`),
+      Pinterest and Google Business Profile.
+      - A setup post or a move on one of them opens there, with its own copy rules and help line.
+      - Pinterest has a 2:3 canvas.
+      - The channel control puts the seller's channels first and the rest under "More channels".
+      - `Channel` takes up to 8.
+      - Report: `ANTIGRAVITY_CREATE_CHANNELS_DEC08.md`.
+    - **Codex PR #37:**
+      - `scripts/creator_test_report.py`, the read-only 10-creator scorecard (C1 to C10, no
+        emails);
+      - `POST /api/v1/profile/confirm` now calls `trusted_mutation` before auth, closing a
+        cross-site gap;
+      - server messages say "we" and "live AI";
+      - the planning packet `EXPLEE_UTILITY_SPRINT_DEC09.md` (Nav, Dec 9: "just do it").
+    - **Claude:**
+      - **The scan's blocked hosts match by host or subdomain** (`scan_url`): `artbybetsy.com`
+        was refused as "etsy.com".
+      - **`/?plans=1` opens the plans** after the account check (`openPlansFromLink` in
+        `muse-shell.js`): the week-2 pack and the Monday email link there.
+      - **`/profile#competitors` lands on the sites** (`jumpToLinkedSection` in `profile.js`).
+      - **Results logs every Create channel**, and the log links from Create and Home carry
+        `channel` (Create ids; Instagram and Facebook map to feed posts).
+  - **Versions:**
+    - `today.js`, `welcome.js` and `muse-shell.js`: `20261209-rc1`;
+    - `today.css`: `20261208-ch2`;
+    - `profile.js`: `20261209-pf1`.
+  - **Rollback:** `vercel rollback meta-smb-7jusn9u6n-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- **Dec 9 assignments:**
+  - **Antigravity:**
+    - round 5: `antigravity-creator-links-dec09.md`;
+    - then round 6: `antigravity-campaign-workspace-dec09.md` (Assignment B).
+  - **Claude:** Assignment A, campaign continuity (`CAMPAIGN_CONTRACT_DEC09.md`).
+  - **Codex:** out of usage until 1 PM PT.
+- Previous: `3e03adf`, deployment `dpl_3UaanoBPqnd7Qhk7V3tQDYi5yg7p` (`meta-smb-7jusn9u6n`), auto-released Dec 8 (night PT) as PR #36.
   - **Before:**
     - gate 1497 on `3e03adf`;
     - audits 27/27 and 20/20;
