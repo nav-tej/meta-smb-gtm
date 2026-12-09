@@ -120,8 +120,10 @@ post/result linkage. Report `CLAUDE_CAMPAIGN_CONTINUITY_DEC09.md` with exact tes
 ## Assignment B — Antigravity: one workspace from market to result
 
 Suggested branch: `gemini/campaign-workspace-dec09` from the current integration tip.
-**Dependency:** finish or explicitly yield `antigravity-create-channels-dec08.md` first. That
-assignment already owns today.* and content-plan channels. This packet does not interrupt it.
+**Dependency:** coordinate with the latest queued/active briefs before claiming files:
+`antigravity-create-channels-dec08.md` owns today.* and content-plan channels; the newer
+`antigravity-creator-links-dec09.md` (95261c7, seen at final handoff) addresses links supplied to
+setup. Finish or explicitly yield overlapping work first. This packet does not interrupt either.
 
 1. Implement the shared workflow navigation across Profile/Market/Campaigns/Posts/Results,
    preserving existing URLs, editor drafts and account behavior. At 375px use a compact stage
@@ -189,3 +191,6 @@ Not part of this sprint: people/email enrichment, cold outreach infrastructure, 
 traffic estimation or a public API. Preserve the already-agreed organic distribution scope. The
 product promise is a relevant campaign and a usable post the seller can finish, with a clear way
 to learn from its result.
+
+Final reference check: PR #37 targets integration bd2f2ee at handoff. Newer coordinator work also
+fixes blocked-host substring matching and plans-link routing; neither is assigned again here.

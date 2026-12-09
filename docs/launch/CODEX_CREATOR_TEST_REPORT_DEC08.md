@@ -126,3 +126,11 @@ handoff follow after the running gate completes.
 - Test-generated tracked screenshots copied to `/tmp/creator-report-generated-screenshots` and restored to HEAD; excluded runtime scopes remain unchanged. `git diff --check` clean.
 - Verification covers this branch based on a15af5a, not a merge with current integration b2e5265. Coordinator must verify the integrated candidate. No hosted data was read by the new report; no deployment, SQL, setting/flag change, paid call or real email performed.
 - Next: publish separate report/checker/wording commits, then the utility packet; open one PR into integration and record the link.
+
+## Published handoff — December 9
+- PR: https://github.com/nav-tej/meta-smb-gtm/pull/37 into `claude/ux-gap-ad-loop-nov17`.
+- Separate pushed checkpoints: `eb7789b` report; `d62b989` profile guard/checker; `0ba07e0` wording/tests; `3e3e67c` utility packet. This final documentation-only commit records handoff.
+- Latest remote integration is `bd2f2ee`. GitHub reports MERGEABLE, with no conflict. Local 1502-test evidence still applies to the tested branch, not a new merged-candidate run.
+- At inspection, automatic Vercel preview and its comment check passed; Semgrep remained pending. No hosted preview acceptance was performed and these checks are not a release approval.
+- Work complete and runtime scope released. Claude retains integration/release. The utility sprint assignments are prepared for relay and acknowledgment; no external agent was messaged. Follow their current briefs, including the newer creator-links packet, before claiming scope.
+- No active local test process remains. Next coordinator action: review PR #37, verify the integrated candidate and choose/acknowledge the proposed utility scopes.
