@@ -818,6 +818,11 @@ _SKIP_CONTAINER_ATTR_RE = re.compile(
     r"|share[-_]buttons?|widget-area|site-sidebar)(?=$|\s)",
     re.IGNORECASE,
 )
+_CHROME_CONTAINER_ATTR_RE = re.compile(
+    r"(?:^|\s)(?:notification[-_]?bar|announcement[-_]?bar|promo[-_]?bar|top[-_]?bar|topbar"
+    r"|cookie[-_](?:banner|notice|consent))(?=$|\s)",
+    re.IGNORECASE,
+)
 _NEVER_SKIP_TAGS = frozenset({"html", "body", "main", "article"})
 
 
@@ -957,8 +962,16 @@ class _PageHTMLParser(HTMLParser):
                 self._stack.pop()
 
         parent = self._stack[-1]
-        in_chrome = parent.in_chrome or (tag_l in _CHROME_TAGS)
         cls_id = f"{attr_map.get('class', '')} {attr_map.get('id', '')}".strip()
+        in_chrome = (
+            parent.in_chrome
+            or (tag_l in _CHROME_TAGS)
+            or (
+                tag_l not in _NEVER_SKIP_TAGS
+                and bool(cls_id)
+                and bool(_CHROME_CONTAINER_ATTR_RE.search(cls_id))
+            )
+        )
         skip_gallery = (
             parent.skip_gallery
             or (tag_l in _GALLERY_SKIP_CHROME_TAGS)
@@ -1573,11 +1586,22 @@ def _trim_story(paragraphs: list[str]) -> str | None:
 
 
 def _extract_story_excerpt(
-    doc: _PageDocument, page_url: str | None, title: str | None
+    doc: _PageDocument,
+    page_url: str | None,
+    title: str | None,
+    fallback_description: str | None = None,
 ) -> str | None:
     if not _is_about_page(page_url, title, doc):
         return None
-    return _trim_story(_collect_story_paragraphs_from_nodes(doc.preorder))
+    excerpt = _trim_story(_collect_story_paragraphs_from_nodes(doc.preorder))
+    if excerpt:
+        return excerpt
+    # When a heavy <header> pushes <main> past MAX_PRODUCT_PAGE_BYTES on an About page,
+    # fall back to the About page's own meta description if it reads like a real summary.
+    desc = (fallback_description or "").strip()
+    if len(desc) >= 30 and not _looks_like_byline(desc) and not _STORY_BOILERPLATE_RE.search(desc):
+        return _trim_story([desc])
+    return None
 
 
 def _extract_home_about_section(doc: _PageDocument) -> str | None:
@@ -2189,7 +2213,8 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
             price_hint = price_match.group(0).strip()
 
     image_url = og_image or ld_details["image_url"]
-    story_excerpt = _extract_story_excerpt(doc, page_url, final_title)
+    page_desc = meta_desc or og_desc
+    story_excerpt = _extract_story_excerpt(doc, page_url, final_title, page_desc)
     home_story_excerpt = None if story_excerpt else _extract_home_about_section(doc)
     testimonials = _extract_marked_testimonials(doc, page_url, ld_reviews)
     (
