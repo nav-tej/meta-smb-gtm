@@ -66,6 +66,14 @@ def test_comparisons_carry_the_sellers_own_check_or_unknown() -> None:
     assert unchecked.check_status is None and unchecked.checked_at is None
 
 
+def test_an_audience_without_a_source_page_is_unknown_even_with_a_research_date() -> None:
+    doc = fixture("author")
+    doc["preferences"]["profile_meta"]["research"]["audiences"][0]["source_url"] = ""
+    market = service.market(doc)
+    assert market.research_rev == "2026-12-01T09:00:00+00:00"
+    assert [o.observed for o in market.opportunities] == [None]
+
+
 def test_missing_evidence_is_unknown_never_made_up() -> None:
     doc = fixture("author")
     research = doc["preferences"]["profile_meta"]["research"]
