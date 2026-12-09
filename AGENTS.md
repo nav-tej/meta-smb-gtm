@@ -99,7 +99,43 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `6a78fcc`, deployment `dpl_5cUuRtbrCd165KKCidrAjtBnW97c` (`meta-smb-ldgxxmy7v`), auto-released Dec 8 (afternoon PT) as PR #34.
+- Production (`meta-smb-gtm.vercel.app`) runs `d78265c`, deployment `dpl_9CS2bUqCUqFKwrPCE1me3t6NZyoH` (`meta-smb-3wvkuaoos`), auto-released Dec 8 (evening PT) as PR #35.
+  - **Before:**
+    - gate 1423 on `d78265c`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: Claude 9/9 (LinkedIn 5, saved channel 4), Antigravity's 4/4 rerun after the
+      merge;
+    - preview 17/17 (`meta-smb-8w0vb78md`).
+  - **After:** `release_check.py --logs --cron on` 18/18.
+  - **Contents:**
+    - **Antigravity `gemini/plain-pages-dec08`:** the scan reads items, books and About stories
+      from plain pages without schema.
+      - artofsarabjitsingh.com goes from no kind, 0 artworks and no About to kind art, 12
+        artworks and her bio.
+      - Authors' books are found without `Book` JSON-LD, and the coach reads as services.
+      - 12-page coverage reaches About, gallery, books and shop before archives.
+      - 0 wrong on all six scored sites (`ANTIGRAVITY_PLAIN_PAGES_DEC08.md`).
+    - **Claude, LinkedIn in Create:**
+      - setup's LinkedIn posts and Home's "Post on LinkedIn" moves open there;
+      - the copied post carries the link;
+      - `Channel` accepts `linkedin` (up to five per request), with LinkedIn's Pages
+        best-practices page as its source;
+      - `#channelTip` has a LinkedIn line.
+    - **Claude, new drafts:** a new draft starts on the first saved channel Create offers. A
+      recovered draft, a setup post's channel and a handoff's channel win.
+    - **Claude, channel ids:** setup's channel answers save as ids (`_channel_ids` in
+      `src/api/profile.py`).
+    - **Claude, test fixture:** the setup loop fixture uses the production offer card id.
+  - **Known:** a crafted page can slow the scan's regex parsing.
+    - **Production already:** 3 to 7 s per 64 KB on several tag shapes.
+    - **This release:** the nav/header/footer strip and `_PARAGRAPH_DIV_RE` about double that.
+      Normal pages take about 30 ms per 190 KB.
+    - **Fix:** `docs/launch/antigravity-linear-scan-dec08.md`.
+  - **Versions:** `today.js` `20261208-li3`; `seller-memory.js` `20261208-ch1` on all five
+    pages.
+  - **Rollback:** `vercel rollback meta-smb-ldgxxmy7v-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `6a78fcc`, deployment `dpl_5cUuRtbrCd165KKCidrAjtBnW97c` (`meta-smb-ldgxxmy7v`), auto-released Dec 8 (afternoon PT) as PR #34.
   - **Before:**
     - gate 1408 on `6a78fcc`;
     - audits 27/27 and 20/20;
