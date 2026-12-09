@@ -1134,6 +1134,8 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
                     # Click "Log how it did" -> /progress?title=<title> prefills #pgFormTitle
                     page.locator('#firstMoveCard a:has-text("Log how it did")').click()
                     page.wait_for_url("**/progress?title=**", timeout=15000)
+                    # ...naming the posted setup post, so the result links to it (Dec 9).
+                    assert "post=" in page.url, (key, page.url)
                     page.wait_for_selector("#pgFormTitle", state="visible", timeout=10000)
                     prefilled = page.locator("#pgFormTitle").input_value()
                     assert prefilled == expected_title, (key, prefilled, expected_title)

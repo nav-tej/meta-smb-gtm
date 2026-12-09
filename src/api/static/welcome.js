@@ -4675,6 +4675,7 @@
       const postedChannel = String(latestSetupPosted.channel || '').trim().toLowerCase();
       const logParams = new URLSearchParams({ title: postedTitle });
       if (postedChannel) logParams.set('channel', postedChannel);
+      if (latestSetupPosted.id) logParams.set('post', String(latestSetupPosted.id));
       resultHref = own(`/progress?${logParams}`);
     } else if (newest) {
       const bits = [];

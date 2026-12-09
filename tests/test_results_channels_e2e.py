@@ -95,3 +95,68 @@ print("RESULTS_CHANNELS_OK")
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "RESULTS_CHANNELS_OK" in result.stdout
+
+
+def test_results_send_the_links_post_and_campaign_e2e(legal_links_server: str) -> None:  # noqa: F811
+    """A signed-in result logged from a link carries its post and campaign ids (Dec 9)."""
+    python_bin = _find_playwright_python()
+    if not python_bin:
+        pytest.skip("Playwright runtime not installed")
+
+    script = f"""
+import json
+from urllib.parse import urlencode
+from playwright.sync_api import sync_playwright
+
+BASE = {legal_links_server!r}
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    try:
+        ctx = browser.new_context(viewport={{"width": 375, "height": 900}})
+        ctx.route("**/*posthog.com/**", lambda route: route.abort())
+        ctx.add_cookies([{{"name": "muse_e2e_user", "value": "lls-trial", "url": BASE}}])
+        sent = []
+
+        def outcomes(route):
+            if route.request.method != "POST":
+                return route.continue_()
+            body = json.loads(route.request.post_data or "{{}}")
+            sent.append(body)
+            outcome = {{"id": "o1", "title": body["title"], "date": "2026-12-09",
+                        "channel": body["channel"], "created_at": "2026-12-09T12:00:00Z"}}
+            summary = {{"moves_count": 1, "has_logged_result": True}}
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({{"outcome": outcome, "summary": summary}}))
+
+        ctx.route("**/api/v1/outcomes", outcomes)
+        page = ctx.new_page()
+        for params, want_post, want_campaign in (
+            ({{"post": "art-post-3", "campaign": "cmp_a1b2c3d4e5f6"}}, "art-post-3",
+             "cmp_a1b2c3d4e5f6"),
+            ({{"post": "<script>", "campaign": "cmp_nothex"}}, None, None),
+        ):
+            query = urlencode({{"title": "Speckled mug", "channel": "pinterest", **params}})
+            page.goto(BASE + "/progress?" + query, wait_until="networkidle", timeout=20000)
+            page.wait_for_selector("#pgFormTitle", state="visible", timeout=10000)
+            page.wait_for_function(
+                "() => Boolean(window.museAccount?.getSnapshot?.()?.user)", timeout=10000
+            )
+            before = len(sent)
+            page.locator("#pgLogForm button[type='submit']").click()
+            page.wait_for_timeout(500)
+            assert len(sent) == before + 1, sent
+            body = sent[-1]
+            assert body.get("post_id") == want_post, body
+            assert body.get("campaign_id") == want_campaign, body
+            assert body["channel"] == "pinterest", body
+        ctx.close()
+    finally:
+        browser.close()
+print("RESULTS_LINK_IDS_OK")
+"""
+    result = subprocess.run(
+        [python_bin, "-c", script], capture_output=True, text=True, timeout=240, check=False
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "RESULTS_LINK_IDS_OK" in result.stdout

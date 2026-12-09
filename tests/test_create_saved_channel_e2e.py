@@ -351,6 +351,7 @@ with sync_playwright() as p:
         assert log_href.startswith("/progress?"), (post_id, log_href)
         assert f"channel={expected_ch}" in log_href, (post_id, log_href)
         assert "title=" in log_href, (post_id, log_href)
+        assert f"post={post_id}" in log_href, (post_id, log_href)
         assert not errors, errors
         ctx.close()
 

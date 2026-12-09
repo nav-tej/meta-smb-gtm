@@ -728,9 +728,25 @@
         const orders = parseInt($('pgFormOrders').value || '0', 10);
         const revenue = parseFloat($('pgFormRevenue').value || '0');
 
+        // A link from Create, Home or a campaign names the post (and campaign) this result is
+        // for; the server keeps them only when they are the seller's own (Dec 9).
+        const linkIds = (() => {
+          try {
+            const q = new URLSearchParams(location.search);
+            const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
+            return {
+              post_id: ok(q.get('post'), /^[A-Za-z0-9_.:-]{1,120}$/),
+              campaign_id: ok(q.get('campaign'), /^cmp_[0-9a-f]{12}$/),
+            };
+          } catch (_) {
+            return { post_id: null, campaign_id: null };
+          }
+        })();
         const outcome = {
           id: 'out_' + Date.now(),
           title, channel, minutes, reach, clicks, orders, revenue,
+          ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+          ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
           at: new Date().toISOString()
         };
 
@@ -755,6 +771,8 @@
                 clicks,
                 orders,
                 revenue,
+                ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+                ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
               }),
             });
           } catch (_) {}

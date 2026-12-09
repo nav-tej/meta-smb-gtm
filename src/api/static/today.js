@@ -1756,9 +1756,9 @@
     if (state.setupPostId) markSetupPostPostedOnServer(state.setupPostId);
     const titleHint = String(state.setupPostTitle || state.product?.title || '').trim();
     // Results opens its log form with this title and channel (Pinterest, not its first choice).
-    const progressHref = titleHint
-      ? `/progress?${new URLSearchParams({ title: titleHint, channel: state.channel || '' })}`
-      : '/progress';
+    const logParams = new URLSearchParams({ title: titleHint, channel: state.channel || '' });
+    if (state.setupPostId) logParams.set('post', state.setupPostId);
+    const progressHref = titleHint ? `/progress?${logParams}` : '/progress';
     notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: progressHref, text: 'Log result →' });
   });
   $('downloadPlan').addEventListener('click', () => { const plan = currentPlan(); if (!plan || state.busy) return; const rows = plan.posts.map((post, i) => { const edited = state.edits[`${state.channel}:${i}:${post.format}`]; return `${post.day_offset === 0 ? 'Today' : `In ${post.day_offset} days`} · ${names[post.channel]} · ${post.format}\n${edited?.hook || post.hook}\n${edited?.caption || post.caption}\n${post.visual_direction}\n${post.posting_tip}`; }); saveBlob(new Blob([`${state.product.title}\n${plan.mode === 'muse' ? 'Muse Spark plan' : 'Starter plan'} · manual posting\n\n${rows.join('\n\n')}\n\nDestination: ${safeURL(state.product.destination_url)}\nSuggested days, not scheduled posts. Add only offers you can fulfill.`], { type: 'text/plain' }), 'posting-plan.txt'); });
