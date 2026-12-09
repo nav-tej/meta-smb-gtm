@@ -224,6 +224,10 @@ with sync_playwright() as p:
         fb = copied(page)
         expected_link = "https://sarabjit-singh.pixels.com/" if sample else LINK
         assert expected_link in fb and "link in my profile" not in fb, fb
+        # Dec 8: LinkedIn posts carry the link in the post, like Facebook.
+        page.click("[data-channel=linkedin]")
+        li = copied(page)
+        assert expected_link in li and "link in my profile" not in li, li
         for channel in ("instagram", "tiktok"):
             page.click("[data-channel=" + channel + "]")
             caption = copied(page)

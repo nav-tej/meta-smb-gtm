@@ -34,6 +34,12 @@ GUIDANCE = {
         title="TikTok creative production guidance (ads; adapted for this shot list)",
         url="https://ads.tiktok.com/resources/help/article/creative-best-practices",
     ),
+    # Dec 8: setup's first posts for a services seller are LinkedIn posts (playbook cell
+    # linkedin.post.leads), and Home's services moves say "Post on LinkedIn".
+    "linkedin": GuidanceSource(
+        title="LinkedIn Pages best practices (adapted for posts from your profile)",
+        url="https://business.linkedin.com/advertise/linkedin-pages/best-practices",
+    ),
 }
 TIPS = {
     "instagram": (
@@ -52,6 +58,10 @@ TIPS = {
         "Shoot vertically, open with the artwork, and add readable captions. "
         "Keep text clear of app controls; use only audio you have rights to."
     ),
+    "linkedin": (
+        "Write it as yourself and lead with the point. Add one clear image or a short video, "
+        "and reply to the comments you get."
+    ),
 }
 SYSTEM_PROMPT = """You help a solo creator prepare three useful organic posts, not run an agency.
 Return the requested JSON schema with one post each on day_offset 0, 2 and 4. Use only selected
@@ -59,7 +69,8 @@ channels and the current item. Recommend today's channel and format; match them 
 Keep copy direct and short. X copy including hook and CTA must stay under 230 characters before
 a destination link; Instagram and Facebook copy should be easy to scan. TikTok uses video and
 needs an achievable three-shot recording direction; a shot list is not a generated video.
-Instagram needs image/video; Facebook and X may use image/video/text. Prefer an existing image
+Instagram needs image/video; Facebook, X and LinkedIn may use image/video/text. Write LinkedIn
+copy as the seller, in plain first-person sentences. Prefer an existing image
 for today's quick task unless the seller only selected TikTok. Later posts may reuse the item
 with a detail or a short behind-the-scenes clip. The seller does not need to post every day.
 Use channel production guidance supplied in trusted_guidance, without claiming a universal

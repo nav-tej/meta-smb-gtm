@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Channel = Literal["instagram", "facebook", "x", "tiktok"]
+Channel = Literal["instagram", "facebook", "x", "tiktok", "linkedin"]
 ContentFormat = Literal["image", "video", "text"]
 
 
@@ -42,7 +42,7 @@ class EnteredPerformance(BaseModel):
 class ContentPlanRequest(BaseModel):
     product: PlanProduct
     channels: list[Channel] = Field(
-        default_factory=lambda: ["instagram", "facebook"], min_length=1, max_length=4
+        default_factory=lambda: ["instagram", "facebook"], min_length=1, max_length=5
     )
     goal: Literal["visits", "inquiries", "sales"] = "visits"
     # From the seller's setup. None is the sample artist and older drafts.

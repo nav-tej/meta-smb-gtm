@@ -419,7 +419,9 @@ def _market_result_for(cfg: dict[str, Any]) -> MarketResearchResult:
         ],
         cards=[
             SellerMemoryEntry(
-                id=f"setup-offer-{cfg['business_type']}",
+                # The id build_market_profile_entries always gives the offer card; Continue on
+                # step 2 accepts it by this id.
+                id="setup-run-offer-summary",
                 key="offer.summary",
                 label="What you offer",
                 value=cfg["offer_title"],
@@ -1032,6 +1034,13 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
                     loaded_caption = page.locator("#postCaption").input_value()
                     assert hook_1 in loaded_hook, (key, loaded_hook)
                     assert caption_1 in loaded_caption, (key, loaded_caption)
+                    # Dec 8: Create opens on the setup post's channel (LinkedIn for services).
+                    pressed = page.locator('[data-channel][aria-pressed="true"]')
+                    assert pressed.count() == 1, (key, pressed.count())
+                    assert pressed.get_attribute("data-channel") == cfg["channel"], (
+                        key,
+                        pressed.get_attribute("data-channel"),
+                    )
 
                     # ZERO extra GETs (no /api/v1/profile or /api/v1/setup/* GETs on /today)
                     extra_gets = [u for u in today_gets if "/api/v1/profile" in u or "/api/v1/setup" in u]
@@ -1158,6 +1167,14 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
         assert posts[0]["posted"] is True, (key, posts[0])
         assert posts[1].get("posted") is not True, (key, posts[1])
         assert not doc.get("outcomes"), (key, doc.get("outcomes"))
+
+        # Dec 8: Continue on step 2 keeps the offer summary the seller didn't fix or drop.
+        offer_cards = [
+            e
+            for e in doc["preferences"]["memory_entries"]
+            if e.get("id") == "setup-run-offer-summary"
+        ]
+        assert [e["status"] for e in offer_cards] == ["accepted"], (key, offer_cards)
 
         # Dec 8: the first posts' channel becomes the seller's channel (Home's move followed
         # Instagram for a LinkedIn consultant when nothing was saved).
