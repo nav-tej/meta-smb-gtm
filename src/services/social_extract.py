@@ -204,11 +204,9 @@ def extract_social_handles(content: str | dict[str, Any] | list[Any]) -> list[di
         if isinstance(obj, str):
             if "<" in obj:
                 parser = _SocialHTMLParser()
-                try:
-                    parser.feed(obj)
-                    parser.close()
-                except Exception:
-                    pass
+                # Use feed() without close() to avoid CPython's O(n^2) EOF rescan on
+                # truncated unclosed tags (e.g. repeated `<a ` with no closing `>`).
+                parser.feed(obj)
                 for script_body in parser.ld_json_blocks:
                     try:
                         data = json.loads(script_body)

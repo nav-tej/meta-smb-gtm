@@ -1039,11 +1039,7 @@ class _PageHTMLParser(HTMLParser):
 def _parse_html_document(html_text: str) -> _PageDocument:
     """Parse `html_text` once in O(n) time into a `_PageDocument` with subtree metadata."""
     parser = _PageHTMLParser()
-    try:
-        parser.feed(html_text)
-        parser.close()
-    except Exception:
-        pass
+    _feed_linear(parser, html_text)
 
     preorder: list[_DocNode] = []
     stack: list[_DocNode] = [parser.root]
@@ -1175,20 +1171,30 @@ class _AnchorExtractor(HTMLParser):
             return
         self._chunks.append(data)
 
-    def close(self) -> None:
-        super().close()
+    def flush(self) -> None:
         self._flush_anchor()
+
+
+def _feed_linear(parser: HTMLParser, html_text: str) -> None:
+    """Feed `html_text` to `parser` in O(n) time without triggering CPython's O(n^2) `close()`.
+
+    Python's `HTMLParser.close()` runs `goahead(end=True)`, which rescans to EOF at every `<`
+    when truncated input ends in repeated unclosed tags (e.g. `<div <div ...` with no `>`).
+    `feed()` already processes all complete tags and text; we only flush trailing plain text
+    that did not start a tag (such as text containing a bare `&` near EOF).
+    """
+    parser.feed(html_text)
+    leftover = getattr(parser, "rawdata", "")
+    if leftover and not leftover.startswith("<") and not getattr(parser, "cdata_elem", None):
+        parser.handle_data(html.unescape(leftover))
+        parser.rawdata = ""
 
 
 def _extract_ld_json_blocks(html_text: str) -> list[str]:
     if "<" not in html_text:
         return []
     parser = _LdJsonParser()
-    try:
-        parser.feed(html_text)
-        parser.close()
-    except Exception:
-        return parser.blocks
+    _feed_linear(parser, html_text)
     return parser.blocks
 
 
@@ -2309,11 +2315,8 @@ async def crawl_listing_page_fallback(
     seen: set[str] = set()
 
     extractor = _AnchorExtractor()
-    try:
-        extractor.feed(html_text)
-        extractor.close()
-    except Exception:
-        pass
+    _feed_linear(extractor, html_text)
+    extractor.flush()
 
     for raw_href, anchor_text in extractor.anchors:
         if not raw_href or raw_href.startswith(("#", "javascript:", "mailto:", "tel:")):
