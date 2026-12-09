@@ -285,6 +285,8 @@ def check_api(
         "setup_research",
         "profile_confirm",
         "cross_site_profile_confirm",
+        "campaigns",
+        "cross_site_campaigns",
     ):
         try:
             if name == "account":
@@ -401,6 +403,19 @@ def check_api(
                     else transport.base,
                 ).status
                 check = Check(name, status == expected, f"HTTP {status}; expected {expected}")
+            elif name == "campaigns":
+                # A seller's campaigns (Dec 9): never readable signed out.
+                status = transport.request("/api/v1/campaigns").status
+                check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "cross_site_campaigns":
+                # Creating one must refuse another site before anything else.
+                status = transport.request(
+                    "/api/v1/campaigns",
+                    "POST",
+                    {"audience_id": "release-check", "request_id": "release-check-0001"},
+                    origin="https://release-check.example.invalid",
+                ).status
+                check = Check(name, status == 403, f"HTTP {status}; expected cross-site 403")
             elif name == "setup_research":
                 # Setup steps 2 to 4 make paid Muse calls: 404 until RESEARCH_RUN_LIVE is on,
                 # then signed-out 401. Never a 200 for a signed-out request.

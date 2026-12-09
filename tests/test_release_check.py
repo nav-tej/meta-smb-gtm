@@ -43,6 +43,8 @@ CHECKS = {
     "setup_research",
     "profile_confirm",
     "cross_site_profile_confirm",
+    "campaigns",
+    "cross_site_campaigns",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -206,6 +208,15 @@ def release_server(
                 )
                 if mutation.startswith(prefix):
                     return Response(status_code=int(mutation.removeprefix(prefix)))
+            if path == "/api/v1/campaigns":
+                assert not request.headers.get("authorization")
+                assert not request.headers.get("cookie")
+                if request.method == "GET" and mutation.startswith("campaigns_"):
+                    return Response(status_code=int(mutation.removeprefix("campaigns_")))
+                if request.method == "POST":
+                    assert request.headers.get("origin") == "https://release-check.example.invalid"
+                    if mutation.startswith("cross_campaigns_"):
+                        return Response(status_code=int(mutation.removeprefix("cross_campaigns_")))
             if mutation.startswith("checkin_") and path == "/api/v1/checkin":
                 return Response(status_code=int(mutation.removeprefix("checkin_")))
             if mutation.startswith("research_") and path == "/api/v1/setup/market":
@@ -346,6 +357,7 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     assert "skipped" in checks["oauth"]["detail"].lower()
     assert "GET /api/v1/account/oauth/google" not in requests
     assert requests.count("POST /api/v1/profile/confirm") == 2
+    assert "GET /api/v1/campaigns" in requests and "POST /api/v1/campaigns" in requests
     assert "POST /api/v1/competitors/saved/remove" in requests
     assert "POST /api/v1/analyze-competitors" in requests
     assert "GET /api/v1/watchlist/run" in requests
@@ -380,6 +392,10 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("cross_confirm_200", "cross_site_profile_confirm"),
         ("cross_confirm_401", "cross_site_profile_confirm"),
         ("cross_confirm_500", "cross_site_profile_confirm"),
+        ("campaigns_200", "campaigns"),
+        ("campaigns_500", "campaigns"),
+        ("cross_campaigns_200", "cross_site_campaigns"),
+        ("cross_campaigns_401", "cross_site_campaigns"),
     ],
 )
 def test_release_mutations_fail_correct_check(
