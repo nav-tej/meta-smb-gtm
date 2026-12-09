@@ -68,7 +68,7 @@ def test_account_shell_and_analytics_versions_and_notices_contract() -> None:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261129-ag2" in html, page
         assert "account.js?v=20261207-cp2" in html, page
-        assert "muse-shell.js?v=20261207-cp2" in html, page
+        assert "muse-shell.js?v=20261209-pl1" in html, page
 
     account_js = (REPO_ROOT / "src/api/static/account.js").read_text(encoding="utf-8")
     shell_js = (REPO_ROOT / "src/api/static/muse-shell.js").read_text(encoding="utf-8")

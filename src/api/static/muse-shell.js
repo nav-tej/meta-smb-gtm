@@ -353,7 +353,7 @@
       : 'Demo checkout: no card is needed and no payment is taken; runs are added to your demo balance. 1 run = one analysis, refinement, re-run or ad scene.';
   }
   let pricingDialog;
-  function openPricing(mode = '') {
+  function openPricing(mode = '', from = '') {
     if (!pricingDialog) {
       pricingDialog = el('dialog', { class: 'ms-dialog ms-pricing', 'aria-labelledby': 'msPricingTitle' });
       const close = el('button', { type: 'button', class: 'ms-close', 'aria-label': 'Close' }, '×');
@@ -397,7 +397,7 @@
     }
     refreshPlanButtons();
     if (serverMode() && !billingStatus) loadBillingStatus().then(refreshPlanButtons);
-    window.museTrack?.('plans_viewed', { mode: mode || 'plans', accounts: serverMode(), signed_in: !!serverSnapshot()?.user });
+    window.museTrack?.('plans_viewed', { mode: mode || 'plans', ...(from ? { from } : {}), accounts: serverMode(), signed_in: !!serverSnapshot()?.user });
     pricingDialog.querySelector('h2').textContent = mode === 'gift' ? 'Gift a subscription' : 'Get more runs';
     const giftLine = pricingDialog.querySelector('.ms-pricing-gift');
     giftLine.textContent = mode === 'gift' ? 'Any plan can be sent as a gift to a maker you love.' : '';
@@ -1632,6 +1632,27 @@
     });
     window.addEventListener('account-change', updateHeroCtas);
     updateHeroCtas();
+    openPlansFromLink();
+  }
+  // The week-2 pack and the Monday plan email link to /?plans=1 ("3 free runs used? Starter is
+  // $12 a month"). Open the plans once the account check has answered, so the buttons show the
+  // right state, then drop the parameter so a reload or Back doesn't open them again.
+  function openPlansFromLink() {
+    let params;
+    try { params = new URLSearchParams(location.search); } catch { return; }
+    if (params.get('plans') !== '1') return;
+    params.delete('plans');
+    const rest = params.toString();
+    try { history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`); } catch { /* keep the address */ }
+    let opened = false;
+    const open = () => {
+      if (opened || serverSnapshot()?.auth_status === 'loading') return;
+      opened = true;
+      window.removeEventListener('account-change', open);
+      openPricing('', 'link');
+    };
+    window.addEventListener('account-change', open);
+    open();
   }
 
   // ---------- Shared Header (one shell across every page) ----------
