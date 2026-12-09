@@ -216,8 +216,17 @@
   - **Antigravity:**
     - round 5: `antigravity-creator-links-dec09.md`;
     - then round 6: `antigravity-campaign-workspace-dec09.md` (Assignment B).
-  - **Claude:** Assignment A, campaign continuity (`CAMPAIGN_CONTRACT_DEC09.md`).
-  - **Codex:** out of usage until 1 PM PT.
+  - **Claude:** Assignment A, campaign continuity (`CAMPAIGN_CONTRACT_DEC09.md`), released as
+    PR #39 and PR #41.
+  - **Claude subagents (Dec 9, late afternoon; Nav asked for them):** each opens one PR into
+    the integration branch for Claude to review, gate and release.
+    - `claude/campaign-emails-dec09`: the campaign emails brief (`codex-campaign-emails-dec09.md`).
+      Codex and Antigravity skip it.
+    - `claude/event-audit-dec09`: every analytics event checked against what it claims
+      (`EVENT_AUDIT_DEC09.md`).
+    - `claude/creator-test-kit-dec09`: Nav's 10-creator test kit (`CREATOR_TEST_KIT_DEC09.md`).
+    - A read-only security review of the campaign routes; its findings come to Claude.
+  - **Codex:** out of usage again after PR #40.
 - Previous: `3e03adf`, deployment `dpl_3UaanoBPqnd7Qhk7V3tQDYi5yg7p` (`meta-smb-7jusn9u6n`), auto-released Dec 8 (night PT) as PR #36.
   - **Before:**
     - gate 1497 on `3e03adf`;

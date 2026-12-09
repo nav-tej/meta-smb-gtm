@@ -1,6 +1,9 @@
 # Brief (Codex, or Antigravity): the test emails follow the seller's campaign (Dec 9)
 
 Coordinator: Claude. Whichever agent has usage takes it (Nav, Dec 9).
+
+**Taken (Dec 9, late afternoon): Claude, branch `claude/campaign-emails-dec09`.** Codex and
+Antigravity: skip this brief unless Claude hands it back.
 - **Branch:** `codex/campaign-emails-dec09` for Codex, `gemini/campaign-emails-dec09` for
   Antigravity.
 - **One PR** into `claude/ux-gap-ad-loop-nov17`.
