@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import re
+from html.parser import HTMLParser
 from typing import Any
 from urllib.parse import unquote, urlparse
 
@@ -52,15 +53,55 @@ IGNORED_PATHS = {
 }
 
 URL_REGEX = re.compile(r"""https?://[^\s<>"'\)]+""", re.IGNORECASE)
-JSON_LD_REGEX = re.compile(
-    r"""<script[^>]*type=["']application/ld\+json["'][^>]*>(.*?)</script>""",
-    re.IGNORECASE | re.DOTALL,
-)
-META_TAG_REGEX = re.compile(
-    r"""<meta[^>]+(?:content|property|name)=["']([^"']+)["'][^>]*>""",
-    re.IGNORECASE,
-)
-HREF_TAG_REGEX = re.compile(r"""<a[^>]+href=["']([^"']+)["']""", re.IGNORECASE)
+
+
+class _SocialHTMLParser(HTMLParser):
+    """Single-pass O(n) HTML parser extracting JSON-LD blocks, `<a href>`, and `<meta>` values."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ld_json_blocks: list[str] = []
+        self.candidates: list[str] = []
+        self._in_ld_json = False
+        self._ld_chunks: list[str] = []
+
+    def _inspect_tag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag_l = tag.lower()
+        if tag_l == "script":
+            for k, v in attrs:
+                if k and k.lower() == "type" and v and "application/ld+json" in v.lower():
+                    self._in_ld_json = True
+                    self._ld_chunks = []
+                    return
+        elif tag_l == "a":
+            for k, v in attrs:
+                if k and k.lower() == "href" and v:
+                    self.candidates.append(v)
+        elif tag_l == "meta":
+            for k, v in attrs:
+                if k and k.lower() in {"content", "property", "name"} and v:
+                    self.candidates.append(v)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._inspect_tag(tag, attrs)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._inspect_tag(tag, attrs)
+        if tag.lower() == "script" and self._in_ld_json:
+            self._in_ld_json = False
+            self._ld_chunks = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_ld_json:
+            self._ld_chunks.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._in_ld_json:
+            self._in_ld_json = False
+            raw = "".join(self._ld_chunks).strip()
+            self._ld_chunks = []
+            if raw:
+                self.ld_json_blocks.append(raw)
 
 
 def _clean_handle(raw_handle: str) -> str:
@@ -161,18 +202,19 @@ def extract_social_handles(content: str | dict[str, Any] | list[Any]) -> list[di
 
     def _collect(obj: Any) -> None:
         if isinstance(obj, str):
-            # Check for JSON-LD scripts
-            for script_body in JSON_LD_REGEX.findall(obj):
-                try:
-                    data = json.loads(script_body)
-                    _collect(data)
-                except Exception:
-                    pass
-
-            # Extract URLs from href and meta attributes
-            candidates.extend(HREF_TAG_REGEX.findall(obj))
-            candidates.extend(META_TAG_REGEX.findall(obj))
-            # Also raw URL regex
+            if "<" in obj:
+                parser = _SocialHTMLParser()
+                # Use feed() without close() to avoid CPython's O(n^2) EOF rescan on
+                # truncated unclosed tags (e.g. repeated `<a ` with no closing `>`).
+                parser.feed(obj)
+                for script_body in parser.ld_json_blocks:
+                    try:
+                        data = json.loads(script_body)
+                        _collect(data)
+                    except Exception:
+                        pass
+                candidates.extend(parser.candidates)
+            # Also raw URL regex (linear O(n), no nested quantifiers)
             candidates.extend(URL_REGEX.findall(obj))
         elif isinstance(obj, dict):
             # Inspect sameAs in JSON-LD

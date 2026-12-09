@@ -1388,11 +1388,13 @@ async def test_static_gallery_extracts_works_and_homepage_statement_without_sche
     ):
         assert expected in titles, titles
     assert len(titles) == len(set(t.lower() for t in titles))
-    # Every artwork has an image and link; nav logo and social icon are never extracted.
+    # Every artwork has an image and link; nav banner/logo and social icon are never extracted.
+    assert "Studio Nav Banner" not in titles, titles
     for entry in sell["entries"]:
         assert entry["image"] and entry["image"].startswith("https://sunlit-studio.test/uploads/")
         assert entry["url"] and entry["url"].startswith("https://")
         assert "logo" not in entry["image"].lower()
+        assert "nav-studio-banner" not in entry["image"].lower()
         assert "instagram-icon" not in entry["image"].lower()
 
     # No /about page exists: homepage "Artist statement" fills About story, skipping the byline.
@@ -1553,3 +1555,23 @@ async def test_coach_service_headings_and_consult_cta_outweigh_collection_urls()
     )
     assert chosen.creator_kind == "art"
     assert chosen.kind_reason is None
+
+
+def test_about_story_skips_notification_bar_and_falls_back_to_meta_description() -> None:
+    """Notification/announcement bars are site chrome, never a seller's About story."""
+    html_doc = """
+    <html>
+      <head>
+        <title>About Us | Kiln &amp; Coast</title>
+        <meta name="description" content="Kiln &amp; Coast throws stoneware tableware in small batches on the Oregon coast.">
+      </head>
+      <body>
+        <div class="notification-bar">
+          <p>Holiday order cutoff is Friday at noon for December delivery.</p>
+        </div>
+        <header><nav><a href="/shop">Shop</a></nav>
+    """
+    meta = extract_page_metadata(html_doc, page_url="https://kiln-coast.test/pages/about")
+    assert meta.story_excerpt == (
+        "Kiln & Coast throws stoneware tableware in small batches on the Oregon coast."
+    )
