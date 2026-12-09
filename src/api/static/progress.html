@@ -211,6 +211,7 @@
       <form id="pgLogForm" class="pg-form" method="dialog">
         <h3 id="pgModalTitle" style="margin:0 0 0.25rem;color:#1e3a29;">Log a result</h3>
         <p style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">Record what really happened after a post, a website change or a promotion.</p>
+        <p id="pgSignInNote" hidden style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">You're signed out, so this result stays on this device. <button type="button" class="jr-btn-secondary" id="pgSignInBtn" style="min-height:44px;">Sign in to save it to your account</button></p>
 
         <label>
           Move / Idea
@@ -694,7 +695,21 @@
 
       const modal = $('pgLogModal');
       const form = $('pgLogForm');
+      // Signed out with accounts on, a result stays on this device and never reaches the account
+      // (a week-2 email opened on a phone). Say so, with a way to sign in before saving.
+      function syncSignInNote() {
+        const note = $('pgSignInNote');
+        if (!note) return;
+        const snap = window.museAccount?.getSnapshot?.() || null;
+        const sample = Boolean(window.museModes?.isSampleMode?.());
+        note.hidden = !(snap?.configured === true && snap.auth_status !== 'loading' && !snap.user && !sample);
+      }
+      $('pgSignInBtn')?.addEventListener('click', () => {
+        window.museAccount?.open?.('signin', 'Sign in to save this result to your account.');
+      });
+      window.addEventListener('account-change', syncSignInNote);
       $('pgOpenLogBtn')?.addEventListener('click', () => {
+        syncSignInNote();
         if (typeof modal.showModal === 'function') modal.showModal();
         else modal.hidden = false;
       });
@@ -848,6 +863,7 @@
           if (channelValue && channelSelect && [...channelSelect.options].some((o) => o.value === channelValue)) {
             channelSelect.value = channelValue;
           }
+          syncSignInNote();
           if (modal && !modal.open) {
             if (typeof modal.showModal === 'function') modal.showModal();
             else modal.hidden = false;

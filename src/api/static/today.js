@@ -2037,6 +2037,19 @@
       todayInitializedOnce = true;
     }
     draftReady = true;
+    // Setup, Home and the week-2 email link to one of the seller's first posts
+    // (/today?from=setup&post=…), which lives in their account. Signed out, often on a phone, say
+    // so instead of leaving a blank draft; signing in reloads this page into the post.
+    if (!s.ownerId && !s.isSample) {
+      let linked = null;
+      try { linked = new URLSearchParams(location.search); } catch (_) { linked = null; }
+      if (linked?.get('from') === 'setup' && linked.get('post')) {
+        notice('Sign in to open this post from your setup.', false, false, {
+          text: 'Sign in',
+          onClick: () => window.museAccount?.open?.('signin', 'Sign in to open your post.'),
+        });
+      }
+    }
 
     let savedShop = null;
     if (s.state === 'account_own' && s.ownerId && window.museAccount?.loadWorkspace) {
