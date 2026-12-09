@@ -310,7 +310,8 @@ ACCOUNTS: dict[str, dict[str, Any]] = {
         "business_type": "books",
         "site_url": "https://pinepress.test",
         "fixture": "author",
-        "channel": "instagram",
+        "channel": "email",
+        "post_format": "newsletter",
         "edit_mode": "under_half",
         "expected_edit_share": "under_half",
         "include_bad_competitor": True,
@@ -447,7 +448,7 @@ def _posts_result_for(cfg: dict[str, Any]) -> FirstPostsResult:
             variant_index=idx + 1,
             structure_id=f"struct-{idx + 1}",
             structure_name=f"Angle {idx + 1}",
-            format="text_post",
+            format=cfg.get("post_format", "text_post"),
             channel=cfg["channel"],
             audience_id=aud_id,
             audience_name=cfg["audience_name"],
@@ -1034,13 +1035,20 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
                     loaded_caption = page.locator("#postCaption").input_value()
                     assert hook_1 in loaded_hook, (key, loaded_hook)
                     assert caption_1 in loaded_caption, (key, loaded_caption)
-                    # Dec 8: Create opens on the setup post's channel (LinkedIn for services).
+                    # Dec 8: Create opens on the setup post's channel (LinkedIn for services,
+                    # Newsletter/email for books).
                     pressed = page.locator('[data-channel][aria-pressed="true"]')
                     assert pressed.count() == 1, (key, pressed.count())
                     assert pressed.get_attribute("data-channel") == cfg["channel"], (
                         key,
                         pressed.get_attribute("data-channel"),
                     )
+                    if cfg["channel"] == "email":
+                        assert page.input_value("#format") == "text", (
+                            key,
+                            page.input_value("#format"),
+                        )
+                        assert "email text" in page.locator("#channelTip").inner_text().lower()
 
                     # ZERO extra GETs (no /api/v1/profile or /api/v1/setup/* GETs on /today)
                     extra_gets = [u for u in today_gets if "/api/v1/profile" in u or "/api/v1/setup" in u]
