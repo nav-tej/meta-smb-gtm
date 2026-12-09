@@ -16,6 +16,7 @@ from src.api import (
     analytics,
     bids,
     billing,
+    campaigns,
     content_plan,
     creative,
     credits,
@@ -377,6 +378,7 @@ app.include_router(directives.router, prefix=API_PREFIX)
 app.include_router(onboarding.router, prefix=API_PREFIX)
 app.include_router(preferences.router, prefix=API_PREFIX)
 app.include_router(outcomes.router, prefix=API_PREFIX)
+app.include_router(campaigns.router, prefix=API_PREFIX)
 app.include_router(profile.router, prefix=API_PREFIX)
 app.include_router(seller_memory.router, prefix=API_PREFIX)
 app.include_router(setup_steps.router, prefix=API_PREFIX)

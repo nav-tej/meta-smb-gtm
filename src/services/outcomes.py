@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from src.models.outcome import Outcome, OutcomeSummary
+from src.services import campaigns
 from src.services.accounts import AccountSession, load_workspace, save_workspace
 
 logger = logging.getLogger(__name__)
@@ -66,7 +67,15 @@ async def save_account_outcome(account: AccountSession, outcome: Outcome) -> Out
     doc = dict(ws.get("document") or {})
     raw_outcomes = list(doc.get("outcomes") or [])
 
-    outcome_dict = outcome.model_dump(mode="json")
+    # A link's ids are untrusted: keep them only when they name this owner's records.
+    outcome = outcome.model_copy(
+        update={
+            "post_id": campaigns.known_post_id(doc, outcome.post_id),
+            "campaign_id": campaigns.known_campaign_id(doc, outcome.campaign_id),
+        }
+    )
+    outcome_dict = outcome.model_dump(mode="json", exclude_none=True)
+    outcome_dict.setdefault("notes", None)
     raw_outcomes.append(outcome_dict)
     doc["outcomes"] = raw_outcomes
 

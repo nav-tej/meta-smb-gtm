@@ -21,6 +21,10 @@ class Outcome(BaseModel):
     orders: int = Field(default=0, ge=0)
     revenue: float = Field(default=0.0, ge=0.0)
     notes: str | None = Field(default=None, max_length=500)
+    # Dec 9: the first post and campaign a result belongs to, when the seller logged it from
+    # their links. Kept only when they name the owner's own records.
+    post_id: str | None = Field(default=None, max_length=120)
+    campaign_id: str | None = Field(default=None, max_length=20)
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
 
 

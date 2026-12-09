@@ -28,6 +28,8 @@ class OutcomeCreateRequest(BaseModel):
     orders: int = Field(default=0, ge=0)
     revenue: float = Field(default=0.0, ge=0.0)
     notes: str | None = Field(default=None, max_length=500)
+    post_id: str | None = Field(default=None, max_length=120)
+    campaign_id: str | None = Field(default=None, max_length=20)
 
 
 class OutcomesListResponse(BaseModel):
@@ -99,6 +101,8 @@ async def create_outcome(
         "orders": body.orders,
         "revenue": body.revenue,
         "notes": body.notes,
+        "post_id": body.post_id,
+        "campaign_id": body.campaign_id,
     }
     if body.date:
         kwargs["date"] = body.date

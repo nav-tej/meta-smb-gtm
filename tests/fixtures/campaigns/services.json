@@ -1,0 +1,205 @@
+{
+  "onboarding": {
+    "business_name": "Northside Advice",
+    "business_type": "services",
+    "creator_kind": "services",
+    "goal": "leads",
+    "shop_urls": [
+      "https://northside.test"
+    ],
+    "completed_at": "2026-12-01T09:30:00+00:00"
+  },
+  "preferences": {
+    "access": {
+      "minutes_per_week": 60,
+      "channels": [
+        "linkedin"
+      ]
+    },
+    "profile_meta": {
+      "research": {
+        "offer": {
+          "title": "GTM audit",
+          "source_url": "https://northside.test/services",
+          "bullets": []
+        },
+        "buyer_searches": [
+          {
+            "phrase": "fractional GTM advisor",
+            "why": "Founders search for help"
+          }
+        ],
+        "similar_businesses": [],
+        "audiences": [
+          {
+            "id": "aud-seed-founders",
+            "name": "Seed-stage founders",
+            "what_to_make": "A post on the first GTM hire",
+            "why_they_buy": "They are deciding who to hire first",
+            "fit_signs": [
+              "A sign we read on the page"
+            ],
+            "where_they_are": "LinkedIn founder groups",
+            "example_types": [
+              "Gift guides"
+            ],
+            "source_url": "https://northside.test/services"
+          },
+          {
+            "id": "aud-ops-leads",
+            "name": "Revenue operations leads",
+            "what_to_make": "A teardown of a messy CRM",
+            "why_they_buy": "Their reports don't match",
+            "fit_signs": [
+              "A sign we read on the page"
+            ],
+            "where_they_are": "RevOps communities",
+            "example_types": [
+              "Gift guides"
+            ],
+            "source_url": "https://northside.test/audit"
+          }
+        ],
+        "first_posts": [
+          {
+            "id": "svc-post-1",
+            "variant_index": 1,
+            "structure_id": "story",
+            "structure_name": "Story",
+            "channel": "linkedin",
+            "format": "post",
+            "hook": "Your first GTM hire",
+            "caption": "Three things I check first.",
+            "cta": "Book a GTM audit.",
+            "photo_url": null,
+            "photo_alt": "",
+            "offer_ref": "GTM audit",
+            "offer_source_url": null,
+            "audience_id": "aud-seed-founders",
+            "audience_name": "Seed-stage founders",
+            "why_this_post": "Synthetic fixture post.",
+            "lineage_tag": {
+              "cell": "fixture"
+            },
+            "posted": true,
+            "posted_at": "2026-12-02T16:00:00+00:00"
+          },
+          {
+            "id": "svc-post-2",
+            "variant_index": 2,
+            "structure_id": "story",
+            "structure_name": "Story",
+            "channel": "linkedin",
+            "format": "post",
+            "hook": "What a GTM audit finds",
+            "caption": "Three things I check first.",
+            "cta": "Book a GTM audit.",
+            "photo_url": null,
+            "photo_alt": "",
+            "offer_ref": "GTM audit",
+            "offer_source_url": null,
+            "audience_id": "aud-seed-founders",
+            "audience_name": "Seed-stage founders",
+            "why_this_post": "Synthetic fixture post.",
+            "lineage_tag": {
+              "cell": "fixture"
+            },
+            "posted": true,
+            "posted_at": "2026-12-03T16:00:00+00:00"
+          },
+          {
+            "id": "svc-post-3",
+            "variant_index": 3,
+            "structure_id": "story",
+            "structure_name": "Story",
+            "channel": "linkedin",
+            "format": "post",
+            "hook": "The CRM field nobody fills in",
+            "caption": "Three things I check first.",
+            "cta": "Book a GTM audit.",
+            "photo_url": null,
+            "photo_alt": "",
+            "offer_ref": "GTM audit",
+            "offer_source_url": null,
+            "audience_id": "aud-seed-founders",
+            "audience_name": "Seed-stage founders",
+            "why_this_post": "Synthetic fixture post.",
+            "lineage_tag": {
+              "cell": "fixture"
+            },
+            "posted": true,
+            "posted_at": "2026-12-04T16:00:00+00:00"
+          }
+        ],
+        "selected_audience_id": "aud-seed-founders",
+        "market_completed_at": "2026-12-01T09:00:00+00:00",
+        "posts_completed_at": "2026-12-01T09:20:00+00:00"
+      }
+    }
+  },
+  "outcomes": [
+    {
+      "id": "out-svc-1",
+      "title": "GTM audit",
+      "date": "2026-12-03",
+      "channel": "linkedin",
+      "minutes": 30,
+      "reach": 900,
+      "clicks": 12,
+      "orders": 0,
+      "revenue": 0.0,
+      "notes": null,
+      "post_id": "svc-post-1",
+      "created_at": "2026-12-03T10:00:00+00:00"
+    },
+    {
+      "id": "out-svc-2",
+      "title": "GTM audit",
+      "date": "2026-12-04",
+      "channel": "linkedin",
+      "minutes": 25,
+      "reach": 400,
+      "clicks": 3,
+      "orders": 1,
+      "revenue": 1200.0,
+      "notes": null,
+      "created_at": "2026-12-04T10:00:00+00:00"
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "cmp_b1c2d3e4f5a6",
+      "audience_id": "aud-seed-founders",
+      "audience_name": "Seed-stage founders",
+      "offer_ref": "GTM audit",
+      "channel": "linkedin",
+      "goal": "leads",
+      "weekly_minutes": 60,
+      "draft_ids": [
+        "svc-post-1",
+        "svc-post-2",
+        "svc-post-3"
+      ],
+      "status": "active",
+      "request_id": "fixture-svc-0001",
+      "research_rev": "2026-12-01T09:00:00+00:00",
+      "created_at": "2026-12-02T10:00:00+00:00",
+      "updated_at": "2026-12-02T10:00:00+00:00"
+    },
+    {
+      "id": "cmp_c1d2e3f4a5b6",
+      "audience_id": "aud-ops-leads",
+      "audience_name": "Revenue operations leads",
+      "offer_ref": "GTM audit",
+      "channel": "linkedin",
+      "goal": "leads",
+      "weekly_minutes": 30,
+      "draft_ids": [],
+      "status": "paused",
+      "request_id": "fixture-svc-0002",
+      "research_rev": "2026-12-01T09:00:00+00:00",
+      "created_at": "2026-12-02T10:00:00+00:00",
+      "updated_at": "2026-12-02T10:00:00+00:00"
+    }
+  ]
+}

@@ -1,0 +1,202 @@
+{
+  "onboarding": {
+    "business_name": "Saffron Clay Studio",
+    "business_type": "products",
+    "creator_kind": "art",
+    "goal": "sales",
+    "shop_urls": [
+      "https://saffronclay.test"
+    ],
+    "completed_at": "2026-12-01T09:30:00+00:00"
+  },
+  "preferences": {
+    "access": {
+      "minutes_per_week": 45,
+      "channels": [
+        "pinterest",
+        "instagram"
+      ]
+    },
+    "profile_meta": {
+      "research": {
+        "offer": {
+          "title": "Speckled stoneware mug",
+          "source_url": "https://saffronclay.test/shop",
+          "bullets": [
+            {
+              "text": "Hand-thrown in small batches",
+              "source_url": "https://saffronclay.test/shop"
+            }
+          ]
+        },
+        "buyer_searches": [
+          {
+            "phrase": "handmade mug gift",
+            "why": "Gift shoppers search this way"
+          }
+        ],
+        "similar_businesses": [
+          {
+            "id": "sim-1",
+            "name": "Kiln Corner",
+            "domain": "kilncorner.test",
+            "url": "https://kilncorner.test",
+            "why_similar": "Also sells mugs",
+            "page_title": "",
+            "page_description": "",
+            "verified": true
+          }
+        ],
+        "audiences": [
+          {
+            "id": "aud-gift-buyers",
+            "name": "Gift buyers for coffee lovers",
+            "what_to_make": "A pin of the mug in morning light",
+            "why_they_buy": "They look for handmade gifts they can't find in stores",
+            "fit_signs": [
+              "A sign we read on the page"
+            ],
+            "where_they_are": "Pinterest gift boards",
+            "example_types": [
+              "Gift guides"
+            ],
+            "source_url": "https://saffronclay.test/shop"
+          },
+          {
+            "id": "aud-cafe-owners",
+            "name": "Small cafe owners",
+            "what_to_make": "A photo of a stacked set on a counter",
+            "why_they_buy": "They want cups that make their counter look different",
+            "fit_signs": [
+              "A sign we read on the page"
+            ],
+            "where_they_are": "Local cafe groups",
+            "example_types": [
+              "Gift guides"
+            ],
+            "source_url": "https://saffronclay.test/wholesale"
+          }
+        ],
+        "first_posts": [
+          {
+            "id": "art-post-1",
+            "variant_index": 1,
+            "structure_id": "story",
+            "structure_name": "Story",
+            "channel": "pinterest",
+            "format": "pin",
+            "hook": "The mug for slow mornings",
+            "caption": "Thrown by hand in small batches.",
+            "cta": "Shop the speckled mug.",
+            "photo_url": "/samples/fixture-mug.webp",
+            "photo_alt": "",
+            "offer_ref": "Speckled stoneware mug",
+            "offer_source_url": null,
+            "audience_id": "aud-gift-buyers",
+            "audience_name": "Gift buyers for coffee lovers",
+            "why_this_post": "Synthetic fixture post.",
+            "lineage_tag": {
+              "cell": "fixture"
+            },
+            "posted": true,
+            "posted_at": "2026-12-03T15:00:00+00:00"
+          },
+          {
+            "id": "art-post-2",
+            "variant_index": 2,
+            "structure_id": "story",
+            "structure_name": "Story",
+            "channel": "pinterest",
+            "format": "pin",
+            "hook": "Why speckles happen",
+            "caption": "Iron in the clay comes through the glaze.",
+            "cta": "See the glaze up close.",
+            "photo_url": null,
+            "photo_alt": "",
+            "offer_ref": "Speckled stoneware mug",
+            "offer_source_url": null,
+            "audience_id": "aud-gift-buyers",
+            "audience_name": "Gift buyers for coffee lovers",
+            "why_this_post": "Synthetic fixture post.",
+            "lineage_tag": {
+              "cell": "fixture"
+            },
+            "posted": false,
+            "posted_at": null
+          },
+          {
+            "id": "art-post-3",
+            "variant_index": 3,
+            "structure_id": "story",
+            "structure_name": "Story",
+            "channel": "pinterest",
+            "format": "pin",
+            "hook": "A gift that gets used",
+            "caption": "Every mug is a little different.",
+            "cta": "Pick yours.",
+            "photo_url": "/samples/fixture-mug-2.webp",
+            "photo_alt": "",
+            "offer_ref": "Speckled stoneware mug",
+            "offer_source_url": null,
+            "audience_id": "aud-gift-buyers",
+            "audience_name": "Gift buyers for coffee lovers",
+            "why_this_post": "Synthetic fixture post.",
+            "lineage_tag": {
+              "cell": "fixture"
+            },
+            "posted": false,
+            "posted_at": null
+          }
+        ],
+        "selected_audience_id": "aud-gift-buyers",
+        "market_completed_at": "2026-12-01T09:00:00+00:00",
+        "posts_completed_at": "2026-12-01T09:20:00+00:00"
+      }
+    },
+    "competitor_checks": {
+      "kilncorner.test": {
+        "name": "Kiln Corner",
+        "url": "https://kilncorner.test",
+        "status": "unchanged",
+        "checked_at": "2026-12-05T08:00:00+00:00"
+      }
+    }
+  },
+  "outcomes": [
+    {
+      "id": "out-art-1",
+      "title": "Speckled stoneware mug",
+      "date": "2026-12-04",
+      "channel": "pinterest",
+      "minutes": 20,
+      "reach": 140,
+      "clicks": 6,
+      "orders": 1,
+      "revenue": 48.0,
+      "notes": null,
+      "post_id": "art-post-1",
+      "created_at": "2026-12-04T18:00:00+00:00"
+    }
+  ],
+  "campaigns": [
+    {
+      "id": "cmp_a1b2c3d4e5f6",
+      "audience_id": "aud-gift-buyers",
+      "audience_name": "Gift buyers for coffee lovers",
+      "offer_ref": "Speckled stoneware mug",
+      "channel": "pinterest",
+      "goal": "sales",
+      "weekly_minutes": 45,
+      "draft_ids": [
+        "art-post-1",
+        "art-post-2",
+        "art-post-3"
+      ],
+      "status": "active",
+      "request_id": "fixture-art-0001",
+      "research_rev": "2026-12-01T09:00:00+00:00",
+      "created_at": "2026-12-02T10:00:00+00:00",
+      "updated_at": "2026-12-02T10:00:00+00:00"
+    }
+  ]
+}

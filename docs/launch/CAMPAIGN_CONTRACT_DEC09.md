@@ -26,8 +26,8 @@ It reuses what setup already saves and copies nothing:
 - **Writes go through `save_workspace`** with the expected version and owner, the same 409 rule
   as every other save.
 - **No new table, so no SQL.** Account deletion removes it with the workspace row.
-- **Bounds:** at most 12 campaigns and 20 destinations per campaign. An archived campaign still
-  counts until it is deleted.
+- **Bounds:** at most 12 active or paused campaigns and 30 in all (archived included), and 20
+  destinations per campaign.
 
 ## Records
 
@@ -40,10 +40,9 @@ It reuses what setup already saves and copies nothing:
 | `audience_name` | str ≤ 160 | Copied for display. The audience stays the source. |
 | `offer_ref` | str ≤ 200 | `research.offer.title` by default, or a profile item's title. |
 | `channel` | Create channel id | `instagram`, `facebook`, `x`, `tiktok`, `linkedin`, `email`, `pinterest`, `google_business`. |
-| `goal` | `sales`, `bookings`, `readers`, `leads`, `visits` | Defaults from `onboarding.goal`, else `visits`. |
+| `goal` | setup's goal keys: `sales`, `leads`, `audience`, `readers`, `subscribers`, `sponsors`, `local` | Defaults from `onboarding.goal`, else `audience`. |
 | `weekly_minutes` | int 10 to 600 | Defaults to `preferences.access.minutes_per_week`, else 30. |
 | `draft_ids` | list ≤ 12 | `research.first_posts[].id` values. New drafts are added as they're made. |
-| `destination_ids` | list ≤ 20 | Ids in `destinations`. |
 | `destinations` | list ≤ 20 | See Destination below. |
 | `status` | `active`, `paused`, `archived` | Paused and archived campaigns propose no work. |
 | `request_id` | str ≤ 64 | The client's idempotency key. A retried create returns the same campaign. |
@@ -100,11 +99,11 @@ The first row that applies wins:
 |---|---|---|
 | `paused` or `archived` | `none` | |
 | The audience id is no longer in `research.audiences` | `review` ("Your research changed") | `/profile#competitors` |
-| No linked draft | `prepare_draft` | `/today?…` handoff with the audience, offer and channel |
+| No linked draft | `prepare_draft` | `/today?from=campaign&campaign=<id>` (until Create reads it, a normal draft opens) |
 | A linked draft that isn't posted | `finish_draft` | `/today?from=setup&post=<id>` |
 | An art or craft draft with no `photo_url` | `add_photo` | `/today?from=setup&post=<id>` |
-| Posted, with no outcome for that post | `log_result` | `/progress?title=…&channel=…&post=<id>` |
-| Every linked draft posted and logged | `next_post` | `/today?…` handoff for a new draft |
+| Posted, with no outcome for that post | `log_result` | `/progress?title=…&channel=…&post=<id>&campaign=<id>` |
+| Every linked draft posted and logged | `next_post` | `/today?from=campaign&campaign=<id>` |
 
 **Blocking reasons are separate** (`blocked_by`, a list):
 - `research_off`: `RESEARCH_RUN_LIVE` is off;
@@ -133,8 +132,9 @@ own document.
 | `POST /api/v1/outcomes` (existing) | Accepts `post_id` and `campaign_id` | Checked against the owner's document. Unknown ids are dropped, not stored. |
 
 **Release order:**
-- **PR A1:** contract, fixtures, campaign create/update/list and the next action.
-- **PR A2:** Market, destinations and outcome links.
+- **PR A1:** contract, fixtures, campaign create/update/list, the next action and outcome links
+  (Results sends `post` and `campaign` from its link).
+- **PR A2:** Market and destinations.
 
 ## Upstream changes
 
