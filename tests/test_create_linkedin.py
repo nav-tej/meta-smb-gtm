@@ -84,4 +84,4 @@ def test_all_five_channels_fit_one_request_and_unknown_ones_do_not() -> None:
     every = ["instagram", "facebook", "x", "tiktok", "linkedin"]
     assert _request(channels=every).channels == every
     with pytest.raises(ValidationError):
-        _request(channels=["pinterest"])
+        _request(channels=["unknown_channel"])

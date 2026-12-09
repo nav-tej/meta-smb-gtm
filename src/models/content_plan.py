@@ -7,7 +7,16 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-Channel = Literal["instagram", "facebook", "x", "tiktok", "linkedin"]
+Channel = Literal[
+    "instagram",
+    "facebook",
+    "x",
+    "tiktok",
+    "linkedin",
+    "email",
+    "pinterest",
+    "google_business",
+]
 ContentFormat = Literal["image", "video", "text"]
 
 
@@ -42,7 +51,7 @@ class EnteredPerformance(BaseModel):
 class ContentPlanRequest(BaseModel):
     product: PlanProduct
     channels: list[Channel] = Field(
-        default_factory=lambda: ["instagram", "facebook"], min_length=1, max_length=5
+        default_factory=lambda: ["instagram", "facebook"], min_length=1, max_length=8
     )
     goal: Literal["visits", "inquiries", "sales"] = "visits"
     # From the seller's setup. None is the sample artist and older drafts.
@@ -76,6 +85,8 @@ class ContentPost(BaseModel):
     def supported_format(self) -> ContentPost:
         if self.channel == "instagram" and self.format == "text":
             raise ValueError("An Instagram post needs an image or video.")
+        if self.channel == "pinterest" and self.format == "text":
+            raise ValueError("A Pinterest Pin needs an image or video.")
         if self.channel == "tiktok" and self.format != "video":
             raise ValueError("This TikTok plan uses a video shot list.")
         if self.channel == "x" and len(f"{self.hook}\n{self.caption}\n{self.cta}") > 230:

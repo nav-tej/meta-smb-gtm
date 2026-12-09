@@ -40,6 +40,17 @@ GUIDANCE = {
         title="LinkedIn Pages best practices (adapted for posts from your profile)",
         url="https://business.linkedin.com/advertise/linkedin-pages/best-practices",
     ),
+    # Dec 8 (round 4): setup also writes for Pinterest (art/craft), Google Business Profile
+    # (services/craft), and Newsletter (email, books; no single platform owns email, so
+    # email carries no fabricated source entry).
+    "pinterest": GuidanceSource(
+        title="Pinterest creative best practices (ads; adapted for organic Pins)",
+        url="https://business.pinterest.com/creative-best-practices/",
+    ),
+    "google_business": GuidanceSource(
+        title="Google Business Profile posts help",
+        url="https://support.google.com/business/answer/7342169",
+    ),
 }
 TIPS = {
     "instagram": (
@@ -62,6 +73,18 @@ TIPS = {
         "Write it as yourself and lead with the point. Add one clear image or a short video, "
         "and reply to the comments you get."
     ),
+    "email": (
+        "Use a clear, short subject line and write a personal note to your readers. "
+        "Put your destination link right in the email text."
+    ),
+    "pinterest": (
+        "Use a vertical image or short video with a clear title. "
+        "Put your link in the pin's destination link field rather than the description."
+    ),
+    "google_business": (
+        "Share a short update with a real photo of your work. "
+        "Add your link to the post's button so nearby customers can act directly."
+    ),
 }
 SYSTEM_PROMPT = """You help a solo creator prepare three useful organic posts, not run an agency.
 Return the requested JSON schema with one post each on day_offset 0, 2 and 4. Use only selected
@@ -70,7 +93,10 @@ Keep copy direct and short. X copy including hook and CTA must stay under 230 ch
 a destination link; Instagram and Facebook copy should be easy to scan. TikTok uses video and
 needs an achievable three-shot recording direction; a shot list is not a generated video.
 Instagram needs image/video; Facebook, X and LinkedIn may use image/video/text. Write LinkedIn
-copy as the seller, in plain first-person sentences. Prefer an existing image
+copy as the seller, in plain first-person sentences. Pinterest needs a vertical image or video
+with the link in the pin's destination field; Newsletter (email) defaults to text with the link
+in the note; Google Business Profile defaults to an image with the link on the post's button.
+Prefer an existing image
 for today's quick task unless the seller only selected TikTok. Later posts may reuse the item
 with a detail or a short behind-the-scenes clip. The seller does not need to post every day.
 Use channel production guidance supplied in trusted_guidance, without claiming a universal
@@ -439,10 +465,10 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
     for index, offset in enumerate((0, 2, 4)):
         channel = ordered[index % len(ordered)]
         content_format = (
-            "video"
-            if channel == "tiktok" or (index == 1 and channel != "x")
-            else "text"
-            if channel == "x" and index == 2
+            "text"
+            if channel == "email" or (channel == "x" and index == 2)
+            else "video"
+            if channel == "tiktok" or (index == 1 and channel not in {"x", "email"})
             else "image"
         )
         title = product.title[:95] if channel == "x" else product.title
@@ -498,7 +524,7 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
         ),
         posts=posts,
         insight=performance_insight(request),
-        sources=[GUIDANCE[channel] for channel in request.channels],
+        sources=[GUIDANCE[channel] for channel in request.channels if channel in GUIDANCE],
     )
 
 
@@ -543,5 +569,5 @@ class ContentPlanService:
             **draft.model_dump(),
             mode="muse",
             insight=performance_insight(request),
-            sources=[GUIDANCE[channel] for channel in request.channels],
+            sources=[GUIDANCE[channel] for channel in request.channels if channel in GUIDANCE],
         )
