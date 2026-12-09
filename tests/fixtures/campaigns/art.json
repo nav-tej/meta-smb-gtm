@@ -154,7 +154,7 @@
       }
     },
     "competitor_checks": {
-      "kilncorner.test": {
+      "https://kilncorner.test": {
         "name": "Kiln Corner",
         "url": "https://kilncorner.test",
         "status": "unchanged",

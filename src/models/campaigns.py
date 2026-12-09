@@ -20,11 +20,31 @@ NextActionKind = Literal[
     "none", "review", "prepare_draft", "finish_draft", "add_photo", "log_result", "next_post"
 ]
 BlockReason = Literal["research_off"]
+DestinationKind = Literal["community", "event", "publication", "marketplace", "other"]
+Eligibility = Literal["unknown", "allowed", "not_allowed"]
 
 CAMPAIGN_ID_PATTERN = r"^cmp_[0-9a-f]{12}$"
 REQUEST_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 MAX_CAMPAIGNS = 12
 MAX_DRAFTS = 12
+MAX_DESTINATIONS = 20
+DESTINATION_ID_PATTERN = r"^dst_[0-9a-f]{12}$"
+
+
+class Destination(BaseModel):
+    """A public place to share the post or take part. A link is not permission to promote."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = Field(pattern=DESTINATION_ID_PATTERN)
+    url: str = Field(min_length=8, max_length=500)
+    kind: DestinationKind = "other"
+    name: str = Field(default="", max_length=140)
+    fit_reason: str = Field(default="", max_length=240)
+    how_to_take_part: str = Field(default="", max_length=240)
+    eligibility: Eligibility = "unknown"
+    added_by: Literal["seller", "research"] = "seller"
+    added_at: str = Field(max_length=64)
 
 
 class Campaign(BaseModel):
@@ -40,6 +60,7 @@ class Campaign(BaseModel):
     goal: CampaignGoal = "audience"
     weekly_minutes: int = Field(default=30, ge=10, le=600)
     draft_ids: list[str] = Field(default_factory=list, max_length=MAX_DRAFTS)
+    destinations: list[Destination] = Field(default_factory=list, max_length=MAX_DESTINATIONS)
     status: CampaignStatus = "active"
     request_id: str = Field(pattern=REQUEST_ID_PATTERN)
     research_rev: str = Field(default="", max_length=64)
@@ -94,4 +115,70 @@ class CampaignListResponse(BaseModel):
 class CampaignResponse(BaseModel):
     campaign: CampaignView
     created: bool = False
+    version: int = 0
+
+
+class DestinationCreateRequest(BaseModel):
+    url: str = Field(min_length=4, max_length=500)
+    kind: DestinationKind = "other"
+    name: str = Field(default="", max_length=140)
+    fit_reason: str = Field(default="", max_length=240)
+    how_to_take_part: str = Field(default="", max_length=240)
+    eligibility: Eligibility = "unknown"
+    expected_owner: str | None = Field(default=None, max_length=120)
+    expected_version: int | None = None
+
+
+class DestinationDeleteRequest(BaseModel):
+    expected_owner: str | None = Field(default=None, max_length=120)
+    expected_version: int | None = None
+
+
+# ---------- Market: a read-only projection of saved research (never stored) ----------
+
+
+class Observed(BaseModel):
+    """Where a claim was read and when. Missing either one makes it unknown, never invented."""
+
+    source_url: str = Field(max_length=500)
+    checked_at: str = Field(max_length=64)
+
+
+class MarketOffer(BaseModel):
+    title: str = ""
+    source_url: str | None = None
+    bullets: list[dict[str, str]] = Field(default_factory=list)
+
+
+class MarketComparison(BaseModel):
+    id: str
+    name: str
+    url: str
+    why_similar: str = ""
+    observed: Observed | None = None
+    check_status: str | None = None
+    checked_at: str | None = None
+
+
+class MarketOpportunity(BaseModel):
+    id: str
+    audience_id: str
+    name: str
+    what_to_make: str = ""
+    why_they_buy: str = ""
+    where_they_are: str = ""
+    fit_signs: list[str] = Field(default_factory=list)
+    observed: Observed | None = None
+    inferred: str = ""
+    proposed_channel: str
+    proposed_offer_ref: str = ""
+    campaign_id: str | None = None
+
+
+class MarketResponse(BaseModel):
+    offer: MarketOffer | None = None
+    buyer_searches: list[dict[str, str]] = Field(default_factory=list)
+    comparisons: list[MarketComparison] = Field(default_factory=list)
+    opportunities: list[MarketOpportunity] = Field(default_factory=list)
+    research_rev: str = ""
     version: int = 0

@@ -7,24 +7,34 @@ What to do next is derived on every read. Contract: docs/launch/CAMPAIGN_CONTRAC
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import secrets
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
 from src.models.campaigns import (
+    MAX_DESTINATIONS,
     MAX_DRAFTS,
     Campaign,
     CampaignCreateRequest,
     CampaignUpdateRequest,
     CampaignView,
+    Destination,
+    DestinationCreateRequest,
+    MarketComparison,
+    MarketOffer,
+    MarketOpportunity,
+    MarketResponse,
     NextAction,
+    Observed,
 )
 from src.models.content_plan import Channel
+from src.services.competitor_checks import normalize_competitor_url
 
 logger = logging.getLogger(__name__)
 
@@ -349,3 +359,182 @@ def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str 
     if not campaign_id:
         return None
     return campaign_id if any(c.id == campaign_id for c in campaigns(document)) else None
+
+
+# ---------- destinations (stored inside their campaign) ----------
+
+BAD_DESTINATION = "Use a public web address, like example.com/events."
+
+
+def clean_destination_url(raw: str) -> str:
+    """A public http(s) address without credentials or a fragment, or a plain refusal."""
+    text = raw.strip()
+    if "://" not in text:
+        text = "https://" + text
+    try:
+        parts = urlsplit(text)
+        port = parts.port
+    except ValueError as err:
+        raise CampaignError(422, BAD_DESTINATION) from err
+    host = (parts.hostname or "").lower().rstrip(".")
+    if parts.scheme not in {"http", "https"} or not host or parts.username or parts.password:
+        raise CampaignError(422, BAD_DESTINATION)
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise CampaignError(422, BAD_DESTINATION)
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if not ip.is_global:
+            raise CampaignError(422, BAD_DESTINATION)
+    elif "." not in host:
+        raise CampaignError(422, BAD_DESTINATION)
+    netloc = host + (f":{port}" if port else "")
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+
+
+def _replace_campaign(
+    document: dict[str, Any], campaign_id: str
+) -> tuple[list[Any], int, dict[str, Any], Campaign]:
+    raw = list(document.get("campaigns")) if isinstance(document.get("campaigns"), list) else []
+    for index, entry in enumerate(raw):
+        if isinstance(entry, dict) and entry.get("id") == campaign_id:
+            try:
+                return raw, index, entry, Campaign.model_validate(entry)
+            except ValidationError as err:
+                raise CampaignError(409, "This campaign can't be changed here. Reload.") from err
+    raise CampaignError(404, "We couldn't find that campaign. Reload and try again.")
+
+
+def add_destination(
+    document: dict[str, Any],
+    campaign_id: str,
+    body: DestinationCreateRequest,
+    *,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], Destination, bool]:
+    """Add a seller's destination; the same address twice returns the one already there."""
+    raw, index, entry, campaign = _replace_campaign(document, campaign_id)
+    url = clean_destination_url(body.url)
+    for existing in campaign.destinations:
+        if existing.url == url:
+            return document, existing, False
+    if len(campaign.destinations) >= MAX_DESTINATIONS:
+        raise CampaignError(
+            409, f"A campaign keeps {MAX_DESTINATIONS} places at most. Remove one first."
+        )
+    stamp = _now(now)
+    destination = Destination(
+        id="dst_" + secrets.token_hex(6),
+        url=url,
+        kind=body.kind,
+        name=body.name.strip(),
+        fit_reason=body.fit_reason.strip(),
+        how_to_take_part=body.how_to_take_part.strip(),
+        eligibility=body.eligibility,
+        added_by="seller",
+        added_at=stamp,
+    )
+    updated = campaign.model_copy(
+        update={"destinations": [*campaign.destinations, destination], "updated_at": stamp}
+    )
+    raw[index] = {**entry, **updated.model_dump(mode="json")}
+    return {**document, "campaigns": raw}, destination, True
+
+
+def remove_destination(
+    document: dict[str, Any],
+    campaign_id: str,
+    destination_id: str,
+    *,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], Campaign]:
+    raw, index, entry, campaign = _replace_campaign(document, campaign_id)
+    kept = [d for d in campaign.destinations if d.id != destination_id]
+    if len(kept) == len(campaign.destinations):
+        raise CampaignError(404, "That place is already gone. Reload to see the list.")
+    updated = campaign.model_copy(update={"destinations": kept, "updated_at": _now(now)})
+    raw[index] = {**entry, **updated.model_dump(mode="json")}
+    return {**document, "campaigns": raw}, updated
+
+
+# ---------- Market (read-only; nothing here is stored or paid for) ----------
+
+
+def market(document: dict[str, Any]) -> MarketResponse:
+    """What setup research found, laid out to choose from, with where and when each was read.
+
+    Observation (a page we read, and when) and inference (a model's reading of it) stay
+    separate. Missing evidence is `None`, which the page shows as "unknown".
+    """
+    found = research(document)
+    rev = str(found.get("market_completed_at") or "")[:64]
+    raw_offer = _dict(found.get("offer"))
+    offer = None
+    if str(raw_offer.get("title") or "").strip():
+        offer = MarketOffer(
+            title=str(raw_offer.get("title")),
+            source_url=str(raw_offer.get("source_url") or "") or None,
+            bullets=[
+                {"text": str(b.get("text") or ""), "source_url": str(b.get("source_url") or "")}
+                for b in _records(raw_offer.get("bullets"))
+                if str(b.get("text") or "").strip()
+            ],
+        )
+    searches = [
+        {"phrase": str(item.get("phrase")), "why": str(item.get("why") or "")}
+        for item in _records(found.get("buyer_searches"))
+        if str(item.get("phrase") or "").strip()
+    ]
+    checks = _dict(_dict(document.get("preferences")).get("competitor_checks"))
+    comparisons: list[MarketComparison] = []
+    for similar in _records(found.get("similar_businesses")):
+        url = str(similar.get("url") or "").strip()
+        if not url:
+            continue
+        saved = checks.get(normalize_competitor_url(url))
+        saved = saved if isinstance(saved, dict) else {}
+        comparisons.append(
+            MarketComparison(
+                id=str(similar.get("id") or url)[:120],
+                name=str(similar.get("name") or similar.get("domain") or url)[:140],
+                url=url,
+                why_similar=str(similar.get("why_similar") or ""),
+                observed=Observed(source_url=url, checked_at=rev) if rev else None,
+                check_status=str(saved["status"]) if saved.get("status") else None,
+                checked_at=str(saved["checked_at"]) if saved.get("checked_at") else None,
+            )
+        )
+    active = {}
+    for campaign in campaigns(document):
+        if campaign.status == "active":
+            active.setdefault(campaign.audience_id, campaign.id)
+    opportunities = [
+        MarketOpportunity(
+            id=f"opp_{audience_id}"[:140],
+            audience_id=audience_id,
+            name=str(card.get("name") or ""),
+            what_to_make=str(card.get("what_to_make") or ""),
+            why_they_buy=str(card.get("why_they_buy") or ""),
+            where_they_are=str(card.get("where_they_are") or ""),
+            fit_signs=[str(sign) for sign in card.get("fit_signs") or [] if str(sign).strip()],
+            observed=(
+                Observed(source_url=str(card["source_url"]), checked_at=rev)
+                if card.get("source_url") and rev
+                else None
+            ),
+            inferred=str(card.get("why_they_buy") or ""),
+            proposed_channel=_default_channel(document, audience_id),
+            proposed_offer_ref=str(raw_offer.get("title") or ""),
+            campaign_id=active.get(audience_id),
+        )
+        for audience_id, card in audiences(document).items()
+    ]
+    return MarketResponse(
+        offer=offer,
+        buyer_searches=searches,
+        comparisons=comparisons,
+        opportunities=opportunities,
+        research_rev=rev,
+    )
