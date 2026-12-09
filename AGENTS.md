@@ -99,7 +99,37 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `d78265c`, deployment `dpl_9CS2bUqCUqFKwrPCE1me3t6NZyoH` (`meta-smb-3wvkuaoos`), auto-released Dec 8 (evening PT) as PR #35.
+- Production (`meta-smb-gtm.vercel.app`) runs `3e03adf`, deployment `dpl_3UaanoBPqnd7Qhk7V3tQDYi5yg7p` (`meta-smb-7jusn9u6n`), auto-released Dec 8 (night PT) as PR #36.
+  - **Before:**
+    - gate 1497 on `3e03adf`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - Antigravity's 4/4 mutations, rerun after the merge;
+    - preview 17/17 (`meta-smb-9qxqp0e1o`).
+  - **After:**
+    - `release_check.py --logs --cron on` 18/18;
+    - a signed-out production scan of nplusalpha.com: 12 pages, services ("Book a GTM
+      audit"), 3 services, 5 client quotes, 4 articles, 0 runs.
+  - **Contents (Antigravity `gemini/linear-scan-dec08`):** the scan parses fetched HTML in linear
+    time.
+    - One `HTMLParser` pass (depth 64, 25,000 nodes) replaces the regex extraction in
+      `extract_page_metadata`, the JSON-LD price, the listing fallback and `/ingest-storefront`'s
+      social extraction (`src/services/social_extract.py`).
+    - It never calls CPython's `HTMLParser.close()` on a truncated tail (`_feed_linear`).
+    - Notification, announcement and cookie bars count as chrome.
+  - **Measured:**
+    - a crafted 64 KB page that took 3 to 9 s now takes at most 0.013 s;
+    - 512 KB hostile pages take at most 0.15 s;
+    - an ordinary 191 KB page takes 24 ms.
+
+    Guards: `tests/test_scan_parse_linear.py` (73 tests, a SIGALRM hard timeout) and
+    `scripts/bench_scan_parse.py`.
+  - **Rule from now on:** never parse fetched HTML with a regex that has an unbounded run before a
+    required closing token (`<tag[^>]*>…`, `[\s\S]*?</tag>`). Use the shared parse
+    (`_parse_html_document`) or `_feed_linear` with an `HTMLParser`, and add the new shape to
+    `tests/test_scan_parse_linear.py`.
+  - **Rollback:** `vercel rollback meta-smb-3wvkuaoos-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `d78265c`, deployment `dpl_9CS2bUqCUqFKwrPCE1me3t6NZyoH` (`meta-smb-3wvkuaoos`), auto-released Dec 8 (evening PT) as PR #35.
   - **Before:**
     - gate 1423 on `d78265c`;
     - audits 27/27 and 20/20;
@@ -127,7 +157,7 @@
     - **Claude, channel ids:** setup's channel answers save as ids (`_channel_ids` in
       `src/api/profile.py`).
     - **Claude, test fixture:** the setup loop fixture uses the production offer card id.
-  - **Known:** a crafted page can slow the scan's regex parsing.
+  - **Known (fixed in PR #36):** a crafted page can slow the scan's regex parsing.
     - **Production already:** 3 to 7 s per 64 KB on several tag shapes.
     - **This release:** the nav/header/footer strip and `_PARAGRAPH_DIV_RE` about double that.
       Normal pages take about 30 ms per 190 KB.
