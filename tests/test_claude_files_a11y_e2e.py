@@ -58,7 +58,7 @@ def test_claude_files_a11y_versions_and_css_guards() -> None:
         "profile.html": (
             "seller-memory.css?v=20261130-a11y1",
             "seller-memory.js?v=20261208-ch1",
-            "profile.js?v=20261207-sl1",
+            "profile.js?v=20261209-pf1",
         ),
         "digest.html": ("portal-journey.css?v=20261130-a11y1",),
         "progress.html": ("reco-actions.css?v=20261130-a11y1",),

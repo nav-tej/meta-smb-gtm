@@ -1091,6 +1091,20 @@
     });
   }
 
+  // Home's "Manage sites you watch", the digest and the weekly email link to #competitors, but
+  // that section stays hidden until the workspace loads, after the browser's own jump to the
+  // fragment. Jump once it shows, unless the seller has already scrolled.
+  let linkedSectionShown = false;
+  function jumpToLinkedSection() {
+    if (linkedSectionShown) return;
+    linkedSectionShown = true;
+    let id = '';
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (_) { return; }
+    const target = id ? document.getElementById(id) : null;
+    if (!target || target.hidden || window.scrollY > 40) return;
+    target.scrollIntoView({ block: 'start' });
+  }
+
   function renderGuestOrSample(isSample) {
     const notice = $('pfGuestNotice');
     const cardsSec = $('pfCardsSection');
@@ -1209,6 +1223,7 @@
 
       renderProfileCards();
       renderCompetitors();
+      jumpToLinkedSection();
     } catch (_) {
       setStatus('pfProfileStatus', 'We could not load your profile right now.', true);
     }

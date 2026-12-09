@@ -28,17 +28,26 @@ def test_plans_link_opens_the_plans_e2e(legal_links_server: str) -> None:  # noq
 from playwright.sync_api import sync_playwright
 
 BASE = {legal_links_server!r}
-TRACK = "window.museTrack = (name, props) => {{ (window.__tracked ||= []).push([name, props || {{}}]); }};"
+TRACK = (
+    "window.museTrack = (name, props) => "
+    "{{ (window.__tracked ||= []).push([name, props || {{}}]); }};"
+)
+OPEN_JS = "() => Boolean(document.querySelector('dialog.ms-pricing')?.open)"
+SIGNED_IN_JS = "() => Boolean(window.museAccount?.getSnapshot?.()?.user)"
+VIEWS_JS = (
+    "() => (window.__tracked || [])"
+    ".filter(e => e[0] === 'plans_viewed').map(e => e[1])"
+)
 
 def no_overflow(page, label):
     sw, iw = page.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")
     assert sw <= iw + 1, f"{{label}} overflow: {{sw}} > {{iw}}"
 
 def plans_views(page):
-    return page.evaluate("() => (window.__tracked || []).filter(e => e[0] === 'plans_viewed').map(e => e[1])")
+    return page.evaluate(VIEWS_JS)
 
 def dialog_open(page):
-    return page.evaluate("() => Boolean(document.querySelector('dialog.ms-pricing')?.open)")
+    return page.evaluate(OPEN_JS)
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -52,8 +61,12 @@ with sync_playwright() as p:
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
-            page.goto(BASE + "/?utm_source=email&plans=1#plans-top", wait_until="networkidle", timeout=20000)
-            page.wait_for_function("() => Boolean(document.querySelector('dialog.ms-pricing')?.open)", timeout=10000)
+            page.goto(
+                BASE + "/?utm_source=email&plans=1#plans-top",
+                wait_until="networkidle",
+                timeout=20000,
+            )
+            page.wait_for_function(OPEN_JS, timeout=10000)
             page.wait_for_function(
                 "() => [...document.querySelectorAll('.ms-pricing .ms-plan button')]"
                 ".every(b => b.textContent.startsWith('Choose ') && !b.disabled)",
@@ -81,14 +94,14 @@ with sync_playwright() as p:
 
             # A reload (the parameter is gone) doesn't reopen the plans.
             page.reload(wait_until="networkidle", timeout=20000)
-            page.wait_for_function("() => Boolean(window.museAccount?.getSnapshot?.()?.user)", timeout=10000)
+            page.wait_for_function(SIGNED_IN_JS, timeout=10000)
             page.wait_for_timeout(300)
             assert not dialog_open(page), "plans reopened on reload"
             assert plans_views(page) == []
 
             # Home without the parameter never opens them.
             page.goto(BASE + "/", wait_until="networkidle", timeout=20000)
-            page.wait_for_function("() => Boolean(window.museAccount?.getSnapshot?.()?.user)", timeout=10000)
+            page.wait_for_function(SIGNED_IN_JS, timeout=10000)
             page.wait_for_timeout(300)
             assert not dialog_open(page)
             assert errors == [], errors
@@ -102,7 +115,7 @@ with sync_playwright() as p:
             gerrors = []
             gpage.on("pageerror", lambda e: gerrors.append(str(e)))
             gpage.goto(BASE + "/?plans=1", wait_until="networkidle", timeout=20000)
-            gpage.wait_for_function("() => Boolean(document.querySelector('dialog.ms-pricing')?.open)", timeout=10000)
+            gpage.wait_for_function(OPEN_JS, timeout=10000)
             assert gpage.evaluate("() => location.search") == ""
             gviews = plans_views(gpage)
             assert len(gviews) == 1 and gviews[0].get("from") == "link", gviews
