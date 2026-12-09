@@ -70,7 +70,7 @@ def test_ingest_storefront_blocked_domains_offline(
     assert channel["status"] == "vision_or_manual"
     assert channel["pages_found"] == 0
     # Nothing reads the blocked site, so the note must not claim a connection or a Vision check.
-    assert "does not allow automated reading, so Muse did not scan it" in channel["note"]
+    assert "does not allow automated reading, so we didn't read it" in channel["note"]
     assert "Vision" not in channel["note"] and "Connected" not in channel["note"]
     assert data["discovered_catalog_items"] == []
 

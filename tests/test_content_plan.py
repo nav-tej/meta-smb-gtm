@@ -143,7 +143,7 @@ async def test_muse_cannot_choose_unselected_channel() -> None:
     draft = starter_plan(ContentPlanRequest.model_validate(payload(channels=["facebook"])))
     client = AsyncMock(spec=MetaClient)
     client.chat_structured.return_value = ContentPlanDraft.model_validate(draft.model_dump())
-    with pytest.raises(MetaAPIError, match="did not select"):
+    with pytest.raises(MetaAPIError, match="channel you didn't pick"):
         await ContentPlanService(client).generate(
             ContentPlanRequest.model_validate(payload(channels=["instagram"]))
         )

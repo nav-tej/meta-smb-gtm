@@ -34,7 +34,7 @@ def test_brief_covers_the_watchlist_from_saved_data() -> None:
     ]
     assert brief.items[0].status == "new"
     assert all(i.status in {"new", "first"} for i in brief.items)
-    assert "No new Muse call" in brief.source
+    assert "Nothing new was run" in brief.source
     assert brief.move.href.startswith("/create")
 
 

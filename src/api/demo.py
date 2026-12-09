@@ -157,13 +157,11 @@ async def live_mode(
         logger.warning("Live request refused (presenter access missing)")
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
-            detail="This session doesn't have access to live Muse. Use saved examples for now.",
+            detail="This session doesn't have access to live AI. Use saved examples for now.",
         )
     if getattr(settings, "hosted_environment", False):
         # A presenter secret is not a durable spending reservation across cold starts.
-        raise HTTPException(
-            503, "Live Muse needs a verified account here. Sign in, or use saved examples."
-        )
+        raise HTTPException(503, "Live AI needs a confirmed email. Sign in, or use saved examples.")
     remaining = _reserve_live_slot(settings.live_calls_per_hour)
     logger.warning(
         "LIVE Muse call allowed: %s at %s (%d left this hour)",
@@ -184,6 +182,6 @@ def demo_unavailable(feature: str) -> HTTPException:
         status.HTTP_403_FORBIDDEN,
         detail=(
             f"{feature} isn't available in the saved example. "
-            "Use the example without it, or try again with live Muse access."
+            "Use the example without it, or try again with live AI access."
         ),
     )

@@ -414,7 +414,7 @@ def test_hosted_presenter_key_cannot_bypass_durable_account_metering(
         app.dependency_overrides.pop(get_bid_advisor_service, None)
     assert response.status_code == 503
     status = TestClient(app).get("/api/v1/credits").json()
-    assert "Hosted live Muse needs a verified account." in status["note"]
+    assert "Live AI needs a confirmed email." in status["note"]
 
 
 def test_abuse_migration_on_disposable_pglite() -> None:
@@ -501,7 +501,7 @@ async def test_global_workspace_storage_refusal_is_plain(monkeypatch: pytest.Mon
         await accounts.save_workspace(account, {"draft": "keep"}, 0)
     assert error.value.status_code == 503
     assert error.value.detail == (
-        "Muse can't save more data right now. Keep this draft on your device and try again later."
+        "We can't save more data right now. Keep this draft on your device and try again later."
     )
 
 

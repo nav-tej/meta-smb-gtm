@@ -184,9 +184,9 @@ def diff_competitor_pages(
     if prev_pages_raw is None:
         page_count = len(current_pages)
         known = (
-            f"Muse saved {page_count} of their pages (they have more)"
+            f"We saved {page_count} of their pages (they have more)"
             if truncated
-            else f"Muse now knows {page_count} of their pages"
+            else f"We now know {page_count} of their pages"
         )
         summary = f"First check: {known}. Changes show from the next check."
         counts = {"new_listing": 0, "removed_listing": 0, "price_change": 0}
@@ -319,8 +319,8 @@ def diff_competitor_pages(
         summary = f"No changes since {since}." if since else "No changes since the last check."
     if partial:
         summary += (
-            f" They have more than {MAX_STORED_PAGES_PER_COMPETITOR} pages, so Muse counts only "
-            "pages dated since your last check and does not report removed pages."
+            f" They have more than {MAX_STORED_PAGES_PER_COMPETITOR} pages, so we count only "
+            "pages dated since your last check and do not report removed pages."
         )
 
     new_capped = all_new[:MAX_CHANGES_PER_KIND]
@@ -465,7 +465,7 @@ def compute_top_insight(competitors: list[dict[str, Any]], checked_at: str) -> d
         return {
             "kind": "unchanged",
             "title": title,
-            "body": "Muse checked their public pages and found no new, removed, or repriced pages.",
+            "body": "We checked their public pages and found no new, removed, or repriced pages.",
         }
     if first_checks:
         total_pages = sum(int(c.get("page_count") or 0) for c in first_checks)
@@ -475,7 +475,7 @@ def compute_top_insight(competitors: list[dict[str, Any]], checked_at: str) -> d
             "kind": "first_check",
             "title": f"Baseline saved for {n_fc} {label}",
             "body": (
-                f"Muse now knows {total_pages} public pages across your watchlist. "
+                f"We now know {total_pages} public pages across your watchlist. "
                 "Changes show from the next check."
             ),
         }

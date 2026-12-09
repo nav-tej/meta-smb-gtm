@@ -228,7 +228,7 @@ async def crawl(
             entries, sitemaps = await asyncio.wait_for(fetch(), timeout=MAX_CRAWL_SECONDS)
         except TimeoutError as err:
             raise SitemapError(
-                "Muse couldn't finish checking this website in time. "
+                "We couldn't finish checking this website in time. "
                 "Try again later, or enter the details yourself."
             ) from err
         remember_crawl(url, max_urls, entries, sitemaps)
@@ -245,9 +245,7 @@ async def crawl(
         task = _inflight.get(key)
         if task is None:
             if len(_inflight) >= MAX_INFLIGHT_CRAWLS:
-                raise HTTPException(
-                    503, "Muse is checking many websites. Please try again shortly."
-                )
+                raise HTTPException(503, "We're checking many websites. Please try again shortly.")
             task = asyncio.create_task(load())
             _inflight[key] = task
             task.add_done_callback(forget)

@@ -25,7 +25,7 @@ from src.services.accounts import AccountSession
 
 NOW = datetime(2026, 11, 21, 12, tzinfo=UTC)
 OWN_BRIEF_URL = "/api/v1/daily-brief?workspace=own"
-SAMPLE_SHA256 = "0effdbdc3d0017f98f8e86f7f1f50f8386d5824f3f0e1ac7b2a7d04ec8e78615"
+SAMPLE_SHA256 = "cde68c0eb5e43aef5c00424f5ad07f4661d52550832d8acfe4543210156b3559"
 
 
 def _own_doc(
@@ -111,8 +111,7 @@ def test_own_brief_maps_every_saved_competitor_check_status(
                 "status": "first_check",
                 "checked_at": "2026-11-21T09:00:00Z",
                 "summary": (
-                    "First check: Muse now knows 12 of their pages."
-                    " Changes show from the next check."
+                    "First check: We now know 12 of their pages. Changes show from the next check."
                 ),
                 "error": "",
             },
@@ -150,7 +149,7 @@ def test_own_brief_maps_every_saved_competitor_check_status(
     assert by_name["Rival First"]["status"] == "first"
     assert (
         by_name["Rival First"]["note"]
-        == "First check: Muse now knows 12 of their pages. Changes show from the next check."
+        == "First check: We now know 12 of their pages. Changes show from the next check."
     )
     assert by_name["Rival First"]["checked_at"] == "2026-11-21T09:00:00Z"
 
@@ -167,7 +166,7 @@ def test_own_brief_maps_every_saved_competitor_check_status(
     assert by_name["Rival Error"]["checked_at"] == "2026-11-22T11:00:00Z"
 
     assert brief["overnight_note"] == (
-        "Muse checks your watchlist when you press Check now (free) on your digest."
+        "We check your watchlist when you press Check now (free) on your digest."
         " Last check: Nov 23."
     )
     assert "automatic" not in brief["overnight_note"].lower()
@@ -188,7 +187,7 @@ def test_own_brief_no_saved_checks_keeps_unchecked_wording(
     assert all("checked_at" not in item for item in brief["items"])
     assert (
         brief["overnight_note"]
-        == "Muse checks your watchlist when you press Check now (free) on your digest."
+        == "We check your watchlist when you press Check now (free) on your digest."
     )
 
 

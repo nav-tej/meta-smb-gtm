@@ -78,9 +78,9 @@ def test_setup_save_errors_are_plain_and_preserve_merge_logic(
     )
     assert response.status_code == 500
     expected = (
-        "Muse couldn't save your setup changes. Try saving again in a minute."
+        "We couldn't save your setup changes. Try saving again in a minute."
         if edit
-        else "Muse couldn't finish saving your setup. Try saving again in a minute."
+        else "We couldn't finish saving your setup. Try saving again in a minute."
     )
     assert_plain(response.json()["detail"], expected)
     assert "save failed (RuntimeError)" in caplog.text
@@ -154,7 +154,7 @@ def test_campaign_parser_error_does_not_expose_rows_or_exception(
     assert response.status_code == 422
     assert_plain(
         response.json()["detail"],
-        "Muse couldn't read the campaign file. Export daily results from Meta Ads Manager "
+        "We couldn't read the campaign file. Export daily results from Meta Ads Manager "
         "as a CSV with dates, campaign and ad set names, impressions and spend, then try again.",
     )
     assert "Campaign import failed (ValueError)" in caplog.text
@@ -217,7 +217,7 @@ def test_invalid_auth_session_is_plain(tokens: dict[str, Any]) -> None:
 
     response = error_response(lambda: accounts.set_cookies(Response(), tokens))
     assert response.status_code == 503
-    assert_plain(response.json()["detail"], "Muse couldn't complete sign-in. Try signing in again.")
+    assert_plain(response.json()["detail"], "We couldn't complete sign-in. Try signing in again.")
     assert "invalid session" not in response.text
 
 
@@ -242,7 +242,7 @@ def test_invalid_signup_identity_is_plain(monkeypatch: pytest.MonkeyPatch) -> No
         )
     )
     assert response.status_code == 503
-    assert_plain(response.json()["detail"], "Muse couldn't complete sign-in. Try signing in again.")
+    assert_plain(response.json()["detail"], "We couldn't complete sign-in. Try signing in again.")
     assert "invalid user" not in response.text
 
 
@@ -261,7 +261,7 @@ def test_account_usage_failure_is_plain(monkeypatch: pytest.MonkeyPatch) -> None
     response = error_response(lambda: accounts.snapshot(account))
     assert response.status_code == 503
     assert_plain(
-        response.json()["detail"], "Muse couldn't check your remaining runs. Try again in a minute."
+        response.json()["detail"], "We couldn't check your remaining runs. Try again in a minute."
     )
 
 
@@ -291,7 +291,7 @@ def test_invalid_google_state_is_plain(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.status_code == 400
     assert_plain(
         response.json()["detail"],
-        "Muse couldn't confirm that Google sign-in request. Start sign-in again.",
+        "We couldn't confirm that Google sign-in request. Start sign-in again.",
     )
     assert "state" not in response.json()["detail"]
 
@@ -398,7 +398,7 @@ def test_digest_validation_does_not_expose_pydantic_or_values(
     assert response.status_code == 422
     assert_plain(
         response.json()["detail"],
-        "Muse couldn't use those digest settings. Choose a timezone such as "
+        "We couldn't use those digest settings. Choose a timezone such as "
         "America/Los_Angeles and up to 3 public shop links, then try again.",
     )
     assert "ValueError" in caplog.text
@@ -417,8 +417,7 @@ def test_digest_validation_does_not_expose_pydantic_or_values(
         ("unsubscribed", "This address unsubscribed. Sign up again to restart."),
         (
             "unknown",
-            "Muse couldn't update your email digest. "
-            "Check your settings and try again in a minute.",
+            "We couldn't update your email digest. Check your settings and try again in a minute.",
         ),
     ],
 )
@@ -447,14 +446,14 @@ def test_digest_storage_messages_are_vetted(
     [
         (
             "invalid_connection",
-            "Muse couldn't save that Meta ad account connection. Try connecting it again.",
+            "We couldn't save that Meta ad account connection. Try connecting it again.",
         ),
         (
             "invalid_status",
-            "Muse couldn't update that Meta ad account connection. Try again in a minute.",
+            "We couldn't update that Meta ad account connection. Try again in a minute.",
         ),
         ("not_found", "That ad account is not connected to your workspace."),
-        ("unknown", "Muse couldn't update that Meta ad account connection. Try again in a minute."),
+        ("unknown", "We couldn't update that Meta ad account connection. Try again in a minute."),
     ],
 )
 def test_ad_storage_messages_are_vetted(
@@ -482,21 +481,21 @@ def test_ad_storage_messages_are_vetted(
     [
         (
             "invalid_operation",
-            "Muse couldn't start that live request. Try again, or use a saved result.",
+            "We couldn't start that live request. Try again, or use a saved result.",
         ),
         (
             "invalid_provider_reservation",
-            "Muse couldn't start that live request. Try again, or use a saved result.",
+            "We couldn't start that live request. Try again, or use a saved result.",
         ),
-        ("invalid_status", "Muse couldn't finish recording this run. Try again in a minute."),
+        ("invalid_status", "We couldn't finish recording this run. Try again in a minute."),
         ("inactive_operation", "That live request is no longer active. Start it again."),
         ("provider_call_already_reserved", "This request already started. Check its result."),
         ("operation_call_limit", "This run reached its request limit. Try a smaller request."),
         (
             "operation_not_found",
-            "Muse couldn't find that run. Reload and check your saved results.",
+            "We couldn't find that run. Reload and check your saved results.",
         ),
-        ("unknown", "Muse couldn't check your remaining runs. Try again in a minute."),
+        ("unknown", "We couldn't check your remaining runs. Try again in a minute."),
     ],
 )
 def test_usage_storage_messages_are_vetted(
@@ -545,7 +544,7 @@ def test_usage_service_invalid_responses_are_plain(
     )
     assert response.status_code == 503
     assert_plain(
-        response.json()["detail"], "Muse couldn't check your remaining runs. Try again in a minute."
+        response.json()["detail"], "We couldn't check your remaining runs. Try again in a minute."
     )
     assert usage_meter.current_operation_id() is None
     assert RAW not in caplog.text
@@ -569,9 +568,9 @@ def test_usage_service_invalid_request_is_plain(finish: bool) -> None:
     assert response.status_code == 400
     assert_plain(
         response.json()["detail"],
-        "Muse couldn't finish recording this run. Try again in a minute."
+        "We couldn't finish recording this run. Try again in a minute."
         if finish
-        else "Muse couldn't start that live request. Try again, or use a saved result.",
+        else "We couldn't start that live request. Try again, or use a saved result.",
     )
 
 
@@ -596,7 +595,7 @@ def test_invalid_saved_ad_connection_record_is_plain(monkeypatch: pytest.MonkeyP
     assert response.status_code == 503
     assert_plain(
         response.json()["detail"],
-        "Muse couldn't save that Meta ad account connection. Try connecting it again.",
+        "We couldn't save that Meta ad account connection. Try connecting it again.",
     )
 
 
@@ -633,7 +632,7 @@ def test_demo_feature_error_does_not_teach_private_unlock_headers() -> None:
     assert_plain(
         response.json()["detail"],
         "Voice transcription isn't available in the saved example. "
-        "Use the example without it, or try again with live Muse access.",
+        "Use the example without it, or try again with live AI access.",
     )
     for technical in ("X-Demo-Key", "live=true", "deployment"):
         assert technical not in response.text
@@ -661,7 +660,7 @@ def test_live_session_refusal_is_plain(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.status_code == 403
     assert_plain(
         response.json()["detail"],
-        "This session doesn't have access to live Muse. Use saved examples for now.",
+        "This session doesn't have access to live AI. Use saved examples for now.",
     )
     assert "X-Demo-Key" not in response.text
 

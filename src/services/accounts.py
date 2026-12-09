@@ -109,7 +109,7 @@ def trusted_mutation(request: Request) -> None:
             and not parsed.fragment
         )
     if not valid:
-        raise HTTPException(403, "Open Muse in its own tab to manage your account.")
+        raise HTTPException(403, "Open this site in its own tab to manage your account.")
     if request.headers.get("content-type", "").split(";", 1)[0].lower() != "application/json":
         raise HTTPException(415, "Send account requests as JSON.")
 
@@ -239,7 +239,7 @@ async def settle_signup_binding(
         user_id = str(UUID(str(user.get("id"))))
     except ValueError as err:
         logger.warning("Signup binding identity invalid (%s)", type(err).__name__)
-        raise SupabaseError(503, "Muse couldn't complete sign-in. Try signing in again.") from err
+        raise SupabaseError(503, "We couldn't complete sign-in. Try signing in again.") from err
     nonce = request.cookies.get(SIGNUP_COOKIE, "")
     matches = from_link and bool(nonce) and hmac.compare_digest(_hashed(nonce), str(pending))
     update: dict[str, Any] = {"app_metadata": {SIGNUP_BINDING_KEY: None}}
@@ -273,10 +273,10 @@ def set_cookies(response: Response, tokens: dict[str, Any]) -> None:
     refresh = tokens.get("refresh_token")
     if not isinstance(access, str) or not isinstance(refresh, str):
         logger.warning("Account session response failed token validation")
-        raise SupabaseError(503, "Muse couldn't complete sign-in. Try signing in again.")
+        raise SupabaseError(503, "We couldn't complete sign-in. Try signing in again.")
     if not access or not refresh or len(access) > 12000 or len(refresh) > 12000:
         logger.warning("Account session response failed token validation")
-        raise SupabaseError(503, "Muse couldn't complete sign-in. Try signing in again.")
+        raise SupabaseError(503, "We couldn't complete sign-in. Try signing in again.")
     expires = tokens.get("expires_in", 3600)
     expires = max(60, min(expires, 86400)) if isinstance(expires, int) else 3600
     for name, value, age in (
@@ -348,7 +348,7 @@ async def resolve_account(
         if account is None:
             raise HTTPException(401, "Create an account and sign in to continue.")
         if not account.email_verified:
-            raise HTTPException(403, "Confirm your email to use live Muse and save your work.")
+            raise HTTPException(403, "Confirm your email to use live AI and save your work.")
     return account
 
 
@@ -372,7 +372,7 @@ async def snapshot(account: AccountSession | None) -> dict[str, Any]:
         if usage.get("allowed") is not True:
             logger.warning("Account run status request refused")
             raise SupabaseError(
-                503, "Muse couldn't check your remaining runs. Try again in a minute."
+                503, "We couldn't check your remaining runs. Try again in a minute."
             )
         result["usage"] = {
             key: usage.get(key) for key in ("plan", "used", "limit", "remaining", "resets_at")
@@ -455,7 +455,7 @@ async def save_workspace(
         if result.get("code") == "workspace_storage_limit":
             raise HTTPException(
                 503,
-                "Muse can't save more data right now. "
+                "We can't save more data right now. "
                 "Keep this draft on your device and try again later.",
             )
         status = result.get("status_code")
@@ -499,14 +499,14 @@ def verify_oauth_state(state: str | None, cookie_state: str | None) -> str:
     if len(parts) != 2:
         logger.warning("Google sign-in state verification failed")
         raise HTTPException(
-            400, "Muse couldn't confirm that Google sign-in request. Start sign-in again."
+            400, "We couldn't confirm that Google sign-in request. Start sign-in again."
         )
     encoded, sig = parts
     expected = hmac.new(_oauth_secret(), encoded.encode("ascii"), hashlib.sha256).hexdigest()
     if not hmac.compare_digest(sig, expected):
         logger.warning("Google sign-in state verification failed")
         raise HTTPException(
-            400, "Muse couldn't confirm that Google sign-in request. Start sign-in again."
+            400, "We couldn't confirm that Google sign-in request. Start sign-in again."
         )
     try:
         padded = encoded + "=" * (-len(encoded) % 4)
@@ -517,7 +517,7 @@ def verify_oauth_state(state: str | None, cookie_state: str | None) -> str:
     except (ValueError, TypeError) as err:
         logger.warning("Google sign-in state verification failed")
         raise HTTPException(
-            400, "Muse couldn't confirm that Google sign-in request. Start sign-in again."
+            400, "We couldn't confirm that Google sign-in request. Start sign-in again."
         ) from err
 
 
@@ -658,7 +658,7 @@ async def complete_google_oauth(
         )
         hashed_token = link.get("hashed_token")
         if not isinstance(hashed_token, str) or not hashed_token:
-            return target, None, "Could not create your Muse session. Please try again."
+            return target, None, "We couldn't sign you in. Please try again."
         await _revoke_unproven_password(link)
         tokens = await get_supabase_client().auth(
             "verify",

@@ -270,7 +270,7 @@ def test_digest_and_today_auto_watchlist_375_and_1440_e2e(
                     )
                     brief_text = page.locator("#msBrief").inner_text()
                     if FLAG_ON:
-                        assert "Muse checks your watchlist once a week." in brief_text, brief_text
+                        assert "We check your watchlist once a week." in brief_text, brief_text
                         assert "Last check: Nov 23." in brief_text, brief_text
                     else:
                         assert "Check now (free) on your digest" in brief_text, brief_text

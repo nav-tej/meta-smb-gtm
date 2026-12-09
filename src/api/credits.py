@@ -18,8 +18,7 @@ from src.services import credits
 router = APIRouter(tags=["credits"])
 
 PERSISTENCE_NOTE = (
-    "Credits are tracked on this server. On the hosted demo they are kept per server instance "
-    "and can reset after a restart. Hosted live Muse needs a verified account."
+    "Runs are saved for this demo only and can reset. Live AI needs a confirmed email."
 )
 
 
@@ -73,7 +72,7 @@ def _account_status() -> CreditStatus:
         holder="account",
         balance=None,
         starting_balance=get_settings().trial_runs,
-        note="Runs are tracked on your Muse account. Sign in to see your balance.",
+        note="Runs are tracked on your account. Sign in to see your balance.",
     )
 
 
@@ -118,7 +117,7 @@ def add_credits(
     response.headers["Cache-Control"] = "no-store"
     settings = get_settings()
     if settings.accounts_required:
-        raise HTTPException(409, "Runs on Muse accounts are added through checkout.")
+        raise HTTPException(409, "Runs are added through checkout.")
     if (body.plan is None) == (body.amount is None):
         raise HTTPException(422, "Send either a plan or an amount.")
     admin = valid_demo_key(x_demo_key)

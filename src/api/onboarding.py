@@ -239,7 +239,7 @@ async def complete_onboarding(
                     raise
                 logger.warning("Setup edit save failed (%s)", type(err).__name__)
                 raise HTTPException(
-                    500, "Muse couldn't save your setup changes. Try saving again in a minute."
+                    500, "We couldn't save your setup changes. Try saving again in a minute."
                 ) from err
             return {
                 "success": True,
@@ -282,7 +282,7 @@ async def complete_onboarding(
                 raise
             logger.warning("Initial setup save failed (%s)", type(err).__name__)
             raise HTTPException(
-                500, "Muse couldn't finish saving your setup. Try saving again in a minute."
+                500, "We couldn't finish saving your setup. Try saving again in a minute."
             ) from err
 
         return {

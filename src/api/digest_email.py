@@ -197,7 +197,7 @@ async def save_digest_preferences(
         logger.warning("Digest settings invalid (%s)", type(err).__name__)
         raise HTTPException(
             422,
-            "Muse couldn't use those digest settings. Choose a timezone such as "
+            "We couldn't use those digest settings. Choose a timezone such as "
             "America/Los_Angeles and up to 3 public shop links, then try again.",
         ) from err
     return await digest_preview.save_digest_draft(
@@ -254,7 +254,7 @@ async def preview_personal_digest(
             logger.warning("Digest preview settings invalid (%s)", type(err).__name__)
             raise HTTPException(
                 422,
-                "Muse couldn't use those digest settings. Choose a timezone such as "
+                "We couldn't use those digest settings. Choose a timezone such as "
                 "America/Los_Angeles and up to 3 public shop links, then try again.",
             ) from err
 

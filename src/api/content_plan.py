@@ -68,7 +68,7 @@ async def content_plan(
     if body.use_muse != live:
         raise HTTPException(
             422,
-            "A Muse plan needs both use_muse=true and ?live=true; use neither for a starter plan.",
+            "Something went wrong starting the plan. Reload and try again.",
         )
     effective_body = await _attach_accepted_voice(body, request, response)
     if not effective_body.use_muse:

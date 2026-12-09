@@ -278,14 +278,14 @@ def test_route_level_zero_debit_on_cache_hits(
     resp1 = client.get("/api/v1/daily-brief")
     assert resp1.status_code == 200
     brief1 = resp1.json()
-    assert "No new Muse call" in brief1["source"] or "0 runs spent" in brief1["source"]
+    assert "Nothing new was run" in brief1["source"] or "0 runs spent" in brief1["source"]
 
     resp2 = client.get("/api/v1/daily-brief")
     assert resp2.status_code == 200
     assert resp2.headers.get("x-muse-cache") == "hit"
     brief2 = resp2.json()
     assert brief2["date"] == brief1["date"]
-    assert "No new Muse call" in brief2["source"] or "0 runs spent" in brief2["source"]
+    assert "Nothing new was run" in brief2["source"] or "0 runs spent" in brief2["source"]
 
     # 2. /api/v1/competitors/ads cache hit test with authenticated account
     settings_with_token = Settings(meta_ads_access_token="test_token_cache_route")

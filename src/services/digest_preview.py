@@ -178,7 +178,7 @@ def compute_next_send_window(
     if cadence == "paused":
         return ScheduleWindow(
             next_send_at=None,
-            next_send_display=f"Draft paused — no emails scheduled ({tz_clean})",
+            next_send_display=f"Draft paused: no emails scheduled ({tz_clean})",
             window_end_at=None,
             anchor_date=anchor_date,
             anchor_day=anchor_day,
@@ -398,7 +398,7 @@ def _filter_changes_for_topics(changes: list[Any], topics: list[TopicType]) -> l
         after = getattr(c, "after", None)
         summary = title
         if kind == "price_change" and before is not None and after is not None:
-            summary = f"{title} — {before} → {after}"
+            summary = f"{title}: {before} → {after}"
         filtered.append(
             {
                 "kind": kind,
@@ -423,7 +423,7 @@ def _render_preview_email(
     """Render mobile-friendly HTML and plain-text email preview with full escaping."""
     total_changes = len(selected_changes)
     if prefs.cadence == "paused":
-        subject = f"[Preview — Draft paused] Personal digest for {business_name}"
+        subject = f"[Preview · Draft paused] Personal digest for {business_name}"
     elif recommendation:
         subject = f"[Preview] {recommendation['title']}"
     elif total_changes:
@@ -516,7 +516,7 @@ def _render_preview_email(
         text.append(msg)
 
     footer = (
-        "Preview generated from your saved Muse workspace and stored snapshots (0 runs, "
+        "Preview made from your saved workspace and stored snapshots (0 runs, "
         "0 crawls, 0 emails sent). Existing subscriptions remain managed via email "
         f"confirmation/unsubscribe. · {html.escape(_company_line())}"
     )
@@ -610,7 +610,7 @@ async def build_personal_digest_preview(
                     "url": url,
                     "host": host,
                     "state": "never_checked",
-                    "status_note": "Not checked yet — previews never crawl shops automatically.",
+                    "status_note": "Not checked yet. Previews never check shops on their own.",
                 }
             )
             continue
@@ -648,7 +648,7 @@ async def build_personal_digest_preview(
         elif report.status == "unchanged":
             note = "No changes found in the last saved check."
             if is_stale:
-                note = "No changes in older saved check (stale — older than 14 days)."
+                note = "No changes in older saved check (older than 14 days)."
             shop_summaries.append(
                 {
                     "url": url,

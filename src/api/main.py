@@ -215,7 +215,7 @@ async def profile_page() -> FileResponse:
 
 
 MUSE_UNAVAILABLE = (
-    "Muse couldn't finish this request right now. Your inputs are safe and saved demo results "
+    "We couldn't finish this request right now. Your inputs are safe and saved demo results "
     "still work. Please try again in a minute."
 )
 # MetaAPIError messages that are written for the seller (input limits), safe to show as-is.
@@ -230,7 +230,7 @@ _USER_FACING_PREFIXES = (
     "Image exceeds",
     "Unsupported image format",
     "At least one image",
-    "Muse returned a channel",
+    "The new plan was for a channel",
 )
 
 
@@ -241,7 +241,7 @@ def public_meta_error(exc: MetaAPIError) -> tuple[int, str]:
         return status.HTTP_422_UNPROCESSABLE_CONTENT, message
     if "META_MODEL_API_KEY" in message:
         return status.HTTP_503_SERVICE_UNAVAILABLE, (
-            "Live Muse is not configured on this server. Saved demo results still work."
+            "Live AI isn't available here. Saved demo results still work."
         )
     return status.HTTP_502_BAD_GATEWAY, MUSE_UNAVAILABLE
 
@@ -325,11 +325,11 @@ async def unexpected_error_handler(request: Request, exc: Exception) -> JSONResp
 
 
 SITE_BLOCKS_READING = (
-    "That site doesn't allow automated reading, so Muse can't read it. "
+    "That site doesn't allow automated reading, so we can't read it. "
     "Try the business's own website or another page."
 )
 SITE_UNREADABLE = (
-    "Muse couldn't read that site's public pages. "
+    "We couldn't read that site's public pages. "
     "Check the address, or try the business's own website."
 )
 

@@ -172,7 +172,7 @@ def test_snapshot_briefs_are_labelled_and_priced(url: str, name: str, priced: bo
     brief = snapshot_competitor_brief(url)
     assert brief is not None
     assert name in brief.summary
-    assert "no Muse call" in brief.summary
+    assert "nothing new was run" in brief.summary
     assert (brief.signals.usd_price_min is not None) is priced
     assert brief.actionable_insights
 

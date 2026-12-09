@@ -18,25 +18,34 @@ from fastapi import HTTPException
 from src.config import get_settings
 
 logger = logging.getLogger(__name__)
-RUNS_UNAVAILABLE = "Muse couldn't check your remaining runs. Try again in a minute."
+RUNS_UNAVAILABLE = "We couldn't check your remaining runs. Try again in a minute."
 SETUP_DAILY_BUSY = (
     "Free setup research is busy today. Try again tomorrow, or fill in the details yourself."
 )
-LIVE_REQUEST_INVALID = "Muse couldn't start that live request. Try again, or use a saved result."
-RUN_FINISH_FAILED = "Muse couldn't finish recording this run. Try again in a minute."
-# Reviewed server copy only; never return arbitrary database response text.
-_PUBLIC_RUN_MESSAGES = frozenset(
-    {
-        "Live Muse is paused. Saved drafts still work.",
-        "This request already started. Check its result.",
-        "Your 3 free Muse runs are used. Pick a plan for more runs.",
-        "Your plan runs are used. Upgrade or wait for renewal.",
-        "Too many requests from this network. Try later.",
-        "Your earlier Muse request is still running.",
-        "Confirm your email to use live Muse.",
-        "Create an account and sign in to use live Muse.",
-    }
-)
+LIVE_REQUEST_INVALID = "We couldn't start that live request. Try again, or use a saved result."
+RUN_FINISH_FAILED = "We couldn't finish recording this run. Try again in a minute."
+# Translate reviewed legacy database messages without requiring a SQL migration.
+# Never return arbitrary database response text.
+_PUBLIC_RUN_MESSAGES = {
+    "Confirm your email to use live Muse.": "Confirm your email to use live AI.",
+    "Create an account and sign in to use live Muse.": (
+        "Create an account and sign in to use live AI."
+    ),
+    "Live Muse is paused. Saved drafts still work.": "Live AI is paused. Saved drafts still work.",
+    "This request already started. Check its result.": (
+        "This request already started. Check its result."
+    ),
+    "Too many requests from this network. Try later.": (
+        "Too many requests from this network. Try later."
+    ),
+    "Your 3 free Muse runs are used. Pick a plan for more runs.": (
+        "Your 3 free runs are used. Pick a plan for more runs."
+    ),
+    "Your earlier Muse request is still running.": "Your earlier request is still running.",
+    "Your plan runs are used. Upgrade or wait for renewal.": (
+        "Your plan runs are used. Upgrade or wait for renewal."
+    ),
+}
 
 
 class UsageLimitError(Exception):
@@ -116,7 +125,7 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
             messages = {
                 "setup_daily_pool": SETUP_DAILY_BUSY,
                 "global_attempt_limit": (
-                    "Live Muse is busy right now. View saved results or try again later."
+                    "Live AI is busy right now. View saved results or try again later."
                 ),
                 "account_attempt_limit": (
                     "You have started many live requests this hour. Try again later."
@@ -130,11 +139,11 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
                     "This run reached its request limit. Try a smaller request."
                 ),
                 "operation_not_found": (
-                    "Muse couldn't find that run. Reload and check your saved results."
+                    "We couldn't find that run. Reload and check your saved results."
                 ),
             }
             detail = (
-                message
+                _PUBLIC_RUN_MESSAGES[message]
                 if isinstance(message, str) and message in _PUBLIC_RUN_MESSAGES
                 else messages.get(str(result.get("code") or ""), RUNS_UNAVAILABLE)
             )
@@ -187,7 +196,7 @@ async def reserve_provider(kind: str, model: str, amount_micros: int) -> dict[st
     context = _request_context.get()
     if context is None:
         if getattr(get_settings(), "accounts_required", False):
-            raise UsageLimitError(401, "Create an account and sign in to use live Muse.")
+            raise UsageLimitError(401, "Create an account and sign in to use live AI.")
         return None
     if (
         isinstance(amount_micros, bool)

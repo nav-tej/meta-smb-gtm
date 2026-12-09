@@ -47,9 +47,7 @@ class ResearchTargets(BaseModel):
     targets: list[ResearchTarget] = Field(min_length=1, max_length=4)
     next_move: str = Field(max_length=500)
     evidence_urls: list[str] = Field(default_factory=list)
-    provenance: str = (
-        "Muse suggestions from your website snapshot; competitor sites are unverified."
-    )
+    provenance: str = "Suggestions from your website snapshot; competitor sites are unverified."
 
 
 async def discover_targets(body: ResearchTargetsRequest) -> ResearchTargets:
@@ -95,7 +93,7 @@ async def discover_targets(body: ResearchTargetsRequest) -> ResearchTargets:
     )
     result.evidence_urls = [entry.loc for entry in entries[:12]]
     result.provenance = (
-        "Muse suggestions from your website snapshot; competitor sites are unverified. "
+        "Suggestions from your website snapshot; competitor sites are unverified. "
         "Refresh runs only when requested. Daily delivery is not enabled."
     )
     return result
