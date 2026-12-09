@@ -99,7 +99,43 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `d4806e9`, deployment `dpl_6im9Hi3ijRrDKgRxn7546vnbm5eN` (`meta-smb-60jlnazes`), auto-released Dec 9 (morning PT) as PR #38.
+- Production (`meta-smb-gtm.vercel.app`) runs `1bb6540`, deployment `dpl_EYu87FDWmw31KcFJyU1K8MQ5u7h9` (`meta-smb-602mhe2y0`), auto-released Dec 9 (midday PT) as PR #39.
+  - **Before:**
+    - gate 1660 on `1bb6540`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 13/13 mutations rerun on `1bb6540`;
+    - preview 21/21 (`meta-smb-i6iz0asex`).
+  - **After:** `release_check.py --logs --cron on` 22/22, with the new `campaigns` (signed-out
+    401) and `cross_site_campaigns` (403) checks.
+  - **Contents (Claude):**
+    - **Campaigns, Assignment A PR A1** (`docs/launch/CAMPAIGN_CONTRACT_DEC09.md`):
+      - **The record:** one setup audience, offer and channel, stored in `document.campaigns`
+        (models `src/models/campaigns.py`, rules `src/services/campaigns.py`, routes
+        `src/api/campaigns.py`).
+      - **Links, not copies:** it links the audience's `research.first_posts` and
+        `document.outcomes` by id.
+      - **The next action** is derived on every read (finish, add a photo, log the result, next
+        post, or review when the audience is gone).
+      - **Routes:** `GET/POST/PATCH /api/v1/campaigns`, signed in and verified.
+        - Writes need `trusted_mutation`, the owner binding and the expected version (409 with
+          `server_version`).
+        - Retries are idempotent on `request_id`, with one active campaign per audience and
+          channel.
+        - 12 open and 30 stored at most.
+      - **No screen yet:** Antigravity's round 6 builds it.
+      - **Fixtures:** `tests/fixtures/campaigns/` (art on Pinterest, a consultant on LinkedIn, an
+        author on a newsletter).
+    - **Results linked to their posts:**
+      - outcomes take `post_id` and `campaign_id`, kept only when they name the owner's own
+        records (`known_post_id`, `known_campaign_id`);
+      - Create's, Home's and campaigns' log links name the post, and `progress.html` sends the
+        ids.
+    - **Signed-out links:** Create ("Sign in to open this post from your setup.") and Results ("You're
+      signed out, so this result stays on this device.") each offer Sign in.
+  - **Versions:** `today.js` and `welcome.js` `20261209-cp1`.
+  - **Rollback:** `vercel rollback meta-smb-60jlnazes-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `d4806e9`, deployment `dpl_6im9Hi3ijRrDKgRxn7546vnbm5eN` (`meta-smb-60jlnazes`), auto-released Dec 9 (morning PT) as PR #38.
   - **Before:**
     - gate 1632 on `37d1819` (`d4806e9` adds two documents);
     - audits 27/27 and 20/20;
