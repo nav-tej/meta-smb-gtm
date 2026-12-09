@@ -99,7 +99,32 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `1bb6540`, deployment `dpl_EYu87FDWmw31KcFJyU1K8MQ5u7h9` (`meta-smb-602mhe2y0`), auto-released Dec 9 (midday PT) as PR #39.
+- Production (`meta-smb-gtm.vercel.app`) runs `18de683`, deployment `dpl_CJumKc3FCAFtGyyPurzuLxwUhtpd` (`meta-smb-2e0poem1n`), auto-released Dec 9 (afternoon PT) as PR #41.
+  - **Before:**
+    - gate 1680 on `4afbcc4` (`18de683` adds documents);
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - A2's 7/7 mutations;
+    - preview 22/22 (`meta-smb-3owy8iz67`).
+  - **After:** `release_check.py --logs --cron on` 23/23, with the new `market` (signed-out 401)
+    check.
+  - **Contents:**
+    - **Claude, campaigns PR A2:**
+      - **`GET /api/v1/market`:** the offer, buyer searches, comparisons (with the seller's own
+        check or unknown) and one opportunity per audience.
+        - Observed (a page and the date it was read) is kept apart from inferred.
+        - No crawl, model call or run.
+      - **`POST/DELETE /api/v1/campaigns/{id}/destinations`:** public http(s) places a seller
+        adds.
+        - Credentials and fragments are stripped, and private or local hosts are refused.
+        - Kept once, 20 at most; eligibility stays unknown.
+    - **Codex PR #40:** `CODEX_EFFICACY_GROWTH_DEC09.md` (a quality rubric, measurement contract,
+      experiments and a 30-day plan).
+      - Claude reviewed it.
+      - Correction: Muse's PostHog project is `nav-dev` (shared with nplusalpha.com), so funnels
+        filter on `app = 'muse-growth-studio'`.
+  - **Rollback:** `vercel rollback meta-smb-602mhe2y0-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `1bb6540`, deployment `dpl_EYu87FDWmw31KcFJyU1K8MQ5u7h9` (`meta-smb-602mhe2y0`), auto-released Dec 9 (midday PT) as PR #39.
   - **Before:**
     - gate 1660 on `1bb6540`;
     - audits 27/27 and 20/20;
