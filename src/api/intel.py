@@ -301,10 +301,15 @@ BLOCKED_SCAN_HOSTS = ("instagram.com", "facebook.com", "saatchiart.com", "etsy.c
 
 
 def scan_url(raw_url: str) -> tuple[str, str, bool]:
-    """(address to crawl, host, whether the host refuses automated reading)."""
+    """(address to crawl, host, whether the host refuses automated reading).
+
+    A host is blocked only when it is one of BLOCKED_SCAN_HOSTS or a subdomain of one, so a
+    seller at artbybetsy.com is read (a substring test would match "etsy.com").
+    """
     normalized = raw_url if "://" in raw_url else f"https://{raw_url.lstrip('@')}"
-    host = (urlparse(normalized).hostname or "").lower()
-    return normalized, host, any(name in host for name in BLOCKED_SCAN_HOSTS)
+    host = (urlparse(normalized).hostname or "").lower().rstrip(".")
+    blocked = any(host == name or host.endswith(f".{name}") for name in BLOCKED_SCAN_HOSTS)
+    return normalized, host, blocked
 
 
 def reserve_scan_crawls(
