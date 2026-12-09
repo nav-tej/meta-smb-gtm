@@ -1,7 +1,11 @@
-# Codex brief: the test emails follow the seller's campaign (Dec 9)
+# Brief (Codex, or Antigravity): the test emails follow the seller's campaign (Dec 9)
 
-Coordinator: Claude. Branch `codex/campaign-emails-dec09`. One PR into
-`claude/ux-gap-ad-loop-nov17`.
+Coordinator: Claude. Whichever agent has usage takes it (Nav, Dec 9).
+- **Branch:** `codex/campaign-emails-dec09` for Codex, `gemini/campaign-emails-dec09` for
+  Antigravity.
+- **One PR** into `claude/ux-gap-ad-loop-nov17`.
+- **Antigravity** takes it after its creator-links and campaign-workspace PRs are open. This
+  brief shares no files with them.
 
 **Start only from an integration tip that has the campaign release (PR #39):**
 
@@ -71,11 +75,13 @@ depends on the Day-3 check-in and the week-2 pack. Today:
   `first_posts`; don't change them);
 - Claude is adding Market and destinations there now.
 
-**Not yours:** `src/api/static/`, `src/api/campaigns.py`, and Antigravity's scan files.
+**Not yours:**
+- `src/api/static/` and `src/api/campaigns.py`;
+- the scan files.
 
 ## Report
 
-`docs/launch/CODEX_CAMPAIGN_EMAILS_DEC09.md`:
+`docs/launch/CAMPAIGN_EMAILS_DEC09.md`, with the agent's name in its title:
 - before and after previews of the week-2 pack for the three fixtures;
 - the full gate, both audits, the 8 Node contracts and the 4 mutations.
 
