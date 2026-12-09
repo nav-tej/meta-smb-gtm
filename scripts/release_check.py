@@ -287,6 +287,7 @@ def check_api(
         "cross_site_profile_confirm",
         "campaigns",
         "cross_site_campaigns",
+        "market",
     ):
         try:
             if name == "account":
@@ -406,6 +407,10 @@ def check_api(
             elif name == "campaigns":
                 # A seller's campaigns (Dec 9): never readable signed out.
                 status = transport.request("/api/v1/campaigns").status
+                check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "market":
+                # The Market view of saved research (Dec 9): never readable signed out.
+                status = transport.request("/api/v1/market").status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
             elif name == "cross_site_campaigns":
                 # Creating one must refuse another site before anything else.

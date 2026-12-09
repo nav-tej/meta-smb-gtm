@@ -45,6 +45,7 @@ CHECKS = {
     "cross_site_profile_confirm",
     "campaigns",
     "cross_site_campaigns",
+    "market",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -208,6 +209,11 @@ def release_server(
                 )
                 if mutation.startswith(prefix):
                     return Response(status_code=int(mutation.removeprefix(prefix)))
+            if path == "/api/v1/market":
+                assert request.method == "GET"
+                assert not request.headers.get("cookie")
+                if mutation.startswith("market_"):
+                    return Response(status_code=int(mutation.removeprefix("market_")))
             if path == "/api/v1/campaigns":
                 assert not request.headers.get("authorization")
                 assert not request.headers.get("cookie")
@@ -358,6 +364,7 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     assert "GET /api/v1/account/oauth/google" not in requests
     assert requests.count("POST /api/v1/profile/confirm") == 2
     assert "GET /api/v1/campaigns" in requests and "POST /api/v1/campaigns" in requests
+    assert "GET /api/v1/market" in requests
     assert "POST /api/v1/competitors/saved/remove" in requests
     assert "POST /api/v1/analyze-competitors" in requests
     assert "GET /api/v1/watchlist/run" in requests
@@ -396,6 +403,8 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("campaigns_500", "campaigns"),
         ("cross_campaigns_200", "cross_site_campaigns"),
         ("cross_campaigns_401", "cross_site_campaigns"),
+        ("market_200", "market"),
+        ("market_500", "market"),
     ],
 )
 def test_release_mutations_fail_correct_check(
