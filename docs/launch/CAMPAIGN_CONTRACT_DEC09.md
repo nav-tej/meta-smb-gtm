@@ -2,8 +2,11 @@
 
 Claude's part 1 of Assignment A in `EXPLEE_UTILITY_SPRINT_DEC09.md` (Codex's packet, which Nav
 approved on Dec 9: "just do it"). Antigravity's Assignment B builds its screens against this
-contract. Status: **contract**. The routes below land in Claude's PRs and will be marked as
-they ship.
+contract.
+
+**Status:**
+- **Live (PR #39):** campaigns, their next action and result links (A1).
+- **Merged for the next release:** Market and destinations (A2).
 
 ## What a campaign is
 
