@@ -1353,3 +1353,203 @@ async def test_goal_evidence_preserves_page_casing_and_copy_rows() -> None:
     goal_q = next(q for q in pack["missing_questions"] if q["key"] == "goal")
     assert goal_q["why_asked"] == "Decides whether we lead with commissions, gifts or shop visits."
     assert "Muse" not in goal_q["why_asked"]
+
+
+# --- Dec 8 (round 2): plain static galleries, books without JSON-LD, homepage About fallback,
+# 12-page coverage prioritization, and coach services-over-collections kind guess.
+
+
+@pytest.mark.asyncio
+async def test_static_gallery_extracts_works_and_homepage_statement_without_schema() -> None:
+    """Mutation check #1 guard: plain gallery grids yield works, images, links, and home About."""
+    result = await _scan_fixture("static_gallery", "https://sunlit-studio.test/")
+    assert not result.blocked
+    assert result.creator_kind == "art"
+    assert result.kind_reason is not None
+
+    payload = build_profile_payload(
+        entries=result.proposed_entries,
+        business_name=result.business_name,
+        business_type=result.business_type,
+        creator_kind=result.creator_kind,
+        website_url=result.primary_url,
+        profile_meta={"signals": result.signals},
+    )
+    sell = _card_by_id(payload, "what_you_sell")
+    titles = [e["title"] for e in sell["entries"]]
+    for expected in (
+        "Morning Fog Over Bay",
+        "Terracotta Courtyard",
+        "Cedar Lantern Print",
+        "Autumn Orchard",
+        "Quiet Harbor",
+        "Dune Grass Study",
+        "Tide Line Nocturne",
+    ):
+        assert expected in titles, titles
+    assert len(titles) == len(set(t.lower() for t in titles))
+    # Every artwork has an image and link; nav logo and social icon are never extracted.
+    for entry in sell["entries"]:
+        assert entry["image"] and entry["image"].startswith("https://sunlit-studio.test/uploads/")
+        assert entry["url"] and entry["url"].startswith("https://")
+        assert "logo" not in entry["image"].lower()
+        assert "instagram-icon" not in entry["image"].lower()
+
+    # No /about page exists: homepage "Artist statement" fills About story, skipping the byline.
+    about = _card_by_id(payload, "what_makes_you_different")
+    assert len(about["entries"]) == 1
+    story = about["entries"][0]["value"]
+    assert story.startswith("Mira Patel paints quiet coastal horizons"), story
+    assert "Portland, Oregon · Sunlit Studio" not in story
+
+
+@pytest.mark.asyncio
+async def test_static_gallery_never_invents_prices_for_unpriced_items() -> None:
+    """Mutation check #2 guard: keep printed prices only; unpriced gallery works stay None."""
+    result = await _scan_fixture("static_gallery", "https://sunlit-studio.test/")
+    by_title = {e.title: e for e in result.proposed_entries if e.key.startswith("offer.item.")}
+    assert by_title["Cedar Lantern Print"].price == "$65"
+    assert by_title["Dune Grass Study"].price == "$42"
+    for unpriced_title in (
+        "Morning Fog Over Bay",
+        "Terracotta Courtyard",
+        "Autumn Orchard",
+        "Quiet Harbor",
+        "Tide Line Nocturne",
+    ):
+        assert by_title[unpriced_title].price is None, (
+            unpriced_title,
+            by_title[unpriced_title].price,
+        )
+
+
+@pytest.mark.asyncio
+async def test_twelve_page_coverage_reads_gallery_books_shop_before_blog_archives() -> None:
+    """Mutation check #3 guard: gallery, books, shop, and about pages beat blog/tag archives."""
+    from src.utils.sitemap import prioritize_child_sitemaps, select_profile_pages
+
+    ordered_sitemaps = prioritize_child_sitemaps(
+        [
+            "https://shop.test/sitemap_articles_1.xml",
+            "https://shop.test/wp-sitemap-taxonomies-category-1.xml",
+            "https://shop.test/sitemap_blogs_1.xml",
+            "https://shop.test/sitemap_pages_1.xml",
+            "https://shop.test/sitemap_products_1.xml",
+        ]
+    )
+    assert ordered_sitemaps[0].endswith("sitemap_products_1.xml"), ordered_sitemaps
+    assert ordered_sitemaps[1].endswith("sitemap_pages_1.xml"), ordered_sitemaps
+    assert ordered_sitemaps.index("https://shop.test/sitemap_articles_1.xml") > 1
+
+    # 14 blog/tag/date URLs listed before gallery/books/shop/about must NOT crowd them out.
+    candidates = [(f"https://maker.test/blog/post-{i}", "blogs") for i in range(1, 13)] + [
+        ("https://maker.test/tag/ceramics", "other"),
+        ("https://maker.test/2021/news", "other"),
+        ("https://maker.test/about", "pages"),
+        ("https://maker.test/gallery", "other"),
+        ("https://maker.test/books", "products"),
+        ("https://maker.test/shop", "collections"),
+    ]
+    picked = [
+        u for u, _b, _ab in select_profile_pages(candidates, primary_url="https://maker.test/")
+    ]
+    assert len(picked) == 11  # 12-page cap minus root
+    for must_have in (
+        "https://maker.test/about",
+        "https://maker.test/gallery",
+        "https://maker.test/books",
+        "https://maker.test/shop",
+    ):
+        assert must_have in picked[:4], picked
+
+    # End-to-end scan on static_gallery (sitemap puts 14 blog/tag URLs ahead of /gallery & /prints).
+    result = await _scan_fixture("static_gallery", "https://sunlit-studio.test/")
+    assert len(result.source_urls) <= 12
+    assert "https://sunlit-studio.test/gallery" in result.source_urls
+    assert "https://sunlit-studio.test/prints" in result.source_urls
+
+
+@pytest.mark.asyncio
+async def test_plain_author_without_book_json_ld_extracts_books_retailers_and_static_bio() -> None:
+    """Author site with zero Book JSON-LD still yields Your books, retailer links & static bio."""
+    result = await _scan_fixture("plain_author", "https://nora-alvarez-writes.test/")
+    assert not result.blocked
+    assert result.creator_kind == "books"
+
+    payload = build_profile_payload(
+        entries=result.proposed_entries,
+        business_name=result.business_name,
+        business_type=result.business_type,
+        creator_kind=result.creator_kind,
+        website_url=result.primary_url,
+        profile_meta={"signals": result.signals},
+    )
+    sell = _card_by_id(payload, "what_you_sell")
+    assert sell["title"] == "Your books"
+    by_title = {e["title"]: e for e in sell["entries"]}
+    assert {
+        "The Salt Ledger",
+        "Paper Harbors",
+        "Winter Correspondence",
+        "Lantern Road",
+    }.issubset(set(by_title))
+    for entry in sell["entries"]:
+        assert entry["key"].startswith("books.")
+        assert entry["image"] and entry["image"].startswith("https://nora-alvarez-writes.test/")
+    assert by_title["The Salt Ledger"]["price"] == "$24"
+    assert by_title["Paper Harbors"]["price"] is None
+    assert by_title["Winter Correspondence"]["price"] is None
+    assert "bookshop.org" in by_title["The Salt Ledger"]["url"]
+    assert "goodreads.com/book/" in by_title["Paper Harbors"]["url"]
+    assert "amazon.com/dp/" in by_title["Winter Correspondence"]["url"]
+
+    # Goodreads /quotes/ link is ignored; static <div class="paragraph"> bio is extracted.
+    where_keys = {e["key"] for e in _card_by_id(payload, "where_you_sell")["entries"]}
+    assert "channels.goodreads" not in where_keys
+    about = _card_by_id(payload, "what_makes_you_different")
+    assert len(about["entries"]) == 1
+    assert "maritime memory" in about["entries"][0]["value"]
+
+
+@pytest.mark.asyncio
+async def test_coach_service_headings_and_consult_cta_outweigh_collection_urls() -> None:
+    """Mutation check #4 guard: service headings + booking CTA beat stray collection URLs."""
+    from src.services.seller_profile import guess_business_kind
+
+    result = await _scan_fixture("coach_collections", "https://harbor-coaching.test/")
+    assert not result.blocked
+    assert result.creator_kind == "services"
+    assert result.kind_reason is not None
+    assert (
+        "Book a consult" in result.kind_reason["text"] or "Coaching" in result.kind_reason["text"]
+    )
+
+    # Direct check: collection URLs in discovered_items must NOT outweigh service headings.
+    kind, reason = guess_business_kind(
+        discovered_items=[
+            {"url": "https://coach.test/collections/a", "title": "A", "bucket": "collections"},
+            {"url": "https://coach.test/collections/b", "title": "B", "bucket": "collections"},
+            {"url": "https://coach.test/collections/c", "title": "C", "bucket": "collections"},
+            {"url": "https://coach.test/collections/d", "title": "D", "bucket": "collections"},
+        ],
+        social_links=[],
+        policy_links=[],
+        contact_links=[{"kind": "booking", "label": "Book a consult", "url": "https://cal.com/x"}],
+        page_headings=[("https://coach.test/", "other", [(2, "1:1 Executive Coaching")])],
+        cta_counts={
+            "book a consult": {"text": "Book a consult", "url": "https://cal.com/x", "pages": 2}
+        },
+        root_title="Harbor Coaching",
+        has_cart=True,
+        case_study_pages=[],
+        fallback_url="https://coach.test/",
+    )
+    assert kind == "services", (kind, reason)
+    assert reason is not None
+
+    # Seller's own pick always wins over the guess.
+    chosen = await _scan_fixture(
+        "coach_collections", "https://harbor-coaching.test/", creator_kind="art"
+    )
+    assert chosen.creator_kind == "art"
+    assert chosen.kind_reason is None

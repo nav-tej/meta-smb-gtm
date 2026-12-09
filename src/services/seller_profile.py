@@ -24,7 +24,6 @@ from src.config import get_settings
 from src.models.intel import SitemapEntry
 from src.models.seller import CompetitorEntry, SellerMemoryEntry
 from src.services.brand_tone import BRAND_TONES
-from src.services.competitor_intel import collect_entries
 from src.services.seller_memory import (
     _YOUTUBE_CHANNEL_ID_RE,
     _channel_name,
@@ -42,10 +41,13 @@ from src.utils.sitemap import (
     RobotsPolicy,
     SitemapError,
     classify_url_bucket,
+    crawl_listing_page_fallback,
+    discover_profile_sitemap_entries,
     extract_origin,
     fetch_page_metadata,
     fetch_robots_policy,
     normalize_competitor_url,
+    select_profile_pages,
 )
 
 logger = logging.getLogger(__name__)
@@ -309,9 +311,48 @@ def services_signals(
     }
 
 
+_SERVICE_HEADING_RE = re.compile(
+    r"\b(?:coaching|consulting|advisory|mentorship|masterclass(?:es)?|workshops?"
+    r"|training\s+programs?|online\s+courses?|business\s+courses?|1:1\s+\w+"
+    r"|ways?\s+to\s+work|work\s+with\s+(?:me|us)|fractional\s+(?:cmo|vp|cto|cfo|coo)"
+    r"|our\s+services|client\s+services|done-for-you|retainers?)\b",
+    re.IGNORECASE,
+)
+_SERVICE_CTA_RE = re.compile(
+    r"\b(?:book\s+a\s+(?:call|consult\w*|session|audit)|schedule\s+a\s+(?:call|consult\w*)"
+    r"|consult(?:ation)?|discovery\s+call|free\s+(?:workshop|training|masterclass|audit)"
+    r"|join\s+(?:the\s+)?(?:workshop|training|program|cohort)|apply\s+(?:now|for\s+coaching))\b",
+    re.IGNORECASE,
+)
+_BOOK_PATH_RE = re.compile(r"/(?:books|novels?|publications?)(?:/|\.html?$|$)", re.IGNORECASE)
+_BOOK_NOTES_PATH_RE = re.compile(
+    r"/(?:book-notes|book-summar(?:y|ies)|book-reviews?|reading-list)\b", re.IGNORECASE
+)
+_SERVICE_ITEM_RE = re.compile(
+    r"\b(?:workshop|coaching|course|training|program|masterclass|retainer|consulting"
+    r"|advisory|mentorship|audit|session|webinar|cohort|b-?school|reset|challenge)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_service_item(item: dict[str, Any]) -> bool:
+    if item.get("bucket") == "services" or str(item.get("schema_type") or "").lower() == "service":
+        return True
+    haystack = f"{item.get('title') or ''} {urlparse(str(item.get('url') or '')).path}"
+    return bool(_SERVICE_ITEM_RE.search(haystack))
+
+
 def _is_product_item(item: dict[str, Any]) -> bool:
-    return item.get("bucket") in {"products", "listings"} or (
-        str(item.get("schema_type") or "").lower() == "product"
+    if str(item.get("schema_type") or "").lower() == "book":
+        return False
+    if _is_service_item(item):
+        return False
+    if item.get("bucket") == "collections" and not item.get("from_gallery"):
+        return False
+    return (
+        item.get("bucket") in {"products", "listings"}
+        or str(item.get("schema_type") or "").lower() == "product"
+        or bool(item.get("from_gallery"))
     )
 
 
@@ -321,6 +362,7 @@ def guess_business_kind(
     social_links: list[dict[str, str]],
     policy_links: list[dict[str, str]],
     contact_links: list[dict[str, str]] | None = None,
+    book_retailer_links: list[dict[str, str]] | None = None,
     page_headings: list[tuple[str, str, list[tuple[int, str]]]],
     cta_counts: dict[str, dict[str, Any]],
     root_title: str | None,
@@ -331,23 +373,35 @@ def guess_business_kind(
     """What the site offers, from evidence on its pages, with the reason we show the seller.
 
     Used only when the seller hasn't chosen. A services site is no longer an "art" shop just
-    because one of its pages isn't a service page; no evidence at all returns (None, None) so
-    setup asks instead of guessing.
+    because one of its pages isn't a service page or links to a collection; no evidence at all
+    returns (None, None) so setup asks instead of guessing.
     """
-    book = next(
-        (i for i in discovered_items if str(i.get("schema_type") or "").lower() == "book"), None
-    )
-    if book:
+    books = [i for i in discovered_items if str(i.get("schema_type") or "").lower() == "book"]
+    products = [i for i in discovered_items if _is_product_item(i)]
+
+    if books and len(books) >= len(products):
+        book = books[0]
         return "books", {
             "text": f"Your site lists the book “{book['title']}”.",
             "source_url": book["url"],
         }
-    if any(s.get("platform") in {"goodreads", "amazon_author"} for s in social_links):
+    if not products and any(
+        s.get("platform") in {"goodreads", "amazon_author"} for s in social_links
+    ):
         return "books", {"text": "Your site links to your author page.", "source_url": fallback_url}
+    if not products and book_retailer_links:
+        return "books", {
+            "text": "Your site links to your books at a bookstore.",
+            "source_url": book_retailer_links[0].get("url") or fallback_url,
+        }
 
     signals = services_signals(page_headings, cta_counts, root_title)
     service_evidence: list[dict[str, str]] = []
+    has_service_headings = False
+    has_service_cta = False
+
     if signals["entry_offer"]:
+        has_service_cta = True
         service_evidence.append(
             {
                 "text": f"Your site’s main button is “{signals['entry_offer']['text']}”.",
@@ -355,6 +409,7 @@ def guess_business_kind(
             }
         )
     if signals["offers"]:
+        has_service_headings = True
         first = signals["offers"][0]
         service_evidence.append(
             {
@@ -371,6 +426,7 @@ def guess_business_kind(
         None,
     )
     if service_page:
+        has_service_headings = True
         service_evidence.append(
             {
                 "text": f"Your site has a services page, “{service_page['title']}”.",
@@ -378,6 +434,7 @@ def guess_business_kind(
             }
         )
     if any(p.get("kind") == "booking" for p in (*(contact_links or []), *policy_links)):
+        has_service_cta = True
         service_evidence.append(
             {"text": "Your site links to a booking calendar.", "source_url": fallback_url}
         )
@@ -386,7 +443,39 @@ def guess_business_kind(
             {"text": "Your site has case studies.", "source_url": case_study_pages[0]}
         )
 
-    products = [i for i in discovered_items if _is_product_item(i)]
+    # Coaching, workshop, course, training, and consulting headings on non-blog pages.
+    for page_url, bucket, headings in page_headings:
+        if bucket == "blogs":
+            continue
+        matched_h = next(
+            (text.rstrip(".") for _lvl, text in headings if _SERVICE_HEADING_RE.search(text)),
+            None,
+        )
+        if matched_h:
+            has_service_headings = True
+            if not any(matched_h in ev["text"] for ev in service_evidence):
+                service_evidence.append(
+                    {
+                        "text": f"Your site highlights “{matched_h[:90]}”.",
+                        "source_url": page_url,
+                    }
+                )
+            break
+
+    # Workshop / training / coaching / consult calls-to-action.
+    if not has_service_cta:
+        ranked_ctas = sorted(cta_counts.values(), key=lambda c: -int(c.get("pages", 0)))
+        svc_cta = next((c for c in ranked_ctas if _SERVICE_CTA_RE.search(c["text"])), None)
+        if svc_cta:
+            has_service_cta = True
+            service_evidence.append(
+                {
+                    "text": f"Your site offers “{svc_cta['text']}”.",
+                    "source_url": svc_cta.get("url") or fallback_url,
+                }
+            )
+
+    priced_products = [i for i in products if i.get("price_hint")]
     product_score = len(products) + (1 if has_cart else 0)
     if products:
         product_reason = {
@@ -396,6 +485,21 @@ def guess_business_kind(
     else:
         product_reason = {"text": "Your site has a shopping cart.", "source_url": fallback_url}
 
+    # Service headings + booking/consult/workshop CTA outweigh a few stray product or collection
+    # URLs (or a workshop checkout button) when there is no real multi-product priced store.
+    service_items = [i for i in discovered_items if _is_service_item(i)]
+    if service_items and not any(
+        service_items[0]["title"] in ev["text"] for ev in service_evidence
+    ):
+        has_service_headings = True
+        service_evidence.append(
+            {
+                "text": f"Your site offers “{service_items[0]['title'][:90]}”.",
+                "source_url": service_items[0]["url"],
+            }
+        )
+    if has_service_headings and has_service_cta and len(priced_products) < 2 and len(products) <= 3:
+        return "services", service_evidence[0]
     if len(service_evidence) >= 2 and product_score >= 2:
         return "mix", {
             "text": f"{product_reason['text']} {service_evidence[0]['text']}",
@@ -487,18 +591,28 @@ async def scan_site_for_profile(
                 signals={"site_blocked": True, "robots_disallowed": True},
             )
 
-        # Discover URLs via existing sitemap + listing fallback (respects robots + SSRF).
+        # Discover URLs via prioritized sitemap sampling + listing fallback (robots & SSRF).
         discovered_sitemap: list[SitemapEntry] = []
         try:
-            discovered_sitemap, _sitemaps = await collect_entries(
-                normalized,
-                fetch_titles=False,
-                max_urls=25,
-                max_title_fetches=0,
-                http_client=client,
+            discovered_sitemap = await discover_profile_sitemap_entries(
+                origin,
+                client,
+                robots=robots,
+                max_urls=80,
+                per_child_limit=25,
+                max_child_sitemaps=4,
                 resolver=resolver,
                 rate_limiter=limiter,
             )
+            if not discovered_sitemap:
+                discovered_sitemap = await crawl_listing_page_fallback(
+                    normalized,
+                    client,
+                    robots=robots,
+                    max_urls=25,
+                    resolver=resolver,
+                    rate_limiter=limiter,
+                )
         except SitemapError as err:
             logger.debug(
                 "Sitemap/listing discovery fell back to root page for %s: %s", normalized, err
@@ -535,61 +649,38 @@ async def scan_site_for_profile(
                 signals={"site_blocked": True},
             )
 
-        # Build prioritized fetch list: About page(s) + top item pages + extra URLs (capped).
-        seen_urls: set[str] = {normalized.rstrip("/")}
-        about_targets: list[str] = []
-        item_targets: list[tuple[str, str]] = []  # (url, bucket)
+        # Build prioritized fetch list within the 12-page cap: About + gallery/books/shop/products/
+        # services before blog archives and tag pages.
+        raw_candidates: list[tuple[str, str | None]] = []
         pages_disallowed = 0
 
-        def _consider_url(raw_u: str, bucket: str | None = None, *, is_about: bool = False) -> None:
+        def _add_candidate(raw_u: str, bucket: str | None = None) -> None:
             nonlocal pages_disallowed
             try:
                 norm_u = normalize_competitor_url(raw_u)
             except SitemapError:
                 return
-            key_u = norm_u.rstrip("/")
-            if key_u in seen_urls:
-                return
             if extract_origin(norm_u) == origin and not robots.is_allowed(norm_u):
                 pages_disallowed += 1
                 return
-            seen_urls.add(key_u)
-            if is_about or _is_about_url(norm_u):
-                if len(about_targets) < 2:
-                    about_targets.append(norm_u)
-            else:
-                b = bucket or classify_url_bucket(norm_u)
-                if len(item_targets) < MAX_ITEM_PAGES:
-                    item_targets.append((norm_u, b))
+            raw_candidates.append((norm_u, bucket))
 
         for about_u in root_meta.about_links:
-            _consider_url(about_u, "pages", is_about=True)
-
-        # Prefer products/listings/services and about pages from sitemap.
+            _add_candidate(about_u, "pages")
+        for disc_u in root_meta.discovery_links:
+            _add_candidate(disc_u, None)
         for entry in discovered_sitemap:
-            if _is_about_url(entry.loc):
-                _consider_url(entry.loc, "pages", is_about=True)
-        for entry in discovered_sitemap:
-            if _is_item_candidate(entry, creator_kind=kind):
-                _consider_url(entry.loc, entry.bucket)
-        # Include remaining pages (up to cap) if we still have room.
-        for entry in discovered_sitemap:
-            if len(item_targets) + len(about_targets) + 1 >= page_cap:
-                break
-            _consider_url(entry.loc, entry.bucket)
+            _add_candidate(entry.loc, entry.bucket)
         for extra in extra_urls or []:
             if extra.strip():
-                _consider_url(extra.strip())
+                _add_candidate(extra.strip(), None)
 
-        # Respect total page cap (1 for root + selected subpages).
-        remaining_budget = max(0, page_cap - 1)
-        fetch_queue: list[tuple[str, str, bool]] = []
-        for u in about_targets:
-            if len(fetch_queue) < remaining_budget:
-                fetch_queue.append((u, "pages", True))
-        for u, b in item_targets:
-            if len(fetch_queue) < remaining_budget:
-                fetch_queue.append((u, b, False))
+        fetch_queue = select_profile_pages(
+            raw_candidates,
+            primary_url=normalized,
+            max_pages=page_cap,
+            max_about=2,
+        )
 
         semaphore = asyncio.Semaphore(SCAN_CONCURRENCY)
         fetched_pages: list[tuple[str, str, bool, PageMetadata]] = [
@@ -633,8 +724,11 @@ async def scan_site_for_profile(
     page_headings: list[tuple[str, str, list[tuple[int, str]]]] = []  # (url, bucket, headings)
     cta_counts: dict[str, dict[str, Any]] = {}
     discovered_items: list[dict[str, Any]] = []
+    seen_item_titles: set[str] = set()
+    gallery_pools: list[list[dict[str, Any]]] = []
     price_hints: list[str] = []
     story_about: dict[str, str] | None = None
+    home_story_fallback: dict[str, str] | None = None
     testimonials: list[dict[str, str]] = []
     seen_quotes: set[str] = set()
     social_links: list[dict[str, str]] = []
@@ -647,6 +741,8 @@ async def scan_site_for_profile(
     seen_newsletters: set[str] = set()
     raw_article_links: list[dict[str, str]] = []
     seen_article_urls: set[str] = set()
+    book_retailer_links: list[dict[str, str]] = []
+    seen_book_retailers: set[str] = set()
     source_urls: list[str] = []
     case_study_pages: list[str] = []
 
@@ -663,12 +759,14 @@ async def scan_site_for_profile(
                 meta.description,
                 meta.price_hint,
                 meta.story_excerpt,
+                meta.home_story_excerpt,
                 meta.testimonials,
                 meta.social_links,
                 meta.policy_links,
                 meta.contact_links,
                 meta.newsletter_links,
                 meta.article_links,
+                meta.gallery_items,
             )
         ):
             continue
@@ -685,6 +783,8 @@ async def scan_site_for_profile(
 
         if meta.story_excerpt and story_about is None:
             story_about = {"text": meta.story_excerpt, "source_url": page_url}
+        elif meta.home_story_excerpt and home_story_fallback is None:
+            home_story_fallback = {"text": meta.home_story_excerpt, "source_url": page_url}
 
         if meta.headings:
             page_headings.append((page_url, bucket, list(meta.headings)))
@@ -738,14 +838,51 @@ async def scan_site_for_profile(
                 seen_article_urls.add(art_url)
                 raw_article_links.append(art)
 
-        # Item extraction: pages with Product/Book/Service JSON-LD or in products/listings/services.
-        is_item_page = (
+        for br in meta.book_retailer_links:
+            br_url = br.get("url", "")
+            if br_url and br_url not in seen_book_retailers and len(book_retailer_links) < 12:
+                seen_book_retailers.add(br_url)
+                book_retailer_links.append(br)
+
+        # Item extraction:
+        # 1) Single-item schema pages (Product/Book/Service)
+        # 2) Plain gallery / book-list cards extracted from static HTML (`meta.gallery_items`)
+        # 3) Plain product/listing/service/book detail pages without JSON-LD
+        page_path = urlparse(page_url).path
+        is_booking_redirect = page_path.rstrip("/").lower() == "/book" or any(
+            h in (urlparse(page_url).hostname or "").lower()
+            for h in (
+                "cal.com",
+                "calendly.com",
+                "acuityscheduling.com",
+                "tidycal.com",
+                "savvycal.com",
+            )
+        )
+        is_book_notes = bool(_BOOK_NOTES_PATH_RE.search(page_path))
+        is_schema_item = (
             meta.schema_type in {"Product", "Book", "Service"}
-            or bucket in {"products", "listings", "services"}
-        ) and not is_about_page
-        if is_item_page and len(discovered_items) < 12:
+            and not is_about_page
+            and not is_booking_redirect
+            and not is_book_notes
+        )
+        is_plain_detail_item = (
+            bucket in {"products", "listings", "services"}
+            and not is_about_page
+            and not is_booking_redirect
+            and not is_book_notes
+            and not meta.gallery_items
+        )
+        if (is_schema_item or is_plain_detail_item) and len(discovered_items) < 12:
             item_title = (meta.schema_name or meta.title or "").strip()
-            if item_title:
+            norm_t = item_title.lower()
+            if item_title and norm_t not in seen_item_titles:
+                seen_item_titles.add(norm_t)
+                inferred_schema = meta.schema_type
+                if not inferred_schema and (
+                    _BOOK_PATH_RE.search(page_path) or meta.book_retailer_links
+                ):
+                    inferred_schema = "Book"
                 if meta.price_hint and meta.price_hint not in price_hints:
                     price_hints.append(meta.price_hint)
                 discovered_items.append(
@@ -755,13 +892,60 @@ async def scan_site_for_profile(
                         "bucket": bucket,
                         "price_hint": meta.price_hint,
                         "image_url": meta.image_url,
-                        "schema_type": meta.schema_type,
+                        "schema_type": inferred_schema,
                         "availability": meta.availability,
                         "isbn": meta.isbn,
                         "author": meta.author,
                         "description": meta.description,
+                        "retailer_url": (
+                            meta.book_retailer_links[0]["url"] if meta.book_retailer_links else None
+                        ),
                     }
                 )
+        elif meta.gallery_items and not is_about_page:
+            page_pool: list[dict[str, Any]] = []
+            for gi in meta.gallery_items:
+                page_pool.append(
+                    {
+                        "url": gi.get("url") or page_url,
+                        "title": gi["title"],
+                        "bucket": "products" if gi.get("schema_type") == "Book" else bucket,
+                        "price_hint": gi.get("price_hint"),
+                        "image_url": gi.get("image_url"),
+                        "schema_type": gi.get("schema_type"),
+                        "availability": None,
+                        "isbn": None,
+                        "author": None,
+                        "description": None,
+                        "retailer_url": gi.get("retailer_url"),
+                        "from_gallery": True,
+                    }
+                )
+            if page_pool:
+                gallery_pools.append(page_pool)
+
+    # Round-robin across plain gallery pages so multi-series sites get a balanced mix up to 12.
+    if gallery_pools and len(discovered_items) < 12:
+        max_depth = max(len(pool) for pool in gallery_pools)
+        for idx in range(max_depth):
+            if len(discovered_items) >= 12:
+                break
+            for pool in gallery_pools:
+                if len(discovered_items) >= 12:
+                    break
+                if idx >= len(pool):
+                    continue
+                item = pool[idx]
+                norm_t = str(item.get("title") or "").strip().lower()
+                if not norm_t or norm_t in seen_item_titles:
+                    continue
+                seen_item_titles.add(norm_t)
+                if item.get("price_hint") and item["price_hint"] not in price_hints:
+                    price_hints.append(item["price_hint"])
+                discovered_items.append(item)
+
+    if story_about is None and home_story_fallback is not None:
+        story_about = home_story_fallback
 
     # The seller's own choice always wins. With neither kind nor type, guess from evidence.
     kind_reason: dict[str, str] | None = None
@@ -771,6 +955,7 @@ async def scan_site_for_profile(
             social_links=social_links,
             policy_links=policy_links,
             contact_links=contact_links,
+            book_retailer_links=book_retailer_links,
             page_headings=page_headings,
             cta_counts=cta_counts,
             root_title=root_meta.title,
@@ -1538,10 +1723,9 @@ def infer_distribution_goals(
             return
         goals.append({"goal": goal, "confidence": confidence, "evidence": clean_ev[:4]})
 
-    # 1. sales: cart/checkout signals or priced product offers.
-    priced_products = [
-        e for e in active if e.key.startswith("offer.item.") and bool((e.price or "").strip())
-    ]
+    # 1. sales: cart/checkout signals, priced product offers, or a gallery of 3+ works.
+    offer_items = [e for e in active if e.key.startswith("offer.item.")]
+    priced_products = [e for e in offer_items if bool((e.price or "").strip())]
     sales_ev: list[dict[str, str]] = []
     if sig.get("has_cart") and fallback_url:
         sales_ev.append(
@@ -1554,6 +1738,14 @@ def infer_distribution_goals(
                 "source_url": e.source_url or e.url or fallback_url,
             }
         )
+    if not sales_ev and len(offer_items) >= 3:
+        for e in offer_items[:2]:
+            sales_ev.append(
+                {
+                    "label": f'your gallery work: "{e.title or e.value}"',
+                    "source_url": e.source_url or e.url or fallback_url,
+                }
+            )
     if sales_ev:
         _add_goal(
             "sales",
@@ -1584,7 +1776,12 @@ def infer_distribution_goals(
             readers_ev.append(
                 {"label": "you picked books as what you make", "source_url": fallback_url}
             )
-        _add_goal("readers", "high" if book_entries else "medium", readers_ev)
+        readers_conf = (
+            "high"
+            if (book_entries and (kind == "books" or len(book_entries) >= len(offer_items)))
+            else ("low" if len(offer_items) > len(book_entries) else "medium")
+        )
+        _add_goal("readers", readers_conf, readers_ev)
 
     # 3. leads: services pages or booking/contact links.
     service_entries = [e for e in active if e.key.startswith("services.")]
