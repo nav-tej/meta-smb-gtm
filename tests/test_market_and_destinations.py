@@ -117,7 +117,7 @@ def test_a_destination_is_kept_with_a_clean_public_address() -> None:
         "http://10.0.0.5/admin",
         "http://169.254.169.254/latest",
         "http://[::1]/",
-        "https://user:pass@claysguild.test",
+        "https://seller@claysguild.test",
         "http://intranet/",
         "https://claysguild.test:99999",
     ],

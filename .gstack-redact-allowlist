@@ -4,7 +4,3 @@
 # tests/test_youtube_channel.py and tests/test_youtube_videos.py: a URL carrying
 # user:pass that the YouTube import must refuse (not a real credential).
 https://user:pass@youtube.com
-#
-# tests/test_market_and_destinations.py: a campaign destination URL carrying user:pass
-# that must be refused (not a real credential).
-https://user:pass@claysguild.test
