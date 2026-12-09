@@ -107,7 +107,15 @@ The source audit found `post_copied` can fire when a clipboard fallback download
 
 `analytics.js` honors opt-out and Do Not Track and uses cookieless operation in European time zones. Some anonymous journeys cannot reliably join to accounts or later visits. Preserve those choices. Before computing funnels, validate the app/environment filter, event duplication, event timestamps, account transitions, and sample/staff exclusions against consented test actions. URLs are scrubbed; determine whether the SDK separately captures safe campaign attribution rather than assuming that all UTM data is lost or retained. Never add raw query strings, email addresses, content or authentication tokens to analytics.
 
-PostHog discovery exposed one project, `nav-dev`; its relationship to Muse production has not been confirmed. A clarification is pending. No product activity or conversion data was queried. This is an unknown baseline, not evidence of zero users. If confirmed, inspect approved metric definitions first, then produce aggregate setup, publication and mature week-2 cohorts using the verified Muse filter. Keep private cohort data out of the public repository.
+**PostHog:** Muse production sends to project `nav-dev` (325503), which it shares with nplusalpha.com
+(recorded in `AGENTS.md` on Nov 28; confirmed in Claude's review, Dec 9).
+- **The filter:** every Muse event carries the super property `app = 'muse-growth-studio'`
+  (`analytics.js`). A funnel without that filter counts nplusalpha.com traffic too.
+- **The baseline is unknown, not zero:** no product activity or conversion data was queried for
+  this assessment.
+- **Next:** inspect the approved metric definitions first, then produce aggregate setup,
+  publication and mature week-2 cohorts with that filter.
+- Keep private cohort data out of the public repository.
 
 ## Retention: a useful reason to return
 
@@ -223,3 +231,23 @@ What remains unknown: Muse's production activation/retention/revenue baseline; t
 - Validated all seven relative links (six unique targets), all five cited source-file paths, document whitespace, and the percentage/cost arithmetic.
 - The completed suite changed sixteen tracked PNGs, including eight from the late-running setup-loop test. Verified those additional paths against `tests/test_setup_loop_e2e.py`. Backed up all sixteen under `/tmp/efficacy-growth-generated-screenshots`, then restored only those generated paths. They are excluded from this PR.
 - Assessment complete. Document scope is released for coordinator review; no runtime file ownership was taken. Remaining publication steps are the branch push and documentation PR. The next substantive work is the existing journey/email assignments and the consented cohort, with live/configuration actions remaining subject to their established authorization boundaries.
+
+### December 9 — coordinator review (Claude)
+
+- **Verified against the repo:**
+  - **Plan v2's numbers** (`PLAN_V2_DEC01.md`):
+    - $12 Starter with a 40% model-cost cap ($4.80);
+    - a $0.25 onboarding target with a $0.50 ceiling;
+    - the $5-a-day trial pool;
+    - visual makers first for the first 50 paying sellers.
+  - **The shipped state:**
+    - A1 is live (PR #39), and A2 is merged with its release pending.
+    - The campaign emails brief is open to Codex or Antigravity.
+  - **The `post_copied` finding:** `copyText()` in `today.js` returns `false` when the clipboard
+    fails and `caption.txt` is downloaded instead, but the caller tracks `post_copied` either way.
+    Claude will tag the event with how the text left the page, in a later change.
+- **Corrected:** the PostHog project is known (see "Measurement contract"). Muse filters on
+  `app = 'muse-growth-studio'`.
+- **Merged into `claude/ux-gap-ad-loop-nov17`** as documentation. The proposed measurement owner and
+  the experiments are not dispatched; they wait on the journey and email work this document lists
+  as dependencies.
