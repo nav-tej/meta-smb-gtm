@@ -353,7 +353,13 @@ with sync_playwright() as p:
         assert goal == "Goal: Share what you do", goal
         assert page.locator("#smStudioApplyBtn").inner_text() == "Use this move in my post"
         body = text(page)
-        assert "Put your link in your profile" in body, body
+        # Dec 8: Create starts on the seller's saved channel (LinkedIn here), with its own tip;
+        # before, it opened on Instagram with "Put your link in your profile".
+        assert page.locator('[data-channel="linkedin"]').get_attribute("aria-pressed") == "true"
+        assert page.locator("#channelTip").inner_text() == (
+            "Add your link to the post. Lead with the point, and reply to the comments you get."
+        )
+        assert "Put your link in your profile" not in body, body
         assert "Back to making" not in body and "BACK TO MAKING" not in body
         assert "similar sellers" not in body
 

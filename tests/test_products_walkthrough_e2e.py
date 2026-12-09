@@ -38,7 +38,7 @@ def test_products_walkthrough_script_versions() -> None:
     today_html = (REPO_ROOT / "src/api/static/today.html").read_text(encoding="utf-8")
     first_ad_html = (REPO_ROOT / "src/api/static/first-ad.html").read_text(encoding="utf-8")
     assert "creator.js?v=20261207-cp2" in creator_html
-    assert "today.js?v=20261208-li1" in today_html
+    assert "today.js?v=20261208-li3" in today_html
     assert "first-ad.js?v=20261207-cp2" in first_ad_html
 
 

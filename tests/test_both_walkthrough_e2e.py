@@ -57,7 +57,7 @@ def test_both_walkthrough_script_versions() -> None:
         assert "account.js?v=20261207-cp2" in html, page
         assert "muse-shell.js?v=20261207-cp2" in html, page
 
-    assert "today.js?v=20261208-li1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261208-li3" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.js?v=20261207-cp2" in (REPO_ROOT / "src/api/static/creator.html").read_text(

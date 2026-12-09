@@ -885,7 +885,8 @@
       instagram: `Use the image for Feed. Put your ${linkWords} in your profile or a Story link sticker.`,
       facebook: `Add your ${linkWords} to the caption. Check linked Instagram sharing before posting twice.`,
       x: 'Keep one clear point and one link. Add an image description when you upload.',
-      tiktok: 'Start with a visual hook. Use vertical video and captions; add suitable audio in TikTok.'
+      tiktok: 'Start with a visual hook. Use vertical video and captions; add suitable audio in TikTok.',
+      linkedin: `Add your ${linkWords} to the post. Lead with the point, and reply to the comments you get.`
     };
     $('channelTip').textContent = tips[state.channel];
     const sampleWords = isEffectiveSample();
@@ -1921,6 +1922,17 @@
         ownCreatorKind = ['art', 'books', 'services', 'mix', 'creator'].includes(onb.creator_kind) ? onb.creator_kind : null;
         const rawTone = String(ws?.document?.preferences?.taste?.tone || '').trim();
         ownTone = rawTone || null;
+        // Dec 8: a new draft starts on the seller's own channel (LinkedIn for a consultant), never
+        // over a recovered draft; a setup post's or a move handoff's channel still wins.
+        const savedChannel = (Array.isArray(ws?.document?.preferences?.access?.channels) ? ws.document.preferences.access.channels : [])
+          .map(c => String(c || '').trim().toLowerCase())
+          .find(c => Object.hasOwn(names, c)) || '';
+        const startOnSavedChannel = () => {
+          if (!savedChannel || state.channel === savedChannel) return;
+          state.channel = savedChannel;
+          state.format = savedChannel === 'tiktok' ? 'video' : (savedChannel === 'x' ? 'text' : 'image');
+          state.selected = 0;
+        };
         const rawEntries = Array.isArray(ws?.document?.preferences?.memory_entries)
           ? ws.document.preferences.memory_entries
           : [];
@@ -2028,8 +2040,10 @@
         } else if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
           const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
           if (itemTitle) {
+            const freshDraft = !recovered || placeholderDraft(shopName);
             applyingDraft = true;
             try {
+              if (freshDraft) startOnSavedChannel();
               state.product = {
                 title: itemTitle.slice(0, 180),
                 description: String(chosenProfileItem.data?.description || '').trim().slice(0, 1500),
@@ -2052,6 +2066,7 @@
         } else if (!recovered && (shopName || state.shopWebsiteUrl || ownBusinessType || ownCreatorKind)) {
           applyingDraft = true;
           try {
+            startOnSavedChannel();
             resetToNeutralToday(shopName, state.shopWebsiteUrl);
           } finally {
             applyingDraft = false;
