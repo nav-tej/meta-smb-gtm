@@ -141,12 +141,14 @@ Antigravity: rebase or merge the integration tip before opening your PR, keep bo
 ## Waiting on Nav
 
 - **Turning on setup research** (`NAV_GO_LIVE.md` step 7; the code is live):
-  - `setup_runs.sql` and `account_deletion.sql`: **applied Dec 7** (Nav's OK);
-  - set `RESEARCH_RUN_LIVE=true`;
-  - one live test on your account, about $0.05;
-  - Codex's `setup_daily_pool.sql`, when it lands.
-- **For the test emails, once Codex lands:**
-  - `lifecycle_emails.sql`;
+  - **SQL, all applied** (Nav's OK each time):
+    - Dec 7: `setup_runs.sql` and `account_deletion.sql`;
+    - Dec 8: `setup_daily_pool.sql`, `lifecycle_emails.sql` and the updated
+      `account_deletion.sql`.
+  - **Left:**
+    - set `RESEARCH_RUN_LIVE=true`;
+    - one live test on your account, about $0.05.
+- **For the test emails** (the code is live and `lifecycle_emails.sql` is applied):
   - `EMAIL_LINK_SECRET`;
   - the Resend domain, `RESEND_API_KEY` and `EMAIL_POSTAL_ADDRESS`;
   - then the flag.
