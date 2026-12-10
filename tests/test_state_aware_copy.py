@@ -56,7 +56,7 @@ def test_own_chips_parse_to_four_distinct_focuses_and_versions_match() -> None:
     assert len(set(focuses)) == 4
 
     index_html = (REPO_ROOT / "src/api/static/index.html").read_text(encoding="utf-8")
-    assert "reco-actions.js?v=20261207-cp2" in index_html
+    assert "reco-actions.js?v=20261209-ea1" in index_html
     for name in (
         "index.html",
         "creator.html",
@@ -67,7 +67,7 @@ def test_own_chips_parse_to_four_distinct_focuses_and_versions_match() -> None:
         "today.html",
     ):
         html = (REPO_ROOT / f"src/api/static/{name}").read_text(encoding="utf-8")
-        assert "muse-shell.js?v=20261209-rc1" in html, name
+        assert "muse-shell.js?v=20261209-ea1" in html, name
 
 
 @pytest.fixture

@@ -71,6 +71,28 @@ async def test_server_capture_is_best_effort(monkeypatch: pytest.MonkeyPatch) ->
         assert await posthog.capture("x", "") is False
 
 
+@pytest.mark.asyncio
+async def test_server_events_carry_the_app_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Muse shares its PostHog project with nplusalpha.com, so funnels filter on
+    app = 'muse-growth-studio'. The browser registers it on every event; server events (the
+    verified billing ones) lacked it, so a filtered funnel dropped every payment (Dec 9 audit)."""
+    from src.clients import posthog
+
+    assert f"register({{ app: '{posthog.APP}'" in (STATIC / "analytics.js").read_text()
+    _enable(monkeypatch)
+    with respx.mock(assert_all_called=True) as mock:
+        route = mock.post("https://us.i.posthog.com/i/v0/e/")
+        route.return_value = httpx.Response(200, json={"status": 1})
+        sent = await posthog.capture(
+            "subscription_paid", "user-1", {"plan": "starter", "app": "something-else"}
+        )
+        assert sent is True
+        body = json.loads(route.calls.last.request.content)
+    assert body["properties"]["app"] == "muse-growth-studio"
+    assert body["properties"]["plan"] == "starter"
+    assert body["properties"]["$lib"] == "muse-server"
+
+
 def _paid_event() -> dict[str, Any]:
     return {
         "event_id": "evt_1",

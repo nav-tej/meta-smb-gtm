@@ -180,7 +180,7 @@ def test_logged_out_demo_v2_static_and_copy_contracts() -> None:
     # Versioned assets loaded
     assert "/static/pricing-modal.css?v=20261207-sl1" in index_html
     assert "/static/demo-run.css?v=20261207-sl1" in index_html
-    assert "/static/demo-run.js?v=20261207-sl1" in index_html
+    assert "/static/demo-run.js?v=20261209-ea1" in index_html
 
     # Zero em dashes in new demo files and hero entry box
     assert "\u2014" not in demo_js, "Em dash found in demo-run.js"
@@ -453,10 +453,13 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
                 page.on("console", lambda m: errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
                 page.on("request", lambda r: setup_posts.append(r.url) if "/api/v1/setup/" in r.url else None)
 
-                # Capture activation events to verify only safe fields (page, step, kind) are sent
+                # Capture activation events to verify only safe fields (page, step, kind) are sent.
+                # Headless Chromium refuses the clipboard; first_post_copied fires only on a real
+                # copy since Dec 9, so the clipboard is stubbed as working.
                 page.add_init_script(
                     "window.__capturedEvents = [];"
                     "window.museTrack = (name, props) => { window.__capturedEvents.push({ name, props }); };"
+                    "Object.defineProperty(navigator, 'clipboard', { value: { writeText: async () => {} }, configurable: true });"
                 )
 
                 page.goto(f"{base_url}/", wait_until="networkidle")
@@ -557,7 +560,8 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
 
                 # 4. Activation events guard: ONLY safe fields {page, step, kind}
                 events = page.evaluate("() => window.__capturedEvents")
-                demo_event_names = ("demo_started", "demo_completed", "first_post_copied", "demo_account_created")
+                # The gate click is demo_signup_clicked (named demo_account_created until Dec 9).
+                demo_event_names = ("demo_started", "demo_completed", "first_post_copied", "demo_signup_clicked")
                 demo_events = [e for e in events if e.get("name") in demo_event_names]
                 names = {e["name"] for e in demo_events}
                 for req_ev in demo_event_names:

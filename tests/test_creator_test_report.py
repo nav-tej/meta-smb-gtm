@@ -183,7 +183,14 @@ def test_checkout_without_setup_still_counts() -> None:
 
 @pytest.mark.parametrize(
     ("bucket", "expected"),
-    [("under_5", True), ("under_10", True), ("under_20", None), ("over_20", False)],
+    [
+        ("under_5", True),
+        ("under_10", True),
+        ("under_20", None),
+        ("over_20", False),
+        # Since Dec 9 setup sends `unknown` when it has no start time (it used to say under_5).
+        ("unknown", None),
+    ],
 )
 def test_setup_event_buckets(bucket: str, expected: bool | None) -> None:
     ev = report.Evidence(

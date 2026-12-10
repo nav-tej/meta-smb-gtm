@@ -53,14 +53,14 @@ def test_both_walkthrough_script_versions() -> None:
         "profile.html",
     ):
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
-        assert "analytics.js?v=20261129-ag2" in html, page
+        assert "analytics.js?v=20261209-ea1" in html, page
         assert "account.js?v=20261207-cp2" in html, page
-        assert "muse-shell.js?v=20261209-rc1" in html, page
+        assert "muse-shell.js?v=20261209-ea1" in html, page
 
-    assert "today.js?v=20261209-ce1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261209-ea1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261207-cp2" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261209-ea1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
     assert "first-ad.js?v=20261207-cp2" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
@@ -72,7 +72,7 @@ def test_both_walkthrough_script_versions() -> None:
 
     for legal in ("privacy.html", "terms.html", "refunds.html"):
         html = (REPO_ROOT / f"src/api/static/legal/{legal}").read_text(encoding="utf-8")
-        assert 'src="/static/analytics.js?v=20261129-ag2" data-analytics="switch-only"' in html, (
+        assert 'src="/static/analytics.js?v=20261209-ea1" data-analytics="switch-only"' in html, (
             legal
         )
 
