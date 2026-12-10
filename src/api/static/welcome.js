@@ -730,10 +730,13 @@
       try { localStorage.setItem(SETUP_STARTED_KEY, setupStartedAt); } catch (_) {}
       return setupStartedAt;
     }
+    // No start time (setup began on another device, or storage was blocked) or a clock that ran
+    // backwards is 'unknown', never 'under_5': the test's bar is setup within ten minutes
+    // (Dec 9 audit).
     function setupMinutesBucket(startedIso, completedIso) {
       const startMs = Date.parse(startedIso || '');
       const endMs = Date.parse(completedIso || '') || Date.now();
-      if (!Number.isFinite(startMs) || endMs < startMs) return 'under_5';
+      if (!Number.isFinite(startMs) || endMs < startMs) return 'unknown';
       const mins = (endMs - startMs) / 60000;
       if (mins < 5) return 'under_5';
       if (mins < 10) return 'under_10';
@@ -2325,6 +2328,8 @@
         describeText?.focus();
         return;
       }
+      // Setup starts here for a seller without a website, as it does at "Read my pages".
+      noteSetupStarted();
       let kind = selectedKind();
       if (!kind && parsed.kind) {
         kind = parsed.kind;
@@ -3594,11 +3599,10 @@
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
         if (!rerun) {
+          // Timed from the first setup start only. Step 2's finish is later than the start, so
+          // using it made a slow setup look fast.
           trackEvent('setup_completed', {
-            minutes: setupMinutesBucket(
-              setupStartedAt || researchData?.market_completed_at,
-              postsData.posts_completed_at
-            ),
+            minutes: setupMinutesBucket(setupStartedAt, postsData.posts_completed_at),
           });
         }
         renderPostsScreen();
@@ -4633,6 +4637,8 @@
       : [];
     const nextSetupPostIdx = firstPosts.findIndex((p) => !p.posted);
     const nextSetupPost = nextSetupPostIdx >= 0 ? firstPosts[nextSetupPostIdx] : null;
+    // True only when the Post button opens the ranked move in the editor (not a setup post).
+    let postOpensMove = false;
 
     if (nextSetupPost) {
       const postHref = own(`/today?from=setup&post=${encodeURIComponent(nextSetupPost.id)}`);
@@ -4649,6 +4655,7 @@
       );
     } else {
       const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
+      postOpensMove = Boolean(href);
       const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
       post.id = 'thisWeekPostBtn';
       row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
@@ -4688,11 +4695,22 @@
     row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref));
 
     // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
-    const tracked = { changed: 'this_week_changes_opened', post: 'this_week_post_opened', result: 'this_week_result_opened' };
+    // `from_move` on the Post row: its button opened the ranked move (a setup post is not a
+    // move). On the other rows: a ranked move was on the card. Since Dec 4 the Move row has a
+    // link too ("Review profile"); it had no name here, so its clicks went out as an event
+    // called "undefined" (Dec 9 audit).
+    const tracked = {
+      changed: 'this_week_changes_opened',
+      move: 'this_week_move_opened',
+      post: 'this_week_post_opened',
+      result: 'this_week_result_opened',
+    };
     rows.querySelectorAll('li.tw-row').forEach((li) => {
       const event = tracked[li.dataset.row];
+      if (!event) return;
+      const fromMove = li.dataset.row === 'post' ? postOpensMove : Boolean(top);
       li.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
-        trackEvent(event, { from_move: Boolean(top) });
+        trackEvent(event, { from_move: fromMove });
       }));
     });
     card.append(title, rows);

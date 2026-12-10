@@ -48,9 +48,9 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "account.css?v=20261129-ag2" in html, page
         assert "account.js?v=20261207-cp2" in html, page
-        assert "analytics.js?v=20261129-ag2" in html, page
+        assert "analytics.js?v=20261209-ea1" in html, page
         assert "muse-shell.css?v=20261129-ag2" in html, page
-        assert "muse-shell.js?v=20261209-rc1" in html, page
+        assert "muse-shell.js?v=20261209-ea1" in html, page
 
     assert "today.css?v=20261208-ch2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
@@ -77,7 +77,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
     for legal_page in ("privacy.html", "terms.html", "refunds.html"):
         html = (REPO_ROOT / f"src/api/static/legal/{legal_page}").read_text(encoding="utf-8")
         assert "legal.css?v=20261129-ag2" in html, legal_page
-        assert 'src="/static/analytics.js?v=20261129-ag2" data-analytics="switch-only"' in html, (
+        assert 'src="/static/analytics.js?v=20261209-ea1" data-analytics="switch-only"' in html, (
             legal_page
         )
 

@@ -678,6 +678,16 @@
       ...extra,
     });
   }
+  // The workspace mode is applied more than once per load (the mode subscription and resolve()
+  // both call applyTodayMode), so post_started counted guests and the sample twice. Once per
+  // workspace, owner and idea per page load (Dec 9 audit).
+  let postStartedKey = '';
+  function trackPostStarted(props) {
+    const key = JSON.stringify([activeSampleMode, draftOwner || '', props.idea_id || '']);
+    if (key === postStartedKey) return;
+    postStartedKey = key;
+    window.museTrack?.('post_started', props);
+  }
   function syncCustomPostLink() {
     const link = $('customPostLink');
     if (!link) return;
@@ -1743,6 +1753,9 @@
   }
   $('markPosted').addEventListener('click', () => {
     if (state.busy || !reviewed()) return;
+    // A second tap on a post already marked posted (same item, channel, format and words) is
+    // not a second publication, so it is not counted again (Dec 9 audit).
+    const alreadyPosted = Boolean(state.posted[postIdentity()]);
     state.posted[postIdentity()] = new Date().toISOString();
     persist();
     render();
@@ -1751,7 +1764,7 @@
       state.draftBaselineText ||
       (post ? `${post.hook || ''}\n${post.caption || ''}` : `${state.product?.title || ''}\n${state.product?.description || ''}`);
     const finalCopy = `${$('postHook')?.value || ''}\n${$('postCaption')?.value || ''}`;
-    trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
+    if (!alreadyPosted) trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
     markIdeaExported();
     if (state.setupPostId) markSetupPostPostedOnServer(state.setupPostId);
     const titleHint = String(state.setupPostTitle || state.product?.title || '').trim();
@@ -2004,12 +2017,12 @@
         restored = recoverDevice();
         if (ideaSpec) {
           applyIdea(ideaSpec);
-          window.museTrack?.('post_started', { idea_id: requestedIdea, source: 'today' });
+          trackPostStarted({ idea_id: requestedIdea, source: 'today' });
         } else if (!restored) {
           state.plans = { [state.channel]: starterPlanForToday(state.product) };
           populateSetup();
           render();
-          window.museTrack?.('post_started', { idea_id: null, goal: state.goal || 'daily', source: 'today' });
+          trackPostStarted({ idea_id: null, goal: state.goal || 'daily', source: 'today' });
         }
       } finally {
         applyingDraft = false;
@@ -2031,7 +2044,7 @@
       if (!recovered) {
         resetToNeutralToday('', '');
       }
-      window.museTrack?.('post_started', { idea_id: null, goal: state.goal || 'daily', source: 'today' });
+      trackPostStarted({ idea_id: null, goal: state.goal || 'daily', source: 'today' });
     } finally {
       applyingDraft = false;
       todayInitializedOnce = true;
@@ -2279,9 +2292,9 @@
     const ideaSpec = requestedIdea ? findPreviewSpec(requestedIdea) : null;
     if (ideaSpec) {
       applyIdea(ideaSpec);
-      window.museTrack?.('post_started', { idea_id: requestedIdea, source: 'today' });
+      trackPostStarted({ idea_id: requestedIdea, source: 'today' });
     } else {
-      window.museTrack?.('post_started', { idea_id: null, goal: state.goal || 'daily', source: 'today' });
+      trackPostStarted({ idea_id: null, goal: state.goal || 'daily', source: 'today' });
     }
     buildPlan();
   } else {

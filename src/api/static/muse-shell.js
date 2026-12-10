@@ -301,15 +301,20 @@
     if (!snap.user.email_verified) { pricingDialog?.close(); window.museAccount.open('account', 'Confirm your email using the signup link, then pick your plan.'); return; }
     button.disabled = true;
     window.museTrack?.('checkout_started', { plan, interval });
+    // Every start ends in a redirect to Stripe or one checkout_failed; status 0 means no answer.
+    let failureTracked = false;
     try {
       const response = await fetch('/api/v1/billing/checkout', {
         method: 'POST', credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan, interval }),
       });
       const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.url) { window.museTrack?.('checkout_failed', { plan, interval, status: response.status }); throw new Error(data.detail || 'Checkout failed.'); }
+      if (!response.ok || !data.url) { failureTracked = true; window.museTrack?.('checkout_failed', { plan, interval, status: response.status }); throw new Error(data.detail || 'Checkout failed.'); }
       location.href = data.url;
-    } catch (error) { toast(error.message, 'warn'); button.disabled = false; }
+    } catch (error) {
+      if (!failureTracked) window.museTrack?.('checkout_failed', { plan, interval, status: 0 });
+      toast(error.message, 'warn'); button.disabled = false;
+    }
   }
   // Real checkout is offered only when the server says payments can be taken and recorded.
   let billingStatus = null;

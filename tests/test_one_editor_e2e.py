@@ -507,12 +507,16 @@ with sync_playwright() as p:
         prog_events = page_ev.evaluate("window.__tracked")
         logged = [pr for n, pr in prog_events if n == "result_logged"]
         assert len(logged) == 1, prog_events
-        assert set(logged[0].keys()) == {{"page", "workspace", "channel", "has_orders"}}, logged[0]
+        assert set(logged[0].keys()) == {{
+            "page", "workspace", "channel", "has_orders", "saved_to"
+        }}, logged[0]
+        # The server saved it, so the event says the account has it (Dec 9 audit).
         assert logged[0] == {{
             "page": "progress",
             "workspace": "own",
             "channel": "instagram_feed",
             "has_orders": True,
+            "saved_to": "account",
         }}, logged[0]
         assert_no_sensitive_props(prog_events)
         ctx_ev.close()

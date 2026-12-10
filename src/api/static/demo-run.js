@@ -194,7 +194,10 @@
       creatorKind,
       wantResearch: true,
     });
-    trackSafe('demo_account_created', sourceStep || 'step2_gate', creatorKind || 'auto');
+    // A click on the gate, not an account: sign-up is `signup_submitted`, and this demo's link
+    // reaching a signed-in seller's setup is `signup_handoff_adopted` {from: 'home_demo'}. Until
+    // Dec 9 this click was named `demo_account_created`.
+    trackSafe('demo_signup_clicked', sourceStep || 'step2_gate', creatorKind || 'auto');
 
     if (isVerified(currentUser())) {
       window.location.assign('/welcome');
@@ -589,12 +592,19 @@
     );
     copyBtn.addEventListener('click', async () => {
       const fullText = `${curCopy.hook}\n\n${curCopy.caption}`;
+      // Counted, and called copied, only when the clipboard took it (Dec 9 audit).
+      let copied = false;
       try {
-        if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(fullText);
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(fullText);
+          copied = true;
+        }
       } catch (_) {}
-      statusP.textContent = 'Sample caption copied. Nothing is posted for you.';
+      statusP.textContent = copied
+        ? 'Sample caption copied. Nothing is posted for you.'
+        : 'We could not copy to your clipboard here. Select the sample caption above to copy it.';
       statusP.hidden = false;
-      trackSafe('first_post_copied', 'sample_post', curFmt.id);
+      if (copied) trackSafe('first_post_copied', 'sample_post', curFmt.id);
     });
 
     const postActions = el(

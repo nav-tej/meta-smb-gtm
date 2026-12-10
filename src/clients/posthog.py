@@ -15,6 +15,10 @@ from src.config import get_settings
 
 logger = logging.getLogger(__name__)
 _TIMEOUT = httpx.Timeout(3.0, connect=2.0)
+# Every browser event carries this super property (analytics.js). The PostHog project is shared
+# with nplusalpha.com, so funnels filter on it; server events without it fell out of every
+# filtered funnel (Dec 9 audit).
+APP = "muse-growth-studio"
 
 
 def enabled() -> bool:
@@ -30,7 +34,7 @@ async def capture(event: str, distinct_id: str, properties: dict[str, Any] | Non
         "api_key": settings.posthog_key.strip(),
         "event": event,
         "distinct_id": distinct_id,
-        "properties": {"$lib": "muse-server", **(properties or {})},
+        "properties": {"$lib": "muse-server", **(properties or {}), "app": APP},
         "timestamp": datetime.now(UTC).isoformat(),
     }
     try:

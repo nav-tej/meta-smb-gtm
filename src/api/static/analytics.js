@@ -25,6 +25,12 @@
   let enabled = null;
   let started = false;
   let cookieless = false;
+  // Read the Stripe return now: account.js removes ?billing= from the address once the account
+  // check answers, which can be before /analytics/config does (the event was then lost).
+  const billingAtLoad = (() => {
+    try { return new URLSearchParams(location.search).get('billing'); } catch { return null; }
+  })();
+  let checkoutReturnSent = false;
 
   function isOptedOut() {
     try { return localStorage.getItem(OPTOUT_KEY) === '1'; } catch { return false; }
@@ -118,8 +124,10 @@
         enabled = config?.enabled === true && typeof config.key === 'string' && typeof config.host === 'string';
         if (!enabled) { queue.length = 0; return; }
         loadPostHog(config.key, config.host);
-        const billing = new URLSearchParams(location.search).get('billing');
-        if (billing === 'success' || billing === 'cancelled') send('checkout_returned', { result: billing });
+        if (!checkoutReturnSent && (billingAtLoad === 'success' || billingAtLoad === 'cancelled')) {
+          checkoutReturnSent = true;
+          send('checkout_returned', { result: billingAtLoad });
+        }
       })
       .catch(() => { enabled = false; queue.length = 0; });
   }

@@ -1804,11 +1804,18 @@
     } catch {}
     notify('Clipboard access is unavailable. Select and copy your caption from the edit screen.', 'error', { text: 'Open edit screen', onClick: () => go(2) });
   });
+  // A second tap on the same post (same placement and words) is not a second publication, so it
+  // is not counted again (Dec 9 audit).
+  let lastMarkedPosted = '';
   $('markPostedCreate')?.addEventListener('click', () => {
     if (state.busy) return;
     if (!$('reviewed').checked) { notify('Review your image and wording before marking posted.', 'error'); go(2); return; }
     const finalText = `${$('headline')?.value || state.headline || ''}\n${$('caption')?.value || state.caption || ''}`;
-    trackActivation('post_marked_posted', { edited_share: computeEditedShare(createBaselineText, finalText) });
+    const postedKey = JSON.stringify([activePlacement(), finalText]);
+    if (postedKey !== lastMarkedPosted) {
+      lastMarkedPosted = postedKey;
+      trackActivation('post_marked_posted', { edited_share: computeEditedShare(createBaselineText, finalText) });
+    }
     markIdeaExported();
     if ($('postedStatusCreate')) $('postedStatusCreate').textContent = 'Marked posted on this device';
     notify('Marked posted on this device. Add results when you have them.');
