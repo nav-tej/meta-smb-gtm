@@ -20,7 +20,7 @@ from fastapi import HTTPException
 
 from src.clients.supabase import SupabaseError
 from src.config import Settings
-from src.services import digest_email, weekly_plan_email
+from src.services import campaigns, digest_email, weekly_plan_email
 from src.services import lifecycle_email as service
 
 OWNER = "00000000-0000-4000-8000-000000000001"
@@ -483,7 +483,13 @@ def test_day3_links_name_the_post_the_email_shows(harness: dict[str, Any]) -> No
     leave = parse_qs(urlsplit(service.unsubscribe_url(OWNER, "day3_checkin")).query)["t"][0]
     assert "post_id" not in service.verify_token(leave)
     # A first post with no usable id, or no words to show, gives links that mark nothing.
-    for first in ({"hook": HOOK}, {"id": "", "hook": HOOK}, {"id": POST_ID}, {"id": "a\nb"}):
+    for first in (
+        {"hook": HOOK},
+        {"id": "", "hook": HOOK},
+        {"id": "next & one", "hook": HOOK},
+        {"id": POST_ID},
+        {"id": "a\nb"},
+    ):
         doc = setup_document()
         doc["preferences"]["profile_meta"]["research"]["first_posts"] = [first]
         for token in email_links(OWNER, doc).values():
@@ -640,6 +646,11 @@ async def test_sample_or_missing_workspace_is_never_marked(store: dict[str, Any]
     assert store["saves"] == []
 
 
+def test_link_post_ids_have_the_shape_every_link_accepts() -> None:
+    # The ids campaigns and Results can name (campaigns.SAFE_ID); change both together.
+    assert campaigns.SAFE_ID.pattern == service.POST_ID_PATTERN
+
+
 def test_posted_document_changes_only_that_post() -> None:
     doc = setup_document()
     original = deepcopy(doc)
@@ -663,6 +674,7 @@ def test_posted_document_changes_only_that_post() -> None:
         {"post_id": POST_ID, "title_hash": "0123"},
         {"post_id": "", "title_hash": "0123456789abcdef"},
         {"post_id": "a\nb", "title_hash": "0123456789abcdef"},
+        {"post_id": "next & one", "title_hash": "0123456789abcdef"},
         {"post_id": "x" * 121, "title_hash": "0123456789abcdef"},
         {"post_id": 7, "title_hash": "0123456789abcdef"},
         {"post_id": None, "title_hash": None},

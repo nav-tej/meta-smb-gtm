@@ -33,8 +33,8 @@ TOKEN_LIFETIME = timedelta(days=14)
 MAX_PER_RUN = 50
 BAD_LINK = "This link is invalid or has expired."
 POST_UNAVAILABLE = "Your post can't be updated right now. Try the link again later."
-# A first post's id as setup saves it (1 to 120 characters, no control characters).
-POST_ID_PATTERN = r"^[^\x00-\x1f\x7f]{1,120}$"
+# A first post's id in the one shape a link may carry (campaigns.SAFE_ID, progress.html).
+POST_ID_PATTERN = r"^[A-Za-z0-9_.:-]{1,120}$"
 _POST_ID = re.compile(POST_ID_PATTERN)
 TITLE_HASH_PATTERN = r"^[0-9a-f]{16}$"
 
