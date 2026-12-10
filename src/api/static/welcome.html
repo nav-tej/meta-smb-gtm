@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Set Up Your Business | Muse Growth Studio</title>
   <meta name="robots" content="noindex" />
-  <link rel="stylesheet" href="/static/welcome.css?v=20261208-cl1" />
+  <link rel="stylesheet" href="/static/welcome.css?v=20261210-cl1" />
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2" />
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1" />
@@ -13,7 +13,7 @@
   <script src="/static/account.js?v=20261207-cp2" defer></script>
   <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
   <script src="/static/muse-shell.js?v=20261209-ea1" defer></script>
-  <script src="/static/welcome.js?v=20261209-ea1" defer></script>
+  <script src="/static/welcome.js?v=20261210-cl1" defer></script>
   <script src="/static/seller-memory.js?v=20261208-ch1" defer></script>
 </head>
 <body class="wk-body">
@@ -148,6 +148,7 @@
 
       <div class="wk-blocked-box" id="wkBlockedBox" role="status" aria-live="polite" hidden>
         <p class="wk-blocked-line" id="wkBlockedLine"></p>
+        <p class="wk-blocked-saved" id="wkBlockedSaved" hidden></p>
         <div class="wk-actions">
           <button type="button" class="wk-btn wk-btn-primary" id="wkAddMyselfBtn">Add my items myself</button>
           <button type="button" class="wk-btn wk-btn-outline" id="wkTryAnotherLinkBtn">Try another link</button>
@@ -191,6 +192,7 @@
       <h1 class="wk-title" id="wkProfileTitle">Here’s what we learned.</h1>
       <p class="wk-subtitle" id="wkProfileSubtitle">Your business in one look. Continue if it looks right; anything marked as a guess stays unconfirmed until you check it.</p>
       <div class="wk-kind-guess" id="wkKindGuess" hidden></div>
+      <div class="wk-status-strip" id="wkProfileScanSummary" hidden></div>
 
       <!-- Summary first, so the next step is one tap away (Explee-style); the cards are the detail. -->
       <section class="wk-profile-summary" id="wkProfileSummary" aria-labelledby="wkProfileSummaryTitle" hidden></section>
@@ -220,7 +222,6 @@
 
       <h2 class="wk-details-heading" id="wkProfileDetailsTitle">Everything we read <span class="wk-details-optional">(check anything you like)</span></h2>
       <div class="wk-goal-banner" id="wkProfileGoalBanner" hidden></div>
-      <div class="wk-status-strip" id="wkProfileScanSummary" hidden></div>
       <div class="wk-cards-grid" id="wkProfileCards" aria-live="polite" aria-labelledby="wkProfileDetailsTitle"></div>
     </section>
 

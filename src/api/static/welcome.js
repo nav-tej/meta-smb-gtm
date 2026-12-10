@@ -1307,6 +1307,7 @@
     }
 
     function shortSourceLabel(urlStr, entry) {
+      if (entry.data?.from_pasted_link) return 'From your link';
       if (entry.source === 'user_input') return 'Added by you';
       try {
         const u = new URL(urlStr);
@@ -1625,11 +1626,13 @@
           meta.className = 'wk-entry-meta';
           const statusSpan = document.createElement('span');
           statusSpan.textContent =
-            entry.status === 'accepted'
-              ? entry.seller_edited
-                ? 'Edited and confirmed'
-                : 'Confirmed'
-              : 'From your pages';
+            entry.data?.from_pasted_link
+              ? 'From your link (not read)'
+              : entry.status === 'accepted'
+                ? entry.seller_edited
+                  ? 'Edited and confirmed'
+                  : 'Confirmed'
+                : 'From your pages';
           const srcUrl = safeSourceUrl(entry);
           const srcLink = document.createElement('a');
           srcLink.className = 'wk-source-link';
@@ -2041,7 +2044,12 @@
       const linesEl = document.getElementById('wkReadingLines');
       const blockedBox = document.getElementById('wkBlockedBox');
       const blockedLine = document.getElementById('wkBlockedLine');
+      const blockedSaved = document.getElementById('wkBlockedSaved');
       if (blockedBox) blockedBox.hidden = true;
+      if (blockedSaved) {
+        blockedSaved.hidden = true;
+        blockedSaved.textContent = '';
+      }
       if (linesEl) {
         linesEl.textContent = '';
         ['Checking your link…', 'Looking for public pages…'].forEach((msg) => {
@@ -2111,8 +2119,29 @@
         }
 
         if (data.blocked) {
-          const reason = data.blocked_reason || "We couldn't read that site automatically.";
+          const reason =
+            data.blocked_reason ||
+            "We couldn't read that site automatically. Try another link like your website or your links page, or add your items yourself.";
           if (blockedLine) blockedLine.textContent = reason;
+          if (blockedSaved) {
+            const whereCard = (Array.isArray(data.cards) ? data.cards : []).find(
+              (c) => c && c.id === 'where_you_sell'
+            );
+            const pastedEntries = (whereCard?.entries || []).filter(
+              (e) => e && e.status !== 'dismissed' && e.data?.from_pasted_link
+            );
+            if (pastedEntries.length) {
+              const labels = pastedEntries
+                .map((e) => String(e.value || e.label || '').trim())
+                .filter(Boolean)
+                .join(', ');
+              blockedSaved.textContent = `Saved under Where you sell and post: ${labels} (from your link, not read).`;
+              blockedSaved.hidden = false;
+            } else {
+              blockedSaved.hidden = true;
+              blockedSaved.textContent = '';
+            }
+          }
           if (blockedBox) blockedBox.hidden = false;
           return;
         }

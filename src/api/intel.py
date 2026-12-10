@@ -297,7 +297,13 @@ async def audit_seller(
 
 
 SCAN_CACHE_HEADER = "X-Muse-Scan-Cache"
-BLOCKED_SCAN_HOSTS = ("instagram.com", "facebook.com", "saatchiart.com", "etsy.com")
+BLOCKED_SCAN_HOSTS = (
+    "instagram.com",
+    "facebook.com",
+    "saatchiart.com",
+    "etsy.com",
+    "linkedin.com",
+)
 
 
 def scan_url(raw_url: str) -> tuple[str, str, bool]:
