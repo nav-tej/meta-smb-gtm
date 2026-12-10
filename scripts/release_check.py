@@ -287,6 +287,8 @@ def check_api(
         "cross_site_profile_confirm",
         "campaigns",
         "cross_site_campaigns",
+        "campaign_update",
+        "cross_site_destinations",
         "market",
     ):
         try:
@@ -408,6 +410,24 @@ def check_api(
                 # A seller's campaigns (Dec 9): never readable signed out.
                 status = transport.request("/api/v1/campaigns").status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "campaign_update":
+                # Changing a campaign (Dec 9 review): a same-site PATCH signed out gets 401.
+                status = transport.request(
+                    "/api/v1/campaigns/cmp_000000000000",
+                    "PATCH",
+                    {"status": "paused", "expected_version": 0},
+                    origin=transport.base,
+                ).status
+                check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "cross_site_destinations":
+                # Adding a place to a campaign must refuse another site before anything else.
+                status = transport.request(
+                    "/api/v1/campaigns/cmp_000000000000/destinations",
+                    "POST",
+                    {"url": "release-check.example.invalid", "expected_version": 0},
+                    origin="https://release-check.example.invalid",
+                ).status
+                check = Check(name, status == 403, f"HTTP {status}; expected cross-site 403")
             elif name == "market":
                 # The Market view of saved research (Dec 9): never readable signed out.
                 status = transport.request("/api/v1/market").status

@@ -329,13 +329,17 @@ def test_routes_need_a_signed_in_account(server: dict[str, Any]) -> None:
     server["signed_in"] = False
     with client() as c:
         assert c.get("/api/v1/campaigns").status_code == 401
-        body = {"audience_id": "aud-cafe-owners", "request_id": "req-route-0001"}
+        body = {
+            "audience_id": "aud-cafe-owners",
+            "request_id": "req-route-0001",
+            "expected_version": 7,
+        }
         assert c.post("/api/v1/campaigns", json=body, headers=SAME_ORIGIN).status_code == 401
     assert server["saves"] == []
 
 
 def test_cross_site_writes_are_refused_before_anything_else(server: dict[str, Any]) -> None:
-    body = {"audience_id": "aud-cafe-owners", "request_id": "req-route-0001"}
+    body = {"audience_id": "aud-cafe-owners", "request_id": "req-route-0001", "expected_version": 7}
     with client() as c:
         resp = c.post(
             "/api/v1/campaigns",
@@ -345,7 +349,7 @@ def test_cross_site_writes_are_refused_before_anything_else(server: dict[str, An
         assert resp.status_code == 403
         resp = c.patch(
             "/api/v1/campaigns/cmp_a1b2c3d4e5f6",
-            json={"status": "paused"},
+            json={"status": "paused", "expected_version": 7},
             headers={"Origin": "https://evil.example", "X-Muse-Owner": OWNER},
         )
         assert resp.status_code == 403

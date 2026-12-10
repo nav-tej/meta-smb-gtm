@@ -48,10 +48,10 @@ def test_market_keeps_what_was_read_apart_from_what_was_inferred() -> None:
     assert gift.observed.source_url == "https://saffronclay.test/shop"
     assert gift.observed.checked_at == "2026-12-01T09:00:00+00:00"
     assert gift.inferred == "They look for handmade gifts they can't find in stores"
-    assert gift.proposed_channel == "pinterest" and gift.campaign_id == ART
+    assert gift.proposed.channel == "pinterest" and gift.campaign_id == ART
     cafe = by_audience["aud-cafe-owners"]
     assert cafe.campaign_id is None
-    assert cafe.proposed_channel == "pinterest"  # no posts for it: the seller's first channel
+    assert cafe.proposed.channel == "pinterest"  # no posts for it: the seller's first channel
 
 
 def test_comparisons_carry_the_sellers_own_check_or_unknown() -> None:

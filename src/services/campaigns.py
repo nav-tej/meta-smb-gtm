@@ -3,17 +3,21 @@
 Campaigns live in `document.campaigns`. They point at setup research's audiences, first posts
 and the seller's logged results by id; nothing is copied, regenerated or inferred as posted.
 What to do next is derived on every read. Contract: docs/launch/CAMPAIGN_CONTRACT_DEC09.md.
+
+Everything read from research is page-written data (a page can save any research through
+`PUT /workspace`), so every field is type-checked here and a bad one reads as missing.
 """
 
 from __future__ import annotations
 
-import ipaddress
+import json
 import logging
+import re
 import secrets
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, quote_plus, urlencode, urlsplit, urlunsplit
 
 from pydantic import ValidationError
 
@@ -29,6 +33,7 @@ from src.models.campaigns import (
     MarketComparison,
     MarketOffer,
     MarketOpportunity,
+    MarketProposal,
     MarketResponse,
     NextAction,
     Observed,
@@ -43,6 +48,18 @@ MAX_STORED_CAMPAIGNS = 30  # archived included; nothing is ever dropped to make 
 PHOTO_CHANNELS = frozenset({"instagram", "pinterest", "tiktok"})
 CHANNELS: frozenset[str] = frozenset(Channel.__args__)  # type: ignore[attr-defined]
 GOALS = frozenset({"sales", "leads", "audience", "readers", "subscribers", "sponsors", "local"})
+# The ids a results link can carry (progress.html accepts the same shape).
+SAFE_ID = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
+# A log link carries at most 80 characters of a post's title, and never more than this
+# encoded, so a title in any script fits the link.
+LINK_TITLE_CHARS = 80
+LINK_TITLE_ENCODED = 360
+# The campaigns list's share of the 3 MB workspace, measured as stored (escaped) JSON.
+CAMPAIGNS_BYTE_BUDGET = 1_000_000
+FULL = "Your campaigns are full. Remove a few saved places first."
+_EARLIEST = datetime.min.replace(tzinfo=UTC)
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_UNSAFE_URL = re.compile(r"[\x00-\x20\x7f]")
 
 
 class CampaignError(Exception):
@@ -62,6 +79,28 @@ def _records(value: Any) -> list[dict[str, Any]]:
     return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
 
 
+def _text(value: Any, limit: int) -> str:
+    """A stored string, trimmed and capped, or "" when it isn't a string."""
+    return value.strip()[:limit] if isinstance(value, str) else ""
+
+
+def _safe_id(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (str, int)):
+        return ""
+    text = str(value)
+    return text if SAFE_ID.match(text) else ""
+
+
+def _when(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 def research(document: dict[str, Any]) -> dict[str, Any]:
     meta = _dict(_dict(document.get("preferences")).get("profile_meta"))
     return _dict(meta.get("research"))
@@ -70,14 +109,15 @@ def research(document: dict[str, Any]) -> dict[str, Any]:
 def audiences(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {}
     for card in _records(research(document).get("audiences")):
-        card_id = str(card.get("id") or "").strip()
+        card_id = _safe_id(card.get("id"))
         if card_id and card_id not in found:
             found[card_id] = card
     return found
 
 
 def first_posts(document: dict[str, Any]) -> list[dict[str, Any]]:
-    return [p for p in _records(research(document).get("first_posts")) if str(p.get("id") or "")]
+    """Setup's first posts that a link can name."""
+    return [p for p in _records(research(document).get("first_posts")) if _safe_id(p.get("id"))]
 
 
 def outcomes(document: dict[str, Any]) -> list[dict[str, Any]]:
@@ -101,47 +141,110 @@ def _now(now: datetime | None) -> str:
 
 def _post_title(post: dict[str, Any]) -> str:
     # The same words Home and Create put in their "log how it did" links.
-    return str(post.get("offer_ref") or post.get("hook") or "Your post").strip()
+    return _text(post.get("offer_ref"), 400) or _text(post.get("hook"), 400) or "Your post"
 
 
 def _norm(text: Any) -> str:
     return " ".join(str(text or "").split()).casefold()
 
 
+def _channel_id(value: Any, fallback: str) -> str:
+    text = value.strip().lower() if isinstance(value, str) else ""
+    return text if re.fullmatch(r"[a-z_]{1,40}", text) else fallback
+
+
+def _platform(value: Any) -> str:
+    """A channel id reduced to its platform, so Create's `instagram` meets Results'
+    `instagram_feed`. Empty or "other" is unknown."""
+    text = _channel_id(value, "")
+    for platform in ("instagram", "facebook"):
+        if text.startswith(platform):
+            return platform
+    return "" if text == "other" else text
+
+
 def logged_posts(
-    posts: Iterable[dict[str, Any]], results: Iterable[dict[str, Any]]
+    posts: Iterable[dict[str, Any]],
+    results: Iterable[dict[str, Any]],
+    *,
+    written_at: datetime | None = None,
 ) -> dict[str, dict[str, Any]]:
-    """Map a posted draft's id to the result logged for it, one result per draft.
+    """Map a posted draft's id to the result logged for it: one result per draft and one draft
+    per result.
 
     A result names its draft by `post_id` (links from Create, Home and campaigns). Older results
-    carry only a title: those match the earliest posted, still unmatched draft with that title
-    that was posted before the result was logged.
+    carry only a title: those match the earliest posted, still unmatched draft with exactly that
+    title (or the 80 characters a log link carries) on the same platform, posted before the
+    result was logged. Nothing logged before the drafts were written (`written_at`) counts for
+    them: "Run again" gives new posts the ids of the old ones.
     """
     posted = sorted(
-        (p for p in posts if p.get("posted") or p.get("posted_at")),
-        key=lambda p: str(p.get("posted_at") or ""),
+        (p for p in posts if _safe_id(p.get("id")) and (p.get("posted") or p.get("posted_at"))),
+        key=lambda p: _when(p.get("posted_at")) or _EARLIEST,
     )
-    by_id = {str(p["id"]): p for p in posted}
+    by_id = {_safe_id(p.get("id")): p for p in posted}
+    ordered = sorted(
+        (r for r in results if isinstance(r, dict)),
+        key=lambda r: _when(r.get("created_at")) or _EARLIEST,
+    )
+
+    def after_writing(result: dict[str, Any]) -> bool:
+        created = _when(result.get("created_at"))
+        return written_at is None or created is None or created >= written_at
+
     matched: dict[str, dict[str, Any]] = {}
-    ordered = sorted(results, key=lambda r: str(r.get("created_at") or ""))
     for result in ordered:
-        post_id = str(result.get("post_id") or "")
-        if post_id in by_id and post_id not in matched:
+        post_id = _safe_id(result.get("post_id"))
+        if post_id in by_id and post_id not in matched and after_writing(result):
             matched[post_id] = result
     for result in ordered:
-        if result.get("post_id"):
-            continue
         title = _norm(result.get("title"))
-        created = str(result.get("created_at") or "")
+        if result.get("post_id") or not title or not after_writing(result):
+            continue
+        created = _when(result.get("created_at"))
+        platform = _platform(result.get("channel"))
         for post in posted:
-            pid = str(post["id"])
-            if pid in matched or not title:
+            pid = _safe_id(post.get("id"))
+            if pid in matched:
                 continue
-            post_title = _norm(_post_title(post))
-            if post_title.startswith(title) and str(post.get("posted_at") or "") <= created:
-                matched[pid] = result
-                break
+            full = _post_title(post)
+            if title not in {_norm(full), _norm(full[:LINK_TITLE_CHARS])}:
+                continue
+            if platform and platform != _platform(post.get("channel")):
+                continue
+            posted_at = _when(post.get("posted_at"))
+            if posted_at and created and posted_at > created:
+                continue
+            matched[pid] = result
+            break
     return matched
+
+
+def logged_for(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every first post's logged result, matched once for the whole workspace."""
+    return logged_posts(
+        first_posts(document),
+        outcomes(document),
+        written_at=_when(research(document).get("posts_completed_at")),
+    )
+
+
+def campaign_drafts(campaign: Campaign, posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The drafts the campaign started with, then any later first post for its audience (setup's
+    posts step can run after the campaign starts)."""
+    by_id = {_safe_id(p.get("id")): p for p in posts}
+    drafts: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for pid in campaign.draft_ids:
+        if pid in by_id and pid not in seen:
+            drafts.append(by_id[pid])
+            seen.add(pid)
+    for post in posts:
+        pid = _safe_id(post.get("id"))
+        if pid not in seen and _safe_id(post.get("audience_id")) == campaign.audience_id:
+            drafts.append(post)
+            seen.add(pid)
+    return drafts[:MAX_DRAFTS]
 
 
 def _draft_link(post_id: str) -> str:
@@ -152,21 +255,36 @@ def _campaign_link(campaign: Campaign) -> str:
     return "/today?" + urlencode({"from": "campaign", "campaign": campaign.id})
 
 
-def view(campaign: Campaign, document: dict[str, Any], *, research_live: bool) -> CampaignView:
+def _link_title(text: str) -> str:
+    title = text[:LINK_TITLE_CHARS]
+    while title and len(quote_plus(title)) > LINK_TITLE_ENCODED:
+        title = title[:-1]
+    return title.strip()
+
+
+def _is_posted(post: dict[str, Any]) -> bool:
+    return bool(post.get("posted") or post.get("posted_at"))
+
+
+def view(
+    campaign: Campaign,
+    document: dict[str, Any],
+    *,
+    research_live: bool,
+    logged: dict[str, dict[str, Any]] | None = None,
+) -> CampaignView:
     """The campaign plus its next action, derived from the records it points at."""
-    posts = {str(p["id"]): p for p in first_posts(document)}
-    drafts = [posts[d] for d in campaign.draft_ids if d in posts]
-    logged = logged_posts(drafts, outcomes(document))
-    posted = [p for p in drafts if p.get("posted") or p.get("posted_at")]
+    drafts = campaign_drafts(campaign, first_posts(document))
+    if logged is None:
+        logged = logged_for(document)
+    ids = [_safe_id(p.get("id")) for p in drafts]
+    posted = [i for i, post in enumerate(drafts) if _is_posted(post)]
     counts = {
         "drafts_total": len(drafts),
         "drafts_posted": len(posted),
-        "results_logged": len(logged),
+        "results_logged": sum(1 for pid in ids if pid in logged),
     }
     total = len(drafts)
-
-    def numbered(post: dict[str, Any]) -> int:
-        return drafts.index(post) + 1
 
     if campaign.status != "active":
         label = "Paused" if campaign.status == "paused" else "Archived"
@@ -186,39 +304,37 @@ def view(campaign: Campaign, document: dict[str, Any], *, research_live: bool) -
         )
         blocked = [] if research_live else ["research_off"]
         return CampaignView(campaign=campaign, next_action=action, blocked_by=blocked, **counts)
-    waiting = next((p for p in drafts if not (p.get("posted") or p.get("posted_at"))), None)
+    waiting = next((i for i, post in enumerate(drafts) if not _is_posted(post)), None)
     if waiting is not None:
-        pid = str(waiting["id"])
-        n = numbered(waiting)
-        if str(waiting.get("channel") or campaign.channel) in PHOTO_CHANNELS and not waiting.get(
-            "photo_url"
-        ):
+        post, pid = drafts[waiting], ids[waiting]
+        channel = _channel_id(post.get("channel"), campaign.channel)
+        if channel in PHOTO_CHANNELS and not post.get("photo_url"):
             action = NextAction(
                 kind="add_photo",
-                label=f"Add a photo to post {n}",
+                label=f"Add a photo to post {waiting + 1}",
                 href=_draft_link(pid),
                 post_id=pid,
             )
         else:
             action = NextAction(
                 kind="finish_draft",
-                label=f"Finish post {n} of {total}",
+                label=f"Finish post {waiting + 1} of {total}",
                 href=_draft_link(pid),
                 post_id=pid,
             )
         return CampaignView(campaign=campaign, next_action=action, **counts)
-    unlogged = next((p for p in posted if str(p["id"]) not in logged), None)
+    unlogged = next((i for i in posted if ids[i] not in logged), None)
     if unlogged is not None:
-        pid = str(unlogged["id"])
+        post, pid = drafts[unlogged], ids[unlogged]
         params = {
-            "title": _post_title(unlogged)[:80],
-            "channel": str(unlogged.get("channel") or campaign.channel),
+            "title": _link_title(_post_title(post)),
+            "channel": _channel_id(post.get("channel"), campaign.channel),
             "post": pid,
             "campaign": campaign.id,
         }
         action = NextAction(
             kind="log_result",
-            label=f"Log how post {numbered(unlogged)} did",
+            label=f"Log how post {unlogged + 1} did",
             href="/progress?" + urlencode(params),
             post_id=pid,
         )
@@ -230,15 +346,33 @@ def view(campaign: Campaign, document: dict[str, Any], *, research_live: bool) -
     return CampaignView(campaign=campaign, next_action=action, blocked_by=blocked, **counts)
 
 
+def safe_view(
+    campaign: Campaign,
+    document: dict[str, Any],
+    *,
+    research_live: bool,
+    logged: dict[str, dict[str, Any]] | None = None,
+) -> CampaignView:
+    """`view`, except one campaign whose records don't read never breaks a list or a save."""
+    try:
+        return view(campaign, document, research_live=research_live, logged=logged)
+    except (ValidationError, ValueError, TypeError, KeyError, AttributeError):
+        logger.warning("Showing a campaign without its next step: its records didn't read")
+        return CampaignView(
+            campaign=campaign, next_action=NextAction(kind="none", label="Reload to see this")
+        )
+
+
 def _default_channel(document: dict[str, Any], audience_id: str) -> str:
     for post in first_posts(document):
-        if str(post.get("audience_id") or "") == audience_id:
-            channel = str(post.get("channel") or "").strip().lower()
+        if _safe_id(post.get("audience_id")) == audience_id:
+            channel = _channel_id(post.get("channel"), "")
             if channel in CHANNELS:
                 return channel
     access = _dict(_dict(document.get("preferences")).get("access"))
-    for raw in access.get("channels") or []:
-        channel = str(raw or "").strip().lower()
+    saved = access.get("channels")
+    for raw in saved if isinstance(saved, list) else []:
+        channel = _channel_id(raw, "")
         if channel in CHANNELS:
             return channel
     return "instagram"
@@ -250,6 +384,10 @@ def _default_minutes(document: dict[str, Any]) -> int:
     if isinstance(minutes, int) and not isinstance(minutes, bool):
         return max(10, min(600, minutes))
     return 30
+
+
+def _fits(raw: list[Any]) -> bool:
+    return len(json.dumps(raw, separators=(",", ":"), default=str)) <= CAMPAIGNS_BYTE_BUDGET
 
 
 def create(
@@ -281,32 +419,36 @@ def create(
     if len(_records(document.get("campaigns"))) >= MAX_STORED_CAMPAIGNS:
         raise CampaignError(409, "You have too many campaigns saved to start another.")
 
-    onboarding = _dict(document.get("onboarding"))
-    goal = body.goal or (onboarding.get("goal") if onboarding.get("goal") in GOALS else "audience")
+    raw_goal = _dict(document.get("onboarding")).get("goal")
+    goal = body.goal or (
+        raw_goal if isinstance(raw_goal, str) and raw_goal in GOALS else "audience"
+    )
     offer = _dict(research(document).get("offer"))
     stamp = _now(now)
     draft_ids = [
-        str(p["id"])
+        _safe_id(p.get("id"))
         for p in first_posts(document)
-        if str(p.get("audience_id") or "") == body.audience_id
+        if _safe_id(p.get("audience_id")) == body.audience_id
     ][:MAX_DRAFTS]
     campaign = Campaign(
         id="cmp_" + secrets.token_hex(6),
         audience_id=body.audience_id,
-        audience_name=str(audience.get("name") or "")[:160],
-        offer_ref=(body.offer_ref or str(offer.get("title") or ""))[:200],
+        audience_name=_text(audience.get("name"), 160),
+        offer_ref=(body.offer_ref or _text(offer.get("title"), 200))[:200],
         channel=channel,
         goal=goal,
         weekly_minutes=body.weekly_minutes or _default_minutes(document),
         draft_ids=draft_ids,
         status="active",
         request_id=body.request_id,
-        research_rev=str(research(document).get("market_completed_at") or "")[:64],
+        research_rev=_text(research(document).get("market_completed_at"), 64),
         created_at=stamp,
         updated_at=stamp,
     )
     raw = list(document.get("campaigns")) if isinstance(document.get("campaigns"), list) else []
     raw.append(campaign.model_dump(mode="json"))
+    if not _fits(raw):
+        raise CampaignError(409, FULL)
     return {**document, "campaigns": raw}, campaign, True
 
 
@@ -342,6 +484,22 @@ def update(
                     f"You have {MAX_OPEN_CAMPAIGNS} campaigns open. "
                     "Archive one to reopen this one.",
                 )
+        # One active campaign per audience and channel, also after a resume or a channel change.
+        status = changes.get("status", campaign.status)
+        channel = changes.get("channel", campaign.channel)
+        if status == "active" and {"status", "channel"} & changes.keys():
+            for other in campaigns(document):
+                if (
+                    other.id != campaign.id
+                    and other.status == "active"
+                    and other.audience_id == campaign.audience_id
+                    and other.channel == channel
+                ):
+                    raise CampaignError(
+                        409,
+                        "You already have an active campaign for this audience on that channel. "
+                        "Pause it first.",
+                    )
         updated = campaign.model_copy(update={**changes, "updated_at": _now(now)})
         raw[index] = {**entry, **updated.model_dump(mode="json")}
         return {**document, "campaigns": raw}, updated, True
@@ -352,7 +510,7 @@ def known_post_id(document: dict[str, Any], post_id: str | None) -> str | None:
     """A results link's `post` id, kept only when it names one of the owner's first posts."""
     if not post_id:
         return None
-    return post_id if any(str(p["id"]) == post_id for p in first_posts(document)) else None
+    return post_id if any(_safe_id(p.get("id")) == post_id for p in first_posts(document)) else None
 
 
 def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str | None:
@@ -364,34 +522,58 @@ def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str 
 # ---------- destinations (stored inside their campaign) ----------
 
 BAD_DESTINATION = "Use a public web address, like example.com/events."
+TOO_LONG = "That address is too long. Use a shorter link to the same page."
+MAX_DESTINATION_URL = 500
+_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+_LABEL = re.compile(r"^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$")
+# A last label that is a number in any spelling makes the host an IP address to a browser
+# (127.1, 0x7f.0.0.1, 0177.0.0.1).
+_NUMERIC_LABEL = re.compile(r"^(?:0x[0-9a-f]*|[0-9]+)$")
+_LOCAL_TLDS = frozenset({"localhost", "local", "internal", "arpa", "lan"})
+
+
+def _public_host(hostname: str) -> str:
+    """A domain name in its ASCII form. IP addresses in any spelling and local names are refused:
+    a place to share a post has a name."""
+    host = hostname.rstrip(".")
+    if not host or ":" in host or len(host) > 253:
+        raise CampaignError(422, BAD_DESTINATION)
+    try:
+        # IDNA maps fullwidth and other lookalike forms to ASCII first ("ｌｏｃａｌｈｏｓｔ").
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError as err:
+        raise CampaignError(422, BAD_DESTINATION) from err
+    labels = host.split(".")
+    if len(labels) < 2 or not all(_LABEL.match(label) for label in labels):
+        raise CampaignError(422, BAD_DESTINATION)
+    if _NUMERIC_LABEL.match(labels[-1]) or labels[-1] in _LOCAL_TLDS:
+        raise CampaignError(422, BAD_DESTINATION)
+    return host
 
 
 def clean_destination_url(raw: str) -> str:
-    """A public http(s) address without credentials or a fragment, or a plain refusal."""
+    """A public http(s) address without credentials or a fragment, or a plain refusal. Never
+    fetched by the server, and not an SSRF guard: only the owner sees these links."""
     text = raw.strip()
-    if "://" not in text:
+    if not text or _UNSAFE_URL.search(text):
+        raise CampaignError(422, BAD_DESTINATION)
+    if not _SCHEME.match(text):
         text = "https://" + text
     try:
         parts = urlsplit(text)
         port = parts.port
     except ValueError as err:
         raise CampaignError(422, BAD_DESTINATION) from err
-    host = (parts.hostname or "").lower().rstrip(".")
-    if parts.scheme not in {"http", "https"} or not host or parts.username or parts.password:
+    if parts.scheme.lower() not in {"http", "https"} or "@" in parts.netloc:
         raise CampaignError(422, BAD_DESTINATION)
-    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-        raise CampaignError(422, BAD_DESTINATION)
-    try:
-        ip = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        ip = None
-    if ip is not None:
-        if not ip.is_global:
-            raise CampaignError(422, BAD_DESTINATION)
-    elif "." not in host:
-        raise CampaignError(422, BAD_DESTINATION)
+    host = _public_host(parts.hostname or "")
     netloc = host + (f":{port}" if port else "")
-    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, ""))
+    path = quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
+    query = quote(parts.query, safe="/?%:@!$&'()*+,;=-._~")
+    url = urlunsplit((parts.scheme.lower(), netloc, path, query, ""))
+    if len(url) > MAX_DESTINATION_URL:
+        raise CampaignError(422, TOO_LONG)
+    return url
 
 
 def _replace_campaign(
@@ -405,6 +587,10 @@ def _replace_campaign(
             except ValidationError as err:
                 raise CampaignError(409, "This campaign can't be changed here. Reload.") from err
     raise CampaignError(404, "We couldn't find that campaign. Reload and try again.")
+
+
+def _clean_text(value: str) -> str:
+    return _CONTROL.sub("", value).strip()
 
 
 def add_destination(
@@ -429,9 +615,9 @@ def add_destination(
         id="dst_" + secrets.token_hex(6),
         url=url,
         kind=body.kind,
-        name=body.name.strip(),
-        fit_reason=body.fit_reason.strip(),
-        how_to_take_part=body.how_to_take_part.strip(),
+        name=_clean_text(body.name),
+        fit_reason=_clean_text(body.fit_reason),
+        how_to_take_part=_clean_text(body.how_to_take_part),
         eligibility=body.eligibility,
         added_by="seller",
         added_at=stamp,
@@ -440,6 +626,8 @@ def add_destination(
         update={"destinations": [*campaign.destinations, destination], "updated_at": stamp}
     )
     raw[index] = {**entry, **updated.model_dump(mode="json")}
+    if not _fits(raw):
+        raise CampaignError(409, FULL)
     return {**document, "campaigns": raw}, destination, True
 
 
@@ -462,6 +650,19 @@ def remove_destination(
 # ---------- Market (read-only; nothing here is stored or paid for) ----------
 
 
+def _http_url(value: Any) -> str | None:
+    """A stored address a page may put in a link: http(s), no spaces, 500 characters at most."""
+    text = value.strip() if isinstance(value, str) else ""
+    if not text or len(text) > 500 or _UNSAFE_URL.search(text):
+        return None
+    return text if re.match(r"(?i)^https?://[^/]", text) else None
+
+
+def _texts(value: Any, *, limit: int = 8, chars: int = 200) -> list[str]:
+    items = value if isinstance(value, list) else []
+    return [text for text in (_text(item, chars) for item in items) if text][:limit]
+
+
 def market(document: dict[str, Any]) -> MarketResponse:
     """What setup research found, laid out to choose from, with where and when each was read.
 
@@ -469,68 +670,70 @@ def market(document: dict[str, Any]) -> MarketResponse:
     separate. Missing evidence is `None`, which the page shows as "unknown".
     """
     found = research(document)
-    rev = str(found.get("market_completed_at") or "")[:64]
+    rev = _text(found.get("market_completed_at"), 64)
     raw_offer = _dict(found.get("offer"))
+    offer_title = _text(raw_offer.get("title"), 200)
     offer = None
-    if str(raw_offer.get("title") or "").strip():
+    if offer_title:
         offer = MarketOffer(
-            title=str(raw_offer.get("title")),
-            source_url=str(raw_offer.get("source_url") or "") or None,
+            title=offer_title,
+            source_url=_http_url(raw_offer.get("source_url")),
             bullets=[
-                {"text": str(b.get("text") or ""), "source_url": str(b.get("source_url") or "")}
+                {
+                    "text": _text(b.get("text"), 1000),
+                    "source_url": _http_url(b.get("source_url")) or "",
+                }
                 for b in _records(raw_offer.get("bullets"))
-                if str(b.get("text") or "").strip()
+                if _text(b.get("text"), 1000)
             ],
         )
     searches = [
-        {"phrase": str(item.get("phrase")), "why": str(item.get("why") or "")}
+        {"phrase": _text(item.get("phrase"), 200), "why": _text(item.get("why"), 1000)}
         for item in _records(found.get("buyer_searches"))
-        if str(item.get("phrase") or "").strip()
+        if _text(item.get("phrase"), 200)
     ]
     checks = _dict(_dict(document.get("preferences")).get("competitor_checks"))
     comparisons: list[MarketComparison] = []
     for similar in _records(found.get("similar_businesses")):
-        url = str(similar.get("url") or "").strip()
+        url = _http_url(similar.get("url"))
         if not url:
             continue
-        saved = checks.get(normalize_competitor_url(url))
-        saved = saved if isinstance(saved, dict) else {}
+        saved = _dict(checks.get(normalize_competitor_url(url)))
         comparisons.append(
             MarketComparison(
-                id=str(similar.get("id") or url)[:120],
-                name=str(similar.get("name") or similar.get("domain") or url)[:140],
+                id=_text(similar.get("id"), 120) or url[:120],
+                name=_text(similar.get("name"), 140) or _text(similar.get("domain"), 140) or url,
                 url=url,
-                why_similar=str(similar.get("why_similar") or ""),
+                why_similar=_text(similar.get("why_similar"), 1000),
                 observed=Observed(source_url=url, checked_at=rev) if rev else None,
-                check_status=str(saved["status"]) if saved.get("status") else None,
-                checked_at=str(saved["checked_at"]) if saved.get("checked_at") else None,
+                check_status=_text(saved.get("status"), 40) or None,
+                checked_at=_text(saved.get("checked_at"), 64) or None,
             )
         )
-    active = {}
+    active: dict[str, str] = {}
     for campaign in campaigns(document):
         if campaign.status == "active":
             active.setdefault(campaign.audience_id, campaign.id)
-    opportunities = [
-        MarketOpportunity(
-            id=f"opp_{audience_id}"[:140],
-            audience_id=audience_id,
-            name=str(card.get("name") or ""),
-            what_to_make=str(card.get("what_to_make") or ""),
-            why_they_buy=str(card.get("why_they_buy") or ""),
-            where_they_are=str(card.get("where_they_are") or ""),
-            fit_signs=[str(sign) for sign in card.get("fit_signs") or [] if str(sign).strip()],
-            observed=(
-                Observed(source_url=str(card["source_url"]), checked_at=rev)
-                if card.get("source_url") and rev
-                else None
-            ),
-            inferred=str(card.get("why_they_buy") or ""),
-            proposed_channel=_default_channel(document, audience_id),
-            proposed_offer_ref=str(raw_offer.get("title") or ""),
-            campaign_id=active.get(audience_id),
+    opportunities: list[MarketOpportunity] = []
+    for audience_id, card in audiences(document).items():
+        source = _http_url(card.get("source_url"))
+        opportunities.append(
+            MarketOpportunity(
+                id=f"opp_{audience_id}",
+                audience_id=audience_id,
+                name=_text(card.get("name"), 160),
+                what_to_make=_text(card.get("what_to_make"), 1000),
+                why_they_buy=_text(card.get("why_they_buy"), 1000),
+                where_they_are=_text(card.get("where_they_are"), 1000),
+                fit_signs=_texts(card.get("fit_signs")),
+                observed=Observed(source_url=source, checked_at=rev) if source and rev else None,
+                inferred=_text(card.get("why_they_buy"), 1000),
+                proposed=MarketProposal(
+                    channel=_default_channel(document, audience_id), offer_ref=offer_title
+                ),
+                campaign_id=active.get(audience_id),
+            )
         )
-        for audience_id, card in audiences(document).items()
-    ]
     return MarketResponse(
         offer=offer,
         buyer_searches=searches,

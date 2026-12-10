@@ -104,6 +104,45 @@ app = FastAPI(
     telemetry={"tracing": False, "metrics": False, "logs": False},
 )
 
+
+class KeepSessionCookies:
+    """Every response carries the session cookies its request's sign-in check set (Dec 9).
+
+    `resolve_account` sets a refresh's new cookies on FastAPI's temporary response, which a route
+    drops when it answers with its own JSONResponse or raises HTTPException (a 409 after a long
+    idle, say). Supabase has already rotated the refresh token by then, so the browser must get
+    the new one. Pure ASGI, so streamed responses pass through untouched.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_cookies(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                pending = (scope.get("state") or {}).get("muse_session_cookies") or []
+                if pending:
+                    headers = list(message.get("headers") or [])
+                    present = {
+                        value.split(b"=", 1)[0].strip()
+                        for key, value in headers
+                        if key.lower() == b"set-cookie"
+                    }
+                    for cookie in pending:
+                        if cookie.split("=", 1)[0].strip().encode("latin-1") not in present:
+                            headers.append((b"set-cookie", cookie.encode("latin-1")))
+                    message = {**message, "headers": headers}
+            await send(message)
+
+        await self.app(scope, receive, send_with_cookies)
+
+
+app.add_middleware(KeepSessionCookies)
+
 health_router = APIRouter(tags=["health"])
 
 
