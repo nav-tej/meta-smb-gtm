@@ -228,6 +228,7 @@ def any_business_server(monkeypatch: pytest.MonkeyPatch):
         "src.api.onboarding",
         "src.api.preferences",
         "src.api.profile",
+        "src.api.campaigns",
         "src.api.seller_memory",
         "src.api.daily_brief",
         "src.api.outcomes",

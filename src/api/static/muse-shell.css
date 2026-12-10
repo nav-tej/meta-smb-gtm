@@ -77,9 +77,10 @@ header.ms-topbar {
   padding: 10px 20px;
   box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   background: rgba(250, 248, 245, 0.96);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -249,6 +250,189 @@ header.ms-topbar > a:last-child {
 }
 .ms-topbar .wk-runs-pill[hidden] {
   display: none !important;
+}
+
+/* Integrated workflow stage control (Profile -> Market -> Campaign -> Post -> Result) */
+.ms-topbar .ms-stage-bar {
+  flex: 1 0 100%;
+  min-width: 0;
+  width: 100%;
+  padding-top: 6px;
+  border-top: 1px solid var(--ms-border);
+}
+.ms-topbar .ms-stage-bar[hidden] {
+  display: none !important;
+}
+.ms-topbar .ms-stage-track {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ms-topbar .ms-stage-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.ms-topbar .ms-stage-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.ms-topbar .ms-stage-item + .ms-stage-item::before {
+  content: "›";
+  color: var(--ms-muted);
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 2px;
+  user-select: none;
+}
+.ms-topbar .ms-stage-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  color: var(--ms-muted);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.ms-topbar .ms-stage-step:hover {
+  background: var(--ms-green-soft);
+  color: var(--ms-green);
+}
+.ms-topbar .ms-stage-step.is-active,
+.ms-topbar .ms-stage-step[aria-current="step"] {
+  background: var(--ms-green-soft);
+  color: var(--ms-green);
+  border-color: rgba(27, 110, 68, 0.28);
+  font-weight: 750;
+}
+.ms-topbar .ms-stage-ctx {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 52%;
+  font-size: 13px;
+  color: var(--ms-muted);
+}
+.ms-topbar .ms-stage-ctx[hidden] {
+  display: none !important;
+}
+.ms-topbar .ms-stage-biz {
+  font-weight: 750;
+  color: var(--ms-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ms-topbar .ms-stage-biz[hidden],
+.ms-topbar .ms-stage-sep[hidden],
+.ms-topbar .ms-stage-cmp[hidden] {
+  display: none !important;
+}
+.ms-topbar .ms-stage-cmp {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--ms-green-soft);
+  color: var(--ms-green);
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 320px;
+}
+.ms-topbar .ms-stage-cmp:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Campaign handoff banner and 3-state post status pills on /today */
+.ms-campaign-handoff {
+  margin: 0 auto 14px;
+  max-width: 1120px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(27, 110, 68, 0.25);
+  background: var(--ms-green-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  font-family: var(--ms-font-body);
+  font-size: 14px;
+  color: var(--ms-ink);
+}
+.ms-campaign-handoff[hidden] {
+  display: none !important;
+}
+.ms-campaign-handoff-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+.ms-campaign-handoff-label {
+  font-weight: 750;
+  color: var(--ms-green);
+}
+.ms-campaign-handoff-back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(27, 110, 68, 0.32);
+  background: #fff;
+  color: var(--ms-green);
+  font-weight: 700;
+  font-size: 13.5px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.ms-campaign-handoff-back:hover {
+  background: #fff;
+  border-color: var(--ms-green);
+  text-decoration: underline;
+}
+#postedStatus[data-post-state] {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+#postedStatus[data-post-state="ready"] {
+  background: #f0ece3;
+  color: #4a5a51;
+}
+#postedStatus[data-post-state="copied"] {
+  background: #fff6e0;
+  color: #8a5a00;
+}
+#postedStatus[data-post-state="posted"] {
+  background: #eef7ea;
+  color: #0f4d2e;
 }
 
 /* Task-first collapsible context bar on /today and /create */
@@ -425,7 +609,7 @@ header.ms-topbar > a:last-child {
 .ms-progress small { display: block; margin-top: 6px; color: #8a867c; font-size: 11px; }
 
 html {
-  scroll-padding-top: 84px;
+  scroll-padding-top: 112px;
 }
 
 .ms-dialog [hidden] { display: none !important; }
@@ -749,6 +933,13 @@ html {
   .ms-topbar:not(.ms-nav-open) .ms-account,
   .ms-topbar:not(.ms-nav-open) #openLocalEngineBtn,
   .ms-topbar:not(.ms-nav-open) .status-pill { display: none; }
+  .ms-topbar .ms-stage-bar { order: 4; flex: 1 0 100%; padding-top: 4px; }
+  .ms-topbar .ms-stage-track { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; gap: 6px; }
+  .ms-topbar .ms-stage-track::-webkit-scrollbar { display: none; }
+  .ms-topbar .ms-stage-steps { flex: 1 0 auto; gap: 0; }
+  .ms-topbar .ms-stage-item + .ms-stage-item::before { padding: 0 1px; font-size: 12px; }
+  .ms-topbar .ms-stage-step { min-height: 40px; padding: 0 7px; font-size: 12.5px; }
+  .ms-topbar .ms-stage-ctx { display: none; }
   .ms-nav-open .topbar-link,
   .ms-nav-open .workspace-btn,
   .ms-nav-open .ms-ws-switch,
@@ -852,6 +1043,7 @@ html {
   .ms-myactions-hint { order: 3; flex-basis: 100%; }
   .ms-close { min-width: 44px; min-height: 44px; }
   .ms-topbar .ms-brand { min-height: 44px; }
+  .ms-topbar .ms-stage-step { min-height: 44px; padding: 0 6px; font-size: 12.5px; }
   .ms-primary, .ms-secondary, .ms-primary.ms-small, .ms-secondary.ms-small, .ms-link.ms-small, .ms-brief-toggle, .ms-context-toggle { min-height: 44px; display: inline-flex; align-items: center; }
   .ms-brief-toggle { min-width: 44px; justify-content: center; }
   .muse-image-sources > button, .muse-image-sources > label, .muse-image-card button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
@@ -966,6 +1158,7 @@ summary:focus-visible,
   .ms-quiet,
   .ms-tour-art,
   .ms-dots span,
+  .ms-topbar .ms-stage-step,
   .ms-staged .jr-loop li a.active {
     transition: none;
     transform: none;

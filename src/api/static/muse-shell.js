@@ -1678,6 +1678,267 @@
     { page: 'progress', label: 'Results', href: '/progress', matches: ['progress'] },
     { page: 'profile', label: 'Profile', href: '/profile', matches: ['profile'] },
   ];
+  // Dec 9 (Assignment B): integrated Profile -> Market -> Campaign -> Post -> Result stage bar
+  // inside the existing header (own workspace only, never a competing second nav).
+  const STAGE_ITEMS = [
+    { id: 'profile', label: 'Profile', href: '/profile' },
+    { id: 'market', label: 'Market', href: '/profile#competitors' },
+    { id: 'campaign', label: 'Campaign', href: '/profile#campaigns' },
+    { id: 'post', label: 'Post', href: '/today' },
+    { id: 'result', label: 'Result', href: '/progress' },
+  ];
+  const STAGE_CHANNEL_LABELS = {
+    instagram: 'Instagram',
+    facebook: 'Facebook',
+    x: 'X',
+    tiktok: 'TikTok',
+    linkedin: 'LinkedIn',
+    email: 'Newsletter',
+    pinterest: 'Pinterest',
+    google_business: 'Google Business Profile',
+  };
+  const STAGE_CTX_PREFIX = 'muse.stage.ctx.v1:';
+  const STAGE_CMP_RE = /^cmp_[0-9a-f]{12}$/;
+  let stageContext = null;
+  let stageOwnerSeen = null;
+  let stageBarRefs = null;
+
+  function readSessionStageCtx(uid) {
+    if (!uid || typeof sessionStorage === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem(`${STAGE_CTX_PREFIX}${uid}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || parsed.ownerId !== uid) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+  function writeSessionStageCtx(uid, ctx) {
+    if (!uid || typeof sessionStorage === 'undefined') return;
+    try {
+      if (!ctx) sessionStorage.removeItem(`${STAGE_CTX_PREFIX}${uid}`);
+      else sessionStorage.setItem(`${STAGE_CTX_PREFIX}${uid}`, JSON.stringify(ctx));
+    } catch { /* private mode */ }
+  }
+  function clearStageContext(prevUid = null) {
+    const target = prevUid || stageOwnerSeen || stageContext?.ownerId || null;
+    stageContext = null;
+    if (target) writeSessionStageCtx(target, null);
+    renderStageBar();
+  }
+  function safeStageAppHref(raw, prefix) {
+    if (typeof raw !== 'string' || !raw.startsWith(prefix)) return '';
+    if (raw.startsWith('//') || /[\x00-\x1f\x7f]/.test(raw)) return '';
+    return raw.slice(0, 500);
+  }
+  function setStageContext(next) {
+    const uid = ownerId();
+    if (!uid || !next || typeof next !== 'object') return;
+    if (next.ownerId && next.ownerId !== uid) return;
+    const prev = stageContext && stageContext.ownerId === uid ? stageContext : (readSessionStageCtx(uid) || {});
+    const bizRaw = typeof next.businessName === 'string' ? next.businessName.trim().slice(0, 120) : undefined;
+    const hasCmpId = Object.prototype.hasOwnProperty.call(next, 'campaignId');
+    const cmpId = hasCmpId
+      ? (typeof next.campaignId === 'string' && STAGE_CMP_RE.test(next.campaignId) ? next.campaignId : '')
+      : (prev.campaignId || '');
+    const cmpName = hasCmpId
+      ? (cmpId && typeof next.campaignName === 'string' ? next.campaignName.trim().slice(0, 120) : '')
+      : (typeof next.campaignName === 'string' ? next.campaignName.trim().slice(0, 120) : (prev.campaignName || ''));
+    const cmpCh = hasCmpId
+      ? (cmpId && typeof next.campaignChannel === 'string' ? next.campaignChannel.trim().toLowerCase() : '')
+      : (typeof next.campaignChannel === 'string' ? next.campaignChannel.trim().toLowerCase() : (prev.campaignChannel || ''));
+    const postHref = Object.prototype.hasOwnProperty.call(next, 'postHref')
+      ? safeStageAppHref(next.postHref, '/today')
+      : (prev.postHref || '');
+    const resultHref = Object.prototype.hasOwnProperty.call(next, 'resultHref')
+      ? safeStageAppHref(next.resultHref, '/progress')
+      : (prev.resultHref || '');
+    stageContext = {
+      ownerId: uid,
+      businessName: bizRaw !== undefined ? bizRaw : (prev.businessName || ''),
+      campaignId: cmpId,
+      campaignName: cmpName,
+      campaignChannel: Object.prototype.hasOwnProperty.call(STAGE_CHANNEL_LABELS, cmpCh) ? cmpCh : '',
+      postHref,
+      resultHref,
+    };
+    stageOwnerSeen = uid;
+    writeSessionStageCtx(uid, stageContext);
+    renderStageBar();
+  }
+  function getStageContext() {
+    const uid = ownerId();
+    if (!uid) return null;
+    if (stageContext && stageContext.ownerId === uid) return { ...stageContext };
+    const stored = readSessionStageCtx(uid);
+    if (stored) {
+      stageContext = stored;
+      return { ...stored };
+    }
+    return null;
+  }
+  function detectCurrentStage() {
+    const p = location.pathname || '/';
+    const hash = (location.hash || '').toLowerCase();
+    if (p.startsWith('/profile')) {
+      if (hash === '#competitors' || hash === '#market') return 'market';
+      if (hash === '#campaigns' || hash.startsWith('#campaign-')) return 'campaign';
+      return 'profile';
+    }
+    if (p.startsWith('/today') || p.startsWith('/create')) return 'post';
+    if (p.startsWith('/progress')) return 'result';
+    return '';
+  }
+  function renderStageBar(modeState) {
+    if (!stageBarRefs) return;
+    const resolvedState = modeState?.state || document.documentElement.dataset.museMode || window.museModes?.current?.()?.state || '';
+    const own = resolvedState === 'account_own';
+    const uid = own ? (modeState?.ownerId || ownerId() || '') : '';
+    if (!own || !uid) {
+      if (stageOwnerSeen && stageOwnerSeen !== uid) {
+        writeSessionStageCtx(stageOwnerSeen, null);
+        stageOwnerSeen = null;
+      }
+      stageContext = null;
+      stageBarRefs.bar.hidden = true;
+      stageBarRefs.ctx.hidden = true;
+      stageBarRefs.biz.textContent = '';
+      stageBarRefs.cmp.textContent = '';
+      return;
+    }
+    if (stageOwnerSeen && stageOwnerSeen !== uid) {
+      writeSessionStageCtx(stageOwnerSeen, null);
+      stageContext = null;
+    }
+    stageOwnerSeen = uid;
+    if (!stageContext || stageContext.ownerId !== uid) {
+      stageContext = readSessionStageCtx(uid);
+    }
+    stageBarRefs.bar.hidden = false;
+
+    const active = detectCurrentStage();
+    const ctx = stageContext && stageContext.ownerId === uid ? stageContext : null;
+    const cmpHref = ctx?.campaignId
+      ? `/profile?campaign=${encodeURIComponent(ctx.campaignId)}#campaigns`
+      : '/profile#campaigns';
+    const postHref = ctx?.postHref || (ctx?.campaignId ? `/today?from=campaign&campaign=${encodeURIComponent(ctx.campaignId)}` : '/today');
+    const resultHref = ctx?.resultHref || (ctx?.campaignId ? `/progress?campaign=${encodeURIComponent(ctx.campaignId)}` : '/progress');
+    const hrefMap = {
+      profile: '/profile',
+      market: '/profile#competitors',
+      campaign: cmpHref,
+      post: postHref,
+      result: resultHref,
+    };
+
+    for (const stepLink of stageBarRefs.links) {
+      const id = stepLink.dataset.stage;
+      stepLink.setAttribute('href', hrefMap[id] || '/profile');
+      if (id === active) {
+        stepLink.setAttribute('aria-current', 'step');
+        stepLink.classList.add('is-active');
+      } else {
+        stepLink.removeAttribute('aria-current');
+        stepLink.classList.remove('is-active');
+      }
+    }
+
+    const bizText = ctx?.businessName || '';
+    const cmpLabel = ctx?.campaignName
+      ? `${ctx.campaignName}${ctx.campaignChannel && STAGE_CHANNEL_LABELS[ctx.campaignChannel] ? ` · ${STAGE_CHANNEL_LABELS[ctx.campaignChannel]}` : ''}`
+      : '';
+    stageBarRefs.biz.textContent = bizText;
+    stageBarRefs.biz.hidden = !bizText;
+    stageBarRefs.sep.hidden = !(bizText && cmpLabel);
+    stageBarRefs.cmp.textContent = cmpLabel ? `Campaign: ${cmpLabel}` : '';
+    stageBarRefs.cmp.setAttribute('href', cmpHref);
+    stageBarRefs.cmp.hidden = !cmpLabel;
+    stageBarRefs.ctx.hidden = !(bizText || cmpLabel);
+  }
+  function mountStageControl(header) {
+    const bar = el('div', { class: 'ms-stage-bar', id: 'msStageBar', role: 'region', 'aria-label': 'Workflow stages', hidden: '' });
+    const track = el('div', { class: 'ms-stage-track' });
+    const list = el('ol', { class: 'ms-stage-steps' });
+    const links = [];
+    for (const item of STAGE_ITEMS) {
+      const li = el('li', { class: 'ms-stage-item' });
+      const a = el('a', { class: 'ms-stage-step', href: item.href, 'data-stage': item.id }, item.label);
+      a.addEventListener('click', (ev) => {
+        if (!location.pathname.startsWith('/profile')) return;
+        if (item.id === 'profile') {
+          ev.preventDefault();
+          try { history.pushState(history.state, '', '/profile'); } catch { location.hash = ''; }
+          window.scrollTo?.({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+          renderStageBar();
+        } else if (item.id === 'market') {
+          const target = document.getElementById('competitors');
+          if (target && !target.hidden) {
+            ev.preventDefault();
+            try { history.pushState(history.state, '', '/profile#competitors'); } catch { location.hash = '#competitors'; }
+            target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+            renderStageBar();
+          }
+        } else if (item.id === 'campaign') {
+          const target = document.getElementById('campaigns');
+          if (target && !target.hidden) {
+            ev.preventDefault();
+            const href = a.getAttribute('href') || '/profile#campaigns';
+            try { history.pushState(history.state, '', href); } catch { location.hash = '#campaigns'; }
+            target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+            renderStageBar();
+          }
+        }
+      });
+      li.appendChild(a);
+      list.appendChild(li);
+      links.push(a);
+    }
+    const ctx = el('div', { class: 'ms-stage-ctx', id: 'msStageCtx', hidden: '' });
+    const biz = el('span', { class: 'ms-stage-biz', id: 'msStageBiz', hidden: '' });
+    const sep = el('span', { class: 'ms-stage-sep', 'aria-hidden': 'true', hidden: '' }, '·');
+    const cmp = el('a', { class: 'ms-stage-cmp', id: 'msStageCmp', href: '/profile#campaigns', hidden: '' });
+    ctx.append(biz, sep, cmp);
+    track.append(list, ctx);
+    bar.appendChild(track);
+    header.appendChild(bar);
+    stageBarRefs = { bar, track, links, ctx, biz, sep, cmp };
+
+    renderStageBar();
+    window.museModes?.subscribe?.(renderStageBar);
+    window.addEventListener('muse:mode-change', (ev) => renderStageBar(ev.detail));
+    window.addEventListener('muse:account-change', () => {
+      const uid = ownerId();
+      if (!uid || (stageOwnerSeen && stageOwnerSeen !== uid)) clearStageContext(stageOwnerSeen);
+      else renderStageBar();
+    });
+    window.addEventListener('muse:workspace-reset', () => clearStageContext(stageOwnerSeen));
+    window.addEventListener('muse:stage-context', (ev) => {
+      if (ev?.detail) setStageContext(ev.detail);
+    });
+    window.addEventListener('hashchange', () => renderStageBar());
+    window.addEventListener('popstate', () => renderStageBar());
+
+    // On Home (/), read the rendered business eyebrow once without adding any API call.
+    if (location.pathname === '/' && typeof MutationObserver !== 'undefined') {
+      const syncHomeBiz = () => {
+        const uid = ownerId();
+        if (!uid || document.documentElement.dataset.museMode !== 'account_own') return;
+        const eyebrow = document.getElementById('ownHomeEyebrow');
+        const name = String(eyebrow?.textContent || '').trim();
+        if (!name || /^(your business|your profile|art of sarabjit singh)$/i.test(name)) return;
+        if (!stageContext || stageContext.ownerId !== uid || !stageContext.businessName) {
+          setStageContext({ ownerId: uid, businessName: name });
+        }
+      };
+      const target = document.getElementById('ownHomeEyebrow');
+      if (target) {
+        syncHomeBiz();
+        new MutationObserver(syncHomeBiz).observe(target, { childList: true, characterData: true, subtree: true });
+      }
+    }
+  }
   function detectShellPage(header) {
     const explicit = header?.dataset?.shellPage;
     if (explicit) return explicit;
@@ -1810,6 +2071,7 @@
 
     if (existingAccountControls) right.appendChild(existingAccountControls);
     header.appendChild(right);
+    mountStageControl(header);
     window.museModes?.syncModeLinks?.();
   }
 
@@ -2376,6 +2638,6 @@
     }
   }
 
-  window.museShell = { spend, spendLive, canRun, requireRun, syncCredits, fetch: museFetch, errorMessage, friendlyError, isOffline, setOfflineState, hasAccount: hasSession, progress, toast, openGift, openPricing, openSignup, openActions, openTour, showStage, refreshTriage, actionsChanged, watchlist: WATCH, signals: loadSignals, competitorStatus, changeBadges, notificationItems, pausedCompetitors: readPaused, toggleNotifications, markRead };
+  window.museShell = { spend, spendLive, canRun, requireRun, syncCredits, fetch: museFetch, errorMessage, friendlyError, isOffline, setOfflineState, hasAccount: hasSession, progress, toast, openGift, openPricing, openSignup, openActions, openTour, showStage, refreshTriage, actionsChanged, watchlist: WATCH, signals: loadSignals, competitorStatus, changeBadges, notificationItems, pausedCompetitors: readPaused, toggleNotifications, markRead, setStageContext, getStageContext, clearStageContext };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

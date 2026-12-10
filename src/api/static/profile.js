@@ -1100,19 +1100,23 @@
     linkedSectionShown = true;
     let id = '';
     try { id = decodeURIComponent(location.hash.slice(1)); } catch (_) { return; }
+    if (id === 'market') id = 'competitors';
     const target = id ? document.getElementById(id) : null;
     if (!target || target.hidden || window.scrollY > 40) return;
     target.scrollIntoView({ block: 'start' });
   }
 
   function renderGuestOrSample(isSample) {
+    window.museCampaignWorkspace?.clear?.();
     const notice = $('pfGuestNotice');
     const cardsSec = $('pfCardsSection');
     const ctxSec = $('pfContextSection');
     const compSec = $('competitors');
+    const cmpSec = $('campaigns');
     if (cardsSec) cardsSec.hidden = true;
     if (ctxSec) ctxSec.hidden = true;
     if (compSec) compSec.hidden = true;
+    if (cmpSec) cmpSec.hidden = true;
     if (!notice) return;
     notice.hidden = false;
     notice.textContent = '';
@@ -1213,16 +1217,29 @@
       $('pfEyebrow').textContent = bizName || 'Your profile';
       $('pfTitle').textContent = 'Profile';
       $('pfSubtitle').textContent =
-        'What we know about your business, and the sites you watch.';
+        'What we know about your business, your market, and your campaigns.';
 
       $('pfGuestNotice').hidden = true;
       $('pfCardsSection').hidden = false;
       const ctxSec = $('pfContextSection');
       if (ctxSec) ctxSec.hidden = false;
       $('competitors').hidden = false;
+      const cmpSec = $('campaigns');
+      if (cmpSec) cmpSec.hidden = false;
 
       renderProfileCards();
       renderCompetitors();
+      if (typeof window.museCampaignWorkspace?.sync === 'function') {
+        await window.museCampaignWorkspace.sync({
+          ownerId: ownerAtStart,
+          doc: workspaceDoc,
+          version: workspaceVersion,
+          bizName,
+        });
+        if (seq !== syncSeq || !guard.isCurrent() || !currentUser || currentUser.id !== ownerAtStart) {
+          return;
+        }
+      }
       jumpToLinkedSection();
     } catch (_) {
       setStatus('pfProfileStatus', 'We could not load your profile right now.', true);
@@ -1266,6 +1283,7 @@
       lastModeKey = '';
       workspaceDoc = null;
       profileData = null;
+      window.museCampaignWorkspace?.clear?.();
       syncProfilePage({ force: true });
     }
   });

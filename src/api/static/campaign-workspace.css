@@ -1,0 +1,486 @@
+/* Market & Campaign Workspace (/profile#competitors and /profile#campaigns)
+   Style C ("Clear") using tokens.css custom properties. Phone-first, 44px+ targets. */
+
+.cw-root {
+  display: grid;
+  gap: var(--gs-space-6);
+  margin-bottom: var(--gs-space-6);
+}
+
+.cw-root [hidden] {
+  display: none !important;
+}
+
+.cw-status {
+  margin: 0;
+  padding: var(--gs-space-3) var(--gs-space-4);
+  border-radius: var(--gs-rounded-md);
+  border: 1px solid #c2decb;
+  background: var(--gs-color-mint);
+  color: var(--gs-color-ink);
+  font-size: var(--gs-text-14);
+  line-height: 1.45;
+}
+
+.cw-status.is-error {
+  border-color: #f3c4c0;
+  background: var(--gs-color-error-surface);
+  color: var(--gs-color-error);
+}
+
+.cw-warning-note {
+  margin: 0;
+  padding: var(--gs-space-3) var(--gs-space-4);
+  border-radius: var(--gs-rounded-md);
+  border: 1px solid #e7c98f;
+  background: var(--gs-color-warning-surface);
+  color: var(--gs-color-warning);
+  font-size: var(--gs-text-14);
+  line-height: 1.5;
+}
+
+.cw-conflict-box {
+  padding: var(--gs-space-4);
+  border-radius: var(--gs-rounded-md);
+  border: 1.5px solid #e7c98f;
+  background: var(--gs-color-warning-surface);
+  color: var(--gs-color-ink);
+  display: grid;
+  gap: var(--gs-space-3);
+  font-size: var(--gs-text-14);
+}
+
+.cw-conflict-box strong {
+  color: var(--gs-color-warning);
+}
+
+.cw-conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gs-space-2);
+  align-items: center;
+}
+
+.cw-subblock {
+  display: grid;
+  gap: var(--gs-space-3);
+}
+
+.cw-subhead {
+  display: grid;
+  gap: var(--gs-space-1);
+}
+
+.cw-subhead h3 {
+  margin: 0;
+  font-size: var(--gs-text-18);
+  font-weight: 800;
+  color: var(--gs-color-ink);
+  text-wrap: balance;
+}
+
+.cw-subhead p {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+  max-width: 64ch;
+}
+
+/* Offer & buyer searches summary row */
+.cw-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--gs-space-4);
+}
+
+.cw-panel {
+  background: var(--gs-color-surface);
+  border: 1px solid var(--gs-color-line);
+  border-radius: var(--gs-rounded-card);
+  padding: var(--gs-space-4);
+  display: grid;
+  gap: var(--gs-space-3);
+  align-content: start;
+  min-width: 0;
+}
+
+.cw-panel-label {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  font-weight: 600;
+  color: var(--gs-color-primary);
+}
+
+.cw-panel-title {
+  margin: 0;
+  font-size: var(--gs-text-18);
+  font-weight: 800;
+  color: var(--gs-color-ink);
+  overflow-wrap: anywhere;
+}
+
+.cw-meta-line {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cw-meta-line a,
+.cw-link {
+  color: var(--gs-color-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.cw-list {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: var(--gs-space-2);
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-ink);
+}
+
+.cw-search-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gs-space-2);
+}
+
+.cw-search-item {
+  padding: var(--gs-space-2) var(--gs-space-3);
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-stone);
+  border: 1px solid var(--gs-color-line);
+  display: grid;
+  gap: 2px;
+}
+
+.cw-search-phrase {
+  font-size: var(--gs-text-14);
+  font-weight: 800;
+  color: var(--gs-color-ink);
+  overflow-wrap: anywhere;
+}
+
+.cw-search-why {
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Comparisons & Opportunities grids */
+.cw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--gs-space-4);
+}
+
+.cw-comp-card,
+.cw-opp-card {
+  background: var(--gs-color-surface);
+  border: 1px solid var(--gs-color-line);
+  border-radius: var(--gs-rounded-card);
+  padding: var(--gs-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gs-space-3);
+  min-width: 0;
+}
+
+.cw-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--gs-space-2);
+}
+
+.cw-card-title {
+  margin: 0;
+  font-size: var(--gs-text-18);
+  font-weight: 800;
+  color: var(--gs-color-ink);
+  overflow-wrap: anywhere;
+}
+
+.cw-card-title a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.cw-card-title a:hover {
+  text-decoration: underline;
+}
+
+.cw-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: var(--gs-rounded-pill);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  background: var(--gs-color-mint);
+  color: var(--gs-color-primary);
+  white-space: nowrap;
+}
+
+.cw-pill.is-muted {
+  background: var(--gs-color-stone);
+  color: var(--gs-color-muted);
+  border: 1px solid var(--gs-color-line);
+}
+
+.cw-pill.is-warn {
+  background: var(--gs-color-warning-surface);
+  color: var(--gs-color-warning);
+}
+
+.cw-evidence-block {
+  padding: var(--gs-space-3);
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-stone);
+  border: 1px solid var(--gs-color-line);
+  display: grid;
+  gap: var(--gs-space-2);
+  font-size: var(--gs-text-14);
+}
+
+.cw-kv {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-ink);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cw-kv strong {
+  color: var(--gs-color-ink);
+  font-weight: 600;
+}
+
+.cw-proposal-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: var(--gs-space-2) var(--gs-space-3);
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-mint);
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-ink);
+}
+
+.cw-card-actions {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gs-space-2);
+  align-items: center;
+}
+
+.cw-btn-primary {
+  min-height: var(--gs-target-primary);
+  font-weight: 800;
+}
+
+/* Secondary watchlist divider inside #competitors */
+.pf-watchlist-secondary {
+  margin-top: var(--gs-space-6);
+  padding-top: var(--gs-space-6);
+  border-top: 1px solid var(--gs-color-line);
+}
+
+.pf-watchlist-secondary-head {
+  margin-bottom: var(--gs-space-3);
+}
+
+.pf-watchlist-secondary-head h3 {
+  margin: 0 0 var(--gs-space-1);
+  font-size: var(--gs-text-18);
+  font-weight: 800;
+  color: var(--gs-color-ink);
+}
+
+.pf-watchlist-secondary-head p {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+  max-width: 64ch;
+}
+
+/* Campaign cards & destinations (Part 2 mount ready) */
+.cw-campaigns-list {
+  display: grid;
+  gap: var(--gs-space-4);
+}
+
+.cw-campaign-card {
+  background: var(--gs-color-surface);
+  border: 1px solid var(--gs-color-line);
+  border-radius: var(--gs-rounded-card);
+  padding: var(--gs-space-4);
+  display: grid;
+  gap: var(--gs-space-4);
+  min-width: 0;
+}
+
+.cw-campaign-card.is-selected {
+  border-color: var(--gs-color-primary);
+  box-shadow: 0 0 0 2px rgba(15, 77, 46, 0.14);
+}
+
+.cw-campaign-card.is-inactive {
+  background: #fbfbfa;
+}
+
+.cw-campaign-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+}
+
+.cw-campaign-facts strong {
+  color: var(--gs-color-ink);
+}
+
+.cw-campaign-primary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gs-space-3);
+  padding-top: var(--gs-space-2);
+  border-top: 1px solid var(--gs-color-line);
+}
+
+.cw-drafts-list,
+.cw-dest-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gs-space-2);
+}
+
+.cw-draft-row,
+.cw-dest-row {
+  padding: var(--gs-space-3);
+  border-radius: var(--gs-rounded-md);
+  background: var(--gs-color-stone);
+  border: 1px solid var(--gs-color-line);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gs-space-2) var(--gs-space-3);
+}
+
+.cw-draft-info,
+.cw-dest-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.cw-draft-actions,
+.cw-dest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gs-space-2);
+  align-items: center;
+}
+
+.cw-form-panel {
+  padding: var(--gs-space-4);
+  border-radius: var(--gs-rounded-md);
+  background: var(--gs-color-stone);
+  border: 1px solid var(--gs-color-line);
+  display: grid;
+  gap: var(--gs-space-3);
+}
+
+.cw-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--gs-space-3);
+}
+
+.cw-field {
+  display: grid;
+  gap: 4px;
+  font-size: var(--gs-text-14);
+  font-weight: 600;
+  color: var(--gs-color-ink);
+}
+
+.cw-field input,
+.cw-field select {
+  min-height: var(--gs-target);
+  padding: 8px 12px;
+  border-radius: var(--gs-rounded-md);
+  border: 1.5px solid #b7c3bc;
+  background: var(--gs-color-surface);
+  color: var(--gs-color-ink);
+  font-family: var(--gs-font);
+  font-size: var(--gs-text-16);
+  width: 100%;
+  min-width: 0;
+}
+
+.cw-field input:focus-visible,
+.cw-field select:focus-visible,
+.cw-link:focus-visible {
+  outline: 3px solid var(--gs-color-focus);
+  outline-offset: 2px;
+}
+
+.cw-archived-wrap {
+  margin-top: var(--gs-space-2);
+  border: 1px solid var(--gs-color-line);
+  border-radius: var(--gs-rounded-card);
+  background: var(--gs-color-surface);
+  padding: var(--gs-space-3) var(--gs-space-4);
+}
+
+.cw-archived-wrap > summary {
+  cursor: pointer;
+  font-size: var(--gs-text-14);
+  font-weight: 700;
+  color: var(--gs-color-muted);
+  min-height: var(--gs-target);
+  display: flex;
+  align-items: center;
+}
+
+.cw-archived-wrap > .cw-campaigns-list {
+  margin-top: var(--gs-space-3);
+}
+
+@media (max-width: 640px) {
+  .cw-summary-grid,
+  .cw-grid,
+  .cw-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cw-card-actions .pf-btn,
+  .cw-campaign-primary-row .pf-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-root * {
+    transition: none;
+    animation: none;
+  }
+}

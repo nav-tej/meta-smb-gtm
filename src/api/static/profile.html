@@ -8,16 +8,18 @@
   <meta name="description" content="Review what we know about your business and manage the competitor sites you watch.">
   <meta name="robots" content="noindex, nofollow">
   <link rel="stylesheet" href="/static/tokens.css?v=20261204-d3">
-  <link rel="stylesheet" href="/static/muse-shell.css?v=20261129-ag2">
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261210-cw1">
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1">
   <link rel="stylesheet" href="/static/profile.css?v=20261205-cp1">
+  <link rel="stylesheet" href="/static/campaign-workspace.css?v=20261210-cw1">
   <script src="/static/analytics.js?v=20261209-ea1" defer></script>
   <script src="/static/account.js?v=20261207-cp2" defer></script>
   <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
-  <script src="/static/muse-shell.js?v=20261209-ea1" defer></script>
+  <script src="/static/muse-shell.js?v=20261210-cw1" defer></script>
   <script src="/static/seller-memory.js?v=20261208-ch1" defer></script>
-  <script src="/static/profile.js?v=20261209-pf1" defer></script>
+  <script src="/static/campaign-workspace.js?v=20261210-cw1" defer></script>
+  <script src="/static/profile.js?v=20261210-cw1" defer></script>
 </head>
 <body class="pf-body">
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="profile"></header>
@@ -27,7 +29,7 @@
       <div>
         <p class="pf-eyebrow" id="pfEyebrow">Your profile</p>
         <h1 id="pfTitle">Profile</h1>
-        <p class="pf-subtitle" id="pfSubtitle">What we know about your business, and the sites you watch.</p>
+        <p class="pf-subtitle" id="pfSubtitle">What we know about your business, your market, and your campaigns.</p>
       </div>
       <div class="pf-head-actions">
         <a class="pf-btn pf-btn-primary" id="pfEditSetupLink" href="/welcome?edit=1">Edit setup</a>
@@ -60,28 +62,37 @@
 
     <section class="pf-section" id="competitors" aria-labelledby="pfCompetitorsHeading" hidden>
       <div class="pf-section-head">
-        <h2 id="pfCompetitorsHeading">Sites you watch</h2>
-        <p>See what similar businesses offer and advertise. Analyses you run stay saved here so viewing one again is free.</p>
+        <h2 id="pfCompetitorsHeading">Market</h2>
+        <p>Your offer, what buyers search for, similar businesses, and ideas you can turn into a campaign.</p>
       </div>
-      <p class="pf-status" id="pfCompStatus" role="status" aria-live="polite" hidden></p>
-      <div class="pf-old-note" id="oldExampleCompetitorsNote" role="status" hidden></div>
 
-      <form class="pf-add-form" id="pfAddCompForm" novalidate>
-        <label for="pfAddCompInput" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;">Competitor website address</label>
-        <input
-          type="url"
-          class="pf-input"
-          id="pfAddCompInput"
-          placeholder="Paste a competitor website (e.g. brightpath.com)"
-          maxlength="300"
-        >
-        <button type="submit" class="pf-btn pf-btn-outline" id="pfAddCompBtn">Add site to watchlist</button>
-      </form>
+      <div id="pfMarketMount" hidden></div>
 
-      <ul class="pf-comp-list" id="pfCompList"></ul>
+      <div class="pf-watchlist-secondary" id="pfWatchlistSecondary">
+        <div class="pf-watchlist-secondary-head">
+          <h3>Sites you watch</h3>
+          <p>Add or edit similar sites, link their Ad Library pages, or run a saved brief (1 run; viewing a saved brief is free).</p>
+        </div>
+        <p class="pf-status" id="pfCompStatus" role="status" aria-live="polite" hidden></p>
+        <div class="pf-old-note" id="oldExampleCompetitorsNote" role="status" hidden></div>
 
-      <div class="pf-empty-box" id="pfCompEmpty" hidden>
-        <p>You are not watching any sites yet. Paste a website above to start your watchlist.</p>
+        <form class="pf-add-form" id="pfAddCompForm" novalidate>
+          <label for="pfAddCompInput" class="sr-only" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;">Competitor website address</label>
+          <input
+            type="url"
+            class="pf-input"
+            id="pfAddCompInput"
+            placeholder="Paste a competitor website (e.g. brightpath.com)"
+            maxlength="300"
+          >
+          <button type="submit" class="pf-btn pf-btn-outline" id="pfAddCompBtn">Add site to watchlist</button>
+        </form>
+
+        <ul class="pf-comp-list" id="pfCompList"></ul>
+
+        <div class="pf-empty-box" id="pfCompEmpty" hidden>
+          <p>You are not watching any sites yet. Paste a website above to start your watchlist.</p>
+        </div>
       </div>
     </section>
   </main>
