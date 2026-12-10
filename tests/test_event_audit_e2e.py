@@ -8,7 +8,8 @@ Local 127.0.0.1 servers only; PostHog is never reached (its host is aborted, and
    event says `saved_to: device`. A log link's post and campaign are used for one result only and
    leave the address after it is saved.
 2. Create (`/today`): `post_started` fires once per load (it fired twice for guests and the
-   sample); a second "I posted this" on the same post is not a second `post_marked_posted`.
+   sample); a second "I posted this" on the same post is not a second `post_marked_posted`, on
+   `/today` or Custom post (`/create`).
 3. Plans: a checkout request that never answers records `checkout_failed` with status 0.
 4. Stripe's return: `checkout_returned` survives account.js removing `?billing=` before
    `/analytics/config` answers.
@@ -23,6 +24,7 @@ Local 127.0.0.1 servers only; PostHog is never reached (its host is aborted, and
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -31,13 +33,15 @@ from tests.test_api_calls_per_page_e2e import _find_playwright_python
 from tests.test_legal_links_and_shell_e2e import legal_links_server  # noqa: F401 (fixture)
 from tests.test_setup_loop_e2e import ACCOUNTS, setup_loop_server  # noqa: F401 (fixture)
 
+PHOTO = Path(__file__).resolve().parent / "fixtures" / "product_photo.png"
+
 SHELL_SCRIPT = r"""
 import json
 import sys
 import time
 from playwright.sync_api import sync_playwright
 
-BASE = sys.argv[1]
+BASE, PHOTO = sys.argv[1], sys.argv[2]
 TRACK = "window.museTrack = (name, props) => { (window.__tracked ||= []).push([name, props]); };"
 CLIPBOARD_OK = (
     "Object.defineProperty(navigator, 'clipboard', "
@@ -216,6 +220,32 @@ with sync_playwright() as p:
         assert errors == [], errors
         ctx.close()
 
+        # 2c. The same on Custom post (/create).
+        ctx, page, errors = new_page(browser, TRACK, CLIPBOARD_OK)
+        page.goto(BASE + "/create", wait_until="networkidle", timeout=20000)
+        page.fill("#productName", "Kiln Mug")
+        page.set_input_files("#productPhoto", PHOTO)
+        page.wait_for_function(
+            "() => (document.getElementById('productImage')?.getAttribute('src') || '').length > 0")
+        page.click('[data-step="2"]')
+        page.fill("#headline", "A slow morning mug")
+        page.fill("#caption", "Thrown by hand in small batches.")
+        page.check("#reviewed")
+        page.click('[data-step="3"]')
+        page.click("#markPostedCreate")
+        page.click("#markPostedCreate")
+        page.wait_for_timeout(300)
+        assert len(tracked(page, "post_marked_posted")) == 1, tracked(page)
+        page.click('[data-step="2"]')
+        page.fill("#caption", "Thrown by hand in small batches, glazed in speckled oat.")
+        page.check("#reviewed")
+        page.click('[data-step="3"]')
+        page.click("#markPostedCreate")
+        page.wait_for_timeout(300)
+        assert len(tracked(page, "post_marked_posted")) == 2, tracked(page)
+        assert errors == [], errors
+        ctx.close()
+
         # 4. Back from Stripe: the account check strips ?billing= before the slow analytics
         #    config answers; the return is still recorded, once.
         ctx, page, errors = new_page(browser, POSTHOG_STUB)
@@ -369,7 +399,7 @@ def _run(script: str, *args: str) -> str:
 
 
 def test_events_match_what_happened_e2e(legal_links_server: str) -> None:  # noqa: F811
-    assert "EVENT_AUDIT_OK" in _run(SHELL_SCRIPT, legal_links_server)
+    assert "EVENT_AUDIT_OK" in _run(SHELL_SCRIPT, legal_links_server, str(PHOTO))
 
 
 def test_setup_time_is_unknown_without_a_start_e2e(setup_loop_server: Any) -> None:  # noqa: F811
