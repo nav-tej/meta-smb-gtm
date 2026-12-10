@@ -9,25 +9,34 @@ import hmac
 import html
 import json
 import logging
+import re
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from src.clients import email
 from src.clients.supabase import SupabaseError, configured, get_supabase_client
 from src.config import get_settings
-from src.services import digest_email, job_leases, weekly_plan_email
+from src.services import accounts, digest_email, job_leases, weekly_plan_email
 
 logger = logging.getLogger(__name__)
 KINDS = {"day3_checkin": 3, "week2_pack": 7}
 ANSWERS = {"posted": "Posted", "edited_and_posted": "Edited and posted", "skipped": "Skipped"}
+# Only these answers say the post went out; "Skipped" never changes the workspace.
+POSTED_ANSWERS = frozenset({"posted", "edited_and_posted"})
 TOKEN_LIFETIME = timedelta(days=14)
 MAX_PER_RUN = 50
 BAD_LINK = "This link is invalid or has expired."
+POST_UNAVAILABLE = "Your post can't be updated right now. Try the link again later."
+# A first post's id as setup saves it (1 to 120 characters, no control characters).
+POST_ID_PATTERN = r"^[^\x00-\x1f\x7f]{1,120}$"
+_POST_ID = re.compile(POST_ID_PATTERN)
+TITLE_HASH_PATTERN = r"^[0-9a-f]{16}$"
 
 
 class LifecycleError(Exception):
@@ -43,6 +52,12 @@ class LinkPayload(BaseModel):
     kind: Literal["day3_checkin", "week2_pack"]
     answer: Literal["posted", "edited_and_posted", "skipped", "unsubscribe"]
     expires: int
+    # The first post a Day-3 check-in named (Dec 9), so the answer marks the post the seller
+    # saw. Links sent before it carry none, and their answers mark nothing.
+    post_id: str | None = Field(default=None, pattern=POST_ID_PATTERN)
+    # A short hash of the words the email showed for that post. "Run again" in setup reuses
+    # draft ids for new posts, so the answer marks the post only while its words still match.
+    title_hash: str | None = Field(default=None, pattern=TITLE_HASH_PATTERN)
 
 
 class Candidate(BaseModel):
@@ -86,7 +101,33 @@ def _checked_payload(payload: Any) -> dict[str, Any]:
         raise ValueError("Invalid owner")
     if value.kind != "day3_checkin" and value.answer != "unsubscribe":
         raise ValueError("Invalid purpose")
-    return value.model_dump()
+    if (value.post_id is None) != (value.title_hash is None):
+        raise ValueError("Invalid post")
+    if value.post_id is not None and (value.kind != "day3_checkin" or value.answer not in ANSWERS):
+        raise ValueError("Invalid purpose")
+    # A link without a post keeps its original canonical bytes, so it still verifies.
+    return value.model_dump(exclude_none=True)
+
+
+def checkin_title(post: dict[str, Any]) -> str:
+    """The words a Day-3 email shows for a first post ("" when it has none)."""
+    return str(post.get("title") or post.get("hook") or "")
+
+
+def title_hash(title: str) -> str:
+    """A short, stable fingerprint of those words; the token's signature protects it."""
+    return hashlib.sha256(title.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
+def link_post(post: dict[str, Any]) -> tuple[str, str] | None:
+    """The (id, title hash) a check-in link carries for this first post, or None.
+
+    None when the post has no usable id or no words to show: such a link marks nothing.
+    """
+    post_id, title = post.get("id"), checkin_title(post)
+    if not (isinstance(post_id, str) and _POST_ID.fullmatch(post_id) and title):
+        return None
+    return post_id, title_hash(title)
 
 
 def sign_token(
@@ -94,23 +135,26 @@ def sign_token(
     kind: str,
     answer: str,
     *,
+    post: tuple[str, str] | None = None,
     expires: int | None = None,
     now: datetime | None = None,
 ) -> str:
-    """Sign canonical JSON; offline previews may be generated while delivery is off."""
+    """Sign canonical JSON; offline previews may be generated while delivery is off.
+
+    `post` is the (id, title hash) pair of the first post a Day-3 answer is about.
+    """
     secret = _secret()
     now = now or datetime.now(UTC)
+    fields: dict[str, Any] = {
+        "user_id": user_id,
+        "kind": kind,
+        "answer": answer,
+        "expires": expires if expires is not None else int((now + TOKEN_LIFETIME).timestamp()),
+    }
     try:
-        payload = _checked_payload(
-            {
-                "user_id": user_id,
-                "kind": kind,
-                "answer": answer,
-                "expires": expires
-                if expires is not None
-                else int((now + TOKEN_LIFETIME).timestamp()),
-            }
-        )
+        if post is not None:
+            fields["post_id"], fields["title_hash"] = post
+        payload = _checked_payload(fields)
     except (ValueError, TypeError) as err:
         raise LifecycleError(400, BAD_LINK) from err
     raw = _canonical(payload)
@@ -183,14 +227,103 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
         ) from err
 
 
-async def save_checkin(token: str, why: str = "") -> dict[str, Any]:
-    """Save only the signed answer; answering again replaces the previous response."""
+def posted_document(
+    document: dict[str, Any], post_id: str, expected_title: str, posted_at: str
+) -> dict[str, Any] | None:
+    """A copy of the owner's document with that first post marked posted, or None to save nothing.
+
+    The post must still have the id and the words (`expected_title`, a `title_hash`) the email
+    showed. None when it is gone, when "Run again" put a different post under that id, or when
+    it is already posted: a post's `posted` and `posted_at` are never moved once set.
+    """
+    if not weekly_plan_email.own_document(document):
+        return None
+    preferences = document.get("preferences")
+    meta = preferences.get("profile_meta") if isinstance(preferences, dict) else None
+    research = meta.get("research") if isinstance(meta, dict) else None
+    posts = research.get("first_posts") if isinstance(research, dict) else None
+    if not isinstance(posts, list):
+        return None
+    changed = False
+    marked: list[Any] = []
+    for post in posts:
+        if (
+            isinstance(post, dict)
+            and str(post.get("id") or "") == post_id
+            and title_hash(checkin_title(post)) == expected_title
+            and not (post.get("posted") or post.get("posted_at"))
+        ):
+            post = {**post, "posted": True, "posted_at": posted_at}
+            changed = True
+        marked.append(post)
+    if not changed:
+        return None
+    research = {**research, "first_posts": marked}
+    preferences = {**preferences, "profile_meta": {**meta, "research": research}}
+    return {**document, "preferences": preferences}
+
+
+def _link_owner(user_id: str) -> accounts.AccountSession:
+    """The signed link's owner. An email link has no browser session, so this one carries no
+    token: `load_workspace` and `save_workspace` read only its `user_id`."""
+    return accounts.AccountSession(
+        user_id=user_id, email="", email_verified=True, access_token="", session_id=None
+    )
+
+
+async def mark_posted(
+    user_id: str, post_id: str, expected_title: str, answered_at: datetime
+) -> bool:
+    """Mark the owner's first post posted at the answer's time, through a compare-and-set save.
+
+    The rule of `POST /api/v1/setup/posts/{id}/posted`: only the owner's own workspace, saved
+    at the version it was read at. Another save winning the race gets one fresh read; an older
+    version is never written over. Returns whether a post changed.
+    """
+    owner = _link_owner(user_id)
+    stamp = answered_at.astimezone(UTC).isoformat()
+    try:
+        for _ in range(2):
+            workspace = await asyncio.wait_for(accounts.load_workspace(owner), timeout=10)
+            document = workspace.get("document")
+            updated = (
+                posted_document(document, post_id, expected_title, stamp)
+                if isinstance(document, dict)
+                else None
+            )
+            if updated is None:
+                return False
+            try:
+                await asyncio.wait_for(
+                    accounts.save_workspace(
+                        owner,
+                        updated,
+                        expected_version=workspace.get("version"),
+                        expected_owner=user_id,
+                    ),
+                    timeout=10,
+                )
+                return True
+            except HTTPException as err:
+                if err.status_code != 409:
+                    raise
+    except (HTTPException, SupabaseError, TimeoutError) as err:
+        raise LifecycleError(503, POST_UNAVAILABLE) from err
+    raise LifecycleError(503, POST_UNAVAILABLE)
+
+
+async def save_checkin(token: str, why: str = "", *, now: datetime | None = None) -> dict[str, Any]:
+    """Save the signed answer; "Posted" and "Edited and posted" also mark the post it names.
+
+    Answering again replaces the previous response but never moves the post's `posted_at`.
+    """
     _require_enabled()
     payload = verify_token(token)
     if payload["answer"] not in ANSWERS:
         raise LifecycleError(400, BAD_LINK)
     if not isinstance(why, str) or len(why) > 300:
         raise LifecycleError(422, "Keep your answer to 300 characters or fewer.")
+    answered_at = now or datetime.now(UTC)
     result = await _rpc(
         "muse_lifecycle_answer",
         {
@@ -202,7 +335,12 @@ async def save_checkin(token: str, why: str = "") -> dict[str, Any]:
     )
     if result.get("allowed") is not True:
         raise LifecycleError(400, BAD_LINK)
-    return {"saved": True}
+    marked = False
+    if payload["answer"] in POSTED_ANSWERS and payload.get("post_id"):
+        marked = await mark_posted(
+            payload["user_id"], payload["post_id"], payload["title_hash"], answered_at
+        )
+    return {"saved": True, "marked_posted": marked}
 
 
 async def unsubscribe(token: str) -> dict[str, Any]:
@@ -233,15 +371,14 @@ def render_day3(
     now = now or datetime.now(UTC)
     subject = "Did you post your first post?"
     posts = weekly_plan_email.first_posts(document)
-    title = (
-        str(posts[0].get("title") or posts[0].get("hook") or "Your first post")
-        if posts
-        else "Your first post"
-    )
+    title = (checkin_title(posts[0]) if posts else "") or "Your first post"
+    # Each answer link names the post shown here (its id and words), so "Posted" marks that
+    # post and no other.
+    post = link_post(posts[0]) if posts else None
     body = [f"<p>{html.escape(title)}</p>"]
     text = [subject, title]
     for answer, label in ANSWERS.items():
-        token = sign_token(user_id, "day3_checkin", answer, now=now)
+        token = sign_token(user_id, "day3_checkin", answer, post=post, now=now)
         url = get_settings().app_url.rstrip("/") + "/api/v1/checkin?" + urlencode({"t": token})
         body.append(f'<p><a href="{html.escape(url, quote=True)}">{label}</a></p>')
         text.append(f"{label}: {url}")

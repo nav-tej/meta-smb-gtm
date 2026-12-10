@@ -78,10 +78,13 @@ async def save_checkin(request: Request) -> HTMLResponse:
             "<p>This answer could not be saved. Keep the reason to 300 characters.</p>", 400
         )
     try:
-        await lifecycle_email.save_checkin(body.t, body.why)
+        saved = await lifecycle_email.save_checkin(body.t, body.why)
     except lifecycle_email.LifecycleError as error:
         return _error(error)
-    return _page("<html lang='en'><title>Saved</title><p>Thanks. Your answer is saved.</p></html>")
+    text = "Thanks. Your answer is saved."
+    if isinstance(saved, dict) and saved.get("marked_posted") is True:
+        text += " We marked your post as posted."
+    return _page(f"<html lang='en'><title>Saved</title><p>{text}</p></html>")
 
 
 @router.get("/lifecycle/unsubscribe", include_in_schema=False)
