@@ -308,6 +308,36 @@ async def test_refused_amazon_and_goodreads_links_keep_channel_and_skip_sitemap(
 # ---------------------------------------------------------------------------
 
 
+async def _admit_all(_url: str) -> bool:
+    """The route's admission (reserve_scan_crawls + admit_scan_batch), always granted here."""
+    return True
+
+
+async def test_link_in_bio_without_an_admission_hook_follows_nothing() -> None:
+    # A second site is crawled only through admission (Dec 10 review): a caller that passes
+    # no admission hook gets the links page alone, and the own site is never fetched.
+    requested: list[str] = []
+    transport = _multi_host_transport(
+        {
+            "links.example.test": ("link_in_bio", {}),
+            "quiltsbybetsy.test": (
+                "art_shop",
+                {"rewrite_origin": "https://cedar-ridge-prints.test"},
+            ),
+        },
+        requested_urls=requested,
+    )
+    async with httpx.AsyncClient(transport=transport) as client:
+        result = await scan_site_for_profile(
+            "https://links.example.test/",
+            http_client=client,
+            resolver=_public_resolver,
+            rate_limiter=HostRateLimiter(0),
+        )
+    assert result.pages_read == 1
+    assert not any("quiltsbybetsy.test" in url for url in requested), requested
+
+
 async def test_link_in_bio_recognized_by_shape_and_follows_own_site() -> None:
     requested: list[str] = []
     transport = _multi_host_transport(
@@ -326,6 +356,7 @@ async def test_link_in_bio_recognized_by_shape_and_follows_own_site() -> None:
             http_client=client,
             resolver=_public_resolver,
             rate_limiter=HostRateLimiter(0),
+            admit_extra_site=_admit_all,
         )
 
     assert not result.blocked
@@ -356,6 +387,7 @@ async def test_link_in_bio_blocked_second_site_honors_robots_and_keeps_links_res
             http_client=client,
             resolver=_public_resolver,
             rate_limiter=HostRateLimiter(0),
+            admit_extra_site=_admit_all,
         )
 
     assert not result.blocked
@@ -505,6 +537,7 @@ async def test_link_in_bio_respects_12_page_budget_across_both_sites() -> None:
             http_client=client,
             resolver=_public_resolver,
             rate_limiter=HostRateLimiter(0),
+            admit_extra_site=_admit_all,
         )
 
     assert not result.blocked

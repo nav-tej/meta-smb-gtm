@@ -726,9 +726,10 @@ async def scan_site_for_profile(
             )
             if followed_url and page_cap > 1:
                 followed_host = (urlparse(followed_url).hostname or "").lower().removeprefix("www.")
-                admitted = True
-                if admit_extra_site is not None:
-                    admitted = await admit_extra_site(followed_url)
+                # A second site is crawled only after the caller's admission (the scan guard's
+                # reservation and batch admission). With no admission hook, nothing is followed:
+                # every crawl goes through admission (AGENTS.md, Dec 10 review).
+                admitted = admit_extra_site is not None and await admit_extra_site(followed_url)
                 if admitted:
                     try:
                         followed_result = await scan_site_for_profile(
