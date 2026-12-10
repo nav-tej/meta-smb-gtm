@@ -327,7 +327,7 @@ def test_post_row_follows_the_campaigns_next_action(
         assert "Hook for post" not in content
     _, body, text = plan.render_weekly_plan(doc, "https://app.invalid/unsubscribe")
     assert label in text and html.escape(link, quote=True) in body
-    assert "Muse" not in content and "—" not in content
+    assert "Muse" not in content and chr(0x2014) not in content  # no em dash
 
 
 def test_result_link_names_the_posted_post_still_without_a_result() -> None:
