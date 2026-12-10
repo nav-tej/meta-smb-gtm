@@ -113,10 +113,37 @@
       browser tests and mutations, and pushes.
     - Never the skip-all-permissions flags.
   - **Assignments:**
-    - Antigravity: round 5 (`antigravity-creator-links-dec09.md`, running), then round 6. A
-      Claude subagent takes either one if Antigravity fails or hits its limit.
-    - Codex: `codex-per-run-draft-ids-dec10.md`, released in PR #49.
-- Production (`meta-smb-gtm.vercel.app`) runs `ab0e2a2`, deployment `dpl_8FmwhfHn2zQNaofKYj873qcgD5JD` (`meta-smb-p4ld5xhof`), auto-released Dec 10 (3:03 AM PT) as PR #49.
+    - **Antigravity:**
+      - round 5 (`antigravity-creator-links-dec09.md`): released in PR #52;
+      - round 6 (`antigravity-campaign-workspace-dec09.md`): running since 10:22 AM PT.
+      - A Claude subagent takes over if Antigravity fails or hits its limit.
+      - `gh` can't reach GitHub from its environment, so Claude opens its PRs.
+    - **Codex:**
+      - `codex-per-run-draft-ids-dec10.md`: released in PR #49;
+      - `codex-cohort-report-dec10.md`: merged as PR #51, release pending.
+- Production (`meta-smb-gtm.vercel.app`) runs `bd92ac6`, deployment `dpl_66THW8cS1mBjS6U6znhW325S8BLQ` (`meta-smb-1m930uq1s`), auto-released Dec 10 (10:48 AM PT) as PR #52.
+  - **Note on PR #52:** main is one commit behind the integration head (`0c8d09d` adds the
+    cohort report), so the PR stays open. The next release reuses it: `gh pr edit 52`, then
+    fast-forward.
+  - **Before:**
+    - gate 1801 on `933ae38` (`bd92ac6` adds a brief);
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: Antigravity 4/4, Claude 4/4;
+    - preview 24/24 (`meta-smb-i077m5q36`) on the third run. The first two each had different
+      single `vercel curl` transport failures under load.
+  - **After:** `release_check.py --logs --cron on` 25/25.
+  - **Contents: Antigravity round 5 (headless via `agy`), PR #50**
+    (`ANTIGRAVITY_CREATOR_LINKS_DEC09.md`):
+    - blocked platform links keep the pasted channel, with plain wording and no fetch;
+      `linkedin.com` is blocked;
+    - link-in-bio pages are read by shape, and one own site is followed within the 12-page
+      budget;
+    - newsletter homes give an About page, articles and an email channel.
+    - **Claude's fix, a rule:** a second site is followed only through the caller's admission
+      hook (`admit_extra_site`). Without one, nothing is followed.
+  - **Rollback:** `vercel rollback meta-smb-p4ld5xhof-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `ab0e2a2`, deployment `dpl_8FmwhfHn2zQNaofKYj873qcgD5JD` (`meta-smb-p4ld5xhof`), auto-released Dec 10 (3:03 AM PT) as PR #49.
   - **Before:**
     - gate 1785 on `ab0e2a2`;
     - audits 27/27 and 20/20;
