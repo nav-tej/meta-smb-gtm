@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import secrets
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -313,10 +314,14 @@ async def run_first_posts(
     rerun: bool = False,
     user_id: str = "",
     client: MetaClient | None = None,
+    run_tag: str | None = None,
 ) -> FirstPostsResult:
     """Run onboarding Muse Call 2 (Step 4): three drafts for the chosen audience & channel."""
     meta = research_meta if isinstance(research_meta, dict) else {}
     check_onboarding_budget(meta, rerun=rerun)
+    run_tag = secrets.token_hex(3) if run_tag is None else run_tag
+    if len(run_tag) != 6 or any(c not in "0123456789abcdef" for c in run_tag):
+        raise ValueError("run_tag must be six lowercase hex characters")
 
     # Strictly filter out dismissed entries before selecting offers, photos, traits, or audience.
     active_entries = [e for e in entries if e.status != "dismissed"]
@@ -483,7 +488,7 @@ async def run_first_posts(
         )
         drafts.append(
             VerifiedPostDraft(
-                id=f"setup-post-{_slugify(aud_id, 24)}-v{idx + 1}",
+                id=f"setup-post-{_slugify(aud_id, 24)}-{run_tag}-v{idx + 1}",
                 variant_index=idx + 1,
                 structure_id=chosen_struct.id,
                 structure_name=chosen_struct.name,

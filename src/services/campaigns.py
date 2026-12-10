@@ -117,7 +117,13 @@ def audiences(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def first_posts(document: dict[str, Any]) -> list[dict[str, Any]]:
     """Setup's first posts that a link can name."""
-    return [p for p in _records(research(document).get("first_posts")) if _safe_id(p.get("id"))]
+    meta = research(document)
+    found: dict[str, dict[str, Any]] = {}
+    for post in _records(meta.get("first_posts")) + _records(meta.get("past_posts")):
+        post_id = _safe_id(post.get("id"))
+        if post_id and post_id not in found:
+            found[post_id] = post
+    return list(found.values())
 
 
 def outcomes(document: dict[str, Any]) -> list[dict[str, Any]]:
@@ -175,8 +181,8 @@ def logged_posts(
     A result names its draft by `post_id` (links from Create, Home and campaigns). Older results
     carry only a title: those match the earliest posted, still unmatched draft with exactly that
     title (or the 80 characters a log link carries) on the same platform, posted before the
-    result was logged. Nothing logged before the drafts were written (`written_at`) counts for
-    them: "Run again" gives new posts the ids of the old ones.
+    result was logged. Nothing logged before the post was written counts for it;
+    `written_at` is the fallback for older drafts without their own timestamp.
     """
     posted = sorted(
         (p for p in posts if _safe_id(p.get("id")) and (p.get("posted") or p.get("posted_at"))),
@@ -188,24 +194,25 @@ def logged_posts(
         key=lambda r: _when(r.get("created_at")) or _EARLIEST,
     )
 
-    def after_writing(result: dict[str, Any]) -> bool:
+    def after_writing(result: dict[str, Any], post: dict[str, Any]) -> bool:
         created = _when(result.get("created_at"))
-        return written_at is None or created is None or created >= written_at
+        boundary = _when(post.get("written_at")) or written_at
+        return boundary is None or created is None or created >= boundary
 
     matched: dict[str, dict[str, Any]] = {}
     for result in ordered:
         post_id = _safe_id(result.get("post_id"))
-        if post_id in by_id and post_id not in matched and after_writing(result):
+        if post_id in by_id and post_id not in matched and after_writing(result, by_id[post_id]):
             matched[post_id] = result
     for result in ordered:
         title = _norm(result.get("title"))
-        if result.get("post_id") or not title or not after_writing(result):
+        if result.get("post_id") or not title:
             continue
         created = _when(result.get("created_at"))
         platform = _platform(result.get("channel"))
         for post in posted:
             pid = _safe_id(post.get("id"))
-            if pid in matched:
+            if pid in matched or not after_writing(result, post):
                 continue
             full = _post_title(post)
             if title not in {_norm(full), _norm(full[:LINK_TITLE_CHARS])}:

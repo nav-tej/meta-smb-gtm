@@ -161,12 +161,15 @@ own document.
 - **A setup rerun replaces `research.audiences`:**
   - a campaign whose audience disappeared shows `review`;
   - it is never deleted or rewritten.
-- **"Run again" replaces `research.first_posts`**, and the new posts reuse the old ids:
-  - a campaign shows the new posts for its audience;
-  - results logged before them don't count for them.
-
-  Keeping posted history across reruns needs per-run draft ids. That's a follow-up before
-  `RESEARCH_RUN_LIVE`.
+- **"Run again" replaces `research.first_posts`** with ids unique to that run:
+  - `setup-post-<slug>-<6 lowercase hex characters>-v<n>`, one random tag per run;
+  - each draft's `written_at` equals that run's `posts_completed_at`;
+  - posted drafts and drafts named by campaigns or outcomes move to `research.past_posts`,
+    newest run first, deduplicated by id, at most 36. Other outgoing drafts are dropped;
+  - campaigns read the current drafts followed by retained history. Results count against each
+    post's own `written_at`, with the workspace timestamp as a fallback for older drafts;
+  - Home and Create count only current drafts. The creator scorecard includes retained history
+    and keeps the first retained delivery timestamp as its week boundary anchor.
 - **A profile edit** never regenerates a draft or overwrites edited copy.
 
 ## Fixtures

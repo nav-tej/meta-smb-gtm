@@ -97,10 +97,16 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
     ):
         return row
     research = mapping(mapping(mapping(doc.get("preferences")).get("profile_meta")).get("research"))
+    all_posts = records(research.get("first_posts")) + records(research.get("past_posts"))
     began, completed = (
         timestamp(research.get("started_at")),
         timestamp(research.get("posts_completed_at")),
     )
+    # Retained drafts preserve the first delivery anchor when a later run completes.
+    delivered = [t for p in all_posts if (t := timestamp(p.get("written_at")))]
+    if completed:
+        delivered.append(completed)
+    completed = min(delivered) if delivered else None
     if began and completed and start <= began <= completed < end:
         row.setup_minutes = (completed - began).total_seconds() / 60
         row.setup_10m = row.setup_minutes <= 10
@@ -155,7 +161,7 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
     own = [e for e in events if mapping(e.get("properties")).get("workspace") == "own"]
     posts = [
         p
-        for p in records(research.get("first_posts"))
+        for p in all_posts
         if p.get("posted") is True and in_window(p.get("posted_at"), w1_start, w1)
     ]
     published = [
