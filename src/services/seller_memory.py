@@ -156,6 +156,8 @@ _CHANNEL_NAMES = {
     "goodreads": "Goodreads",
     "amazon_author": "Amazon Author",
     "newsletter": "Newsletter",
+    "email": "Newsletter",
+    "saatchiart": "Saatchi Art",
 }
 _YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,}$")
 
@@ -172,10 +174,46 @@ def _format_channel_value(platform: str, handle: str, url: str) -> str:
     if platform == "youtube" and _YOUTUBE_CHANNEL_ID_RE.fullmatch(cleaned):
         return f"{plat_name} · Channel linked"
     if cleaned:
+        if cleaned.lower() == plat_name.lower():
+            return plat_name
         return f"{plat_name} · {cleaned}"[:300]
     if url:
         return f"{plat_name} · {url}"[:300]
     return plat_name
+
+
+def make_pasted_link_channel_entry(
+    channel: dict[str, str],
+    *,
+    scan_date: str | None = None,
+) -> SellerMemoryEntry:
+    """Build a Where-you-sell-and-post entry from a pasted link (never marked as read)."""
+    when = scan_date or _today_iso()
+    platform = str(channel.get("platform") or "").strip().lower()
+    handle = str(channel.get("handle") or "").strip()[:120]
+    url = str(channel.get("url") or "").strip()[:500]
+    plat_name = _channel_name(platform)
+    return SellerMemoryEntry(
+        id=f"link-channel-{_slugify(platform, 24)}",
+        key=f"channels.{platform}",
+        label=plat_name,
+        value=_format_channel_value(platform, handle, url),
+        kind="observation",
+        scope="shop_default",
+        source="user_input",
+        source_url=url or None,
+        scan_date=when,
+        confidence="confirmed",
+        status="accepted",
+        url=url or None,
+        data={
+            "platform": platform,
+            "handle": handle,
+            "url": url,
+            "from_pasted_link": True,
+            "page_read": False,
+        },
+    )
 
 
 _PRICE_TOKEN_RE = re.compile(
@@ -563,7 +601,11 @@ def extract_scan_proposals(
         )
 
     # Newsletter links belong in channels (not Policies).
-    if "substack" not in seen_platforms and "newsletter" not in seen_platforms:
+    if (
+        "substack" not in seen_platforms
+        and "newsletter" not in seen_platforms
+        and "email" not in seen_platforms
+    ):
         for raw_nl in newsletter_links or []:
             if not isinstance(raw_nl, dict):
                 continue

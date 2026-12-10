@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -30,7 +31,9 @@ from src.services.seller_memory import (
     _slugify,
     _today_iso,
     extract_scan_proposals,
+    make_pasted_link_channel_entry,
 )
+from src.services.social_extract import extract_channel_from_url
 from src.utils.sitemap import (
     DEFAULT_REQUEST_TIMEOUT,
     FREE_RESOURCE_RE,
@@ -46,7 +49,9 @@ from src.utils.sitemap import (
     extract_origin,
     fetch_page_metadata,
     fetch_robots_policy,
+    is_newsletter_post_url,
     normalize_competitor_url,
+    pick_link_in_bio_primary_site,
     select_profile_pages,
 )
 
@@ -530,6 +535,101 @@ def _clean_business_title(raw_title: str | None, fallback_host: str) -> str:
     return host.replace("-", " ").replace("_", " ").title()[:140] or "Your business"
 
 
+_DEFAULT_BLOCKED_SCAN_HOSTS = (
+    "instagram.com",
+    "facebook.com",
+    "saatchiart.com",
+    "etsy.com",
+    "linkedin.com",
+)
+
+
+def build_blocked_link_result(
+    raw_url: str,
+    *,
+    host: str,
+    reason_kind: Literal["host_blocked", "robots_disallowed", "unreadable"],
+    business_name: str = "",
+    creator_kind: str | None = None,
+    business_type: str | None = None,
+) -> ProfileScanResult:
+    """Build an honest blocked scan result while keeping any channel from the pasted link."""
+    kind = normalize_creator_kind(creator_kind)
+    channel = extract_channel_from_url(raw_url)
+    proposed_entries: list[SellerMemoryEntry] = []
+    saved_platform: str | None = None
+    saved_display = ""
+    if channel is not None and channel.get("platform"):
+        entry = make_pasted_link_channel_entry(channel)
+        proposed_entries.append(entry)
+        saved_platform = channel["platform"]
+        saved_display = entry.value
+
+    plat_label = _channel_name(saved_platform) if saved_platform else ""
+    if reason_kind in {"host_blocked", "robots_disallowed"}:
+        if saved_platform:
+            blocked_reason = (
+                f"{host} does not allow automatic reading. We couldn't read your page, "
+                f"so we kept your {plat_label} link under Where you sell and post. "
+                "Try another link like your website or your links page, or add your items yourself."
+            )
+        else:
+            blocked_reason = (
+                f"{host} does not allow automatic reading. We couldn't read that page. "
+                "Try another link like your website or your links page, or add your items yourself."
+            )
+    else:
+        if saved_platform:
+            blocked_reason = (
+                f"We couldn't read {host} automatically because it refused our request. "
+                f"We kept your {plat_label} link under Where you sell and post. "
+                "Try another link like your website or your links page, or add your items yourself."
+            )
+        else:
+            blocked_reason = (
+                f"We couldn't read {host} automatically because it did not return a public page. "
+                "Try another link like your website or your links page, or add your items yourself."
+            )
+
+    status_lines = [f"We couldn't read {host} automatically."]
+    if saved_display:
+        status_lines.append(f"Saved {saved_display} from your link.")
+
+    signals: dict[str, Any] = {
+        "site_blocked": True,
+        "blocked_host": host,
+    }
+    if reason_kind == "robots_disallowed":
+        signals["robots_disallowed"] = True
+    if saved_platform:
+        signals["saved_channel_from_link"] = saved_platform
+
+    return ProfileScanResult(
+        primary_url=raw_url,
+        business_name=business_name.strip(),
+        creator_kind=kind,
+        business_type=business_type,
+        blocked=True,
+        blocked_reason=blocked_reason,
+        pages_read=0,
+        pages_disallowed=1 if reason_kind == "robots_disallowed" else 0,
+        status_lines=status_lines,
+        channel_results=[
+            {
+                "kind": "storefront",
+                "url": raw_url,
+                "host": host,
+                "status": "vision_or_manual",
+                "pages_found": 0,
+                "note": blocked_reason,
+            }
+        ],
+        social_links=[channel] if channel else [],
+        signals=signals,
+        proposed_entries=proposed_entries,
+    )
+
+
 async def scan_site_for_profile(
     primary_url: str,
     *,
@@ -541,6 +641,12 @@ async def scan_site_for_profile(
     http_client: httpx.AsyncClient | None = None,
     resolver: ResolverFn | None = None,
     rate_limiter: HostRateLimiter | None = None,
+    admit_extra_site: Callable[[str], Awaitable[bool]] | None = None,
+    allow_follow_link_in_bio: bool = True,
+    blocked_hosts: tuple[str, ...] = _DEFAULT_BLOCKED_SCAN_HOSTS,
+    seed_social_links: list[dict[str, str]] | None = None,
+    seed_newsletter_links: list[dict[str, str]] | None = None,
+    seed_contact_links: list[dict[str, str]] | None = None,
 ) -> ProfileScanResult:
     """Run deterministic Extraction v2 over a seller's public pages through robots & SSRF guards."""
     cleaned_primary = primary_url.strip()
@@ -564,62 +670,23 @@ async def scan_site_for_profile(
 
     owns_client = http_client is None
     client = http_client or httpx.AsyncClient(timeout=DEFAULT_REQUEST_TIMEOUT)
+    link_in_bio_refused_host: str | None = None
     try:
         robots: RobotsPolicy = await fetch_robots_policy(
             origin, client, resolver=resolver, rate_limiter=limiter
         )
         if not robots.is_allowed(normalized):
-            return ProfileScanResult(
-                primary_url=normalized,
-                business_name=business_name.strip() or _clean_business_title(None, host),
+            return build_blocked_link_result(
+                normalized,
+                host=host,
+                reason_kind="robots_disallowed",
+                business_name=business_name,
                 creator_kind=kind,
                 business_type=business_type,
-                blocked=True,
-                blocked_reason=f"robots.txt on {host} disallows reading this page.",
-                pages_disallowed=1,
-                status_lines=[f"{host} does not allow automated reading."],
-                channel_results=[
-                    {
-                        "kind": "storefront",
-                        "url": normalized,
-                        "host": host,
-                        "status": "vision_or_manual",
-                        "pages_found": 0,
-                        "note": f"robots.txt on {host} disallows reading this page.",
-                    }
-                ],
-                signals={"site_blocked": True, "robots_disallowed": True},
             )
 
-        # Discover URLs via prioritized sitemap sampling + listing fallback (robots & SSRF).
-        discovered_sitemap: list[SitemapEntry] = []
-        try:
-            discovered_sitemap = await discover_profile_sitemap_entries(
-                origin,
-                client,
-                robots=robots,
-                max_urls=80,
-                per_child_limit=25,
-                max_child_sitemaps=4,
-                resolver=resolver,
-                rate_limiter=limiter,
-            )
-            if not discovered_sitemap:
-                discovered_sitemap = await crawl_listing_page_fallback(
-                    normalized,
-                    client,
-                    robots=robots,
-                    max_urls=25,
-                    resolver=resolver,
-                    rate_limiter=limiter,
-                )
-        except SitemapError as err:
-            logger.debug(
-                "Sitemap/listing discovery fell back to root page for %s: %s", normalized, err
-            )
-
-        # Always read the root URL first (if robots allows) so footer socials, nav about links,
-        # newsletter forms, and 1-page sparse sites are captured.
+        # Read the pasted page first so link-in-bio pages do not crawl a shared host's sitemap
+        # and blocked platform pages (e.g. Goodreads 202 / Amazon 429) stop before sitemap I/O.
         root_meta = await fetch_page_metadata(
             normalized,
             client,
@@ -627,89 +694,210 @@ async def scan_site_for_profile(
             rate_limiter=limiter,
             max_bytes=MAX_PRODUCT_PAGE_BYTES,
         )
-        if not root_meta.title and not discovered_sitemap and not root_meta.description:
-            return ProfileScanResult(
-                primary_url=normalized,
-                business_name=business_name.strip() or _clean_business_title(None, host),
+        root_has_content = any(
+            (
+                root_meta.title,
+                root_meta.description,
+                root_meta.story_excerpt,
+                root_meta.home_story_excerpt,
+                root_meta.social_links,
+                root_meta.outbound_links,
+                root_meta.gallery_items,
+                root_meta.headings,
+            )
+        )
+        if not root_has_content:
+            return build_blocked_link_result(
+                normalized,
+                host=host,
+                reason_kind="unreadable",
+                business_name=business_name,
                 creator_kind=kind,
                 business_type=business_type,
-                blocked=True,
-                blocked_reason=f"Could not read public pages on {host}.",
-                status_lines=[f"Could not read {host} automatically."],
-                channel_results=[
-                    {
-                        "kind": "storefront",
-                        "url": normalized,
-                        "host": host,
-                        "status": "vision_or_manual",
-                        "pages_found": 0,
-                        "note": f"Could not read public pages on {host}.",
-                    }
-                ],
-                signals={"site_blocked": True},
             )
 
-        # Build prioritized fetch list within the 12-page cap: About + gallery/books/shop/products/
-        # services before blog archives and tag pages.
-        raw_candidates: list[tuple[str, str | None]] = []
-        pages_disallowed = 0
+        # Link-in-bio page: recognize by shape, keep all social/shop/newsletter channels, and
+        # follow the creator's own readable website/shop inside the same 12-page budget.
+        if allow_follow_link_in_bio and root_meta.is_link_in_bio:
+            followed_url = pick_link_in_bio_primary_site(
+                root_meta.outbound_links,
+                blocked_hosts=blocked_hosts,
+                newsletter_urls={nl["url"] for nl in root_meta.newsletter_links if nl.get("url")},
+            )
+            if followed_url and page_cap > 1:
+                followed_host = (urlparse(followed_url).hostname or "").lower().removeprefix("www.")
+                admitted = True
+                if admit_extra_site is not None:
+                    admitted = await admit_extra_site(followed_url)
+                if admitted:
+                    try:
+                        followed_result = await scan_site_for_profile(
+                            followed_url,
+                            business_name=business_name,
+                            creator_kind=creator_kind,
+                            business_type=business_type,
+                            extra_urls=extra_urls,
+                            max_pages=page_cap - 1,
+                            http_client=client,
+                            resolver=resolver,
+                            rate_limiter=limiter,
+                            allow_follow_link_in_bio=False,
+                            blocked_hosts=blocked_hosts,
+                            seed_social_links=root_meta.social_links,
+                            seed_newsletter_links=root_meta.newsletter_links,
+                            seed_contact_links=root_meta.contact_links,
+                        )
+                    except SitemapError:
+                        followed_result = None
+                    if (
+                        followed_result is not None
+                        and not followed_result.blocked
+                        and followed_result.pages_read > 0
+                    ):
+                        final_host = (
+                            (urlparse(followed_result.primary_url).hostname or "")
+                            .lower()
+                            .removeprefix("www.")
+                        ) or followed_host
+                        total_pages = min(page_cap, 1 + followed_result.pages_read)
+                        combined_sources = [
+                            normalized,
+                            *[u for u in followed_result.source_urls if u != normalized],
+                        ]
+                        followed_result.pages_read = total_pages
+                        followed_result.source_urls = combined_sources
+                        followed_result.status_lines = [
+                            f"We read your links page and {final_host}.",
+                            *followed_result.status_lines,
+                        ]
+                        followed_result.signals = {
+                            **followed_result.signals,
+                            "pages_read": total_pages,
+                            "source_urls": combined_sources,
+                            "is_link_in_bio": True,
+                            "link_in_bio_url": normalized,
+                            "followed_site_url": followed_result.primary_url,
+                            "followed_site_host": final_host,
+                        }
+                        return followed_result
+                link_in_bio_refused_host = followed_host or None
 
-        def _add_candidate(raw_u: str, bucket: str | None = None) -> None:
-            nonlocal pages_disallowed
+            # Keep the links page's own result without crawling other users on the links host.
+            discovered_sitemap: list[SitemapEntry] = []
+            pages_disallowed = 0
+            fetched_pages: list[tuple[str, str, bool, PageMetadata]] = [
+                (normalized, classify_url_bucket(normalized), _is_about_url(normalized), root_meta)
+            ]
+        else:
+            # Discover URLs via prioritized sitemap sampling + listing fallback (robots & SSRF).
+            discovered_sitemap = []
             try:
-                norm_u = normalize_competitor_url(raw_u)
-            except SitemapError:
-                return
-            if extract_origin(norm_u) == origin and not robots.is_allowed(norm_u):
-                pages_disallowed += 1
-                return
-            raw_candidates.append((norm_u, bucket))
-
-        for about_u in root_meta.about_links:
-            _add_candidate(about_u, "pages")
-        for disc_u in root_meta.discovery_links:
-            _add_candidate(disc_u, None)
-        for entry in discovered_sitemap:
-            _add_candidate(entry.loc, entry.bucket)
-        for extra in extra_urls or []:
-            if extra.strip():
-                _add_candidate(extra.strip(), None)
-
-        fetch_queue = select_profile_pages(
-            raw_candidates,
-            primary_url=normalized,
-            max_pages=page_cap,
-            max_about=2,
-        )
-
-        semaphore = asyncio.Semaphore(SCAN_CONCURRENCY)
-        fetched_pages: list[tuple[str, str, bool, PageMetadata]] = [
-            (normalized, classify_url_bucket(normalized), _is_about_url(normalized), root_meta)
-        ]
-
-        async def _fetch_one(u: str, b: str, is_ab: bool) -> tuple[str, str, bool, PageMetadata]:
-            async with semaphore:
-                target_origin = extract_origin(u)
-                if target_origin != origin:
-                    other_robots = await fetch_robots_policy(
-                        target_origin, client, resolver=resolver, rate_limiter=limiter
-                    )
-                    if not other_robots.is_allowed(u):
-                        return (u, b, is_ab, PageMetadata())
-                meta = await fetch_page_metadata(
-                    u,
+                discovered_sitemap = await discover_profile_sitemap_entries(
+                    origin,
                     client,
+                    robots=robots,
+                    max_urls=80,
+                    per_child_limit=25,
+                    max_child_sitemaps=4,
                     resolver=resolver,
                     rate_limiter=limiter,
-                    max_bytes=MAX_PRODUCT_PAGE_BYTES,
                 )
-                return (u, b, is_ab, meta)
+                if not discovered_sitemap:
+                    discovered_sitemap = await crawl_listing_page_fallback(
+                        normalized,
+                        client,
+                        robots=robots,
+                        max_urls=25,
+                        resolver=resolver,
+                        rate_limiter=limiter,
+                    )
+            except SitemapError as err:
+                logger.debug(
+                    "Sitemap/listing discovery fell back to root page for %s: %s", normalized, err
+                )
 
-        if fetch_queue:
-            results = await asyncio.gather(
-                *(_fetch_one(u, b, is_ab) for u, b, is_ab in fetch_queue)
+            # Build prioritized fetch list within the 12-page cap: About + gallery/books/shop/
+            # products/services before blog archives and tag pages.
+            raw_candidates: list[tuple[str, str | None]] = []
+            pages_disallowed = 0
+
+            def _add_candidate(raw_u: str, bucket: str | None = None) -> None:
+                nonlocal pages_disallowed
+                try:
+                    norm_u = normalize_competitor_url(raw_u)
+                except SitemapError:
+                    return
+                if extract_origin(norm_u) == origin and not robots.is_allowed(norm_u):
+                    pages_disallowed += 1
+                    return
+                raw_candidates.append((norm_u, bucket))
+
+            nl_sitemap_posts = sum(1 for e in discovered_sitemap if is_newsletter_post_url(e.loc))
+            if (
+                not root_meta.is_newsletter_home
+                and not root_meta.has_cart
+                and root_meta.has_email_signup
+                and nl_sitemap_posts >= 3
+                and not root_meta.discovery_links
+            ):
+                root_meta.is_newsletter_home = True
+
+            for about_u in root_meta.about_links:
+                _add_candidate(about_u, "pages")
+            for disc_u in root_meta.discovery_links:
+                _add_candidate(disc_u, None)
+            if root_meta.is_newsletter_home:
+                for nl_post in root_meta.newsletter_post_links:
+                    if nl_post.get("url"):
+                        _add_candidate(nl_post["url"], "blogs")
+            for entry in discovered_sitemap:
+                entry_bucket = (
+                    "blogs"
+                    if root_meta.is_newsletter_home and is_newsletter_post_url(entry.loc)
+                    else entry.bucket
+                )
+                _add_candidate(entry.loc, entry_bucket)
+            for extra in extra_urls or []:
+                if extra.strip():
+                    _add_candidate(extra.strip(), None)
+
+            fetch_queue = select_profile_pages(
+                raw_candidates,
+                primary_url=normalized,
+                max_pages=page_cap,
+                max_about=2,
             )
-            fetched_pages.extend(results)
+
+            semaphore = asyncio.Semaphore(SCAN_CONCURRENCY)
+            fetched_pages = [
+                (normalized, classify_url_bucket(normalized), _is_about_url(normalized), root_meta)
+            ]
+
+            async def _fetch_one(
+                u: str, b: str, is_ab: bool
+            ) -> tuple[str, str, bool, PageMetadata]:
+                async with semaphore:
+                    target_origin = extract_origin(u)
+                    if target_origin != origin:
+                        other_robots = await fetch_robots_policy(
+                            target_origin, client, resolver=resolver, rate_limiter=limiter
+                        )
+                        if not other_robots.is_allowed(u):
+                            return (u, b, is_ab, PageMetadata())
+                    meta = await fetch_page_metadata(
+                        u,
+                        client,
+                        resolver=resolver,
+                        rate_limiter=limiter,
+                        max_bytes=MAX_PRODUCT_PAGE_BYTES,
+                    )
+                    return (u, b, is_ab, meta)
+
+            if fetch_queue:
+                results = await asyncio.gather(
+                    *(_fetch_one(u, b, is_ab) for u, b, is_ab in fetch_queue)
+                )
+                fetched_pages.extend(results)
 
     finally:
         if owns_client:
@@ -751,6 +939,18 @@ async def scan_site_for_profile(
     has_media_kit = False
     has_address = False
     pages_read = 0
+    is_newsletter_home = bool(root_meta.is_newsletter_home)
+
+    if is_newsletter_home:
+        has_email_signup = True
+        seen_socials.add("email")
+        social_links.append(
+            {
+                "platform": "email",
+                "handle": resolved_biz,
+                "url": normalized,
+            }
+        )
 
     for page_url, bucket, is_about_page, meta in fetched_pages:
         if not any(
@@ -766,6 +966,7 @@ async def scan_site_for_profile(
                 meta.contact_links,
                 meta.newsletter_links,
                 meta.article_links,
+                meta.newsletter_post_links,
                 meta.gallery_items,
             )
         ):
@@ -776,18 +977,33 @@ async def scan_site_for_profile(
         if bucket == "case_studies" and page_url not in case_study_pages:
             case_study_pages.append(page_url)
 
+        is_nl_post_page = is_newsletter_home and (
+            is_newsletter_post_url(page_url) or bucket == "blogs"
+        )
+        effective_bucket = "blogs" if is_nl_post_page else bucket
+
         has_email_signup = has_email_signup or meta.has_email_signup
         has_cart = has_cart or meta.has_cart
         has_media_kit = has_media_kit or meta.has_media_kit
         has_address = has_address or meta.has_address
 
-        if meta.story_excerpt and story_about is None:
+        if meta.story_excerpt and story_about is None and not is_nl_post_page:
             story_about = {"text": meta.story_excerpt, "source_url": page_url}
-        elif meta.home_story_excerpt and home_story_fallback is None:
+        elif meta.home_story_excerpt and home_story_fallback is None and not is_nl_post_page:
             home_story_fallback = {"text": meta.home_story_excerpt, "source_url": page_url}
 
         if meta.headings:
-            page_headings.append((page_url, bucket, list(meta.headings)))
+            page_headings.append((page_url, effective_bucket, list(meta.headings)))
+        if is_nl_post_page:
+            post_h1 = next((t for lvl, t in meta.headings if lvl == 1), "")
+            post_title = (post_h1 or meta.title or "").strip().rstrip(".")
+            if (
+                len(post_title) >= 10
+                and page_url not in seen_article_urls
+                and len(raw_article_links) < 12
+            ):
+                seen_article_urls.add(page_url)
+                raw_article_links.append({"title": post_title[:180], "url": page_url})
         for cta in meta.ctas:
             c_key = cta.get("text", "").strip().lower()
             if c_key:
@@ -808,11 +1024,16 @@ async def scan_site_for_profile(
                     }
                 )
 
-        for soc in meta.social_links:
-            plat = soc.get("platform", "").lower()
-            if plat and plat not in seen_socials and len(social_links) < 10:
-                seen_socials.add(plat)
-                social_links.append(soc)
+        # On a newsletter home, skip social links embedded inside individual essays so other
+        # writers' Substacks or profiles mentioned in posts are not claimed as the creator's own.
+        if not is_nl_post_page:
+            for soc in meta.social_links:
+                plat = soc.get("platform", "").lower()
+                if is_newsletter_home and plat == "substack":
+                    continue
+                if plat and plat not in seen_socials and len(social_links) < 10:
+                    seen_socials.add(plat)
+                    social_links.append(soc)
 
         for pol in meta.policy_links:
             p_kind = pol.get("kind", "").lower()
@@ -837,6 +1058,13 @@ async def scan_site_for_profile(
             if art_url and art_url not in seen_article_urls and len(raw_article_links) < 12:
                 seen_article_urls.add(art_url)
                 raw_article_links.append(art)
+
+        if is_newsletter_home:
+            for nl_post in meta.newsletter_post_links:
+                art_url = nl_post.get("url", "")
+                if art_url and art_url not in seen_article_urls and len(raw_article_links) < 12:
+                    seen_article_urls.add(art_url)
+                    raw_article_links.append(nl_post)
 
         for br in meta.book_retailer_links:
             br_url = br.get("url", "")
@@ -865,12 +1093,14 @@ async def scan_site_for_profile(
             and not is_about_page
             and not is_booking_redirect
             and not is_book_notes
+            and (not is_nl_post_page or meta.schema_type == "Book")
         )
         is_plain_detail_item = (
-            bucket in {"products", "listings", "services"}
+            effective_bucket in {"products", "listings", "services"}
             and not is_about_page
             and not is_booking_redirect
             and not is_book_notes
+            and not is_nl_post_page
             and not meta.gallery_items
         )
         if (is_schema_item or is_plain_detail_item) and len(discovered_items) < 12:
@@ -889,7 +1119,7 @@ async def scan_site_for_profile(
                     {
                         "url": page_url,
                         "title": item_title,
-                        "bucket": bucket,
+                        "bucket": effective_bucket,
                         "price_hint": meta.price_hint,
                         "image_url": meta.image_url,
                         "schema_type": inferred_schema,
@@ -902,14 +1132,21 @@ async def scan_site_for_profile(
                         ),
                     }
                 )
-        elif meta.gallery_items and not is_about_page:
+        elif (
+            meta.gallery_items
+            and not is_about_page
+            and not is_nl_post_page
+            and not is_newsletter_home
+        ):
             page_pool: list[dict[str, Any]] = []
             for gi in meta.gallery_items:
                 page_pool.append(
                     {
                         "url": gi.get("url") or page_url,
                         "title": gi["title"],
-                        "bucket": "products" if gi.get("schema_type") == "Book" else bucket,
+                        "bucket": "products"
+                        if gi.get("schema_type") == "Book"
+                        else effective_bucket,
                         "price_hint": gi.get("price_hint"),
                         "image_url": gi.get("image_url"),
                         "schema_type": gi.get("schema_type"),
@@ -923,6 +1160,24 @@ async def scan_site_for_profile(
                 )
             if page_pool:
                 gallery_pools.append(page_pool)
+
+    # Merge any channels discovered on a link-in-bio page that led to this site.
+    for soc in seed_social_links or []:
+        plat = soc.get("platform", "").lower()
+        if plat and plat not in seen_socials and len(social_links) < 10:
+            seen_socials.add(plat)
+            social_links.append(soc)
+    for nl in seed_newsletter_links or []:
+        nl_url = nl.get("url", "")
+        if nl_url and nl_url not in seen_newsletters and len(newsletter_links) < 3:
+            seen_newsletters.add(nl_url)
+            newsletter_links.append(nl)
+            has_email_signup = True
+    for contact in seed_contact_links or []:
+        c_kind = contact.get("kind", "").lower()
+        if c_kind and c_kind not in seen_contacts and len(contact_links) < 4:
+            seen_contacts.add(c_kind)
+            contact_links.append(contact)
 
     # Round-robin across plain gallery pages so multi-series sites get a balanced mix up to 12.
     if gallery_pools and len(discovered_items) < 12:
@@ -946,6 +1201,13 @@ async def scan_site_for_profile(
 
     if story_about is None and home_story_fallback is not None:
         story_about = home_story_fallback
+    if (
+        story_about is None
+        and is_newsletter_home
+        and root_meta.description
+        and len(root_meta.description.strip()) >= 30
+    ):
+        story_about = {"text": root_meta.description.strip()[:600], "source_url": normalized}
 
     # The seller's own choice always wins. With neither kind nor type, guess from evidence.
     kind_reason: dict[str, str] | None = None
@@ -963,6 +1225,12 @@ async def scan_site_for_profile(
             case_study_pages=case_study_pages,
             fallback_url=normalized,
         )
+        if kind is None and is_newsletter_home:
+            kind = "creator"
+            kind_reason = {
+                "text": "Your site is a newsletter.",
+                "source_url": normalized,
+            }
     elif kind is None:
         if any(str(i.get("schema_type") or "").lower() == "book" for i in discovered_items) or any(
             s.get("platform") in {"goodreads", "amazon_author"} for s in social_links
@@ -1059,7 +1327,15 @@ async def scan_site_for_profile(
 
     # Plain line-by-line progress summary (for Setup v2 Screen 2).
     status_lines: list[str] = []
-    if discovered_items:
+    if root_meta.is_link_in_bio:
+        if link_in_bio_refused_host:
+            status_lines.append(
+                f"We read your links page. "
+                f"We couldn't read {link_in_bio_refused_host} automatically."
+            )
+        else:
+            status_lines.append("We read your links page.")
+    elif discovered_items:
         noun = "books" if kind == "books" else ("services" if kind == "services" else "items")
         priced = sum(1 for item in discovered_items if item.get("price_hint"))
         if priced:
@@ -1068,6 +1344,9 @@ async def scan_site_for_profile(
             status_lines.append(f"Found {len(discovered_items)} {noun}")
     else:
         status_lines.append(f"Read {pages_read} page(s) on {host}")
+    if is_newsletter_home and articles:
+        p_word = "post" if len(articles) == 1 else "posts"
+        status_lines.append(f"Found {len(articles)} recent {p_word}")
     if services.get("entry_offer"):
         status_lines.append(f"Found your main offer: {services['entry_offer']['text']}")
     if services.get("audience_hint"):
@@ -1085,6 +1364,8 @@ async def scan_site_for_profile(
         handle = soc.get("handle") or ""
         if soc["platform"] == "youtube" and _YOUTUBE_CHANNEL_ID_RE.fullmatch(handle):
             status_lines.append(f"Found {plat_label} channel")
+        elif handle.lower() == plat_label.lower():
+            status_lines.append(f"Found {plat_label}")
         else:
             status_lines.append(f"Found {plat_label} {handle}".strip())
     if policy_links:
@@ -1101,6 +1382,14 @@ async def scan_site_for_profile(
         "source_urls": source_urls,
         "scanned_at": datetime.now(UTC).isoformat(),
     }
+    if root_meta.is_link_in_bio:
+        signals["is_link_in_bio"] = True
+        signals["link_in_bio_url"] = normalized
+        if link_in_bio_refused_host:
+            signals["followed_site_refused"] = link_in_bio_refused_host
+    if is_newsletter_home:
+        signals["is_newsletter_home"] = True
+        signals["primary_channel"] = "email"
 
     return ProfileScanResult(
         primary_url=normalized,
@@ -1369,7 +1658,7 @@ def build_profile_recommendations(
     has_email = (
         bool(sig.get("has_email_signup"))
         or any(e.key == "policy.newsletter" for e in active)
-        or "substack" in linked_platforms
+        or bool({"substack", "newsletter", "email"} & linked_platforms)
     )
     without_photos = [e for e in items if not (e.image or "").strip()]
 
@@ -1814,7 +2103,8 @@ def infer_distribution_goals(
     sub_entries = [
         e
         for e in active
-        if e.key in {"channels.newsletter", "channels.substack", "policy.newsletter"}
+        if e.key
+        in {"channels.email", "channels.newsletter", "channels.substack", "policy.newsletter"}
     ]
     sub_ev: list[dict[str, str]] = [
         {"label": f"your {e.label} link", "source_url": e.url or e.source_url or fallback_url}
@@ -1823,7 +2113,7 @@ def infer_distribution_goals(
     if sig.get("has_email_signup") and not sub_ev and fallback_url:
         sub_ev.append({"label": "an email sign-up form on your site", "source_url": fallback_url})
     if sub_ev:
-        _add_goal("subscribers", "medium", sub_ev)
+        _add_goal("subscribers", "high" if sig.get("is_newsletter_home") else "medium", sub_ev)
 
     # 5. audience: YouTube, TikTok, Instagram, or creator kind.
     aud_channels = [

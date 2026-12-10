@@ -867,6 +867,7 @@ class _PageDocument:
     has_address_tag: bool = False
     has_cart: bool = False
     has_media_kit: bool = False
+    has_rss_feed: bool = False
 
 
 class _PageHTMLParser(HTMLParser):
@@ -889,6 +890,7 @@ class _PageHTMLParser(HTMLParser):
         self.has_email_input = False
         self.has_cart = False
         self.has_media_kit = False
+        self.has_rss_feed = False
 
     def _extract_kept_attrs(self, attrs: list[tuple[str, str | None]]) -> dict[str, str]:
         attr_map: dict[str, str] = {}
@@ -932,6 +934,21 @@ class _PageHTMLParser(HTMLParser):
         if tag_l == "meta":
             if attr_map:
                 self.meta_tags.append(attr_map)
+            return
+
+        if tag_l == "link":
+            rel_val = ""
+            type_val = ""
+            for k, v in attrs:
+                if not k or not v:
+                    continue
+                kl = k.lower()
+                if kl == "rel":
+                    rel_val = v.lower()
+                elif kl == "type":
+                    type_val = v.lower()
+            if "alternate" in rel_val and ("rss+xml" in type_val or "atom+xml" in type_val):
+                self.has_rss_feed = True
             return
 
         if tag_l == "input" and attr_map.get("type", "").lower() == "email":
@@ -1089,6 +1106,7 @@ def _parse_html_document(html_text: str) -> _PageDocument:
         has_address_tag=has_address_tag,
         has_cart=parser.has_cart,
         has_media_kit=parser.has_media_kit,
+        has_rss_feed=parser.has_rss_feed,
     )
 
 
@@ -1673,6 +1691,19 @@ def _classify_social_link(resolved_url: str) -> dict[str, str] | None:
         return {"platform": "linkedin", "handle": segs[1], "url": resolved_url}
     if host == "pinterest.com" and segs and segs[0].lower() not in {"pin", "search"}:
         return {"platform": "pinterest", "handle": segs[0], "url": resolved_url}
+    if host == "etsy.com" or host.endswith(".etsy.com"):
+        shop = ""
+        if host != "etsy.com":
+            sub = host.removesuffix(".etsy.com").split(".")[-1]
+            if sub and sub not in {"m", "help", "community", "blog", "investors", "news", "api"}:
+                shop = sub
+        if not shop and segs:
+            idx = 1 if len(segs) >= 3 and len(segs[0]) == 2 and segs[0].isalpha() else 0
+            if len(segs) > idx + 1 and segs[idx].lower() in {"shop", "people"}:
+                shop = segs[idx + 1]
+        if shop:
+            return {"platform": "etsy", "handle": shop, "url": resolved_url}
+        return None
     if host.endswith(".substack.com") and host != "substack.com":
         sub = host.removesuffix(".substack.com")
         return {"platform": "substack", "handle": sub, "url": resolved_url}
@@ -1854,6 +1885,208 @@ def is_book_retailer_url(url: str, anchor_text: str = "") -> bool:
     return False
 
 
+MAX_OUTBOUND_LINKS_PER_PAGE = 40
+_NEWSLETTER_HOST_SUFFIXES = (
+    "substack.com",
+    "beehiiv.com",
+    "buttondown.com",
+    "buttondown.email",
+    "ghost.io",
+    "ck.page",
+    "kit.com",
+    "convertkit.com",
+    "mailchi.mp",
+)
+_NEWSLETTER_HOME_HOST_SUFFIXES = (
+    "substack.com",
+    "beehiiv.com",
+    "buttondown.com",
+    "buttondown.email",
+    "ghost.io",
+)
+_NEWSLETTER_GENERATOR_RE = re.compile(
+    r"\b(?:substack|beehiiv|ghost|buttondown|convertkit|kit)\b", re.IGNORECASE
+)
+_NEWSLETTER_POST_SEGS = frozenset(
+    {"p", "post", "posts", "issue", "issues", "archive", "newsletter", "newsletters"}
+)
+_NON_PRIMARY_SITE_HOSTS = (
+    # Blocked social/marketplaces (also checked against BLOCKED_SCAN_HOSTS)
+    "instagram.com",
+    "instagr.am",
+    "facebook.com",
+    "fb.com",
+    "fb.me",
+    "saatchiart.com",
+    "etsy.com",
+    "linkedin.com",
+    # Other social, video, audio, community platforms
+    "tiktok.com",
+    "youtube.com",
+    "youtu.be",
+    "twitter.com",
+    "x.com",
+    "pinterest.com",
+    "pinterest.ca",
+    "pinterest.co.uk",
+    "threads.net",
+    "bsky.app",
+    "mastodon.social",
+    "snapchat.com",
+    "twitch.tv",
+    "spotify.com",
+    "podcasts.apple.com",
+    "apple.com",
+    "soundcloud.com",
+    "discord.gg",
+    "discord.com",
+    "reddit.com",
+    "vimeo.com",
+    "behance.net",
+    "dribbble.com",
+    "flickr.com",
+    "tumblr.com",
+    "medium.com",
+    # Book retailers, marketplaces, tipping & crowdfunding
+    "goodreads.com",
+    "bookshop.org",
+    "barnesandnoble.com",
+    "indiebound.org",
+    "powells.com",
+    "waterstones.com",
+    "kobo.com",
+    "audible.com",
+    "patreon.com",
+    "ko-fi.com",
+    "buymeacoffee.com",
+    "venmo.com",
+    "paypal.me",
+    "paypal.com",
+    "cash.app",
+    "gofundme.com",
+    "kickstarter.com",
+    "indiegogo.com",
+    "redbubble.com",
+    "society6.com",
+    "teepublic.com",
+    # Booking, forms, link-in-bio platforms, shorteners
+    "calendly.com",
+    "cal.com",
+    "acuityscheduling.com",
+    "tidycal.com",
+    "savvycal.com",
+    "typeform.com",
+    "forms.gle",
+    "docs.google.com",
+    "linktr.ee",
+    "beacons.ai",
+    "bio.site",
+    "lnk.bio",
+    "taplink.cc",
+    "campsite.bio",
+    "stan.store",
+    "snipfeed.co",
+    "hoo.be",
+    "solo.to",
+    "milkshake.app",
+    "later.com",
+    "allmylinks.com",
+    "bit.ly",
+    "tinyurl.com",
+    "t.co",
+    "goo.gl",
+    "ow.ly",
+    # Newsletter platforms (recorded as newsletter channel entries, not own website)
+    *_NEWSLETTER_HOST_SUFFIXES,
+)
+_OWN_SITE_ANCHOR_RE = re.compile(
+    r"\b(?:website|site|shop|store|studio|portfolio|gallery|books?|work|home|originals?|prints?)\b",
+    re.IGNORECASE,
+)
+
+
+def _host_matches_suffix(host: str, suffix: str) -> bool:
+    clean_host = host.lower().rstrip(".").removeprefix("www.")
+    clean_suffix = suffix.lower().rstrip(".").removeprefix("www.")
+    return clean_host == clean_suffix or clean_host.endswith(f".{clean_suffix}")
+
+
+def is_newsletter_host(host: str) -> bool:
+    """True when `host` is a dedicated newsletter hosting domain (Substack, Beehiiv, etc.)."""
+    clean = host.lower().rstrip(".").removeprefix("www.")
+    if not clean:
+        return False
+    return any(_host_matches_suffix(clean, suf) for suf in _NEWSLETTER_HOME_HOST_SUFFIXES)
+
+
+def is_newsletter_post_url(url: str) -> bool:
+    """True for newsletter post paths such as `/p/<slug>`, `/issues/<slug>`, `/archive/<slug>`."""
+    segs = [s for s in urlparse(url).path.lower().split("/") if s]
+    return (
+        len(segs) >= 2
+        and segs[0] in _NEWSLETTER_POST_SEGS
+        and segs[1] not in _ARCHIVE_OR_BOILERPLATE_SEGMENTS
+    )
+
+
+def pick_link_in_bio_primary_site(
+    outbound_links: list[dict[str, str]],
+    *,
+    blocked_hosts: tuple[str, ...] = (),
+    newsletter_urls: set[str] | None = None,
+) -> str | None:
+    """Pick the creator's own readable website or shop from a link-in-bio page's outbound links."""
+    nl_set = {u.rstrip("/").lower() for u in (newsletter_urls or set()) if u}
+    candidates: list[tuple[int, int, str]] = []
+    seen_hosts: set[str] = set()
+
+    for idx, item in enumerate(outbound_links):
+        url = str(item.get("url") or "").strip()
+        if not url:
+            continue
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower().rstrip(".")
+        bare = host.removeprefix("www.")
+        if not bare or bare in seen_hosts:
+            continue
+        if bare.startswith("amazon."):
+            continue
+        if any(_host_matches_suffix(host, bh) for bh in blocked_hosts):
+            continue
+        if any(_host_matches_suffix(bare, skip) for skip in _NON_PRIMARY_SITE_HOSTS):
+            continue
+        if url.rstrip("/").lower() in nl_set:
+            continue
+        anchor = str(item.get("text") or "").strip()
+        path = parsed.path.rstrip("/").lower()
+        score = 0
+        if _OWN_SITE_ANCHOR_RE.search(anchor):
+            score -= 2
+        if path in {"", "/shop", "/store", "/work", "/gallery", "/books", "/portfolio"}:
+            score -= 1
+        seen_hosts.add(bare)
+        candidates.append((score, idx, url))
+
+    if not candidates:
+        return None
+    candidates.sort(key=lambda t: (t[0], t[1]))
+    return candidates[0][2]
+
+
+def _count_non_link_prose_words(doc: _PageDocument) -> int:
+    """Count words inside non-chrome `<p>` elements excluding `<a>` link text (linear O(n))."""
+    words = 0
+    for node in doc.preorder:
+        if node.in_chrome or node.tag != "p":
+            continue
+        for part in node.parts:
+            if isinstance(part, str):
+                words += len(part.split())
+                if words > 300:
+                    return words
+    return words
+
+
 def _extract_links_and_signals(
     doc: _PageDocument, page_url: str | None
 ) -> tuple[
@@ -1865,11 +2098,14 @@ def _extract_links_and_signals(
     list[str],
     list[str],
     list[dict[str, str]],
+    list[dict[str, str]],
+    list[dict[str, str]],
+    int,
     bool,
     bool,
     bool,
 ]:
-    """Extract social, policy, contact, newsletter, article, about, discovery & book links."""
+    """Extract social, policy, contact, newsletter, article, outbound, about & book links."""
     socials: list[dict[str, str]] = []
     seen_social: set[str] = set()
     policies: list[dict[str, str]] = []
@@ -1880,14 +2116,21 @@ def _extract_links_and_signals(
     seen_newsletter: set[str] = set()
     articles: list[dict[str, str]] = []
     seen_articles: set[str] = set()
+    newsletter_posts: list[dict[str, str]] = []
+    seen_nl_posts: set[str] = set()
     about_links: list[str] = []
     seen_about: set[str] = set()
     discovery_links: list[str] = []
     seen_discovery: set[str] = set()
     book_retailer_links: list[dict[str, str]] = []
     seen_book_retailers: set[str] = set()
+    outbound_links: list[dict[str, str]] = []
+    seen_outbound: set[str] = set()
+    same_site_content_links: set[str] = set()
 
-    base_host = (urlparse(page_url).hostname or "").lower().removeprefix("www.") if page_url else ""
+    base_parsed = urlparse(page_url) if page_url else None
+    base_host = (base_parsed.hostname or "").lower().removeprefix("www.") if base_parsed else ""
+    base_path = (base_parsed.path or "/").rstrip("/").lower() if base_parsed else ""
     has_email_signup = doc.has_email_input
     has_cart = doc.has_cart
     has_media_kit = doc.has_media_kit
@@ -1906,6 +2149,30 @@ def _extract_links_and_signals(
         parsed = urlparse(resolved)
         link_host = (parsed.hostname or "").lower().removeprefix("www.")
         path_lower = parsed.path.lower()
+        path_segs = [s for s in path_lower.split("/") if s]
+        same_site = bool(
+            base_host and (link_host == base_host or link_host.endswith(f".{base_host}"))
+        )
+
+        # Track outbound links (used for shape-based link-in-bio recognition)
+        if not same_site and link_host:
+            if (
+                not any(
+                    skip in path_lower for skip in ("/sharer", "/share", "/intent/", "/dialog/")
+                )
+                and resolved not in seen_outbound
+                and len(outbound_links) < MAX_OUTBOUND_LINKS_PER_PAGE
+            ):
+                seen_outbound.add(resolved)
+                outbound_links.append({"url": resolved, "host": link_host, "text": anchor_text})
+        elif same_site:
+            norm_path = path_lower.rstrip("/")
+            if (
+                norm_path
+                and norm_path != base_path
+                and not any(seg in _ARCHIVE_OR_BOILERPLATE_SEGMENTS for seg in path_segs)
+            ):
+                same_site_content_links.add(norm_path)
 
         if (
             is_book_retailer_url(resolved, anchor_text)
@@ -1923,10 +2190,16 @@ def _extract_links_and_signals(
                 has_email_signup = True
             continue
 
-        same_site = bool(
-            base_host and (link_host == base_host or link_host.endswith(f".{base_host}"))
-        )
-        path_segs = [s for s in path_lower.split("/") if s]
+        # Dedicated newsletter platform links (Beehiiv, Buttondown, Kit, Ghost, Mailchimp)
+        if not same_site and any(
+            _host_matches_suffix(link_host, nh) for nh in _NEWSLETTER_HOST_SUFFIXES
+        ):
+            has_email_signup = True
+            if resolved not in seen_newsletter and len(newsletters) < MAX_NEWSLETTER_LINKS_PER_PAGE:
+                seen_newsletter.add(resolved)
+                label = anchor_text or "Newsletter"
+                newsletters.append({"kind": "newsletter", "label": label[:100], "url": resolved})
+            continue
 
         # About / story link discovery (same-origin only)
         if same_site:
@@ -1943,6 +2216,7 @@ def _extract_links_and_signals(
             if (
                 (is_about_path or is_about_text)
                 and classify_url_bucket(resolved) != "blogs"
+                and not is_newsletter_post_url(resolved)
                 and resolved not in seen_about
                 and len(about_links) < MAX_ABOUT_LINKS_PER_PAGE
             ):
@@ -1955,6 +2229,7 @@ def _extract_links_and_signals(
                 and resolved not in seen_discovery
                 and len(discovery_links) < MAX_DISCOVERY_LINKS_PER_PAGE
                 and classify_url_bucket(resolved) != "blogs"
+                and not is_newsletter_post_url(resolved)
                 and not any(
                     seg in _ARCHIVE_OR_BOILERPLATE_SEGMENTS or _YEAR_SEG_RE.match(seg)
                     for seg in path_segs
@@ -1969,6 +2244,27 @@ def _extract_links_and_signals(
                 if seg_tokens & _DISCOVERY_PATH_TOKENS:
                     seen_discovery.add(resolved)
                     discovery_links.append(resolved)
+
+            # Same-origin links to newsletter posts (/p/<slug>, /issues/<slug>, /archive/<slug>)
+            if (
+                is_newsletter_post_url(resolved)
+                and resolved not in seen_nl_posts
+                and len(newsletter_posts) < MAX_ARTICLE_LINKS_PER_PAGE
+            ):
+                desc_end = min(node.end_order + 1, node.order + 41)
+                inner_h = next(
+                    (
+                        d
+                        for d in preorder[node.order + 1 : desc_end]
+                        if d.tag in {"h1", "h2", "h3", "h4"}
+                    ),
+                    None,
+                )
+                post_title = inner_h.full_text()[:160] if inner_h is not None else anchor_text
+                post_title = post_title.strip(" →›»>-")
+                if len(post_title) >= 10 and not _GENERIC_ARTICLE_ANCHOR_RE.match(post_title):
+                    seen_nl_posts.add(resolved)
+                    newsletter_posts.append({"title": post_title, "url": resolved})
 
             # Same-origin links to individual articles (/blog/<slug>, /articles/<slug>, etc.)
             # are blog posts, never store policies (e.g. an article about "revenue delivery").
@@ -2051,6 +2347,9 @@ def _extract_links_and_signals(
         about_links,
         discovery_links,
         book_retailer_links,
+        outbound_links,
+        newsletter_posts,
+        len(same_site_content_links),
         has_email_signup,
         has_cart,
         has_media_kit,
@@ -2087,6 +2386,10 @@ class PageMetadata:
     site_name: str | None = None
     headings: list[tuple[int, str]] = field(default_factory=list)
     ctas: list[dict[str, str]] = field(default_factory=list)
+    outbound_links: list[dict[str, str]] = field(default_factory=list)
+    newsletter_post_links: list[dict[str, str]] = field(default_factory=list)
+    is_link_in_bio: bool = False
+    is_newsletter_home: bool = False
 
 
 # Buttons and links that ask the visitor to act ("Book a GTM audit", "Get the playbook").
@@ -2226,17 +2529,85 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         about_links,
         discovery_links,
         book_retailer_links,
+        outbound_links,
+        newsletter_posts,
+        same_site_link_count,
         has_email,
         has_cart,
         has_media_kit,
     ) = _extract_links_and_signals(doc, page_url)
     has_address = ld_has_address or doc.has_address_tag
-    gallery_items = _extract_gallery_items(
-        doc,
-        page_url=page_url,
-        page_title=final_title,
-        site_name=og_site_name,
-        schema_type=ld_details["schema_type"],
+
+    base_host = (urlparse(page_url).hostname or "").lower().rstrip(".") if page_url else ""
+    generator_val = next(
+        (
+            attrs.get("content", "")
+            for attrs in doc.meta_tags
+            if (attrs.get("name") or "").lower() == "generator" and attrs.get("content")
+        ),
+        "",
+    )
+    is_nl_post = bool(page_url and is_newsletter_post_url(page_url))
+    gallery_items = (
+        []
+        if is_nl_post
+        else _extract_gallery_items(
+            doc,
+            page_url=page_url,
+            page_title=final_title,
+            site_name=og_site_name,
+            schema_type=ld_details["schema_type"],
+        )
+    )
+
+    nl_title_marker = bool(
+        final_title
+        and re.search(r"[|\-]\s*(?:substack|beehiiv|buttondown)\s*$", final_title, re.IGNORECASE)
+        and has_email
+    )
+    nl_gen_marker = bool(
+        generator_val
+        and _NEWSLETTER_GENERATOR_RE.search(generator_val)
+        and (has_email or len(newsletter_posts) >= 1 or doc.has_rss_feed)
+    )
+    nl_shape_marker = bool(
+        (
+            has_email
+            or doc.has_rss_feed
+            or _NEWSLETTER_RE.search(f"{final_title or ''} {page_desc or ''}")
+        )
+        and len(newsletter_posts) >= 2
+        and len(gallery_items) < 2
+        and not discovery_links
+    )
+    is_newsletter_home = (
+        not is_nl_post
+        and not has_cart
+        and ld_details["schema_type"] not in {"Product", "Book", "Service"}
+        and (is_newsletter_host(base_host) or nl_gen_marker or nl_title_marker or nl_shape_marker)
+    )
+
+    if is_newsletter_home and newsletter_posts:
+        seen_art_urls = {a["url"] for a in articles}
+        for np in newsletter_posts:
+            if np["url"] not in seen_art_urls and len(articles) < MAX_ARTICLE_LINKS_PER_PAGE:
+                seen_art_urls.add(np["url"])
+                articles.append(np)
+
+    distinct_outbound_hosts = {item["host"] for item in outbound_links if item.get("host")}
+    total_nav_links = len(outbound_links) + same_site_link_count
+    prose_words = _count_non_link_prose_words(doc) if len(outbound_links) >= 3 else 0
+    is_link_in_bio = (
+        not is_newsletter_home
+        and not has_cart
+        and ld_details["schema_type"]
+        not in {"Product", "Book", "Service", "Article", "BlogPosting", "NewsArticle"}
+        and len(gallery_items) < 2
+        and len(outbound_links) >= 3
+        and len(distinct_outbound_hosts) >= 2
+        and same_site_link_count <= 3
+        and (len(outbound_links) / max(1, total_nav_links)) >= 0.6
+        and prose_words <= 180
     )
 
     return PageMetadata(
@@ -2268,6 +2639,10 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         site_name=og_site_name,
         headings=_extract_headings(doc),
         ctas=_extract_ctas(doc, page_url),
+        outbound_links=outbound_links,
+        newsletter_post_links=newsletter_posts,
+        is_link_in_bio=is_link_in_bio,
+        is_newsletter_home=is_newsletter_home,
     )
 
 

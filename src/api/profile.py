@@ -222,42 +222,108 @@ async def scan_profile(
     raw_urls = [u.strip() for u in [body.website_url, *body.extra_urls] if u and u.strip()]
     targets = [scan_url(u) for u in raw_urls]
     allowed_urls = [norm for norm, _host, blocked in targets if not blocked]
+    from src.api.intel import BLOCKED_SCAN_HOSTS
+    from src.services.scan_guard import admit_scan_batch
+    from src.services.seller_profile import build_blocked_link_result
+
+    def _merge_access_channels(current: list[str], additions: list[str]) -> list[str]:
+        out = [c for c in current if c]
+        for ch in additions:
+            clean = str(ch or "").strip().lower()
+            if clean and clean not in out:
+                out.append(clean)
+        return out[:8]
+
     if allowed_urls:
         reserve_scan_crawls(request, response, allowed_urls, 25, account=account, use_cache=False)
         # Extraction does its own HTTP reads rather than scan_guard.crawl.
-        from src.services.scan_guard import admit_scan_batch
-
         await admit_scan_batch()
 
     primary_target = targets[0] if targets else None
     if primary_target is not None and primary_target[2]:
-        # Domain blocks automated crawlers (e.g. Etsy/Instagram direct crawl guard).
+        # Domain blocks automated crawlers (e.g. Etsy/Instagram/LinkedIn direct crawl guard).
         norm_url, host, _ = primary_target
-        signals = {"site_blocked": True, "blocked_host": host}
-        profile_payload = build_profile_payload(
-            entries=existing_pref.memory_entries,
-            business_name=body.business_name.strip(),
-            business_type=body.business_type,
+        blocked_result = build_blocked_link_result(
+            norm_url,
+            host=host,
+            reason_kind="host_blocked",
+            business_name=body.business_name,
             creator_kind=body.creator_kind,
+            business_type=body.business_type,
+        )
+        merged_entries, diff_data = merge_rescan_proposals(
+            existing_pref.memory_entries, blocked_result.proposed_entries
+        )
+        next_meta = {**existing_meta, "signals": blocked_result.signals}
+        new_version = int(ws.get("version") or 0) if ws else 0
+        if account is not None and ws is not None and body.persist:
+            ws_version = int(ws.get("version") or 0)
+            if body.expected_version is not None and body.expected_version != ws_version:
+                return JSONResponse(
+                    status_code=409,
+                    content={
+                        "detail": (
+                            "Your profile changed in another tab. Reload before scanning again."
+                        ),
+                        "server_version": ws_version,
+                    },
+                )
+            next_pref = existing_pref.model_copy(deep=True)
+            next_pref.memory_entries = merged_entries
+            saved_ch = blocked_result.signals.get("saved_channel_from_link")
+            if isinstance(saved_ch, str) and saved_ch:
+                next_pref.access.channels = _merge_access_channels(
+                    next_pref.access.channels, [saved_ch]
+                )
+            merged_pref, merged_voice = _dump_preserving_workspace_extras(
+                ws, next_pref, existing_voice
+            )
+            merged_pref["profile_meta"] = next_meta
+            doc = dict(ws.get("document") or {})
+            doc["preferences"] = merged_pref
+            doc["voice_profile"] = merged_voice
+            saved = await save_workspace(
+                account,
+                doc,
+                expected_version=ws.get("version"),
+                expected_owner=account.user_id,
+            )
+            new_version = int(saved.get("version") or ws_version + 1)
+
+        profile_payload = build_profile_payload(
+            entries=merged_entries,
+            business_name=blocked_result.business_name,
+            business_type=blocked_result.business_type,
+            creator_kind=blocked_result.creator_kind,
             website_url=norm_url,
             competitors=existing_comps,
-            profile_meta={**existing_meta, "signals": signals},
+            profile_meta=next_meta,
             owner_id=account.user_id if account else None,
-            version=int(ws.get("version") or 0) if ws else 0,
+            version=new_version,
         )
         return {
             **profile_payload,
             "blocked": True,
-            "blocked_reason": (
-                f"{host} does not allow automatic reading. "
-                "Add your items yourself or try another link."
-            ),
-            "status_lines": [f"{host} blocked automatic reading."],
+            "blocked_reason": blocked_result.blocked_reason,
+            "status_lines": blocked_result.status_lines,
             "pages_read": 0,
-            "diff": [],
-            "preserved_edits_count": 0,
+            "diff": [d.model_dump(mode="json") for d in diff_data["diff"]],
+            "preserved_edits_count": diff_data["preserved_edits_count"],
             "runs_used": 0,
         }
+
+    async def _admit_followed_site(followed_url: str) -> bool:
+        norm_extra, _extra_host, extra_blocked = scan_url(followed_url)
+        if extra_blocked:
+            return False
+        try:
+            reserve_scan_crawls(
+                request, response, [norm_extra], 25, account=account, use_cache=False
+            )
+            await admit_scan_batch()
+        except HTTPException:
+            return False
+        return True
 
     scan_result = await scan_site_for_profile(
         primary_target[0] if primary_target else "",
@@ -265,6 +331,8 @@ async def scan_profile(
         creator_kind=body.creator_kind,
         business_type=body.business_type,
         extra_urls=[norm for norm, _h, blk in targets[1:] if not blk],
+        admit_extra_site=_admit_followed_site,
+        blocked_hosts=BLOCKED_SCAN_HOSTS,
     )
 
     merged_entries, diff_data = merge_rescan_proposals(
@@ -314,6 +382,16 @@ async def scan_profile(
             )
         next_pref = existing_pref.model_copy(deep=True)
         next_pref.memory_entries = merged_entries
+        new_channels: list[str] = []
+        if scan_result.signals.get("is_newsletter_home"):
+            new_channels.append("email")
+        saved_from_link = scan_result.signals.get("saved_channel_from_link")
+        if isinstance(saved_from_link, str) and saved_from_link:
+            new_channels.append(saved_from_link)
+        if new_channels:
+            next_pref.access.channels = _merge_access_channels(
+                next_pref.access.channels, new_channels
+            )
         merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, existing_voice)
         merged_pref["profile_meta"] = next_meta
         doc = dict(ws.get("document") or {})
