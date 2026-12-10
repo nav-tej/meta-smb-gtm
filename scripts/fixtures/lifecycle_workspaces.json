@@ -98,5 +98,23 @@
     "user_id": "00000000-0000-4000-8000-000000000004",
     "document": {},
     "free_account": true
+  },
+  {
+    "slug": "campaign-art",
+    "user_id": "00000000-0000-4000-8000-000000000005",
+    "document_file": "tests/fixtures/campaigns/art.json",
+    "free_account": true
+  },
+  {
+    "slug": "campaign-consultant",
+    "user_id": "00000000-0000-4000-8000-000000000006",
+    "document_file": "tests/fixtures/campaigns/services.json",
+    "free_account": false
+  },
+  {
+    "slug": "campaign-author",
+    "user_id": "00000000-0000-4000-8000-000000000007",
+    "document_file": "tests/fixtures/campaigns/author.json",
+    "free_account": true
   }
 ]
