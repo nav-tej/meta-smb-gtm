@@ -115,8 +115,29 @@
   - **Assignments:**
     - Antigravity: round 5 (`antigravity-creator-links-dec09.md`, running), then round 6. A
       Claude subagent takes either one if Antigravity fails or hits its limit.
-    - Codex: `codex-per-run-draft-ids-dec10.md`.
-- Production (`meta-smb-gtm.vercel.app`) runs `38c7573`, deployment `dpl_BoHfHs66r5yfnV6MvZwgyKFp5Npc` (`meta-smb-q64mk4vmt`), auto-released Dec 10 (2:41 AM PT) as PR #47.
+    - Codex: `codex-per-run-draft-ids-dec10.md`, released in PR #49.
+- Production (`meta-smb-gtm.vercel.app`) runs `ab0e2a2`, deployment `dpl_8FmwhfHn2zQNaofKYj873qcgD5JD` (`meta-smb-p4ld5xhof`), auto-released Dec 10 (3:03 AM PT) as PR #49.
+  - **Before:**
+    - gate 1785 on `ab0e2a2`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - preview 24/24 (`meta-smb-32d213xux`), after one transport failure on an unchanged
+      asset.
+  - **After:** `release_check.py --logs --cron on` 25/25.
+  - **Contents:**
+    - **PR #46 (Claude subagent): campaign emails**, off behind `LIFECYCLE_EMAIL_ENABLED`
+      (`CAMPAIGN_EMAILS_DEC09.md`):
+      - the week-2 pack and Monday email follow the active campaign;
+      - a Day-3 "Posted" marks the post its signed link names (post id and title hash,
+        compare-and-set, never on GET or Skipped).
+    - **PR #48 (Codex): per-run setup draft ids**, behind `RESEARCH_RUN_LIVE`
+      (`CODEX_PER_RUN_DRAFT_IDS_DEC10.md`):
+      - ids are tagged per run, and drafts carry `written_at`;
+      - referenced old drafts move to `research.past_posts`;
+      - campaigns and the scorecard read both lists.
+      - It clears the last open item before the research flag in `CAMPAIGN_CONTRACT_DEC09.md`.
+  - **Rollback:** `vercel rollback meta-smb-q64mk4vmt-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `38c7573`, deployment `dpl_BoHfHs66r5yfnV6MvZwgyKFp5Npc` (`meta-smb-q64mk4vmt`), auto-released Dec 10 (2:41 AM PT) as PR #47.
   - **Before:**
     - **Gate on `20bdf25`:** 1715 passed. Its one failure,
       `test_seller_memory_e2e::test_batch1_corrections_security_merge_drafts_and_handoff_e2e`,
