@@ -2,8 +2,8 @@
 
 Report for `docs/launch/codex-campaign-emails-dec09.md`, taken by a Claude subagent.
 - **Branch:** `claude/campaign-emails-dec09`, one PR into `claude/ux-gap-ad-loop-nov17`.
-- **Base:** started on `b9d46d7` (has PR #39). Merged the integration tip `64aef06` (the PR #44
-  campaign review fixes) before the final checks.
+- **Base:** started on `b9d46d7` (has PR #39). Merged the integration tip twice before the final
+  checks: `64aef06` (the PR #44 campaign review fixes), then `df910af` (the PR #45 event audit).
 - **Not done here:** no hosted SQL, env, flag, Vercel or Supabase change, no live AI call and no
   email. `LIFECYCLE_EMAIL_ENABLED` stays off by default and the routes still answer 404 when off.
 - **Read-only:** `src/services/campaigns.py` and `src/models/campaigns.py` are unchanged. The
@@ -229,8 +229,8 @@ Each `t` carries `post_id: art-post-1` and the hash of "The mug for slow morning
 
 All offline, with `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= YOUTUBE_API_KEY=`.
 
-- **Lint:** `ruff check .` passed; `ruff format --check .` 555 files formatted.
-- **Related tests** on the final tree: 390 passed, 2 skipped (the PGlite SQL tests, which need
+- **Lint:** `ruff check .` passed; `ruff format --check .` 558 files formatted.
+- **Related tests** on the final tree: 406 passed, 2 skipped (the PGlite SQL tests, which need
   `BILLING_PGLITE_DIR`):
   - `tests/test_lifecycle_email.py`, `tests/test_lifecycle_routes.py`,
     `tests/test_lifecycle_dry_run.py`, `tests/test_lifecycle_emails_sql.py`;
@@ -238,7 +238,8 @@ All offline, with `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= YOUTUBE_API_KEY=
   - `tests/test_campaigns.py`, `tests/test_campaign_review_fixes.py`,
     `tests/test_market_and_destinations.py`, `tests/test_outcomes_server.py`;
   - `tests/test_release_check.py`, `tests/test_no_secrets_committed.py`,
-    `tests/test_seller_copy_we.py`, `tests/test_plain_server_errors.py`.
+    `tests/test_seller_copy_we.py`, `tests/test_plain_server_errors.py`,
+    `tests/test_analytics.py`.
 - **Previews:** the dry run rendered 35 files; no email sent.
 - **Left to the coordinator** (the Mac's CPU is shared; the coordinator's instruction): the full
   gate, both launch audits and the 8 Node contracts.
@@ -248,8 +249,9 @@ All offline, with `DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= YOUTUBE_API_KEY=
 
 ## Mutations
 
-Committed first. Each was applied to a clean tree, failed the named tests, and was restored with
-`git checkout -- <file>`; the tree was clean after each.
+Committed first. Each was applied to a clean tree on `d04d558` (after the PR #44 merge), failed
+the named tests, and was restored with `git checkout -- <file>`; the tree was clean after each.
+The PR #45 merge after them touched none of the mutated files.
 
 | # | Mutation | Tests that failed |
 |---|---|---|
