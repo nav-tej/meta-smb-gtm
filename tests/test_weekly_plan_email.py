@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import html
+import json
 from copy import deepcopy
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
+from urllib.parse import urlencode
 
 import pytest
 
@@ -141,3 +145,230 @@ def test_wrong_root_research_is_not_used() -> None:
     doc = document()
     doc["profile_meta"] = doc["preferences"].pop("profile_meta")
     assert plan.first_posts(doc) == []
+
+
+# ---------- Dec 9: the Post and Result rows follow an active campaign ----------
+
+APP = "https://app.invalid"
+CAMPAIGN = "cmp_0123456789ab"
+FIXTURES = Path(__file__).parent / "fixtures" / "campaigns"
+
+
+def draft(n: int, channel: str = "linkedin", **fields: Any) -> dict[str, Any]:
+    """A setup draft for the campaign's audience (ASCII words under 80 characters)."""
+    return {
+        "id": f"setup-post-founders-v{n}",
+        "channel": channel,
+        "hook": f"Hook for post {n}",
+        "caption": f"Caption for post {n}.",
+        "cta": "Book a planning call.",
+        "offer_ref": "Planning session",
+        "audience_id": "aud-founders",
+        "posted": False,
+        "posted_at": None,
+        **fields,
+    }
+
+
+def posted(n: int, **fields: Any) -> dict[str, Any]:
+    return draft(n, posted=True, posted_at=f"2026-12-0{n}T15:00:00+00:00", **fields)
+
+
+def logged(n: int) -> dict[str, Any]:
+    """A result logged from the post's own link (post_id), never matched by title."""
+    return {
+        "id": f"out-{n}",
+        "title": "Planning session",
+        "date": f"2026-12-0{n + 1}",
+        "channel": "linkedin",
+        "post_id": f"setup-post-founders-v{n}",
+        "campaign_id": CAMPAIGN,
+        "created_at": f"2026-12-0{n + 1}T10:00:00+00:00",
+    }
+
+
+def campaign_record(**fields: Any) -> dict[str, Any]:
+    return {
+        "id": CAMPAIGN,
+        "audience_id": "aud-founders",
+        "audience_name": "Busy founders",
+        "offer_ref": "Planning session",
+        "channel": "linkedin",
+        "goal": "leads",
+        "weekly_minutes": 30,
+        "draft_ids": [f"setup-post-founders-v{n}" for n in (1, 2, 3)],
+        "status": "active",
+        "request_id": "test-campaign-0001",
+        "research_rev": "",
+        "created_at": "2026-12-02T10:00:00+00:00",
+        "updated_at": "2026-12-02T10:00:00+00:00",
+        **fields,
+    }
+
+
+def campaign_document(
+    posts: list[dict[str, Any]], results: list[dict[str, Any]] | None = None, **campaign: Any
+) -> dict[str, Any]:
+    doc = document("services")
+    research = doc["preferences"]["profile_meta"]["research"]
+    research["audiences"] = [{"id": "aud-founders", "name": "Busy founders"}]
+    research["first_posts"] = posts
+    doc["outcomes"] = results or []
+    doc["campaigns"] = [campaign_record(**campaign)]
+    return doc
+
+
+def log_link(n: int) -> str:
+    params = {
+        "title": "Planning session",
+        "channel": "linkedin",
+        "post": f"setup-post-founders-v{n}",
+        "campaign": CAMPAIGN,
+    }
+    return APP + "/progress?" + urlencode(params)
+
+
+@pytest.mark.parametrize(
+    "campaigns",
+    [
+        None,
+        [],
+        [campaign_record(status="paused")],
+        [campaign_record(status="archived")],
+        [{"id": "cmp_bad", "status": "active"}],
+    ],
+)
+def test_without_an_active_campaign_the_rows_are_unchanged(
+    campaigns: list[dict[str, Any]] | None,
+) -> None:
+    doc = document()
+    before = plan.plan_rows(deepcopy(doc))
+    if campaigns is not None:
+        doc["campaigns"] = campaigns
+    assert plan.plan_rows(doc) == before
+    assert before[2][3] == APP + "/today?from=setup&post=next+%26+one"
+    assert before[3][3] == APP + "/progress"
+
+
+@pytest.mark.parametrize(
+    ("posts", "results", "campaign", "label", "action", "link"),
+    [
+        (
+            [posted(1), draft(2), draft(3)],
+            [logged(1)],
+            {},
+            "Finish post 2 of 3",
+            "Open in Create",
+            APP + "/today?from=setup&post=setup-post-founders-v2",
+        ),
+        (
+            [posted(1, channel="pinterest"), draft(2, "pinterest"), draft(3, "pinterest")],
+            [logged(1)],
+            {"channel": "pinterest"},
+            "Add a photo to post 2",
+            "Open in Create",
+            APP + "/today?from=setup&post=setup-post-founders-v2",
+        ),
+        (
+            [posted(1), posted(2), posted(3)],
+            [logged(1), logged(2)],
+            {},
+            "Log how post 3 did",
+            "Log how it did",
+            log_link(3),
+        ),
+        (
+            [posted(1), posted(2), posted(3)],
+            [logged(1), logged(2), logged(3)],
+            {},
+            "Write the next post",
+            "Open in Create",
+            APP + f"/today?from=campaign&campaign={CAMPAIGN}",
+        ),
+        (
+            [],
+            [],
+            {"draft_ids": []},
+            "Write the first post",
+            "Open in Create",
+            APP + f"/today?from=campaign&campaign={CAMPAIGN}",
+        ),
+        (
+            [posted(1), draft(2), draft(3)],
+            [],
+            {"audience_id": "aud-gone"},
+            "Your research changed. Review this campaign",
+            "Review your research",
+            APP + "/profile#competitors",
+        ),
+    ],
+)
+def test_post_row_follows_the_campaigns_next_action(
+    posts: list[dict[str, Any]],
+    results: list[dict[str, Any]],
+    campaign: dict[str, Any],
+    label: str,
+    action: str,
+    link: str,
+) -> None:
+    doc = campaign_document(posts, results, **campaign)
+    original = deepcopy(doc)
+    rows = plan.plan_rows(doc)
+    assert doc == original
+    title, content, button, href = rows[2]
+    channel = "Pinterest" if campaign.get("channel") == "pinterest" else "LinkedIn"
+    assert (title, button, href) == ("Post", action, link)
+    assert content.startswith(f"Your campaign: Busy founders on {channel}\n{label}")
+    if label.startswith(("Finish", "Add a photo")):
+        assert "Hook for post 2\n\nCaption for post 2.\n\nBook a planning call." in content
+    elif label.startswith("Log how"):
+        assert content.endswith("\n\nHook for post 3") and "Caption" not in content
+    else:
+        assert "Hook for post" not in content
+    _, body, text = plan.render_weekly_plan(doc, "https://app.invalid/unsubscribe")
+    assert label in text and html.escape(link, quote=True) in body
+    assert "Muse" not in content and "—" not in content
+
+
+def test_result_link_names_the_posted_post_still_without_a_result() -> None:
+    doc = campaign_document([posted(1), draft(2), draft(3)])
+    rows = plan.plan_rows(doc)
+    assert "Finish post 2 of 3" in rows[2][1]
+    assert rows[3][2:] == ("Log a result", log_link(1))
+    assert rows[3][1] == "No results logged yet. Log a result after you post."
+    doc["outcomes"] = [logged(1)]
+    assert plan.plan_rows(doc)[3][3] == APP + "/progress"
+    # The log row itself names its post too.
+    doc = campaign_document([posted(1), posted(2), draft(3)], [logged(1)])
+    assert plan.plan_rows(doc)[3][3] == log_link(2)
+
+
+def test_a_campaign_with_work_comes_before_one_to_review() -> None:
+    doc = campaign_document([posted(1), draft(2), draft(3)], [logged(1)])
+    gone = campaign_record(
+        id="cmp_aaaaaaaaaaaa", audience_id="aud-gone", draft_ids=[], request_id="test-gone-0001"
+    )
+    doc["campaigns"].insert(0, gone)
+    assert "Finish post 2 of 3" in plan.plan_rows(doc)[2][1]
+    doc["campaigns"] = [gone]
+    assert plan.plan_rows(doc)[2][2:] == ("Review your research", APP + "/profile#competitors")
+
+
+@pytest.mark.parametrize(
+    ("name", "label", "link"),
+    [
+        ("art", "Add a photo to post 2", "/today?from=setup&post=art-post-2"),
+        ("services", "Log how post", "/progress?"),
+        ("author", "Finish post 1 of 3", "/today?from=setup&post=book-post-1"),
+    ],
+)
+def test_campaign_fixtures_follow_their_campaign(name: str, label: str, link: str) -> None:
+    doc = json.loads((FIXTURES / f"{name}.json").read_text())
+    post_row, result_row = plan.plan_rows(doc)[2:]
+    assert post_row[1].startswith("Your campaign: ") and label in post_row[1]
+    assert post_row[3].startswith(APP + link)
+    if name == "services":
+        for href in (post_row[3], result_row[3]):
+            assert "post=svc-post-" in href and "campaign=cmp_b1c2d3e4f5a6" in href
+    else:
+        assert result_row[3] == APP + "/progress"
