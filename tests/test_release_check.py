@@ -526,6 +526,110 @@ def test_vercel_transport_keeps_status_and_never_follows_redirects(
     assert "--include" in command
 
 
+@pytest.mark.parametrize(
+    "outcomes,expected_calls,expected_status",
+    [
+        (["timeout", "200"], 2, 200),
+        (["timeout", "timeout"], 2, None),
+        (["500"], 1, 500),
+        (["invalid", "200"], 2, 200),
+        (["oserror", "200"], 2, 200),
+        (["nonzero", "200"], 2, 200),
+        (["nonzero_status"], 1, 403),
+    ],
+)
+def test_vercel_transport_retries_only_without_http_status(
+    checker: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    outcomes: list[str],
+    expected_calls: int,
+    expected_status: int | None,
+) -> None:
+    calls = []
+    sleeps = []
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
+        calls.append(command)
+        outcome = outcomes[len(calls) - 1]
+        if outcome == "timeout":
+            raise subprocess.TimeoutExpired(command, 30)
+        if outcome == "invalid":
+            return subprocess.CompletedProcess(command, 0, b"not an HTTP response")
+        if outcome == "oserror":
+            raise OSError("spawn failed")
+        if outcome == "nonzero":
+            return subprocess.CompletedProcess(command, 1, b"curl failed")
+        if outcome == "nonzero_status":
+            return subprocess.CompletedProcess(command, 1, b"HTTP/2 403 Forbidden\r\n\r\n")
+        return subprocess.CompletedProcess(command, 0, f"HTTP/2 {outcome} Test\r\n\r\n".encode())
+
+    monkeypatch.setattr(subprocess, "run", run)
+    monkeypatch.setattr(checker["time"], "sleep", sleeps.append)
+    transport = checker["Transport"]("https://preview.example.test", "vercel")
+    if expected_status is None:
+        with pytest.raises(ValueError, match="request failed"):
+            transport.request("/static/test.css")
+    else:
+        assert transport.request("/static/test.css").status == expected_status
+    assert len(calls) == expected_calls
+    assert sleeps == ([1] if expected_calls == 2 else [])
+
+
+@pytest.mark.parametrize("accepted", [False, True])
+def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted: bool) -> None:
+    from types import SimpleNamespace
+
+    # Each entry is a method/path actually sent by check_api, with its refusal status.
+    refusals = {
+        ("POST", "/api/v1/analyze-competitors"): 422,
+        ("PUT", "/api/v1/competitors/saved"): 401,
+        ("POST", "/api/v1/seller-memory/sources/youtube-channel"): 401,
+        ("POST", "/api/v1/account/verify-code"): 403,
+        ("POST", "/api/v1/profile/confirm"): 401,
+        ("PATCH", "/api/v1/campaigns/cmp_000000000000"): 401,
+        ("POST", "/api/v1/campaigns/cmp_000000000000/destinations"): 403,
+        ("POST", "/api/v1/campaigns"): 403,
+        ("POST", "/api/v1/setup/market"): 404,
+        ("POST", "/api/v1/competitors/saved/remove"): 401,
+    }
+    mutation_checks = {
+        "ad_library",
+        "saved_competitor",
+        "youtube_channel",
+        "cross_site_code",
+        "profile_confirm",
+        "cross_site_profile_confirm",
+        "campaign_update",
+        "cross_site_destinations",
+        "cross_site_campaigns",
+        "setup_research",
+        "remove_competitor",
+    }
+
+    sent = []
+    base = "https://preview.example.test"
+
+    def request(path: str, method: str = "GET", data: object = None, **kwargs: Any) -> Any:
+        if method in {"POST", "PATCH", "DELETE", "PUT"}:
+            sent.append((method, path))
+            assert (method, path) in refusals
+            status = 200 if accepted else refusals[(method, path)]
+            if path == "/api/v1/profile/confirm" and kwargs.get("origin") != base:
+                status = 200 if accepted else 403
+            body = (
+                json.dumps({"detail": checker["SOCIAL_REFUSAL"]}).encode()
+                if path == "/api/v1/analyze-competitors"
+                else b"{}"
+            )
+            return checker["Reply"](status, {}, body)
+        return checker["Reply"](404, {}, b"{}")
+
+    transport = SimpleNamespace(base=base, request=request)
+    checks = {c.name: c for c in checker["check_api"](transport, "off", True)}
+    assert set(sent) == set(refusals)
+    assert all(checks[name].ok is not accepted for name in mutation_checks)
+
+
 @pytest.mark.parametrize("status", [401, 404, 422, 500])
 def test_transport_parses_expected_http_errors(checker: dict[str, Any], status: int) -> None:
     raw = f"HTTP/2 {status} Response\r\nContent-Type: application/json\r\n\r\n{{}}".encode()
