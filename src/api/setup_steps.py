@@ -56,6 +56,40 @@ SETUP_EXECUTION_SECONDS = 90
 router = APIRouter(prefix="/setup", tags=["setup"])
 
 
+def _past_posts(document: dict[str, Any], research_meta: dict[str, Any]) -> list[dict[str, Any]]:
+    """Keep referenced drafts from the outgoing run ahead of earlier retained runs."""
+
+    def records(value: Any) -> list[dict[str, Any]]:
+        return [p for p in value if isinstance(p, dict)] if isinstance(value, list) else []
+
+    referenced = {
+        post_id
+        for campaign in records(document.get("campaigns"))
+        for post_id in (
+            campaign["draft_ids"] if isinstance(campaign.get("draft_ids"), list) else []
+        )
+        if isinstance(post_id, str)
+    }
+    referenced.update(
+        result["post_id"]
+        for result in records(document.get("outcomes"))
+        if isinstance(result.get("post_id"), str)
+    )
+    outgoing = [
+        {**post, "written_at": post.get("written_at") or research_meta.get("posts_completed_at")}
+        for post in records(research_meta.get("first_posts"))
+        if post.get("posted")
+        or post.get("posted_at")
+        or (isinstance(post.get("id"), str) and post["id"] in referenced)
+    ]
+    retained: dict[str, dict[str, Any]] = {}
+    for post in outgoing + records(research_meta.get("past_posts")):
+        post_id = post.get("id")
+        if isinstance(post_id, str) and post_id and post_id not in retained:
+            retained[post_id] = post
+    return list(retained.values())[:36]
+
+
 def _merge_setup_run_cards(
     existing_entries: list[SellerMemoryEntry],
     new_cards: list[SellerMemoryEntry],
@@ -439,14 +473,18 @@ async def setup_posts_step(
         calls_used = ledger["calls_used"]
         total_cost = ledger["cost_micros"] / 1_000_000
 
+    completed_at = datetime.now(UTC).isoformat()
+    for draft in result.drafts:
+        draft.written_at = completed_at
     next_research = {
         **research_meta,
+        "past_posts": _past_posts(doc, research_meta),
         "first_posts": [d.model_dump(mode="json") for d in result.drafts],
         "selected_audience_id": result.audience_id,
         "playbook_cell_id": result.playbook_cell_id,
         "onboarding_calls_used": calls_used,
         "onboarding_cost_usd": total_cost,
-        "posts_completed_at": datetime.now(UTC).isoformat(),
+        "posts_completed_at": completed_at,
     }
     next_meta = {**existing_meta, "research": next_research}
 

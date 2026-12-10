@@ -48,6 +48,7 @@ class VerifiedPostDraft(BaseModel):
     lineage_tag: dict[str, str] = Field(default_factory=dict)
     posted: bool = False
     posted_at: str | None = None
+    written_at: str | None = None
 
 
 class SetupPostsRequest(BaseModel):
