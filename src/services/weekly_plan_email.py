@@ -9,7 +9,21 @@ from urllib.parse import urlencode
 from pydantic import ValidationError
 
 from src.config import get_settings
-from src.services import digest_email, seller_memory
+from src.models.campaigns import CampaignView
+from src.services import campaigns, digest_email, seller_memory
+
+# How the Post row names a campaign's channel (Create's channel ids).
+CHANNEL_NAMES = {
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "x": "X",
+    "tiktok": "TikTok",
+    "linkedin": "LinkedIn",
+    "email": "your newsletter",
+    "pinterest": "Pinterest",
+    "google_business": "your Google Business Profile",
+}
+POST_ACTIONS = {"log_result": "Log how it did", "review": "Review your research"}
 
 
 def own_document(document: dict[str, Any]) -> bool:
@@ -30,6 +44,78 @@ def first_posts(document: dict[str, Any]) -> list[dict[str, Any]]:
     research = meta.get("research") if isinstance(meta, dict) else None
     posts = research.get("first_posts") if isinstance(research, dict) else None
     return [p for p in posts if isinstance(p, dict)] if isinstance(posts, list) else []
+
+
+def _research_live() -> bool:
+    return bool(getattr(get_settings(), "research_run_live", False))
+
+
+def active_campaigns(document: dict[str, Any]) -> list[CampaignView]:
+    """The seller's active campaigns with their next action, in stored order.
+
+    A campaign whose audience left the research only asks for a review, so a campaign with a
+    post to finish or log goes first.
+    """
+    live = _research_live()
+    views = [
+        campaigns.view(campaign, document, research_live=live)
+        for campaign in campaigns.campaigns(document)
+        if campaign.status == "active"
+    ]
+    return sorted(views, key=lambda view: view.next_action.kind == "review")
+
+
+def _campaign_post_row(
+    view: CampaignView, document: dict[str, Any], app: str
+) -> tuple[str, str, str, str]:
+    """The Post row from the campaign's next action: its words, its link, its draft's text."""
+    campaign, action = view.campaign, view.next_action
+    where = CHANNEL_NAMES.get(campaign.channel, campaign.channel)
+    name = campaign.audience_name.strip()
+    header = f"Your campaign: {name} on {where}" if name else f"Your campaign on {where}"
+    lines = [header + "\n" + action.label]
+    post = next(
+        (p for p in campaigns.first_posts(document) if str(p["id"]) == action.post_id), None
+    )
+    if post and action.kind in {"finish_draft", "add_photo"}:
+        lines.extend(str(post[k]) for k in ("hook", "caption", "cta") if post.get(k))
+    elif post and action.kind == "log_result" and post.get("hook"):
+        lines.append(str(post["hook"]))
+    href = action.href if action.href.startswith("/") else "/today"
+    return ("Post", "\n\n".join(lines), POST_ACTIONS.get(action.kind, "Open in Create"), app + href)
+
+
+def _posted_only(document: dict[str, Any]) -> dict[str, Any]:
+    """A copy of the document whose first posts are only the posted ones."""
+    research = campaigns.research(document)
+    posts = [
+        p
+        for p in research.get("first_posts") or []
+        if isinstance(p, dict) and (p.get("posted") or p.get("posted_at"))
+    ]
+    preferences = document.get("preferences")
+    meta = preferences.get("profile_meta") if isinstance(preferences, dict) else None
+    if not isinstance(meta, dict):
+        return document
+    meta = {**meta, "research": {**research, "first_posts": posts}}
+    return {**document, "preferences": {**preferences, "profile_meta": meta}}
+
+
+def _campaign_log_link(view: CampaignView, document: dict[str, Any]) -> str | None:
+    """The campaign's results link for its first posted draft that has no result yet.
+
+    `campaigns.view` finishes a waiting draft before it logs an earlier one, so it is asked
+    again with only the posted drafts in the document. Its answer is then the same link the
+    campaign card gives, whichever way the campaign links its drafts.
+    """
+    if view.next_action.kind == "log_result":
+        return view.next_action.href
+    if view.next_action.kind not in {"finish_draft", "add_photo"}:
+        return None
+    earlier = campaigns.view(
+        view.campaign, _posted_only(document), research_live=_research_live()
+    ).next_action
+    return earlier.href if earlier.kind == "log_result" else None
 
 
 def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
@@ -97,6 +183,18 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
             post_text = "Open Create to review your next post."
         if post.get("id"):
             post_link += "?" + urlencode({"from": "setup", "post": str(post["id"])})
+    post_row = ("Post", post_text, "Open in Create", post_link)
+    result_link = app + "/progress"
+    # With an active campaign, Post follows its next action and Result names the post to log.
+    # Without one, both rows stay exactly as they were before campaigns.
+    views = active_campaigns(document)
+    if views:
+        post_row = _campaign_post_row(views[0], document, app)
+        log_link = next(
+            (link for link in (_campaign_log_link(v, document) for v in views) if link), None
+        )
+        if log_link:
+            result_link = app + log_link
 
     outcomes = document.get("outcomes")
     outcomes = (
@@ -117,8 +215,8 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
     return [
         ("Changed", change_text, "Review sites", app + "/profile#competitors"),
         ("Move", move_text, "Review profile", app + "/profile"),
-        ("Post", post_text, "Open in Create", post_link),
-        ("Result", result, "Log a result", app + "/progress"),
+        post_row,
+        ("Result", result, "Log a result", result_link),
     ]
 
 

@@ -184,6 +184,9 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
         answer = max(day3, key=lambda x: timestamp(x.get("answered_at")))
         row.day3_answer = choice(answer.get("answer"), {"posted", "edited_and_posted", "skipped"})
         row.why_count = int(bool(answer.get("why")))
+        # "Posted" or "Edited and posted" given in week 1 is week-1 publication. Since Dec 9
+        # the answer also marks the post with the answer's time, so a later answer (or the post
+        # it marked) never stands in for week 1. "Skipped" proves nothing either way.
         if in_window(answer.get("answered_at"), w1_start, w1) and row.day3_answer in {
             "posted",
             "edited_and_posted",
@@ -191,14 +194,17 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
             posts.append({})
     if posts or published:
         row.published_week1 = True
+    w2_end = min(end, week2_end)
+    # A result counts by when it was logged (created_at), never by the date the seller typed.
+    # One logged from a post's link carries that post's id (Dec 9); one without still counts,
+    # as the approved week-2 bar always did.
     result = any(
-        in_window(x.get("created_at"), w2_start, min(end, week2_end))
-        for x in records(doc.get("outcomes"))
+        in_window(x.get("created_at"), w2_start, w2_end) for x in records(doc.get("outcomes"))
     )
     engagement = (
         result
-        or any(in_window(x.get("answered_at"), w2_start, min(end, week2_end)) for x in day3)
-        or any(in_window(x.get("timestamp"), w2_start, min(end, week2_end)) for x in own)
+        or any(in_window(x.get("answered_at"), w2_start, w2_end) for x in day3)
+        or any(in_window(x.get("timestamp"), w2_start, w2_end) for x in own)
     )
     if engagement:
         row.engaged_week2 = True

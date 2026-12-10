@@ -3,6 +3,7 @@
 
 Usage: python scripts/lifecycle_dry_run.py --output outputs/lifecycle-preview
 No deployment settings or .env files are loaded. Signing material is public fixture data.
+The `campaign-*` previews read the synthetic campaign fixtures in tests/fixtures/campaigns/.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ import json
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,6 +23,7 @@ from src.config import Settings  # noqa: E402
 from src.services import digest_email, lifecycle_email, weekly_plan_email  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures/lifecycle_workspaces.json"
+CAMPAIGN_FIXTURES = ROOT / "tests/fixtures/campaigns"
 PREVIEW_SETTINGS = Settings(
     lifecycle_email_enabled=True,
     email_link_secret="public-fictional-lifecycle-preview-material",
@@ -28,6 +31,16 @@ PREVIEW_SETTINGS = Settings(
     email_postal_address="123 Fixture Lane, Example City (fictional preview only)",
     email_reply_to="reply@example.invalid",
 )
+
+
+def fixture_document(fixture: dict[str, Any]) -> dict[str, Any]:
+    """A fixture's workspace: inline, or one of the campaign fixtures (never copied here)."""
+    if "document_file" not in fixture:
+        return fixture["document"]
+    path = (ROOT / fixture["document_file"]).resolve()
+    if not path.is_relative_to(CAMPAIGN_FIXTURES.resolve()):
+        raise ValueError("Preview workspaces come from tests/fixtures/campaigns only.")
+    return json.loads(path.read_text())
 
 
 def render_preview(output: Path) -> list[str]:
@@ -41,7 +54,8 @@ def render_preview(output: Path) -> list[str]:
         patch.object(digest_email, "get_settings", return_value=PREVIEW_SETTINGS),
     ):
         for fixture in json.loads(FIXTURE.read_text()):
-            slug, user_id, document = fixture["slug"], fixture["user_id"], fixture["document"]
+            slug, user_id = fixture["slug"], fixture["user_id"]
+            document = fixture_document(fixture)
             for kind, rendered in (
                 ("day3", lifecycle_email.render_day3(user_id, document, now=now)),
                 (
