@@ -99,7 +99,45 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `fa0081c`, deployment `dpl_Bj9UmeWK26nX7gwxbryUJfw5Z71Z` (`meta-smb-5ual4mqho`), auto-released Dec 9 (late afternoon PT) as PR #42.
+- Production (`meta-smb-gtm.vercel.app`) runs `0974bb1`, deployment `dpl_Hf1uDPEQQ2PDVBSoLtgYnu6AdgcL` (`meta-smb-l1mp4ncwf`), auto-released Dec 10 (1 AM PT) as PR #44.
+  - **Before:**
+    - gate 1712 on `0974bb1`;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - 20/20 mutations;
+    - preview 24/24 (`meta-smb-djfnw2ftw`).
+  - **After:** `release_check.py --logs --cron on` 25/25. New: `campaign_update` (signed-out
+    PATCH, 401) and `cross_site_destinations` (403).
+  - **Contents:**
+    - **Claude, fixes from a read-only review of the campaign routes** (no exploitable issue;
+      guards in `tests/test_campaign_review_fixes.py`):
+      - long non-Latin titles no longer 500 the list (the link carries 80 characters, 360
+        encoded);
+      - one unreadable campaign no longer breaks a list or a save;
+      - later drafts join their campaign by audience;
+      - results are matched once per workspace; anything logged before the posts were written
+        doesn't count;
+      - title-only results need the whole title on the same platform;
+      - a resume or channel change can't make a second active pair (409);
+      - places refuse IP addresses in any spelling, local names and control characters, store
+        IDNA hosts, and fit a 1 MB budget;
+      - every write without a version, or one that loses a race, gets 409 with
+        `server_version`;
+      - Market reads bad research as missing, and its proposal is `proposed{channel,
+        offer_ref}`.
+    - **Rule: session cookies survive error answers.** `resolve_account` remembers the session
+      cookies a refresh sets or clears (`SESSION_COOKIE_NAMES`). `KeepSessionCookies` (pure
+      ASGI, `src/api/main.py`) adds them to any response that lost them. Without it, a route that
+      answers a JSONResponse or raises after a refresh leaves the browser holding a refresh
+      token Supabase already rotated. A new session cookie goes in `SESSION_COOKIE_NAMES`.
+    - **Rule: `PUT /api/v1/account/workspace` keeps `outcomes` and `campaigns`** when a page
+      sends a document without them. Setup's save after a failed reload could have erased them.
+      A new top-level key with its own routes joins that list.
+    - **PR #43 (Claude subagent):** `CREATOR_TEST_KIT_DEC09.md`, Nav's 10-creator test kit.
+    - **Open before `RESEARCH_RUN_LIVE`:** per-run setup draft ids, so posted history survives
+      "Run again" (`CAMPAIGN_CONTRACT_DEC09.md`).
+  - **Rollback:** `vercel rollback meta-smb-5ual4mqho-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `fa0081c`, deployment `dpl_Bj9UmeWK26nX7gwxbryUJfw5Z71Z` (`meta-smb-5ual4mqho`), auto-released Dec 9 (late afternoon PT) as PR #42.
   - **Before:**
     - gate 1681 on `fa0081c`;
     - audits 27/27 and 20/20;
@@ -225,7 +263,9 @@
     - `claude/event-audit-dec09`: every analytics event checked against what it claims
       (`EVENT_AUDIT_DEC09.md`).
     - `claude/creator-test-kit-dec09`: Nav's 10-creator test kit (`CREATOR_TEST_KIT_DEC09.md`).
-    - A read-only security review of the campaign routes; its findings come to Claude.
+      Released in PR #44.
+    - A read-only security review of the campaign routes. Its findings were fixed and released
+      in PR #44.
   - **Codex:** out of usage again after PR #40.
 - Previous: `3e03adf`, deployment `dpl_3UaanoBPqnd7Qhk7V3tQDYi5yg7p` (`meta-smb-7jusn9u6n`), auto-released Dec 8 (night PT) as PR #36.
   - **Before:**

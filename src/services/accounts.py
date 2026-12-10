@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import json
@@ -294,6 +295,25 @@ def set_cookies(response: Response, tokens: dict[str, Any]) -> None:
         )
 
 
+SESSION_COOKIE_NAMES = ("muse_access", "muse_refresh")
+
+
+def _keep_session_cookies(request: Request, response: Response) -> None:
+    """Remember the session cookies this request set or cleared (Dec 9).
+
+    A route that answers with its own error response drops FastAPI's temporary response, and
+    with it a refresh's new cookies: the browser would keep a refresh token Supabase already
+    rotated and be signed out later. `KeepSessionCookies` in `src/api/main.py` adds these back.
+    """
+    values = [
+        value
+        for key, value in response.headers.items()
+        if key.lower() == "set-cookie" and value.split("=", 1)[0].strip() in SESSION_COOKIE_NAMES
+    ]
+    with contextlib.suppress(AttributeError):  # a test double without request state
+        request.state.muse_session_cookies = values
+
+
 async def verify_token(access_token: str) -> AccountSession:
     """Always verify with GetUser before considering any JWT claim."""
     user = await get_supabase_client().auth("user", access_token=access_token)
@@ -339,11 +359,13 @@ async def resolve_account(
             )
             account = await verify_token(tokens.get("access_token", ""))
             set_cookies(response, tokens)
+            _keep_session_cookies(request, response)
     except SupabaseError as err:
         if err.status_code != 401:
             raise HTTPException(err.status_code, err.detail) from err
         if response is not None:
             clear_cookies(response)
+            _keep_session_cookies(request, response)
     if require_verified:
         if account is None:
             raise HTTPException(401, "Create an account and sign in to continue.")

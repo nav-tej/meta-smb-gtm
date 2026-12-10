@@ -45,6 +45,8 @@ CHECKS = {
     "cross_site_profile_confirm",
     "campaigns",
     "cross_site_campaigns",
+    "campaign_update",
+    "cross_site_destinations",
     "market",
 }
 SECRET_STATE = "fixture-private-oauth-state"
@@ -223,6 +225,17 @@ def release_server(
                     assert request.headers.get("origin") == "https://release-check.example.invalid"
                     if mutation.startswith("cross_campaigns_"):
                         return Response(status_code=int(mutation.removeprefix("cross_campaigns_")))
+            if path == "/api/v1/campaigns/cmp_000000000000":
+                assert request.method == "PATCH"
+                assert not request.headers.get("cookie")
+                assert request.headers.get("origin") != "https://release-check.example.invalid"
+                if mutation.startswith("update_campaign_"):
+                    return Response(status_code=int(mutation.removeprefix("update_campaign_")))
+            if path == "/api/v1/campaigns/cmp_000000000000/destinations":
+                assert request.method == "POST"
+                assert request.headers.get("origin") == "https://release-check.example.invalid"
+                if mutation.startswith("cross_destinations_"):
+                    return Response(status_code=int(mutation.removeprefix("cross_destinations_")))
             if mutation.startswith("checkin_") and path == "/api/v1/checkin":
                 return Response(status_code=int(mutation.removeprefix("checkin_")))
             if mutation.startswith("research_") and path == "/api/v1/setup/market":
@@ -365,6 +378,8 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     assert requests.count("POST /api/v1/profile/confirm") == 2
     assert "GET /api/v1/campaigns" in requests and "POST /api/v1/campaigns" in requests
     assert "GET /api/v1/market" in requests
+    assert "PATCH /api/v1/campaigns/cmp_000000000000" in requests
+    assert "POST /api/v1/campaigns/cmp_000000000000/destinations" in requests
     assert "POST /api/v1/competitors/saved/remove" in requests
     assert "POST /api/v1/analyze-competitors" in requests
     assert "GET /api/v1/watchlist/run" in requests
@@ -403,6 +418,10 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("campaigns_500", "campaigns"),
         ("cross_campaigns_200", "cross_site_campaigns"),
         ("cross_campaigns_401", "cross_site_campaigns"),
+        ("update_campaign_200", "campaign_update"),
+        ("update_campaign_500", "campaign_update"),
+        ("cross_destinations_200", "cross_site_destinations"),
+        ("cross_destinations_401", "cross_site_destinations"),
         ("market_200", "market"),
         ("market_500", "market"),
     ],

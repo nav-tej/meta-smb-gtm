@@ -45,7 +45,7 @@ It reuses what setup already saves and copies nothing:
 | `channel` | Create channel id | `instagram`, `facebook`, `x`, `tiktok`, `linkedin`, `email`, `pinterest`, `google_business`. |
 | `goal` | setup's goal keys: `sales`, `leads`, `audience`, `readers`, `subscribers`, `sponsors`, `local` | Defaults from `onboarding.goal`, else `audience`. |
 | `weekly_minutes` | int 10 to 600 | Defaults to `preferences.access.minutes_per_week`, else 30. |
-| `draft_ids` | list ≤ 12 | `research.first_posts[].id` values. New drafts are added as they're made. |
+| `draft_ids` | list ≤ 12 | `research.first_posts[].id` values at create. On every read the campaign also takes any later first post for its audience (setup's posts step can run after the campaign starts). |
 | `destinations` | list ≤ 20 | See Destination below. |
 | `status` | `active`, `paused`, `archived` | Paused and archived campaigns propose no work. |
 | `request_id` | str ≤ 64 | The client's idempotency key. A retried create returns the same campaign. |
@@ -61,19 +61,33 @@ marketplace page).
 | Field | Type | Rule |
 |---|---|---|
 | `id` | `dst_` + 12 hex | Server-made. |
-| `url` | http(s), ≤ 500 | The fragment and credentials are stripped. Private and local hosts are refused. |
-| `kind` | `community`, `event`, `publication`, `marketplace`, `other` | |
+| `url` | http(s), ≤ 500 | A domain name only: credentials, spaces, control characters, IP addresses in any spelling (`127.1`, `0x7f.0.0.1`, IPv6) and local names are refused; an address too long after cleaning is a plain 422. The host is stored in its ASCII (IDNA) form, the path and query percent-encoded, the fragment dropped. Never fetched by the server. |
+| `kind` | `community`, `event`, `publication`, `marketplace`, `other` | Requests accept only these. A stored value from a newer release reads as is: show an unknown kind as "Other". |
 | `name` | str ≤ 140 | |
 | `fit_reason` | str ≤ 240 | Why it fits, in the seller's or research's words. |
 | `how_to_take_part` | str ≤ 240 | |
-| `eligibility` | `unknown`, `allowed`, `not_allowed` | Defaults to `unknown`. |
+| `eligibility` | `unknown`, `allowed`, `not_allowed` | Defaults to `unknown`. Treat any other stored value as `unknown`. |
 | `added_by` | `seller`, `research` | Only `seller` in this release. Automatic discovery comes later. |
 | `added_at` | ISO 8601 UTC | |
+
+**Screens:**
+- show `name`, `fit_reason` and `how_to_take_part` as text only (never as HTML);
+- link only `http(s)` addresses, including Market's page-written research URLs.
+
+The campaigns list has a 1 MB budget inside the 3 MB workspace: past it, adding a place or a
+campaign answers 409 "Your campaigns are full."
 
 ### Outcome (existing, two optional fields)
 
 `post_id` (a `first_posts[].id`) and `campaign_id`. An outcome without them still counts, as
 today. Publication is never inferred from opening a platform or from copying a draft.
+
+**How a result meets its post** (matched once per workspace, one result per post):
+- by `post_id`;
+- otherwise by the whole title (or the 80 characters a log link carries), on the same
+  platform (`instagram` meets `instagram_feed`), posted before the result was logged;
+- never a result logged before the posts were written (`research.posts_completed_at`): "Run
+  again" gives new posts the ids of the old ones.
 
 ### Opportunity (read-only, never stored)
 
@@ -113,13 +127,16 @@ The first row that applies wins:
 - `runs_used`: no runs left for a paid draft;
 - `budget`: the free setup pool is used for the day.
 
+Today only `research_off` is sent. The other two arrive with paid campaign drafts.
+
 A blocked step still shows its free alternative (edit the saved draft, write your own).
 
 ## Routes
 
 All of them need a signed-in, verified account. Writes also need:
 - a same-origin request (`trusted_mutation`);
-- `X-Muse-Owner`, plus `expected_owner` and `expected_version` (409 with `server_version`).
+- `X-Muse-Owner`, plus `expected_owner` and `expected_version`. A write without the version,
+  with a stale one, or one that loses a race to another tab gets 409 with `server_version`.
 
 Ids in paths and bodies are untrusted, so they are format-checked and looked up in the owner's
 own document.
@@ -128,9 +145,9 @@ own document.
 |---|---|---|
 | `GET /api/v1/campaigns` | Campaigns, each with `next_action` and `blocked_by` | No model calls, no runs. |
 | `POST /api/v1/campaigns` | Create from `{audience_id, channel?, goal?, weekly_minutes?, offer_ref?, request_id}` | Links the audience's existing first posts. With the same `request_id`, the same campaign comes back. One active campaign per audience and channel; another create for it returns the existing one. |
-| `PATCH /api/v1/campaigns/{id}` | `status`, `channel`, `goal`, `weekly_minutes` | Changing the channel never rewrites a draft. |
+| `PATCH /api/v1/campaigns/{id}` | `status`, `channel`, `goal`, `weekly_minutes` | Changing the channel never rewrites a draft. A resume or channel change that would make a second active campaign for the same audience and channel gets 409. |
 | `POST /api/v1/campaigns/{id}/destinations` | Add a seller destination | 20 at most. |
-| `DELETE /api/v1/campaigns/{id}/destinations/{dst}` | Remove one | |
+| `DELETE /api/v1/campaigns/{id}/destinations/{dst}` | Remove one | Send a JSON body with `expected_owner` and `expected_version` (without one: 422). |
 | `GET /api/v1/market` | The Market projection | No model calls, no runs. Signed out, it answers 401. |
 | `POST /api/v1/outcomes` (existing) | Accepts `post_id` and `campaign_id` | Checked against the owner's document. Unknown ids are dropped, not stored. |
 
@@ -143,8 +160,13 @@ own document.
 
 - **A setup rerun replaces `research.audiences`:**
   - a campaign whose audience disappeared shows `review`;
-  - it is never deleted or rewritten;
-  - its drafts stay.
+  - it is never deleted or rewritten.
+- **"Run again" replaces `research.first_posts`**, and the new posts reuse the old ids:
+  - a campaign shows the new posts for its audience;
+  - results logged before them don't count for them.
+
+  Keeping posted history across reruns needs per-run draft ids. That's a follow-up before
+  `RESEARCH_RUN_LIVE`.
 - **A profile edit** never regenerates a draft or overwrites edited copy.
 
 ## Fixtures
@@ -161,3 +183,17 @@ Names and sites are made up (`.test` domains).
 - automatic posting;
 - traffic or market-size numbers;
 - automatic destination discovery.
+
+## Review (Dec 9, Claude)
+
+A read-only review of the shipped routes found no exploitable security issue. Its correctness
+findings are fixed in `claude/campaign-review-fixes-dec09`, with guards in
+`tests/test_campaign_review_fixes.py`:
+- long non-Latin titles;
+- draft and result matching;
+- duplicate active pairs;
+- place addresses;
+- versions;
+- dropped session cookies;
+- bad research in Market;
+- a workspace save without results.

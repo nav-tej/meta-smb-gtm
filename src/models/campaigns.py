@@ -19,7 +19,8 @@ CampaignStatus = Literal["active", "paused", "archived"]
 NextActionKind = Literal[
     "none", "review", "prepare_draft", "finish_draft", "add_photo", "log_result", "next_post"
 ]
-BlockReason = Literal["research_off"]
+# `runs_used` and `budget` come with paid campaign drafts; today only `research_off` is sent.
+BlockReason = Literal["research_off", "runs_used", "budget"]
 DestinationKind = Literal["community", "event", "publication", "marketplace", "other"]
 Eligibility = Literal["unknown", "allowed", "not_allowed"]
 
@@ -38,12 +39,14 @@ class Destination(BaseModel):
 
     id: str = Field(pattern=DESTINATION_ID_PATTERN)
     url: str = Field(min_length=8, max_length=500)
-    kind: DestinationKind = "other"
+    # Stored values stay readable when a newer writer adds one (a rollback must not hide the
+    # campaign); requests still accept only the known ones (DestinationCreateRequest).
+    kind: str = Field(default="other", max_length=40)
     name: str = Field(default="", max_length=140)
     fit_reason: str = Field(default="", max_length=240)
     how_to_take_part: str = Field(default="", max_length=240)
-    eligibility: Eligibility = "unknown"
-    added_by: Literal["seller", "research"] = "seller"
+    eligibility: str = Field(default="unknown", max_length=40)
+    added_by: str = Field(default="seller", max_length=40)
     added_at: str = Field(max_length=64)
 
 
@@ -71,7 +74,7 @@ class Campaign(BaseModel):
 class NextAction(BaseModel):
     kind: NextActionKind
     label: str = Field(default="", max_length=120)
-    href: str = Field(default="", max_length=600)
+    href: str = Field(default="", max_length=2048)
     post_id: str | None = Field(default=None, max_length=120)
 
 
@@ -95,6 +98,8 @@ class CampaignCreateRequest(BaseModel):
     weekly_minutes: int | None = Field(default=None, ge=10, le=600)
     offer_ref: str | None = Field(default=None, max_length=200)
     expected_owner: str | None = Field(default=None, max_length=120)
+    # Every write is compare-and-set: without it, or stale, the route answers 409 with
+    # server_version.
     expected_version: int | None = None
 
 
@@ -104,6 +109,8 @@ class CampaignUpdateRequest(BaseModel):
     goal: CampaignGoal | None = None
     weekly_minutes: int | None = Field(default=None, ge=10, le=600)
     expected_owner: str | None = Field(default=None, max_length=120)
+    # Every write is compare-and-set: without it, or stale, the route answers 409 with
+    # server_version.
     expected_version: int | None = None
 
 
@@ -126,11 +133,15 @@ class DestinationCreateRequest(BaseModel):
     how_to_take_part: str = Field(default="", max_length=240)
     eligibility: Eligibility = "unknown"
     expected_owner: str | None = Field(default=None, max_length=120)
+    # Every write is compare-and-set: without it, or stale, the route answers 409 with
+    # server_version.
     expected_version: int | None = None
 
 
 class DestinationDeleteRequest(BaseModel):
     expected_owner: str | None = Field(default=None, max_length=120)
+    # Every write is compare-and-set: without it, or stale, the route answers 409 with
+    # server_version.
     expected_version: int | None = None
 
 
@@ -160,6 +171,13 @@ class MarketComparison(BaseModel):
     checked_at: str | None = None
 
 
+class MarketProposal(BaseModel):
+    """What a new campaign for this audience would start with."""
+
+    channel: str
+    offer_ref: str = ""
+
+
 class MarketOpportunity(BaseModel):
     id: str
     audience_id: str
@@ -170,8 +188,7 @@ class MarketOpportunity(BaseModel):
     fit_signs: list[str] = Field(default_factory=list)
     observed: Observed | None = None
     inferred: str = ""
-    proposed_channel: str
-    proposed_offer_ref: str = ""
+    proposed: MarketProposal
     campaign_id: str | None = None
 
 
