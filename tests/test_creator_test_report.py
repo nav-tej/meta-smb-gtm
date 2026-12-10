@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import httpx
@@ -399,3 +400,82 @@ def test_empty_analytics_never_proves_no_activity() -> None:
     assert row.published_low_edit is None
     assert row.engaged_week2 is None
     assert row.checkout_clicked is None
+
+
+def only(
+    *,
+    outcomes: list[dict[str, Any]] | None = None,
+    lifecycle: list[dict[str, Any]] | None = None,
+    first_posts: list[dict[str, Any]] | None = None,
+) -> report.Evidence:
+    """Setup finished at START + 10 minutes and only this evidence (None: no answers table)."""
+    research = {"posts_completed_at": iso(10), "first_posts": first_posts or []}
+    return report.Evidence(
+        document={
+            "preferences": {"profile_meta": {"research": research}},
+            "outcomes": outcomes or [],
+        },
+        events=[],
+        lifecycle=lifecycle,
+        billing=[],
+    )
+
+
+def day3(answer: str, answered_at: str) -> list[dict[str, Any]]:
+    return [{"kind": "day3_checkin", "answer": answer, "answered_at": answered_at}]
+
+
+def marked(posted_at: str) -> dict[str, Any]:
+    """The first post a Day-3 answer marked: posted at the answer's time."""
+    return {"id": "setup-post-v1", "posted": True, "posted_at": posted_at}
+
+
+@pytest.mark.parametrize(
+    ("created", "expected"),
+    [(iso(10, 7), True), (iso(9, 14), True), (iso(9, 7), None), (iso(10, 14), None)],
+)
+def test_post_linked_result_counts_in_week_two_only(created: str, expected: bool | None) -> None:
+    result = {"title": "Planning session", "post_id": "setup-post-v1", "created_at": created}
+    row = report.score_creator("C1", only(outcomes=[result]), START, END)
+    assert row.engaged_week2 is expected
+    assert row.published_week1 is None  # a result is not proof of a week-1 post
+
+
+def test_week_two_result_counts_by_when_it_was_logged() -> None:
+    # No post id: it still counts, as the approved week-2 bar always did.
+    backdated = {"title": "Planning session", "date": iso(0, 3)[:10], "created_at": iso(0, 9)}
+    assert report.score_creator("C1", only(outcomes=[backdated]), START, END).engaged_week2
+    # A typed date alone is not when the result was logged.
+    typed_only = {"title": "Planning session", "date": iso(0, 9)[:10]}
+    row = report.score_creator("C1", only(outcomes=[typed_only]), START, END)
+    assert row.engaged_week2 is None
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [("posted", True), ("edited_and_posted", True), ("skipped", None)],
+)
+def test_day3_answer_in_week_one_is_week_one_publication(
+    answer: str, expected: bool | None
+) -> None:
+    row = report.score_creator("C1", only(lifecycle=day3(answer, iso(0, 3))), START, END)
+    assert row.day3_answer == answer and row.published_week1 is expected
+    assert row.published_low_edit is None  # an answer never stands in for the edit share
+    assert row.engaged_week2 is None
+
+
+def test_day3_answer_after_week_one_and_the_post_it_marked_stay_unknown() -> None:
+    late = iso(0, 8)
+    evidence = only(lifecycle=day3("posted", late), first_posts=[marked(late)])
+    row = report.score_creator("C1", evidence, START, END)
+    assert row.published_week1 is None and row.engaged_week2 is True
+
+
+def test_day3_answer_and_the_post_it_marked_in_week_one_are_one_publication() -> None:
+    early = iso(0, 4)
+    evidence = only(lifecycle=day3("posted", early), first_posts=[marked(early)])
+    assert report.score_creator("C1", evidence, START, END).published_week1 is True
+    # Without the private answers table, the post the answer marked is the evidence.
+    alone = only(first_posts=[marked(early)])
+    row = report.score_creator("C1", alone, START, END)
+    assert row.published_week1 is True and row.day3_answer == "unknown"
