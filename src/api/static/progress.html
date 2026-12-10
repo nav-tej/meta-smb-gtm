@@ -9,7 +9,7 @@
   <link rel="canonical" href="https://meta-smb-gtm.vercel.app/progress">
   <meta name="robots" content="index, follow">
   <link rel="stylesheet" href="/static/digest.css?v=20261129-ag2">
-  <link rel="stylesheet" href="/static/muse-shell.css?v=20261210-cw1">
+  <link rel="stylesheet" href="/static/muse-shell.css?v=20261210-cw2">
   <link rel="stylesheet" href="/static/account.css?v=20261129-ag2">
   <link rel="stylesheet" href="/static/reco-actions.css?v=20261130-a11y1">
   <style>
@@ -32,6 +32,13 @@
     .pg-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
     .pg-item-title { font-weight: 700; font-size: 0.98rem; color: #1e3a29; }
     .pg-item-date { font-size: 14px; color: #5d584e; }
+    .pg-item-campaign { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #0f4d2e; background: #eef7ea; padding: 3px 10px; border-radius: 999px; font-weight: 600; text-decoration: none; justify-self: start; }
+    .pg-item-campaign:hover { text-decoration: underline; text-underline-offset: 2px; }
+    .pg-campaign-back { margin-bottom: 1.25rem; padding: 0.75rem 1rem; border-radius: 12px; background: #eef7ea; border: 1px solid rgba(15, 77, 46, 0.22); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; font-size: 14px; color: #0f2a1d; }
+    .pg-campaign-back[hidden] { display: none !important; }
+    .pg-campaign-back a { color: #0f4d2e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+    .pg-modal-campaign { margin: 0 0 0.4rem; padding: 0.45rem 0.75rem; border-radius: 10px; background: #eef7ea; color: #0f4d2e; font-size: 13.5px; font-weight: 600; }
+    .pg-modal-campaign[hidden] { display: none !important; }
     .pg-item-metrics { display: flex; gap: 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
     .pg-empty { padding: 2.5rem 1.5rem; text-align: center; border-radius: 16px; background: #fff; border: 1px dashed #cfcabf; color: #534f46; }
     .pg-empty strong { display: block; font-size: 1.05rem; margin-bottom: 0.4rem; color: #1e3a29; }
@@ -91,6 +98,8 @@
       <h1 id="pgPageTitle">Progress</h1>
       <p>Measure your returns over time. Every recommendation you mark done can have a 30-second result logged to track real return on investment against your plan cost.</p>
     </div>
+
+    <div class="pg-campaign-back" id="pgCampaignBack" hidden></div>
 
     <div class="pg-roi-banner">
       <div>
@@ -212,6 +221,7 @@
       <form id="pgLogForm" class="pg-form" method="dialog">
         <h3 id="pgModalTitle" style="margin:0 0 0.25rem;color:#1e3a29;">Log a result</h3>
         <p style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">Record what really happened after a post, a website change or a promotion.</p>
+        <p id="pgModalCampaignNote" class="pg-modal-campaign" hidden></p>
         <p id="pgSignInNote" hidden style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">You're signed out, so this result stays on this device. <button type="button" class="jr-btn-secondary" id="pgSignInBtn" style="min-height:44px;">Sign in to save it to your account</button></p>
 
         <label>
@@ -280,7 +290,82 @@
       let currentUser = null;
       let ownCreatorKind = null;
       let ownBusinessName = '';
+      let ownCampaigns = [];
+      let ownResearchPosts = [];
+      const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
+
+      function requestedCampaignId() {
+        try {
+          const raw = new URLSearchParams(location.search).get('campaign') || '';
+          return CMP_ID_RE.test(raw) ? raw : '';
+        } catch (_) { return ''; }
+      }
+
+      function findCampaignById(cid) {
+        if (!cid || !Array.isArray(ownCampaigns)) return null;
+        return ownCampaigns.find((c) => c && typeof c === 'object' && c.id === cid) || null;
+      }
+
+      function findCampaignForOutcome(item) {
+        if (!item || typeof item !== 'object' || !Array.isArray(ownCampaigns) || !ownCampaigns.length) return null;
+        if (item.campaign_id) {
+          const direct = findCampaignById(item.campaign_id);
+          if (direct) return direct;
+        }
+        if (item.post_id) {
+          const pid = String(item.post_id);
+          const byDraft = ownCampaigns.find((c) => c && Array.isArray(c.draft_ids) && c.draft_ids.includes(pid));
+          if (byDraft) return byDraft;
+          const post = ownResearchPosts.find((p) => p && String(p.id || '') === pid);
+          if (post && post.audience_id) {
+            const byAud = ownCampaigns.find((c) => c && c.audience_id === post.audience_id);
+            if (byAud) return byAud;
+          }
+        }
+        return null;
+      }
+
+      function syncModalCampaignNote() {
+        const note = $('pgModalCampaignNote');
+        if (!note) return;
+        const cid = requestedCampaignId();
+        const cmp = cid ? findCampaignById(cid) : null;
+        if (!cmp || window.museModes?.isSampleMode?.()) {
+          note.textContent = '';
+          note.hidden = true;
+          return;
+        }
+        const chLabels = {
+          instagram: 'Instagram', facebook: 'Facebook', x: 'X', tiktok: 'TikTok',
+          linkedin: 'LinkedIn', email: 'Newsletter', pinterest: 'Pinterest',
+          google_business: 'Google Business Profile',
+        };
+        const ch = chLabels[cmp.channel] || cmp.channel || '';
+        note.textContent = `Campaign: ${cmp.audience_name || 'Your campaign'}${ch ? ` · ${ch}` : ''}`;
+        note.hidden = false;
+      }
+
+      function syncCampaignBackBar() {
+        const bar = $('pgCampaignBack');
+        if (!bar) return;
+        const cid = requestedCampaignId();
+        const cmp = cid ? findCampaignById(cid) : null;
+        if (!cmp || window.museModes?.isSampleMode?.()) {
+          bar.textContent = '';
+          bar.hidden = true;
+          return;
+        }
+        bar.textContent = '';
+        const span = document.createElement('span');
+        span.textContent = `Viewing results for campaign: ${cmp.audience_name || 'Your campaign'}`;
+        const link = document.createElement('a');
+        link.id = 'pgBackToCampaignLink';
+        link.href = `/profile?campaign=${encodeURIComponent(cmp.id)}#campaigns`;
+        link.textContent = '← Back to campaign';
+        bar.append(span, link);
+        bar.hidden = false;
+      }
 
       const BID_FLAG_LABELS = {
         low_volume: 'Few results yet',
@@ -497,6 +582,8 @@
             currentUser = null;
             ownCreatorKind = null;
             ownBusinessName = '';
+            ownCampaigns = [];
+            ownResearchPosts = [];
             clearAdResults();
             render();
             return;
@@ -521,6 +608,21 @@
             if (!currentUser || currentUser.id !== ownerAtStart) return;
             ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
             ownBusinessName = String(ws?.document?.onboarding?.business_name || '').trim();
+            ownCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
+            const resMeta = ws?.document?.preferences?.profile_meta?.research || {};
+            ownResearchPosts = [
+              ...(Array.isArray(resMeta.first_posts) ? resMeta.first_posts : []),
+              ...(Array.isArray(resMeta.past_posts) ? resMeta.past_posts : []),
+            ];
+            const reqCmp = findCampaignById(requestedCampaignId());
+            const stageCmp = reqCmp || ownCampaigns.find((c) => c && c.status === 'active') || ownCampaigns[0] || null;
+            window.museShell?.setStageContext?.({
+              ownerId: ownerAtStart,
+              businessName: ownBusinessName,
+              campaignId: stageCmp?.id || '',
+              campaignName: stageCmp?.audience_name || '',
+              campaignChannel: stageCmp?.channel || '',
+            });
             if (res.ok) {
               const data = await res.json();
               if (seq !== syncSeq || !guard.isCurrent()) return;
@@ -532,6 +634,8 @@
           } else {
             ownCreatorKind = null;
             ownBusinessName = '';
+            ownCampaigns = [];
+            ownResearchPosts = [];
           }
         } catch (_) {}
         if (seq === syncSeq) render();
@@ -542,6 +646,8 @@
         serverSummary = null;
         ownCreatorKind = null;
         ownBusinessName = '';
+        ownCampaigns = [];
+        ownResearchPosts = [];
         currentUser = ev?.detail?.user || null;
         clearAdResults();
         render();
@@ -575,6 +681,8 @@
           pageTitle.textContent = document.documentElement.dataset.museMode === 'account_own' ? 'Results' : 'Progress';
         }
         syncBooksCopy();
+        syncCampaignBackBar();
+        syncModalCampaignNote();
         const books = isBooks();
         const outcomes = getOutcomes();
         const listEl = $('pgTimelineList');
@@ -690,6 +798,15 @@
             addMetric('Time', (item.minutes || 15) + 'm');
 
             li.appendChild(top);
+            const matchedCmp = !window.museModes?.isSampleMode?.() ? findCampaignForOutcome(item) : null;
+            if (matchedCmp) {
+              const cmpLink = document.createElement('a');
+              cmpLink.className = 'pg-item-campaign';
+              cmpLink.href = `/profile?campaign=${encodeURIComponent(matchedCmp.id)}#campaigns`;
+              cmpLink.dataset.resultCampaignId = matchedCmp.id;
+              cmpLink.textContent = `Campaign: ${matchedCmp.audience_name || matchedCmp.offer_ref || 'Active campaign'}`;
+              li.appendChild(cmpLink);
+            }
             li.appendChild(metrics);
             listEl.appendChild(li);
           });
@@ -732,6 +849,7 @@
       }
       $('pgOpenLogBtn')?.addEventListener('click', () => {
         syncSignInNote();
+        syncModalCampaignNote();
         setLogError('');
         if (typeof modal.showModal === 'function') modal.showModal();
         else modal.hidden = false;
@@ -825,6 +943,15 @@
                     : 'We could not save this result to your account. Check the numbers and try again.'
               );
               return;
+            }
+            const savedBody = await saved.json().catch(() => null);
+            if (savedBody && savedBody.summary) serverSummary = savedBody.summary;
+            if (savedBody && savedBody.outcome) {
+              if (savedBody.outcome.id) outcome.id = savedBody.outcome.id;
+              if (savedBody.outcome.post_id) outcome.post_id = savedBody.outcome.post_id;
+              else delete outcome.post_id;
+              if (savedBody.outcome.campaign_id) outcome.campaign_id = savedBody.outcome.campaign_id;
+              else delete outcome.campaign_id;
             }
             savedTo = 'account';
           } finally {

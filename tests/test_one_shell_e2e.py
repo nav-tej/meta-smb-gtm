@@ -46,14 +46,14 @@ def test_one_shell_versions_and_page_names() -> None:
     )
     for page in app_pages:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
-        assert "muse-shell.css?v=20261210-cw1" in html, page
+        assert "muse-shell.css?v=20261210-cw2" in html, page
         assert "muse-shell.js?v=20261210-cw1" in html, page
         assert "data-shell-header=" in html, page
 
     assert "today.css?v=20261208-ch2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "today.js?v=20261209-ea1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261210-cw2" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/creator.html").read_text(
