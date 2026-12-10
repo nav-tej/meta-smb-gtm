@@ -356,14 +356,21 @@
       if (currentSpec.checklist && currentSpec.checklist.length) {
         textToCopy += '\n\nAction Checklist:\n' + currentSpec.checklist.map(function (c, i) { return (i + 1) + '. ' + c; }).join('\n');
       }
-      copyToClipboard(textToCopy, copyBtn, 'Caption copied!');
-      track('reco_caption_copied', { reco_id: currentSpec.insight_id });
+      var copiedSpec = currentSpec;
+      // Counted only when the text reached the clipboard (Dec 9 audit).
+      copyToClipboard(textToCopy, copyBtn, 'Caption copied!', function () {
+        track('reco_caption_copied', { reco_id: copiedSpec.insight_id });
+      });
     });
 
     downloadPngBtn.addEventListener('click', function () {
       if (!currentSpec) return;
-      downloadPreviewPng(currentSpec, currentPlacement);
-      track('reco_preview_downloaded', { reco_id: currentSpec.insight_id, format: 'png', placement: currentPlacement });
+      var pngSpec = currentSpec;
+      var pngPlacement = currentPlacement;
+      // The image is drawn after it loads; counted only once the file is handed to the browser.
+      downloadPreviewPng(pngSpec, pngPlacement, function () {
+        track('reco_preview_downloaded', { reco_id: pngSpec.insight_id, format: 'png', placement: pngPlacement });
+      });
     });
 
     downloadTxtBtn.addEventListener('click', function () {
@@ -376,9 +383,8 @@
     digestBar.appendChild(el('span', '', 'Want insights like this emailed every Monday?'));
     var digestLink = el('a', 'jr-btn-link', 'Get weekly competitor digest →');
     digestLink.href = '/digest';
-    digestLink.addEventListener('click', function () {
-      track('digest_prompt_shown', { surface: 'preview_dialog' });
-    });
+    // Shown is recorded when the dialog opens (openPreview); the click is a named click.
+    digestLink.setAttribute('data-track', 'preview_digest_link');
     digestBar.appendChild(digestLink);
     wrap.appendChild(digestBar);
 
@@ -586,23 +592,26 @@
 
     dialogEl.showModal();
     track('reco_preview_open', { reco_id: spec.insight_id, rank: rank || 1, placement: currentPlacement });
+    // The dialog always carries the digest bar, so this is when that prompt is shown. Until
+    // Dec 9 this fired on the link's click, which counted clicks as views.
+    track('digest_prompt_shown', { surface: 'preview_dialog' });
   }
 
-  function copyToClipboard(text, btn, feedbackText) {
+  // onCopied runs only when the text reached the clipboard; otherwise the button says so.
+  function copyToClipboard(text, btn, feedbackText, onCopied) {
     var original = btn.textContent;
-    var done = function () {
-      btn.textContent = feedbackText || 'Copied!';
+    var finish = function (ok) {
+      btn.textContent = ok ? (feedbackText || 'Copied!') : 'Copy did not work. Select the text instead.';
       setTimeout(function () { btn.textContent = original; }, 2000);
+      if (ok && typeof onCopied === 'function') onCopied();
     };
 
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(done).catch(function () {
-        fallbackCopy(text);
-        done();
+      navigator.clipboard.writeText(text).then(function () { finish(true); }).catch(function () {
+        finish(fallbackCopy(text));
       });
     } else {
-      fallbackCopy(text);
-      done();
+      finish(fallbackCopy(text));
     }
   }
 
@@ -613,11 +622,13 @@
     ta.style.left = '-9999px';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); } catch (_) {}
+    var ok = false;
+    try { ok = document.execCommand('copy') === true; } catch (_) {}
     document.body.removeChild(ta);
+    return ok;
   }
 
-  function downloadPreviewPng(spec, placement) {
+  function downloadPreviewPng(spec, placement, onDownloaded) {
     var canvas = document.createElement('canvas');
     var w = 1080;
     var h = 1350;
@@ -690,6 +701,7 @@
         a.click();
         document.body.removeChild(a);
         setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        if (typeof onDownloaded === 'function') onDownloaded();
       }, 'image/png');
     };
     img.src = spec.image_ref || '/samples/ek_onkar_collector_room_live.webp';

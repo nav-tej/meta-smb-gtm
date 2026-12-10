@@ -213,10 +213,13 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 page.click("#thisWeekPostBtn")
                 page.get_by_role("link", name="Log a result").click()
                 page.get_by_role("link", name="Check for changes").click()
+                # The Move row's link (since Dec 4) went out as an event named "undefined".
+                page.locator("#firstMoveCard [data-row=move] a").click()
                 events = page.evaluate("window.__events")
                 assert events == [["this_week_post_opened", {{"from_move": True}}],
                                   ["this_week_result_opened", {{"from_move": True}}],
-                                  ["this_week_changes_opened", {{"from_move": True}}]], events
+                                  ["this_week_changes_opened", {{"from_move": True}}],
+                                  ["this_week_move_opened", {{"from_move": True}}]], events
                 assert not errors, errors
                 ctx.close()
 
@@ -273,6 +276,36 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 "/digest")
             assert not page.evaluate(
                 "document.documentElement.scrollWidth > document.documentElement.clientWidth")
+            assert not errors, errors
+            ctx.close()
+
+            # 3c. A setup post is waiting: the Post button opens it, not the ranked move, so
+            #     this_week_post_opened says from_move false while a move is on the card
+            #     (Dec 9 audit).
+            doc = {{"onboarding": setup([COMP]),
+                   "preferences": {{"profile_meta": {{"research": {{"first_posts": [
+                       {{"id": "fp_mug_1", "hook": "Your first mug post", "channel": "instagram",
+                         "posted": False}}]}}}}}}}}
+            ctx, page, s, errors = open_page(browser, 1440, doc)
+            page.goto(BASE + "/", wait_until="networkidle")
+            page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
+            page.wait_for_function(
+                "(() => {{ const m = document.querySelector("
+                "'#firstMoveCard [data-row=move] strong');"
+                " return m && !/picking/.test(m.textContent); }})()", timeout=15000)
+            post = page.locator("#thisWeekPostBtn")
+            assert post.inner_text() == "Open this post", post.inner_text()
+            assert "from=setup&post=fp_mug_1" in (post.get_attribute("href") or ""), (
+                post.get_attribute("href"))
+            page.evaluate(
+                "window.__events = [];"
+                " window.museTrack = (n, p) => window.__events.push([n, p]);"
+                " document.addEventListener('click', (e) => e.preventDefault(), true);")
+            page.click("#thisWeekPostBtn")
+            page.get_by_role("link", name="Log a result").click()
+            events = page.evaluate("window.__events")
+            assert events == [["this_week_post_opened", {{"from_move": False}}],
+                              ["this_week_result_opened", {{"from_move": True}}]], events
             assert not errors, errors
             ctx.close()
 
