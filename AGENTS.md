@@ -99,7 +99,45 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `0974bb1`, deployment `dpl_Hf1uDPEQQ2PDVBSoLtgYnu6AdgcL` (`meta-smb-l1mp4ncwf`), auto-released Dec 10 (1 AM PT) as PR #44.
+- **Nav is away Dec 10 (3:10 AM PT) to Dec 21:**
+  - Nothing is approved at this Mac. Nav steers Claude's session through Remote Control from the
+    phone, with long offline stretches.
+  - Claude keeps releasing under the shipping rules above.
+  - Anything that needs Nav's OK waits for Nav (SQL, flags, env, keys, paid calls, real emails,
+    legal wording, invites).
+  - **Headless agents (Nav, Dec 10):** Claude assigns work to Antigravity and Codex on this Mac,
+    each in its own worktree, and reviews, gates and releases their branches like any PR.
+    - **Antigravity:** `agy -p "<prompt>" --mode auto` from the worktree.
+    - **Codex:** `codex exec -C <worktree> -s workspace-write --add-dir <repo>/.git`. Its
+      sandbox keeps `.git` read-only and blocks localhost, so Claude commits its work, runs its
+      browser tests and mutations, and pushes.
+    - Never the skip-all-permissions flags.
+  - **Assignments:**
+    - Antigravity: round 5 (`antigravity-creator-links-dec09.md`, running), then round 6. A
+      Claude subagent takes either one if Antigravity fails or hits its limit.
+    - Codex: `codex-per-run-draft-ids-dec10.md`.
+- Production (`meta-smb-gtm.vercel.app`) runs `38c7573`, deployment `dpl_BoHfHs66r5yfnV6MvZwgyKFp5Npc` (`meta-smb-q64mk4vmt`), auto-released Dec 10 (2:41 AM PT) as PR #47.
+  - **Before:**
+    - **Gate on `20bdf25`:** 1715 passed. Its one failure,
+      `test_seller_memory_e2e::test_batch1_corrections_security_merge_drafts_and_handoff_e2e`,
+      was a 10 s wait under load from Antigravity and Codex runs. It passed on two reruns and on
+      the `df910af` gate.
+    - Audits 27/27 and 20/20, 8/8 contracts.
+    - Mutations 19/19 plus Claude's 4/4 on the merged tip.
+    - Preview 24/24 (`meta-smb-r0u1qn7s7`).
+  - **After:** `release_check.py --logs --cron on` 25/25.
+  - **Contents:**
+    - **PR #45 (Claude subagent): the event audit** (`EVENT_AUDIT_DEC09.md`):
+      - Results saves to the account before counting, and `result_logged` carries `saved_to`;
+      - a log link's ids apply to one result;
+      - server payment events carry `app`;
+      - setup time without a start is `unknown`;
+      - double fires are gone, and success-only events fire only on success.
+    - **Claude:** a 401 on Results says "Sign in again", and
+      `test_steer_voice_progress` checks refused and accepted saves.
+    - **Rule:** a signed-in result is counted only after the account saved it.
+  - **Rollback:** `vercel rollback meta-smb-l1mp4ncwf-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `0974bb1`, deployment `dpl_Hf1uDPEQQ2PDVBSoLtgYnu6AdgcL` (`meta-smb-l1mp4ncwf`), auto-released Dec 10 (1 AM PT) as PR #44.
   - **Before:**
     - gate 1712 on `0974bb1`;
     - audits 27/27 and 20/20;
