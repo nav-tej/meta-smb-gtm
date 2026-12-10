@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import time
 from dataclasses import asdict, dataclass
 from html.parser import HTMLParser
 from urllib.error import HTTPError
@@ -131,10 +132,17 @@ class Transport:
                 command += ["--header", "Content-Type: application/json", "--data", body.decode()]
             if origin is not None:
                 command += ["--header", f"Origin: {origin}"]
-            result = subprocess.run(command, capture_output=True, timeout=30, check=False)
-            if result.returncode:
-                raise ValueError("Vercel transport failed")
-            return parse_http(result.stdout)
+            # A retry is safe only while no parseable HTTP answer exists. The checker sends only
+            # GETs or mutations that must be refused; keep the refusal contract tested.
+            for attempt in range(2):
+                try:
+                    result = subprocess.run(command, capture_output=True, timeout=30, check=False)
+                    return parse_http(result.stdout)
+                except (subprocess.TimeoutExpired, OSError, ValueError, IndexError) as error:
+                    if attempt:
+                        raise ValueError("request failed") from error
+                    time.sleep(1)
+            raise AssertionError("unreachable")
         request = Request(
             self.base + path,
             data=body,
