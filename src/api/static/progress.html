@@ -815,10 +815,14 @@
             if (!saved.ok) {
               const body = await saved.json().catch(() => ({}));
               const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
+              // A 401 here is a session that ended while the page was open; the server's own
+              // sentence ("Create an account…") would mislead someone who has one.
               setLogError(
-                detail && detail.length <= 300 && !/<html|traceback/i.test(detail)
-                  ? detail
-                  : 'We could not save this result to your account. Check the numbers and try again.'
+                saved.status === 401
+                  ? 'Sign in again to save this result to your account.'
+                  : detail && detail.length <= 300 && !/<html|traceback/i.test(detail)
+                    ? detail
+                    : 'We could not save this result to your account. Check the numbers and try again.'
               );
               return;
             }

@@ -389,6 +389,31 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
 
                 page.locator("#pgFormTitle").fill("Featured Spring Floral Vase")
                 page.locator("#pgFormRevenue").fill("50")
+                # This server has no session for the page's account, so the account refuses:
+                # the result isn't counted and the form stays filled (Dec 9 event audit).
+                with page.expect_response(
+                    lambda r: "/api/v1/outcomes" in r.url and r.request.method == "POST",
+                    timeout=15000,
+                ):
+                    page.locator("#pgLogForm button[type='submit']").click()
+                page.wait_for_function(
+                    "() => (document.querySelector('#pgFormError')?.textContent || '')"
+                    ".includes('Sign in again')",
+                    timeout=10000,
+                )
+                assert page.locator("#pgMovesCount").inner_text() == "0"
+                assert page.locator("#pgFormTitle").input_value() == "Featured Spring Floral Vase"
+
+                # Signed in for real, the account accepts it and the result counts.
+                def accept_outcome(route):
+                    if route.request.method == "POST":
+                        route.fulfill(
+                            status=200, content_type="application/json", body='{{"ok": true}}'
+                        )
+                    else:
+                        route.continue_()
+
+                page.route("**/api/v1/outcomes", accept_outcome)
                 with page.expect_response(
                     lambda r: "/api/v1/outcomes" in r.url and r.request.method == "POST",
                     timeout=15000,
