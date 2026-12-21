@@ -99,7 +99,16 @@
   - **How:** the Supabase MCP's `apply_migration` and `execute_sql` writes are auto-cancelled in this terminal (the confirmation never shows). Reads work. Writes went through the Supabase SQL editor in Nav's Chrome: the file is copied with `pbcopy`, pasted, and its SHA-256 compared in the page before Run.
   - **`ABUSE_CONTROLS_DB_ENABLED` stays off.** With v1 alone the scan cap would be 6 sites per network per 10 minutes, signed-in competitor checks included; v2 (Codex, PR #24, SQL not applied) fixes that first (`docs/launch/NAV_GO_LIVE.md`, step 2). The always-on parts now apply: 10 live Muse starts per account and 120 overall per hour, no direct browser writes to `muse_workspaces`, and a 1,000-workspace / 100 MB storage budget.
   - **Nav's own account seeded** (workspace version 14) from the free scan of nplusalpha.com plus one approved Muse call-1 test (about $0.04 for two attempts; findings in `SETUP_RESEARCH_RUN_DEC03.md`).
-- **Nav is away Dec 10 (3:10 AM PT) to Dec 21:**
+- **Claude's gate tooling (Dec 21):** it lives in `~/muse-worktrees/.coordinator/`, outside
+  `/tmp`. The first copies sat in a `/tmp` scratchpad that the nightly cleaner deleted on Dec 19.
+  - `run_checks.sh`: `make check PY=<venv>`, both audits through `/usr/bin/python3` (Playwright),
+    and the 8 Node contracts.
+    - It needs `BILLING_PGLITE_DIR=/Users/nav/muse-tools/pglite/node_modules/@electric-sql/pglite`
+      and `NO_PROXY=127.0.0.1,localhost`. Without PGlite, about 49 SQL tests skip silently.
+  - `wait_deploy.py <sha> <preview|production>`.
+- **Nav was away Dec 10 (3:10 AM PT) to Dec 21.** Claude's session stalled from about 11 AM on
+  Dec 10 until 12:11 PM on Dec 21: no work and no releases in between. Production stayed on
+  `bd92ac6` and passed 25/25 on Dec 21.
   - Nothing is approved at this Mac. Nav steers Claude's session through Remote Control from the
     phone, with long offline stretches.
   - Claude keeps releasing under the shipping rules above.
@@ -115,16 +124,36 @@
   - **Assignments:**
     - **Antigravity:**
       - round 5 (`antigravity-creator-links-dec09.md`): released in PR #52;
-      - round 6 (`antigravity-campaign-workspace-dec09.md`): running since 10:22 AM PT.
+      - round 6 (`antigravity-campaign-workspace-dec09.md`): finished Dec 10 at 11:28 AM,
+        merged as PRs #54 and #55, released Dec 21 (`477ef40`).
       - A Claude subagent takes over if Antigravity fails or hits its limit.
       - `gh` can't reach GitHub from its environment, so Claude opens its PRs.
     - **Codex:**
       - `codex-per-run-draft-ids-dec10.md`: released in PR #49;
-      - `codex-cohort-report-dec10.md`: merged as PR #51, release pending.
-- Production (`meta-smb-gtm.vercel.app`) runs `bd92ac6`, deployment `dpl_66THW8cS1mBjS6U6znhW325S8BLQ` (`meta-smb-1m930uq1s`), auto-released Dec 10 (10:48 AM PT) as PR #52.
-  - **Note on PR #52:** main is one commit behind the integration head (`0c8d09d` adds the
-    cohort report), so the PR stays open. The next release reuses it: `gh pr edit 52`, then
-    fast-forward.
+      - `codex-cohort-report-dec10.md` (PR #51) and `codex-checker-retry-dec10.md` (PR #53):
+        released Dec 21 (`477ef40`).
+- Production (`meta-smb-gtm.vercel.app`) runs `477ef40`, deployment `dpl_FoFk3qpR2vxZLuq5qTYAcHnUEG8k` (`meta-smb-mjr9t1rzi`), auto-released Dec 21 (2:33 PM PT) as PR #52. The PR stayed open after round 5 and was reused.
+  - **Before:**
+    - gate 1826 on `477ef40`, nothing skipped;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: round 6 4/4 plus Claude's 2/2, cohort report 5/5, checker retry 3/3;
+    - preview 24/24 (`meta-smb-3ixbyiu5n`).
+  - **After:** `release_check.py --logs --cron on` 25/25.
+  - **Contents:**
+    - **Antigravity round 6 (headless via `agy`), PRs #54 and #55**
+      (`ANTIGRAVITY_CAMPAIGN_WORKSPACE_DEC09.md`):
+      - the stage bar in the shared header (own workspace);
+      - the Market view and campaign cards on `/profile`;
+      - Create opens a campaign's drafts, with three post states; a copy or export never
+        marks a post posted;
+      - Results links back to the campaign;
+      - `/profile` call ceiling 9.
+    - **Codex PR #51:** the read-only weekly cohort report.
+    - **Codex PR #53:** the checker retries a failed transport once.
+    - **Claude:** two older tests updated for round 6 (`477ef40`).
+  - **Rollback:** `vercel rollback meta-smb-1m930uq1s-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `bd92ac6`, deployment `dpl_66THW8cS1mBjS6U6znhW325S8BLQ` (`meta-smb-1m930uq1s`), auto-released Dec 10 (10:48 AM PT) as PR #52.
   - **Before:**
     - gate 1801 on `933ae38` (`bd92ac6` adds a brief);
     - audits 27/27 and 20/20;
