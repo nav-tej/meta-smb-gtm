@@ -438,6 +438,7 @@ def profile_context_server(monkeypatch: pytest.MonkeyPatch):
         "src.api.intel",
         "src.api.media",
         "src.api.profile",
+        "src.api.campaigns",
         "src.services.accounts",
         "src.services.outcomes",
     ):

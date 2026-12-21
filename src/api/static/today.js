@@ -116,6 +116,7 @@
     shopWebsiteUrl: '', cta: '', why_this: '', idea_id: null,
     handoffId: null, handoff: null,
     setupPostId: null, setupPostTitle: '', draftBaselineText: '',
+    campaignId: null, campaignName: '', campaignOfferRef: '',
     channel: 'instagram',
     format: 'image',
     goal: 'visits',
@@ -125,6 +126,7 @@
     edits: {},
     selected: 0,
     posted: {},
+    copied: {},
     offers: {},
     busy: false,
     revision: 0,
@@ -134,13 +136,15 @@
   };
 
   const draftNamespace = 'daily';
-  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText'].map(key => [key, state[key]])) }; }
+  const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
+  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef'].map(key => [key, state[key]])) }; }
   const isDraftObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
   function applyDocument(data) {
-    if (!data || (data.schema !== undefined && data.schema !== 1) || typeof data.product?.title !== 'string' || (data.original !== '' && !imageSource(data.original))) throw new Error('Unsupported daily draft.');
-    for (const key of ['plans', 'edits', 'posted', 'offers']) if (data[key] !== undefined && !isDraftObject(data[key])) throw new Error('Invalid daily draft fields.');
-    state.plans = {}; state.edits = {}; state.posted = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.draftBaselineText = ''; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
-      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText']) if (data[key] !== undefined) state[key] = data[key];
+    if (!data || (data.schema !== undefined && data.schema !== 1) || typeof data.product?.title !== 'string' || (data.original !== '' && !imageSource(data.original) && !safeURL(data.original))) throw new Error('Unsupported daily draft.');
+    for (const key of ['plans', 'edits', 'posted', 'copied', 'offers']) if (data[key] !== undefined && !isDraftObject(data[key])) throw new Error('Invalid daily draft fields.');
+    state.plans = {}; state.edits = {}; state.posted = {}; state.copied = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.draftBaselineText = ''; state.campaignId = null; state.campaignName = ''; state.campaignOfferRef = ''; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
+      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef']) if (data[key] !== undefined) state[key] = data[key];
+      if (state.campaignId && !CMP_ID_RE.test(String(state.campaignId))) state.campaignId = null;
       if (!isDraftObject(state.handoff)) state.handoff = null;
       if (!isDraftObject(state.imageFrame)) state.imageFrame = { fit: 'contain', x: 0, y: 0 };
       state.channel = Object.hasOwn(names, data.channel) ? data.channel : 'instagram';
@@ -150,7 +154,7 @@
       if (data.edits && typeof data.edits === 'object') state.edits = data.edits;
       const posts = state.plans[state.channel]?.posts;
       state.selected = Array.isArray(posts) && Number.isInteger(data.selected) && data.selected >= 0 && data.selected < posts.length ? data.selected : 0;
-      state.image = imageSource(data.image) ? data.image : state.original;
+      state.image = (imageSource(data.image) || safeURL(data.image)) ? data.image : state.original;
       state.imageMode = data.imageMode === 'live' ? 'live' : 'original';
       state.product.destination_url = safeURL(state.product.destination_url);
       state.product.destination = normalizeDestination(state.product.destination);
@@ -559,8 +563,80 @@
       window.museTrack?.('idea_done', { action_id: actionKey, idea_id: ideaId });
     } catch (_) {}
     const logLink = $('logResultLink');
-    if (logLink) logLink.hidden = false;
-    notice('Post exported. Paste it into your channel.', false, false, { href: '/progress', text: 'Log result →' });
+    const logHref = buildLogResultHref();
+    if (logLink) {
+      logLink.href = logHref;
+      logLink.hidden = false;
+    }
+    notice('Post exported. Paste it into your channel.', false, false, { href: logHref, text: 'Log result →' });
+  }
+
+  function currentPostState() {
+    const id = postIdentity();
+    if (state.posted && state.posted[id]) return 'posted';
+    if (state.copied && state.copied[id]) return 'copied';
+    return 'ready';
+  }
+
+  function recordDraftCopied() {
+    const id = postIdentity();
+    if (!isDraftObject(state.copied)) state.copied = {};
+    state.copied[id] = new Date().toISOString();
+    // Keep per-owner copied state for linked campaign draft rows without ever marking posted.
+    if (draftOwner && state.setupPostId && !isEffectiveSample()) {
+      try {
+        const key = `muse.postCopied.v1:${encodeURIComponent(draftOwner)}`;
+        const raw = localStorage.getItem(key);
+        const map = raw ? JSON.parse(raw) : {};
+        if (map && typeof map === 'object') {
+          map[String(state.setupPostId)] = state.copied[id];
+          localStorage.setItem(key, JSON.stringify(map));
+        }
+      } catch (_) {}
+    }
+  }
+
+  function buildLogResultHref() {
+    const titleHint = String(state.setupPostTitle || state.product?.title || '').trim().slice(0, 80);
+    if (!titleHint) return state.campaignId ? `/progress?campaign=${encodeURIComponent(state.campaignId)}` : '/progress';
+    const parts = [
+      `title=${encodeURIComponent(titleHint)}`,
+      `channel=${encodeURIComponent(state.channel || '')}`,
+    ];
+    if (state.setupPostId) parts.push(`post=${encodeURIComponent(state.setupPostId)}`);
+    if (state.campaignId && CMP_ID_RE.test(state.campaignId)) parts.push(`campaign=${encodeURIComponent(state.campaignId)}`);
+    return `/progress?${parts.join('&')}`;
+  }
+
+  function renderCampaignHandoffBar() {
+    const bar = $('todayCampaignBar');
+    if (!bar) return;
+    if (isEffectiveSample() || !state.campaignId || !CMP_ID_RE.test(state.campaignId)) {
+      bar.hidden = true;
+      bar.replaceChildren?.();
+      return;
+    }
+    bar.hidden = false;
+    bar.replaceChildren?.();
+    const meta = document.createElement('div');
+    meta.className = 'ms-campaign-handoff-meta';
+    const label = document.createElement('span');
+    label.className = 'ms-campaign-handoff-label';
+    label.textContent = `Campaign: ${state.campaignName || 'Active campaign'}`;
+    const details = document.createElement('span');
+    const bits = [names[state.channel] || state.channel];
+    if (state.campaignOfferRef || state.product?.title) bits.push(state.campaignOfferRef || state.product.title);
+    details.textContent = bits.filter(Boolean).join(' · ');
+    meta.append(label, details);
+
+    const back = document.createElement('a');
+    back.id = 'backToCampaignLink';
+    back.className = 'ms-campaign-handoff-back';
+    back.href = `/profile?campaign=${encodeURIComponent(state.campaignId)}#campaigns`;
+    back.textContent = '← Back to campaign';
+    back.addEventListener('click', () => { persist(); });
+
+    bar.append(meta, back);
   }
 
   function applyIdea(spec) {
@@ -934,7 +1010,15 @@
     $('imageNote').textContent = state.imageMode === 'live' ? (sampleWords ? 'Muse scene · compare artwork details' : 'Muse scene · compare it with your photo') : 'Original image · fitted without cropping';
     const label = state.format === 'text' ? 'Copy ready-to-post text' : state.format === 'video' ? 'Get short video + caption' : 'Get photo + caption'; $('getPost').textContent = label;
     $('deliveryNote').textContent = state.format === 'video' ? `Makes a silent 6-second ${sampleWords ? 'artwork clip' : 'clip from your image'}. Add voice or audio in your app. You post it yourself.` : state.format === 'text' ? (state.channel === 'email' ? 'Copies your newsletter text. Paste it into your email tool and send it yourself.' : 'Copies your post. Instagram, TikTok and Pinterest need a visual; use this text with your image or video.') : 'Downloads the image and copies your text. You post from your account.';
-    $('postedStatus').textContent = state.posted[postIdentity()] ? 'Marked posted on this device' : '';
+    const pState = currentPostState();
+    const postedEl = $('postedStatus');
+    if (postedEl) {
+      if (postedEl.dataset) postedEl.dataset.postState = pState;
+      postedEl.textContent = pState === 'posted' ? 'You marked posted' : pState === 'copied' ? 'Copied (not posted yet)' : 'Ready';
+    }
+    const logEl = $('logResultLink');
+    if (logEl) logEl.href = buildLogResultHref();
+    renderCampaignHandoffBar();
     $('noPhoto').hidden = !!state.image || state.format === 'text';
     if ($('visualFooter')) $('visualFooter').hidden = !state.image;
     if ($('uploadPhotoText')) $('uploadPhotoText').textContent = state.image ? 'Change photo' : 'Add photo';
@@ -1044,10 +1128,11 @@
   async function getPost() {
     if (state.busy || !reviewed()) return; lock(true, 'getPost');
     try {
-      if (state.format === 'text') { const copied = await copyText(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Text ready. Paste it into your post.' : 'We saved your text as a .txt file. Open it and paste it into your post.'); return; }
+      if (state.format === 'text') { const copied = await copyText(); recordDraftCopied(); persist(); render(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Text ready. Paste it into your post.' : 'We saved your text as a .txt file. Open it and paste it into your post.'); return; }
       notice(state.format === 'video' ? 'Preparing your six-second clip… Keep this tab open.' : 'Preparing your post…', false, true);
       const blob = state.format === 'video' ? await makeClip() : await new Promise(async (resolve, reject) => { try { (await layout(canvasHeight())).toBlob(value => value ? resolve(value) : reject(new Error('Could not export the image.')), 'image/png'); } catch (error) { reject(error); } });
       saveBlob(blob, state.format === 'video' ? `clip.${blob.type === 'video/mp4' ? 'mp4' : 'webm'}` : 'feed.png'); const copied = await copyText();
+      recordDraftCopied(); persist(); render();
       trackActivation('post_downloaded');
       markIdeaExported();
       notice(`${state.format === 'video' ? 'Clip' : 'Image'} downloaded. ${copied ? 'Caption copied' : 'Caption downloaded'}. Open ${names[state.channel]} and add your post.`);
@@ -1737,7 +1822,7 @@
   });
   $('format').addEventListener('change', () => { state.format = $('format').value; invalidate(); render(); persist(); });
   $('getPost').addEventListener('click', getPost);
-  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
+  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); recordDraftCopied(); persist(); render(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
   async function markSetupPostPostedOnServer(postId) {
     if (!postId || !draftOwner || isEffectiveSample()) return;
     try {
@@ -1767,11 +1852,7 @@
     if (!alreadyPosted) trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
     markIdeaExported();
     if (state.setupPostId) markSetupPostPostedOnServer(state.setupPostId);
-    const titleHint = String(state.setupPostTitle || state.product?.title || '').trim();
-    // Results opens its log form with this title and channel (Pinterest, not its first choice).
-    const logParams = new URLSearchParams({ title: titleHint, channel: state.channel || '' });
-    if (state.setupPostId) logParams.set('post', state.setupPostId);
-    const progressHref = titleHint ? `/progress?${logParams}` : '/progress';
+    const progressHref = buildLogResultHref();
     notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: progressHref, text: 'Log result →' });
   });
   $('downloadPlan').addEventListener('click', () => { const plan = currentPlan(); if (!plan || state.busy) return; const rows = plan.posts.map((post, i) => { const edited = state.edits[`${state.channel}:${i}:${post.format}`]; return `${post.day_offset === 0 ? 'Today' : `In ${post.day_offset} days`} · ${names[post.channel]} · ${post.format}\n${edited?.hook || post.hook}\n${edited?.caption || post.caption}\n${post.visual_direction}\n${post.posting_tip}`; }); saveBlob(new Blob([`${state.product.title}\n${plan.mode === 'muse' ? 'Muse Spark plan' : 'Starter plan'} · manual posting\n\n${rows.join('\n\n')}\n\nDestination: ${safeURL(state.product.destination_url)}\nSuggested days, not scheduled posts. Add only offers you can fulfill.`], { type: 'text/plain' }), 'posting-plan.txt'); });
@@ -2010,6 +2091,9 @@
         state.why_this = '';
         state.handoffId = null;
         state.handoff = null;
+        state.campaignId = null;
+        state.campaignName = '';
+        state.campaignOfferRef = '';
         state.offers = {};
         state.plans = {};
         state.edits = {};
@@ -2056,7 +2140,7 @@
     if (!s.ownerId && !s.isSample) {
       let linked = null;
       try { linked = new URLSearchParams(location.search); } catch (_) { linked = null; }
-      if (linked?.get('from') === 'setup' && linked.get('post')) {
+      if ((linked?.get('from') === 'setup' && linked.get('post')) || (linked?.get('from') === 'campaign' && linked.get('campaign'))) {
         notice('Sign in to open this post from your setup.', false, false, {
           text: 'Sign in',
           onClick: () => window.museAccount?.open?.('signin', 'Sign in to open your post.'),
@@ -2106,18 +2190,39 @@
           .map(e => String(e.value).trim())
           .slice(0, 4);
         const requestedParams = (() => {
-          try { return new URLSearchParams(location.search); }
-          catch (_) { return new URLSearchParams(); }
+          try {
+            return typeof URLSearchParams === 'function' && typeof location !== 'undefined'
+              ? new URLSearchParams(location.search)
+              : { get: () => null };
+          } catch (_) {
+            return { get: () => null };
+          }
         })();
         const requestedFrom = requestedParams.get('from') || '';
         const requestedSetupPostId = requestedFrom === 'setup' ? (requestedParams.get('post') || '') : '';
+        const rawRequestedCampaign = requestedParams.get('campaign') || '';
+        const requestedCampaignId = CMP_ID_RE.test(rawRequestedCampaign) ? rawRequestedCampaign : '';
         const requestedProfileItemId = requestedParams.get('item') || '';
-        const setupFirstPosts = Array.isArray(ws?.document?.preferences?.profile_meta?.research?.first_posts)
-          ? ws.document.preferences.profile_meta.research.first_posts
-          : [];
+        const researchMeta = ws?.document?.preferences?.profile_meta?.research || {};
+        const setupFirstPosts = [
+          ...(Array.isArray(researchMeta.first_posts) ? researchMeta.first_posts : []),
+          ...(Array.isArray(researchMeta.past_posts) ? researchMeta.past_posts : []),
+        ];
+        const workspaceCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
         const matchedSetupPost = requestedSetupPostId
           ? setupFirstPosts.find(p => p && typeof p === 'object' && String(p.id || '') === requestedSetupPostId) || null
           : null;
+        let matchedCampaign = requestedCampaignId
+          ? workspaceCampaigns.find(c => c && typeof c === 'object' && c.id === requestedCampaignId) || null
+          : null;
+        if (!matchedCampaign && matchedSetupPost) {
+          matchedCampaign = workspaceCampaigns.find(
+            c => c && typeof c === 'object' && c.status === 'active' && (
+              (Array.isArray(c.draft_ids) && c.draft_ids.includes(String(matchedSetupPost.id))) ||
+              (c.audience_id && c.audience_id === matchedSetupPost.audience_id)
+            )
+          ) || null;
+        }
         const offerEntries = activeEntries.filter(e => /^(offer\.item\.|books\.|services\.)/.test(String(e.key || '')));
         let chosenProfileItem = null;
         if (requestedProfileItemId) {
@@ -2142,64 +2247,158 @@
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
         if (matchedSetupPost) {
+          const sameRecoveredPost = recovered && state.setupPostId === String(matchedSetupPost.id);
           const setupHook = String(matchedSetupPost.hook || '').trim();
           const setupCaption = [matchedSetupPost.caption, matchedSetupPost.cta]
             .map(s => String(s || '').trim())
             .filter(Boolean)
             .join('\n\n');
-          const setupTitle = String(matchedSetupPost.offer_ref || setupHook || shopName || 'Your first post').trim().slice(0, 180);
-          const rawChannel = String(matchedSetupPost.channel || '').toLowerCase();
+          const setupTitle = String(matchedSetupPost.offer_ref || matchedCampaign?.offer_ref || setupHook || shopName || 'Your first post').trim().slice(0, 180);
+          const rawChannel = String(matchedSetupPost.channel || matchedCampaign?.channel || '').toLowerCase();
           const rawFormat = String(matchedSetupPost.format || '').toLowerCase();
           applyingDraft = true;
           try {
-            if (Object.hasOwn(names, rawChannel)) {
-              state.channel = rawChannel;
-              setupPostChannel = rawChannel;
+            if (matchedCampaign) {
+              state.campaignId = matchedCampaign.id;
+              state.campaignName = String(matchedCampaign.audience_name || matchedSetupPost.audience_name || '').trim();
+              state.campaignOfferRef = String(matchedCampaign.offer_ref || setupTitle).trim();
+            } else if (!sameRecoveredPost) {
+              state.campaignId = null;
+              state.campaignName = '';
+              state.campaignOfferRef = '';
             }
-            if (rawChannel === 'pinterest' && rawFormat.includes('text')) {
-              state.format = 'image';
-            } else if (rawFormat.includes('text') || rawFormat.includes('newsletter') || rawChannel === 'email') {
-              state.format = 'text';
-            } else if (rawFormat.includes('video') || rawFormat.includes('reel') || rawChannel === 'tiktok') {
-              state.format = 'video';
-            } else if (rawChannel === 'x') {
-              state.format = 'text';
-            } else {
-              state.format = 'image';
+            if (Object.hasOwn(names, rawChannel)) setupPostChannel = rawChannel;
+            if (!sameRecoveredPost) {
+              if (Object.hasOwn(names, rawChannel)) {
+                state.channel = rawChannel;
+              }
+              if (rawChannel === 'pinterest' && rawFormat.includes('text')) {
+                state.format = 'image';
+              } else if (rawFormat.includes('text') || rawFormat.includes('newsletter') || rawChannel === 'email') {
+                state.format = 'text';
+              } else if (rawFormat.includes('video') || rawFormat.includes('reel') || rawChannel === 'tiktok') {
+                state.format = 'video';
+              } else if (rawChannel === 'x') {
+                state.format = 'text';
+              } else {
+                state.format = 'image';
+              }
+              state.selected = 0;
+              state.setupPostId = String(matchedSetupPost.id);
+              state.setupPostTitle = setupTitle.slice(0, 120);
+              state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
+              const destUrl = safeURL(
+                matchedSetupPost.offer_source_url ||
+                matchedCampaign?.destinations?.[0]?.url ||
+                state.shopWebsiteUrl
+              ) || '';
+              state.product = {
+                title: setupTitle,
+                description: setupCaption.slice(0, 1500),
+                seller: shopName || state.product.seller || '',
+                collection: '',
+                price: state.product.price || '',
+                destination_url: destUrl,
+                destination: 'website',
+                placeholder: false,
+              };
+              const rawPhoto = String(matchedSetupPost.photo_url || '').trim();
+              const photoUrl = imageSource(rawPhoto) ? rawPhoto : safeURL(rawPhoto);
+              if (photoUrl) {
+                state.original = photoUrl;
+                state.image = photoUrl;
+                state.imageMode = 'original';
+              } else {
+                state.original = '';
+                state.image = '';
+                state.imageMode = 'original';
+              }
+              state.source = matchedCampaign ? 'From your campaign' : 'From your setup';
+              state.why_this = String(matchedSetupPost.why_this_post || 'Drafted during setup. Edit or copy when ready.');
+              state.cta = String(matchedSetupPost.cta || '');
+              ['image', 'video', 'text'].forEach(fmt => {
+                state.edits[`${state.channel}:0:${fmt}`] = { hook: setupHook, caption: setupCaption };
+              });
+              state.plans = {};
             }
-            state.selected = 0;
-            state.setupPostId = String(matchedSetupPost.id);
-            state.setupPostTitle = setupTitle.slice(0, 120);
-            state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
-            state.product = {
-              title: setupTitle,
-              description: setupCaption.slice(0, 1500),
-              seller: shopName || state.product.seller || '',
-              collection: '',
-              price: state.product.price || '',
-              destination_url: safeURL(state.shopWebsiteUrl) || '',
-              destination: 'website',
-              placeholder: false,
-            };
-            const photoUrl = safeURL(matchedSetupPost.photo_url || '');
-            if (photoUrl) {
-              state.original = photoUrl;
-              state.image = photoUrl;
+            setImportFailLine(false);
+            populateSetup();
+            render();
+            if (matchedSetupPost.posted || matchedSetupPost.posted_at) {
+              const copyNow = currentCopy();
+              if (!sameRecoveredPost || (copyNow.hook === setupHook && copyNow.caption === setupCaption)) {
+                state.posted[postIdentity()] = String(matchedSetupPost.posted_at || new Date().toISOString());
+                const postedEl = $('postedStatus');
+                if (postedEl) {
+                  if (postedEl.dataset) postedEl.dataset.postState = 'posted';
+                  postedEl.textContent = 'You marked posted';
+                }
+              }
+            }
+          } finally {
+            applyingDraft = false;
+          }
+          persist();
+        } else if (requestedFrom === 'campaign' && matchedCampaign) {
+          const sameRecoveredCampaign = recovered && state.campaignId === matchedCampaign.id && !state.setupPostId;
+          const rawAudiences = Array.isArray(researchMeta.audiences) ? researchMeta.audiences : [];
+          const audCard = rawAudiences.find(a => a && a.id === matchedCampaign.audience_id) || null;
+          const cmpChannel = String(matchedCampaign.channel || '').toLowerCase();
+          const cmpTitle = String(matchedCampaign.offer_ref || shopName || 'Your campaign post').trim().slice(0, 180);
+          applyingDraft = true;
+          try {
+            state.campaignId = matchedCampaign.id;
+            state.campaignName = String(matchedCampaign.audience_name || audCard?.name || '').trim();
+            state.campaignOfferRef = cmpTitle;
+            if (Object.hasOwn(names, cmpChannel)) setupPostChannel = cmpChannel;
+            if (!sameRecoveredCampaign) {
+              if (Object.hasOwn(names, cmpChannel)) {
+                state.channel = cmpChannel;
+                state.format = defaultFormat(cmpChannel);
+              }
+              state.selected = 0;
+              state.setupPostId = null;
+              state.setupPostTitle = cmpTitle.slice(0, 120);
+              const draftHook = String(audCard?.what_to_make || cmpTitle).trim().slice(0, 120);
+              const draftCaption = String(
+                audCard?.why_they_buy || `Share ${cmpTitle} with ${state.campaignName || 'your buyers'}.`
+              ).trim();
+              state.draftBaselineText = `${draftHook}\n${draftCaption}`.trim();
+              const destUrl = safeURL(
+                matchedCampaign.destinations?.[0]?.url ||
+                audCard?.source_url ||
+                state.shopWebsiteUrl
+              ) || '';
+              state.product = {
+                title: cmpTitle,
+                description: draftCaption.slice(0, 1500),
+                seller: shopName || state.product.seller || '',
+                collection: '',
+                price: '',
+                destination_url: destUrl,
+                destination: 'website',
+                placeholder: false,
+              };
+              state.original = '';
+              state.image = '';
               state.imageMode = 'original';
+              state.source = 'From your campaign';
+              state.why_this = audCard
+                ? [audCard.what_to_make, audCard.why_they_buy].filter(Boolean).join(' · ')
+                : 'Started from your campaign.';
+              state.cta = '';
+              ['image', 'video', 'text'].forEach(fmt => {
+                state.edits[`${state.channel}:0:${fmt}`] = { hook: draftHook, caption: draftCaption };
+              });
+              state.plans = {};
             }
-            state.source = 'From your setup';
-            state.why_this = String(matchedSetupPost.why_this_post || 'Drafted during setup. Edit or copy when ready.');
-            state.cta = String(matchedSetupPost.cta || '');
-            ['image', 'video', 'text'].forEach(fmt => {
-              state.edits[`${state.channel}:0:${fmt}`] = { hook: setupHook, caption: setupCaption };
-            });
-            state.plans = {};
             setImportFailLine(false);
             populateSetup();
             render();
           } finally {
             applyingDraft = false;
           }
+          persist();
         } else if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
           const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
           if (itemTitle) {
@@ -2240,6 +2439,15 @@
           try { retireArtistTitle(shopName); applyOfferWording(); syncChangeItemDisclosure(); }
           finally { applyingDraft = false; }
         }
+        const stageCmp = matchedCampaign || workspaceCampaigns.find(c => c && c.status === 'active') || workspaceCampaigns[0] || null;
+        window.museShell?.setStageContext?.({
+          ownerId: s.ownerId,
+          businessName: shopName,
+          campaignId: state.campaignId || stageCmp?.id || '',
+          campaignName: state.campaignName || stageCmp?.audience_name || '',
+          campaignChannel: state.campaignId ? state.channel : (stageCmp?.channel || ''),
+          postHref: typeof location !== 'undefined' ? (location.pathname + location.search) : '/today',
+        });
       } catch {
         if (seq !== todayModeSeq) return;
         if ($('savedShopWebsiteNote')) $('savedShopWebsiteNote').textContent = isBooks() ? 'Add a website above to import your books.' : 'Add a shop website above to import your products.';
@@ -2305,5 +2513,5 @@
   }
 
   fetch('/api/v1/readiness').then(response => response.json()).then(data => { state.readiness = data; syncAccountLive(); }).catch(() => { if ($('readinessNote')) $('readinessNote').textContent = 'Could not check server configuration. Your draft is still available.'; });
-  window.museDailySnapshot = () => JSON.parse(JSON.stringify({ product: state.product, channel: state.channel, format: state.format, copy: currentCopy(), cta: state.cta || currentPost()?.cta || '', why_this: state.why_this, idea_id: state.idea_id, plan: currentPlan(), performance: state.performance, imageMode: state.imageMode, imageMeta: state.imageMeta, imageFrame: state.imageFrame, source: state.source }));
+  window.museDailySnapshot = () => JSON.parse(JSON.stringify({ product: state.product, channel: state.channel, format: state.format, copy: currentCopy(), cta: state.cta || currentPost()?.cta || '', why_this: state.why_this, idea_id: state.idea_id, plan: currentPlan(), performance: state.performance, imageMode: state.imageMode, imageMeta: state.imageMeta, imageFrame: state.imageFrame, source: state.source, campaignId: state.campaignId, setupPostId: state.setupPostId, postState: currentPostState() }));
 })();
