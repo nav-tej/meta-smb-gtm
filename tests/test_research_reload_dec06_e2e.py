@@ -578,6 +578,7 @@ def research_reload_server(monkeypatch: pytest.MonkeyPatch) -> Any:
         "src.api.seller_memory",
         "src.api.profile",
         "src.api.setup_steps",
+        "src.api.campaigns",
         "src.services.accounts",
     ):
         mod = importlib.import_module(mod_name)
@@ -944,6 +945,7 @@ def profile_sync_server(monkeypatch: pytest.MonkeyPatch) -> Any:
         "src.api.preferences",
         "src.api.seller_memory",
         "src.api.profile",
+        "src.api.campaigns",
         "src.services.accounts",
     ):
         mod = importlib.import_module(mod_name)

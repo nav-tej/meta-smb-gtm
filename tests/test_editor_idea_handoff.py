@@ -355,7 +355,10 @@ def test_today_idea_handoff_e2e(live_server_url: str) -> None:
 
             log_link = page.locator("#logResultLink")
             log_link.wait_for(state="visible", timeout=5000)
-            assert log_link.get_attribute("href") == "/progress"
+            # Since Dec 10 (round 6) the link names the post, like the notice's "Log result".
+            log_href = log_link.get_attribute("href") or ""
+            assert log_href.startswith("/progress?title="), log_href
+            assert "channel=" in log_href, log_href
 
             actions_raw = page.evaluate("localStorage.getItem('muse.actions')")
             actions = json.loads(actions_raw or "{{}}")
