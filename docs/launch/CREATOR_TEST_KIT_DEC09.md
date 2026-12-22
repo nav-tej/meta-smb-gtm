@@ -138,6 +138,7 @@ email mode Claude also stops the product's emails (a hosted write, Nav's OK). Bo
   or reviewed export, or a logged result; a page view or email open doesn't count. **Send:**
   nothing.
 - **Record:** week-2 useful return, with evidence.
+- Check `campaign_posts_week1` and `campaign_posts_week2` for saved posts marked posted in each week. Ask separately how much the creator rewrote.
 
 **Day 28 (from setup start)**
 - **Check:** Stripe, for a settled, non-refunded payment per cohort account. A checkout click, trial

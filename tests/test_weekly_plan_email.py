@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 import pytest
 
 from src.config import Settings
-from src.services import digest_email
+from src.services import campaigns, digest_email
 from src.services import weekly_plan_email as plan
 
 
@@ -393,3 +393,23 @@ def test_campaign_fixtures_follow_their_campaign(name: str, label: str, link: st
             assert "post=svc-post-" in href and "campaign=cmp_b1c2d3e4f5a6" in href
     else:
         assert result_row[3] == APP + "/progress"
+
+
+@pytest.mark.parametrize("free_account", [True, False])
+def test_campaign_post_words_and_link_in_pack_and_monday_email(free_account: bool) -> None:
+    doc = campaign_document([posted(1)], [logged(1)])
+    doc, post, _ = campaigns.create_post(doc, CAMPAIGN, "email-test")
+    pid = post["id"]
+    doc, _, _ = campaigns.update_post(
+        doc, CAMPAIGN, pid, {"hook": "A <new> hook", "caption": "Edited caption", "cta": "Ask us"}
+    )
+    _, body, text = plan.render_weekly_plan(doc, "/leave", free_account=free_account)
+    link = APP + f"/today?from=campaign&campaign={CAMPAIGN}&post={pid}"
+    assert "Finish post 2 of 2" in text and link in text and html.escape(link) in body
+    assert "A <new> hook\n\nEdited caption\n\nAsk us" in text and "A &lt;new&gt; hook" in body
+
+    doc, _, _ = campaigns.update_post(doc, CAMPAIGN, pid, {"status": "posted"})
+    _, body, text = plan.render_weekly_plan(doc, "/leave", free_account=free_account)
+    assert "Log how post 2 did\n\nA <new> hook" in text and "Edited caption" not in text
+    link = log_link(1).replace("setup-post-founders-v1", pid)
+    assert text.count(link) == 2 and body.count(html.escape(link)) == 2

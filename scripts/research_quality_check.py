@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read-only, evidence-bound pre-check of saved setup research and first posts."""
+"""Read-only pre-check of saved setup research, first posts and campaign post sources."""
 
 from __future__ import annotations
 
@@ -22,7 +22,9 @@ sys.path.insert(0, str(ROOT))
 
 from scripts import creator_test_report as report  # noqa: E402
 from src.config import get_operator_settings  # noqa: E402
+from src.models.campaigns import Campaign  # noqa: E402
 from src.models.seller import SellerMemoryEntry  # noqa: E402
+from src.services import campaigns  # noqa: E402
 from src.services.research_posts import _extract_step1_photos  # noqa: E402
 
 
@@ -114,6 +116,84 @@ def host(url: str) -> str:
         return (parsed.hostname or "").lower() if parsed.scheme in {"http", "https"} else ""
     except ValueError:
         return ""
+
+
+def saved_links(doc: dict, by_id: dict[str, Campaign]) -> dict[str, set[str]]:
+    """Use the same URL cleanup as draft creation, including removal of fragments."""
+    audiences = campaigns.audiences(doc)
+    setup = campaigns.first_posts(doc)
+    shops = obj(doc.get("onboarding")).get("shop_urls")
+    links: dict[str, set[str]] = {}
+    for campaign in by_id.values():
+        candidates = list(shops) if isinstance(shops, list) else []
+        candidates.extend(d.url for d in campaign.destinations)
+        candidates.append(audiences.get(campaign.audience_id, {}).get("source_url"))
+        candidates.extend(
+            p.get("destination_url") or p.get("offer_source_url")
+            for p in campaigns.campaign_drafts(campaign, setup)
+            if p.get("posted") or p.get("posted_at")
+        )
+        links[campaign.id] = set()
+        for raw in candidates:
+            if isinstance(raw, str):
+                try:
+                    links[campaign.id].add(campaigns.clean_destination_url(raw))
+                except campaigns.CampaignError:
+                    continue
+    return links
+
+
+def campaign_flags(label: str, doc: dict) -> list[Flag]:
+    flags: list[Flag] = []
+    by_id = {c.id: c for c in campaigns.campaigns(doc)}
+    links = saved_links(doc, by_id)
+    # own_photos includes campaign posts. Check against earlier records only, so a
+    # pasted address cannot supply its own evidence (or borrow it from a later post).
+    photos = campaigns.own_photos({**doc, "campaign_posts": []})
+    for i, post in enumerate(campaigns.campaign_posts(doc), 1):
+        base = f"campaign_posts[{i}]"
+        cid = string(post.get("campaign_id"))
+        campaign = by_id.get(cid)
+        before = len(flags)
+        if campaign is None:
+            flags.append(Flag(label, f"{base}.campaign_id", cid, "Missing campaign", "unknown"))
+        else:
+            # A campaign edited after the post was made (a channel switch keeps old posts on
+            # their channel) can't prove a mismatch: unknown, not a failure (Codex review).
+            edited = report.timestamp(campaign.updated_at)
+            made = report.timestamp(post.get("created_at"))
+            changed_after = edited is not None and made is not None and edited > made
+            for key in ("offer_ref", "channel"):
+                value = string(post.get(key))
+                if value != getattr(campaign, key):
+                    reason = (
+                        "Campaign changed after this post"
+                        if changed_after
+                        else ("Differs from campaign")
+                    )
+                    severity = "unknown" if changed_after else "hard"
+                    flags.append(Flag(label, f"{base}.{key}", value, reason, severity))
+
+        link = string(post.get("destination_url"))
+        field = f"{base}.destination_url"
+        if post.get("destination_source") == "seller":
+            flags.append(Flag(label, field, link, "Seller chose the destination", "info"))
+        elif link and campaign and link not in links[cid]:
+            flags.append(Flag(label, field, link, "No matching saved destination", "hard"))
+        if link and campaign and post.get("status") == "posted":
+            links[cid].add(link)
+
+        photo = string(post.get("photo_url"))
+        if photo and photo not in photos:
+            flags.append(Flag(label, f"{base}.photo_url", photo, "No matching saved photo", "hard"))
+        if photo:
+            photos.add(photo)
+        if post.get("cell_match") == "none":
+            reason = "No playbook for this channel and goal yet"
+            flags.append(Flag(label, f"{base}.cell_match", "none", reason, "info"))
+        if len(flags) == before:
+            flags.append(Flag(label, base, "", "Checked campaign post sources", "info"))
+    return flags
 
 
 def check_document(label: str, doc: dict) -> list[Flag]:
@@ -272,6 +352,8 @@ def check_document(label: str, doc: dict) -> list[Flag]:
                 add(f"{base}.photo_url", photo, "No saved original-image list", "unknown")
             elif photo not in photos:
                 add(f"{base}.photo_url", photo, "Image not in saved originals", "hard")
+    if doc.get("campaign_posts"):
+        flags.extend(campaign_flags(label, doc))
     return flags
 
 

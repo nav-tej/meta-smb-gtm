@@ -74,9 +74,8 @@ def _campaign_post_row(
     name = campaign.audience_name.strip()
     header = f"Your campaign: {name} on {where}" if name else f"Your campaign on {where}"
     lines = [header + "\n" + action.label]
-    post = next(
-        (p for p in campaigns.first_posts(document) if str(p["id"]) == action.post_id), None
-    )
+    drafts = campaigns.first_posts(document) + view.posts
+    post = next((p for p in drafts if str(p.get("id")) == action.post_id), None)
     if post and action.kind in {"finish_draft", "add_photo"}:
         lines.extend(str(post[k]) for k in ("hook", "caption", "cta") if post.get(k))
     elif post and action.kind == "log_result" and post.get("hook"):

@@ -52,6 +52,8 @@ class CreatorRow(BaseModel):
     engaged_week2: bool | None = None
     checkout_clicked: bool | None = None
     billing_state: str = "unknown"
+    campaign_posts_week1: int | None = None
+    campaign_posts_week2: int | None = None
 
 
 class Backend(Protocol):
@@ -80,6 +82,14 @@ def mapping(value: Any) -> dict[str, Any]:
 
 def records(value: Any) -> list[dict[str, Any]]:
     return [x for x in value if isinstance(x, dict)] if isinstance(value, list) else []
+
+
+def campaign_publications(document: dict[str, Any]) -> list[datetime]:
+    return [
+        at
+        for post in records(document.get("campaign_posts"))
+        if post.get("status") == "posted" and (at := timestamp(post.get("posted_at")))
+    ]
 
 
 def choice(value: Any, allowed: set[str]) -> str:
@@ -156,7 +166,13 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
         return row
     week1_end, week2_end = completed + timedelta(days=7), completed + timedelta(days=14)
     w1_start, w1 = max(start, completed), min(end, week1_end)
-    w2_start = max(start, week1_end)
+    w2_start, w2_end = max(start, week1_end), min(end, week2_end)
+    # Count saved publications separately. A mark alone says nothing about edits.
+    publications = campaign_publications(doc)
+    if w1_start < w1:
+        row.campaign_posts_week1 = sum(w1_start <= at < w1 for at in publications)
+    if w2_start < w2_end:
+        row.campaign_posts_week2 = sum(w2_start <= at < w2_end for at in publications)
     events = [e for e in records(evidence.events) if in_window(e.get("timestamp"), start, end)]
     own = [e for e in events if mapping(e.get("properties")).get("workspace") == "own"]
     posts = [
@@ -198,9 +214,8 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
             "edited_and_posted",
         }:
             posts.append({})
-    if posts or published:
+    if posts or published or row.campaign_posts_week1:
         row.published_week1 = True
-    w2_end = min(end, week2_end)
     # A result counts by when it was logged (created_at), never by the date the seller typed.
     # One logged from a post's link carries that post's id (Dec 9); one without still counts,
     # as the approved week-2 bar always did.
@@ -212,7 +227,7 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
         or any(in_window(x.get("answered_at"), w2_start, w2_end) for x in day3)
         or any(in_window(x.get("timestamp"), w2_start, w2_end) for x in own)
     )
-    if engagement:
+    if engagement or row.campaign_posts_week2:
         row.engaged_week2 = True
     return row
 
