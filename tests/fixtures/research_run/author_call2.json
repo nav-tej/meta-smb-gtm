@@ -1,0 +1,46 @@
+{
+  "run1": {
+    "drafts": [
+      {
+        "structure_id": "note-excerpt-link",
+        "hook": "Letters left in the lighthouse desk after the storm",
+        "caption": "This month I have been thinking about how small harbor towns keep their memories on paper.\n\nIn Lanterns at Low Tide, the keeper's daughter opens a drawer of salt-stained envelopes nobody expected to survive the gale. Here is a short passage from chapter two that shaped the rest of the novel.",
+        "cta": "Read more about Lanterns at Low Tide on the book page."
+      },
+      {
+        "structure_id": "behind-the-book",
+        "hook": "How a winter ferry crossing sparked Lanterns at Low Tide",
+        "caption": "Years of editing local history journals taught me that the best stories hide in shipping logs and margin notes.\n\nThat habit followed me onto the early coastal ferry and turned into a quiet family mystery about what gets left behind.",
+        "cta": "Explore the trade paperback and ebook of Lanterns at Low Tide."
+      },
+      {
+        "structure_id": "note-excerpt-link",
+        "hook": "Three quiet coastal books on my table this month",
+        "caption": "Thank you for reading along with this monthly letter. Before I close the notebook for the week, I wanted to share the chapter note behind Lanterns at Low Tide and ask what slow-burn novel is on your nightstand.",
+        "cta": "Reply with your current read or visit the Lanterns at Low Tide page."
+      }
+    ]
+  },
+  "run2": {
+    "drafts": [
+      {
+        "structure_id": "note-excerpt-link",
+        "hook": "A quiet scene from the harbor steps at low tide",
+        "caption": "Welcome back to the monthly reader letter.\n\nWhen I revised Lanterns at Low Tide, the scene by the wet stone steps stayed almost word for word from the first draft because it carried the calm pace of the whole town.",
+        "cta": "Visit the Lanterns at Low Tide page for paperback and indie bookstore details."
+      },
+      {
+        "structure_id": "behind-the-book",
+        "hook": "Why I write slow-burn family mysteries in small ports",
+        "caption": "In a working harbor town, everyone remembers the weather from ten winters ago even when they stay quiet about family secrets.\n\nThat tension sits at the heart of Lanterns at Low Tide.",
+        "cta": "See the full book details and reading notes on the site."
+      },
+      {
+        "structure_id": "note-excerpt-link",
+        "hook": "Notes from the desk plus a paperback reading question",
+        "caption": "If your reading group loves atmospheric coastal fiction, I tucked a short note about how the lighthouse letters came together into this week's issue.",
+        "cta": "Read the sample note and find Lanterns at Low Tide on the book page."
+      }
+    ]
+  }
+}

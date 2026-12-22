@@ -1,0 +1,46 @@
+{
+  "run1": {
+    "drafts": [
+      {
+        "structure_id": "scene-detail-cta",
+        "hook": "Morning fog over the bay belongs on a quiet living room wall.",
+        "caption": "Misty Harbor Archival Print starts as a low-tide sketch and is printed on 300gsm cotton rag paper in small batches of twenty. Hand-signed in pencil at 11x14 for $48.",
+        "cta": "Shop Misty Harbor Archival Print: link in bio."
+      },
+      {
+        "structure_id": "story-proof-cta",
+        "hook": "Why I proof every coastal print by hand in batches of twenty.",
+        "caption": "Heavy cotton rag holds soft watercolor washes in a way glossy stock cannot. Checking each sheet in the garage studio keeps the mist tones true to the sketch.",
+        "cta": "See the current batch in the shop: link in bio."
+      },
+      {
+        "structure_id": "gift-idea-cta",
+        "hook": "A small coastal watercolor gift that fits any bookshelf or desk.",
+        "caption": "Coastal Study Mini Print is 5x7 on archival cotton paper for $24, ready for gift wrapping or a simple oak frame.",
+        "cta": "Pick up a mini print for a housewarming gift: link in bio."
+      }
+    ]
+  },
+  "run2": {
+    "drafts": [
+      {
+        "structure_id": "scene-detail-cta",
+        "hook": "Soft slate blues and warm sand tones for a calm dining room wall.",
+        "caption": "This fresh batch of Misty Harbor Archival Print is dry and signed in pencil on 300gsm cotton rag paper. 11x14 archival pigment print, $48.",
+        "cta": "Browse the new print batch: link in bio."
+      },
+      {
+        "structure_id": "story-proof-cta",
+        "hook": "From morning low-tide sketchbook to textured cotton rag paper.",
+        "caption": "Each watercolor wash starts outdoors before moving to the studio table so the paper grain stays visible up close.",
+        "cta": "Explore available editions: link in bio."
+      },
+      {
+        "structure_id": "gift-idea-cta",
+        "hook": "Looking for a calm anniversary print that arrives packed flat?",
+        "caption": "Pair a 5x7 Coastal Study Mini Print ($24) with an 11x14 Misty Harbor print ($48) for a gift rooted in coastal light.",
+        "cta": "See gift-ready prints: link in bio."
+      }
+    ]
+  }
+}
