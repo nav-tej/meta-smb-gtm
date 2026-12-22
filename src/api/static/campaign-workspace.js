@@ -135,11 +135,183 @@
     }
   }
 
+  const EVIDENCE_CHANNEL_LABELS = {
+    ...CHANNEL_LABELS,
+    instagram_feed: 'Instagram',
+    instagram_story: 'Instagram Story',
+    instagram_reel: 'Instagram',
+    facebook_feed: 'Facebook',
+    shop_direct: 'Website',
+  };
+
   function shortDate(value) {
     if (!value || typeof value !== 'string') return '';
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function formatMonthDay(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (dateOnly) {
+      const y = Number(dateOnly[1]);
+      const m = Number(dateOnly[2]);
+      const day = Number(dateOnly[3]);
+      const d = new Date(Date.UTC(y, m - 1, day));
+      if (
+        Number.isNaN(d.getTime()) ||
+        d.getUTCFullYear() !== y ||
+        d.getUTCMonth() !== m - 1 ||
+        d.getUTCDate() !== day
+      ) {
+        return '';
+      }
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    }
+    const d = new Date(trimmed);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+
+  function isReportedNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function formatRevenueValue(value) {
+    const raw = String(value);
+    if (Number.isInteger(value)) return `$${raw}`;
+    if (/^-?\d+\.\d$/.test(raw)) return `$${raw}0`;
+    return `$${raw}`;
+  }
+
+  function formatEvidenceMetrics(result) {
+    if (!result || typeof result !== 'object') return [];
+    const parts = [];
+    if (isReportedNumber(result.orders)) {
+      parts.push(`${result.orders} ${result.orders === 1 ? 'order' : 'orders'}`);
+    }
+    if (isReportedNumber(result.clicks)) {
+      parts.push(`${result.clicks} ${result.clicks === 1 ? 'click' : 'clicks'}`);
+    }
+    if (isReportedNumber(result.reach)) {
+      parts.push(`${result.reach} reached`);
+    }
+    if (isReportedNumber(result.revenue)) {
+      parts.push(`${formatRevenueValue(result.revenue)} revenue`);
+    }
+    return parts;
+  }
+
+  function evidenceChannelLabel(ch) {
+    if (typeof ch !== 'string') return '';
+    const trimmed = ch.trim();
+    if (!trimmed) return '';
+    const key = trimmed.toLowerCase();
+    if (key === 'other') return '';
+    return Object.prototype.hasOwnProperty.call(EVIDENCE_CHANNEL_LABELS, key)
+      ? EVIDENCE_CHANNEL_LABELS[key]
+      : trimmed;
+  }
+
+  function buildLastResultParts(result) {
+    const title =
+      typeof result?.title === 'string' && result.title.trim() ? result.title.trim() : 'Your post';
+    const chLabel = evidenceChannelLabel(result?.channel);
+    const dateLabel = formatMonthDay(result?.date);
+    const metrics = formatEvidenceMetrics(result);
+    let contextSuffix = '';
+    if (chLabel) contextSuffix += ` on ${chLabel}`;
+    if (dateLabel) contextSuffix += `, ${dateLabel}`;
+    const tail = metrics.length
+      ? `${contextSuffix}: ${metrics.join(', ')}`
+      : `${contextSuffix}, numbers not reported`;
+    return { title, tail };
+  }
+
+  function safeLogHref(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (
+      !trimmed ||
+      trimmed.length > 2048 ||
+      !trimmed.startsWith('/progress') ||
+      trimmed.startsWith('//') ||
+      /[\x00-\x20\x7f]/.test(trimmed)
+    ) {
+      return '';
+    }
+    const base =
+      typeof location !== 'undefined' && location?.origin && location.origin !== 'null'
+        ? location.origin
+        : 'https://example.invalid';
+    const full = `${base}${trimmed}`;
+    if (full.length <= 500 && !safeHttpUrl(full)) return '';
+    try {
+      const u = new URL(full);
+      if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return '';
+      if (u.origin !== base || u.pathname !== '/progress') return '';
+      return `${u.pathname}${u.search}${u.hash}`;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function renderCampaignLastResult(view) {
+    const campaignId = String(view?.campaign?.id || '');
+    const box = el('div', {
+      class: 'cw-last-result',
+      'data-campaign-evidence': campaignId,
+    });
+    const result =
+      view?.last_result && typeof view.last_result === 'object' ? view.last_result : null;
+    if (result) {
+      const { title, tail } = buildLastResultParts(result);
+      const p = el('p', {
+        class: 'cw-last-result-line',
+        'data-evidence-last-result': '',
+      });
+      p.appendChild(el('span', {}, 'Last result: '));
+      p.appendChild(
+        el(
+          'span',
+          {
+            class: 'cw-last-result-title',
+            'data-evidence-result-title': '',
+            title,
+          },
+          title
+        )
+      );
+      p.appendChild(el('span', {}, tail));
+      box.appendChild(p);
+    } else {
+      const row = el('div', {
+        class: 'cw-last-result-empty',
+        'data-evidence-no-result': '',
+      });
+      row.appendChild(
+        el('span', { class: 'cw-last-result-line is-empty' }, 'No result logged yet')
+      );
+      const logHref = safeLogHref(view?.log_href);
+      if (logHref) {
+        row.appendChild(
+          el(
+            'a',
+            {
+              class: 'cw-link cw-evidence-log-link',
+              href: logHref,
+              'data-evidence-log-link': '',
+            },
+            'Log how it did'
+          )
+        );
+      }
+      box.appendChild(row);
+    }
+    return box;
   }
 
   function channelLabel(ch) {
@@ -1557,6 +1729,7 @@
     }
     primaryRow.append(leftActs, rightActs);
     card.appendChild(primaryRow);
+    card.appendChild(renderCampaignLastResult(view));
 
     // Inline Settings editor (channel, goal, weekly_minutes)
     if (openSettingsFor === campaign.id) {

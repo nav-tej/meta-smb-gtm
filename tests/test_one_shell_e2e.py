@@ -50,10 +50,10 @@ def test_one_shell_versions_and_page_names() -> None:
         assert "muse-shell.js?v=20261210-cw1" in html, page
         assert "data-shell-header=" in html, page
 
-    assert "today.css?v=20261222-cp1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.css?v=20261222-de1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "today.js?v=20261222-cp3" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261222-de1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
     assert "creator.css?v=20261129-ag2" in (REPO_ROOT / "src/api/static/creator.html").read_text(

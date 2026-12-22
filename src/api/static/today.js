@@ -140,11 +140,147 @@
   const CPOST_ID_RE = /^cpost_[0-9a-f]{12}$/;
   let campaignPostState = null;
 
+  const EVIDENCE_CHANNEL_LABELS = {
+    ...names,
+    instagram_feed: 'Instagram',
+    instagram_story: 'Instagram Story',
+    instagram_reel: 'Instagram',
+    facebook_feed: 'Facebook',
+    shop_direct: 'Website',
+  };
+
   function shortDate(value) {
     if (!value || typeof value !== 'string') return '';
     const d = new Date(value);
     if (Number.isNaN(d.getTime())) return '';
     return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function formatMonthDay(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    if (!trimmed) return '';
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (dateOnly) {
+      const y = Number(dateOnly[1]);
+      const m = Number(dateOnly[2]);
+      const day = Number(dateOnly[3]);
+      const d = new Date(Date.UTC(y, m - 1, day));
+      if (
+        Number.isNaN(d.getTime()) ||
+        d.getUTCFullYear() !== y ||
+        d.getUTCMonth() !== m - 1 ||
+        d.getUTCDate() !== day
+      ) {
+        return '';
+      }
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    }
+    const d = new Date(trimmed);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+
+  function isReportedNumber(value) {
+    return typeof value === 'number' && Number.isFinite(value);
+  }
+
+  function formatRevenueValue(value) {
+    const raw = String(value);
+    if (Number.isInteger(value)) return `$${raw}`;
+    if (/^-?\d+\.\d$/.test(raw)) return `$${raw}0`;
+    return `$${raw}`;
+  }
+
+  function formatEvidenceMetrics(result) {
+    if (!result || typeof result !== 'object') return [];
+    const parts = [];
+    if (isReportedNumber(result.orders)) {
+      parts.push(`${result.orders} ${result.orders === 1 ? 'order' : 'orders'}`);
+    }
+    if (isReportedNumber(result.clicks)) {
+      parts.push(`${result.clicks} ${result.clicks === 1 ? 'click' : 'clicks'}`);
+    }
+    if (isReportedNumber(result.reach)) {
+      parts.push(`${result.reach} reached`);
+    }
+    if (isReportedNumber(result.revenue)) {
+      parts.push(`${formatRevenueValue(result.revenue)} revenue`);
+    }
+    return parts;
+  }
+
+  function evidenceChannelLabel(channel) {
+    if (typeof channel !== 'string') return '';
+    const trimmed = channel.trim();
+    if (!trimmed) return '';
+    const key = trimmed.toLowerCase();
+    if (key === 'other') return '';
+    return Object.hasOwn(EVIDENCE_CHANNEL_LABELS, key) ? EVIDENCE_CHANNEL_LABELS[key] : trimmed;
+  }
+
+  function buildLastResultParts(result) {
+    const title =
+      typeof result?.title === 'string' && result.title.trim() ? result.title.trim() : 'Your post';
+    const chLabel = evidenceChannelLabel(result?.channel);
+    const dateLabel = formatMonthDay(result?.date);
+    const metrics = formatEvidenceMetrics(result);
+    let contextSuffix = '';
+    if (chLabel) contextSuffix += ` on ${chLabel}`;
+    if (dateLabel) contextSuffix += `, ${dateLabel}`;
+    const tail = metrics.length
+      ? `${contextSuffix}: ${metrics.join(', ')}`
+      : `${contextSuffix}, numbers not reported`;
+    return { title, tail };
+  }
+
+  function safeLogHref(raw) {
+    if (typeof raw !== 'string') return '';
+    const trimmed = raw.trim();
+    if (
+      !trimmed ||
+      trimmed.length > 2048 ||
+      !trimmed.startsWith('/progress') ||
+      trimmed.startsWith('//') ||
+      /[\x00-\x20\x7f]/.test(trimmed)
+    ) {
+      return '';
+    }
+    const base =
+      typeof location !== 'undefined' && location?.origin && location.origin !== 'null'
+        ? location.origin
+        : 'https://example.invalid';
+    const resolved = safeURL(`${base}${trimmed}`);
+    if (!resolved) return '';
+    try {
+      const u = new URL(resolved);
+      if (u.origin !== base || u.pathname !== '/progress') return '';
+      return `${u.pathname}${u.search}${u.hash}`;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function extractCampaignEvidence(view) {
+    const rawResult =
+      view?.last_result && typeof view.last_result === 'object' ? view.last_result : null;
+    return {
+      researchCheckedAt:
+        typeof view?.research_checked_at === 'string' ? view.research_checked_at : null,
+      lastResult: rawResult
+        ? {
+            title: typeof rawResult.title === 'string' ? rawResult.title : null,
+            channel: typeof rawResult.channel === 'string' ? rawResult.channel : null,
+            date: typeof rawResult.date === 'string' ? rawResult.date : null,
+            orders: isReportedNumber(rawResult.orders) ? rawResult.orders : null,
+            clicks: isReportedNumber(rawResult.clicks) ? rawResult.clicks : null,
+            reach: isReportedNumber(rawResult.reach) ? rawResult.reach : null,
+            revenue: isReportedNumber(rawResult.revenue) ? rawResult.revenue : null,
+            post_id: typeof rawResult.post_id === 'string' ? rawResult.post_id : null,
+          }
+        : null,
+      logHref: safeLogHref(view?.log_href),
+    };
   }
 
   function isCampaignPostReadOnly() {
@@ -299,6 +435,10 @@
             ? fresh.data.version
             : (typeof res.data?.server_version === 'number' ? res.data.server_version : null);
 
+        if (freshView) {
+          campaignPostState.evidence = extractCampaignEvidence(freshView);
+        }
+
         if (freshPost && serverWordsDifferFromLoaded(freshPost, campaignPostState.loadedWords)) {
           if (keys.length === 1 && keys[0] === 'status' && changes.status === 'posted' && freshPost.status === 'posted') {
             if (typeof freshVersion === 'number') campaignPostState.version = freshVersion;
@@ -446,9 +586,75 @@
     }
   }
 
+  function renderCampaignPostEvidence(container, evidence) {
+    if (!container || typeof document.createElement !== 'function') return;
+    const researchDate = formatMonthDay(evidence?.researchCheckedAt);
+    const lastResult = evidence?.lastResult || null;
+    const logHref = safeLogHref(evidence?.logHref);
+    const key = JSON.stringify({ researchDate, lastResult, logHref });
+    if (!container.hidden && container.dataset?.evidenceKey === key) return;
+
+    container.hidden = false;
+    if (container.dataset) container.dataset.evidenceKey = key;
+    container.replaceChildren?.();
+
+    const heading = document.createElement('p');
+    heading.className = 'eyebrow';
+    heading.textContent = 'What this is based on';
+    container.append(heading);
+
+    if (researchDate) {
+      const researchLine = document.createElement('p');
+      researchLine.className = 'today-cpost-evidence-line';
+      researchLine.setAttribute('data-evidence-research', '');
+      researchLine.textContent = `Research checked ${researchDate}`;
+      container.append(researchLine);
+    }
+
+    if (lastResult) {
+      const { title, tail } = buildLastResultParts(lastResult);
+      const resultLine = document.createElement('p');
+      resultLine.className = 'today-cpost-evidence-line today-cpost-evidence-result';
+      resultLine.setAttribute('data-evidence-last-result', '');
+
+      const prefixSpan = document.createElement('span');
+      prefixSpan.textContent = 'Last result: ';
+      const titleSpan = document.createElement('span');
+      titleSpan.className = 'today-cpost-evidence-title';
+      titleSpan.setAttribute('data-evidence-result-title', '');
+      titleSpan.title = title;
+      titleSpan.textContent = title;
+      const tailSpan = document.createElement('span');
+      tailSpan.textContent = tail;
+
+      resultLine.append(prefixSpan, titleSpan, tailSpan);
+      container.append(resultLine);
+    } else {
+      const emptyRow = document.createElement('div');
+      emptyRow.className = 'today-cpost-evidence-empty';
+      emptyRow.setAttribute('data-evidence-no-result', '');
+
+      const emptyText = document.createElement('span');
+      emptyText.className = 'today-cpost-evidence-line';
+      emptyText.textContent = 'No result logged yet';
+      emptyRow.append(emptyText);
+
+      if (logHref) {
+        const logLink = document.createElement('a');
+        logLink.className = 'today-cpost-evidence-log-link';
+        logLink.setAttribute('data-evidence-log-link', '');
+        logLink.href = logHref;
+        logLink.textContent = 'Log how it did';
+        emptyRow.append(logLink);
+      }
+      container.append(emptyRow);
+    }
+  }
+
   function renderCampaignPostUi() {
     const fields = $('campaignPostFields');
     const guide = $('campaignPostGuide');
+    const evidenceBox = $('campaignPostEvidence');
     const skipBtn = $('skipCampaignPost');
     const bringBackBtn = $('bringBackCampaignPost');
     const markBtn = $('markPosted');
@@ -463,11 +669,18 @@
         guide.hidden = true;
         guide.replaceChildren?.();
       }
+      if (evidenceBox) {
+        evidenceBox.hidden = true;
+        if (evidenceBox.dataset) delete evidenceBox.dataset.evidenceKey;
+        evidenceBox.replaceChildren?.();
+      }
       if (skipBtn) skipBtn.hidden = true;
       if (bringBackBtn) bringBackBtn.hidden = true;
       if (markBtn) markBtn.hidden = false;
       return;
     }
+
+    renderCampaignPostEvidence(evidenceBox, campaignPostState.evidence);
 
     const post = campaignPostState.serverPost || {};
     const status = String(post.status || 'draft').toLowerCase();
@@ -590,6 +803,7 @@
       version: Number(version || 0),
       serverPost: cloneDraft(post),
       loadedWords: { ...words },
+      evidence: extractCampaignEvidence(view),
     };
 
     applyingDraft = true;
@@ -3105,6 +3319,8 @@
                 JSON.stringify(campaignPostState.serverPost) === JSON.stringify(foundPost)
               ) {
                 campaignPostState.version = cmpVersion;
+                campaignPostState.evidence = extractCampaignEvidence(foundView);
+                renderCampaignPostUi();
               } else {
                 openCampaignPost(foundView, foundPost, cmpVersion, shopName);
               }
