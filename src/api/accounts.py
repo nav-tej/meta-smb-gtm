@@ -412,17 +412,26 @@ async def update_workspace(
     response.headers["Cache-Control"] = "no-store"
     # Authoritative server-owned onboarding record preservation:
     # A client PUT cannot wipe or forge an existing completed onboarding state.
+    # Without the stored document nothing below can be kept, and a save with the right version
+    # would replace the whole row (Codex review, Dec 22). An absent workspace reads as empty;
+    # only a failed read lands here.
     try:
         existing = await load_workspace(account)
     except Exception:
-        existing = {"document": {}}
+        logger.warning("Workspace save refused: the stored workspace didn't read")
+        raise HTTPException(
+            status_code=503, detail="We couldn't save right now. Try again in a moment."
+        ) from None
     existing_doc = existing.get("document") or {}
     next_doc = dict(body.document)
-    # Results and campaigns have their own routes. A page that saves a document without them
-    # (setup's save after a failed reload, Dec 9 review) must not erase them.
-    for key in ("outcomes", "campaigns"):
-        if key not in next_doc and key in existing_doc:
+    # Results, campaigns and campaign posts have their own routes, so this save never changes
+    # them. A page that sends none (setup's save after a failed reload, Dec 9) or an old copy
+    # (a page that took a newer version without reloading, Dec 22) leaves them as stored.
+    for key in ("outcomes", "campaigns", "campaign_posts"):
+        if key in existing_doc:
             next_doc[key] = existing_doc[key]
+        else:
+            next_doc.pop(key, None)
     if (
         "onboarding" in existing_doc
         and isinstance(existing_doc["onboarding"], dict)

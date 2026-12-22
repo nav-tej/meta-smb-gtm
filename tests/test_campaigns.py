@@ -105,7 +105,8 @@ def test_everything_posted_and_logged_asks_for_the_next_post() -> None:
     assert view.next_action.kind == "next_post"
     assert view.next_action.href == "/today?from=campaign&campaign=cmp_b1c2d3e4f5a6"
     assert view.blocked_by == []
-    assert views(doc, live=False)["cmp_b1c2d3e4f5a6"].blocked_by == ["research_off"]
+    # The next post is built from saved research with no live call, so research off blocks nothing.
+    assert views(doc, live=False)["cmp_b1c2d3e4f5a6"].blocked_by == []
 
 
 def test_a_result_logged_before_the_post_went_out_does_not_count() -> None:
@@ -464,3 +465,140 @@ def test_stored_campaigns_validate_against_the_model() -> None:
     for name in ("art", "services", "author"):
         for raw in fixture(name)["campaigns"]:
             Campaign.model_validate(raw)
+
+
+def test_campaign_post_routes_save_retry_and_refuse_wrong_owner(server: dict[str, Any]) -> None:
+    cid = "cmp_a1b2c3d4e5f6"
+    body = {"request_id": "post-route-0001", "expected_owner": OWNER, "expected_version": 7}
+    with client() as c:
+        path = f"/api/v1/campaigns/{cid}/posts"
+        made = c.post(path, json=body, headers=SAME_ORIGIN)
+        assert made.status_code == 200, made.text
+        post = made.json()["post"]
+        assert made.json()["version"] == 8
+        retry = c.post(path, json=body, headers=SAME_ORIGIN)
+        assert retry.status_code == 200 and retry.json()["post"] == post
+        edited = c.patch(
+            f"{path}/{post['id']}",
+            json={"hook": "My edit", "expected_owner": OWNER, "expected_version": 8},
+            headers=SAME_ORIGIN,
+        )
+        assert edited.status_code == 200 and edited.json()["post"]["status"] == "draft"
+        assert (
+            c.patch(
+                f"{path}/{post['id']}",
+                json={"hook": "x" * 181, "expected_owner": OWNER, "expected_version": 9},
+                headers=SAME_ORIGIN,
+            ).status_code
+            == 422
+        )
+        assert (
+            c.patch(
+                f"{path}/{post['id']}",
+                json={"status": "posted", "expected_owner": OTHER, "expected_version": 9},
+                headers=SAME_ORIGIN,
+            ).status_code
+            == 409
+        )
+        posted = c.patch(
+            f"{path}/{post['id']}",
+            json={"status": "posted", "expected_owner": OWNER, "expected_version": 9},
+            headers=SAME_ORIGIN,
+        )
+        assert posted.status_code == 200
+        again = c.patch(
+            f"{path}/{post['id']}",
+            json={"status": "posted", "expected_owner": OWNER, "expected_version": 9},
+            headers=SAME_ORIGIN,
+        )
+        assert again.status_code == 200
+        assert again.json()["post"]["posted_at"] == posted.json()["post"]["posted_at"]
+        assert (
+            c.post(
+                path, json={**body, "request_id": "post-route-0002"}, headers=SAME_ORIGIN
+            ).status_code
+            == 409
+        )
+        assert (
+            c.post(
+                path, json=body, headers={**SAME_ORIGIN, "Origin": "https://other.test"}
+            ).status_code
+            == 403
+        )
+    assert len(server["doc"]["campaign_posts"]) == 1
+    assert len(server["saves"]) == 3
+
+
+def test_campaign_post_outcome_pair_must_match(server: dict[str, Any]) -> None:
+    cid = "cmp_a1b2c3d4e5f6"
+    doc, post, _ = service.create_post(server["doc"], cid, "request001")
+    server["doc"] = doc
+    with client() as c:
+        result = c.post(
+            "/api/v1/outcomes",
+            json={"title": "A post", "post_id": post["id"], "campaign_id": "cmp_000000000000"},
+            headers=SAME_ORIGIN,
+        )
+        assert result.status_code == 200, result.text
+    saved = server["doc"]["outcomes"][-1]
+    assert "post_id" not in saved and "campaign_id" not in saved
+
+
+def test_campaign_post_error_keeps_refreshed_session_cookie(
+    server: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refreshed(_request: Any, response: Any, require_verified: bool = False):
+        response.set_cookie("muse_session", "renewed", httponly=True)
+        return AccountSession(OWNER, "owner@example.test", True, "tok", None)
+
+    monkeypatch.setattr("src.api.campaigns.resolve_account", refreshed)
+    with client() as c:
+        result = c.post(
+            "/api/v1/campaigns/cmp_a1b2c3d4e5f6/posts",
+            json={"request_id": "request001", "expected_owner": OWNER, "expected_version": 0},
+            headers=SAME_ORIGIN,
+        )
+    assert result.status_code == 409
+    assert "muse_session=renewed" in result.headers.get("set-cookie", "")
+
+
+def test_campaign_post_id_is_format_checked(server: dict[str, Any]) -> None:
+    with client() as c:
+        bad = c.patch(
+            "/api/v1/campaigns/cmp_a1b2c3d4e5f6/posts/not-a-post",
+            json={"status": "posted", "expected_owner": OWNER, "expected_version": 7},
+            headers=SAME_ORIGIN,
+        )
+    assert bad.status_code == 422
+    assert server["saves"] == []
+
+
+def test_campaign_post_null_status_changes_nothing(server: dict[str, Any]) -> None:
+    cid = "cmp_a1b2c3d4e5f6"
+    doc, post, _ = service.create_post(server["doc"], cid, "request001")
+    server["doc"] = doc
+    with client() as c:
+        result = c.patch(
+            f"/api/v1/campaigns/{cid}/posts/{post['id']}",
+            json={"status": None, "hook": None, "expected_owner": OWNER, "expected_version": 7},
+            headers=SAME_ORIGIN,
+        )
+    assert result.status_code == 200, result.text
+    assert result.json()["post"]["status"] == "draft"
+    assert server["saves"] == []
+
+
+def test_setup_post_with_another_campaign_drops_both_ids(server: dict[str, Any]) -> None:
+    server["doc"] = fixture("services")
+    with client() as c:
+        for cid in ("cmp_c1d2e3f4a5b6", "cmp_b1c2d3e4f5a6"):
+            result = c.post(
+                "/api/v1/outcomes",
+                json={"title": "A post", "post_id": "svc-post-1", "campaign_id": cid},
+                headers=SAME_ORIGIN,
+            )
+            assert result.status_code == 200, result.text
+    rejected, accepted = server["doc"]["outcomes"][-2:]
+    assert "post_id" not in rejected and "campaign_id" not in rejected
+    assert accepted["post_id"] == "svc-post-1"
+    assert accepted["campaign_id"] == "cmp_b1c2d3e4f5a6"

@@ -315,6 +315,7 @@ def test_a_workspace_save_without_results_or_campaigns_keeps_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stored = fixture("services")
+    stored["campaign_posts"] = [{"id": "cpost_fixture", "hook": "Saved words"}]
     saved: dict[str, Any] = {}
 
     async def fake_resolve(*_args: Any, **_kwargs: Any) -> AccountSession:
@@ -339,3 +340,69 @@ def test_a_workspace_save_without_results_or_campaigns_keeps_them(
     assert resp.status_code == 200, resp.text
     assert saved["doc"]["outcomes"] == stored["outcomes"]
     assert saved["doc"]["campaigns"] == stored["campaigns"]
+    assert saved["doc"]["campaign_posts"] == stored["campaign_posts"]
+
+
+def _patch_workspace(monkeypatch: pytest.MonkeyPatch, load: Any, saved: dict[str, Any]) -> None:
+    async def fake_resolve(*_args: Any, **_kwargs: Any) -> AccountSession:
+        return AccountSession(OWNER, "owner@example.test", True, "tok", None)
+
+    async def fake_save(_account: Any, document: dict[str, Any], *_args: Any, **_kw: Any):
+        saved["doc"] = document
+        return {"version": 5, "document": document, "owner_id": OWNER}
+
+    for name, fake in (
+        ("resolve_account", fake_resolve),
+        ("load_workspace", load),
+        ("save_workspace", fake_save),
+    ):
+        monkeypatch.setattr(f"src.api.accounts.{name}", fake)
+
+
+def test_a_workspace_save_never_changes_campaign_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Dec 22 review: an old copy (a page that took a newer version without reloading) can't
+    undo a posted post, and a page can't add records the server never had."""
+    stored = fixture("services")
+    stored["campaign_posts"] = [
+        {"id": "cpost_fixture", "hook": "Posted words", "status": "posted", "posted_at": "x"}
+    ]
+    saved: dict[str, Any] = {}
+
+    async def fake_load(_account: Any) -> dict[str, Any]:
+        return {"document": copy.deepcopy(stored), "version": 4}
+
+    _patch_workspace(monkeypatch, fake_load, saved)
+    stale = copy.deepcopy(stored)
+    stale["campaign_posts"] = [{"id": "cpost_fixture", "hook": "Old draft", "status": "draft"}]
+    stale["outcomes"] = []
+    stale["campaigns"] = []
+    body = {"document": stale, "expected_version": 4, "expected_owner": OWNER}
+    with TestClient(app) as client:
+        resp = client.put("/api/v1/account/workspace", json=body, headers=SAME_ORIGIN)
+        assert resp.status_code == 200, resp.text
+        for key in ("campaign_posts", "outcomes", "campaigns"):
+            assert saved["doc"][key] == stored[key], key
+        del stored["campaign_posts"]
+        body["document"] = {"onboarding": {}, "campaign_posts": [{"id": "cpost_forged"}]}
+        resp = client.put("/api/v1/account/workspace", json=body, headers=SAME_ORIGIN)
+        assert resp.status_code == 200, resp.text
+        assert "campaign_posts" not in saved["doc"]
+
+
+def test_a_workspace_save_is_refused_when_the_stored_workspace_does_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dec 22 review: a failed read used to stand in an empty document, so the save erased
+    results, campaigns and posts."""
+    saved: dict[str, Any] = {}
+
+    async def failing_load(_account: Any) -> dict[str, Any]:
+        raise RuntimeError("storage unavailable")
+
+    _patch_workspace(monkeypatch, failing_load, saved)
+    body = {"document": {"onboarding": {}}, "expected_version": 4, "expected_owner": OWNER}
+    with TestClient(app) as client:
+        resp = client.put("/api/v1/account/workspace", json=body, headers=SAME_ORIGIN)
+    assert resp.status_code == 503, resp.text
+    assert "Try again" in resp.json()["detail"]
+    assert saved == {}

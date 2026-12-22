@@ -118,7 +118,12 @@ def test_workspace_put_requires_and_enforces_expected_owner(
     async def fake_resolve(*_args: Any, **_kwargs: Any) -> AccountSession:
         return user_b
 
+    async def fake_load(_account: Any) -> dict[str, Any]:
+        # The save reads the stored workspace first, and refuses when that read fails (Dec 22).
+        return {"document": {}, "version": 4, "owner_id": user_b.user_id}
+
     monkeypatch.setattr("src.api.accounts.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.api.accounts.load_workspace", fake_load)
     monkeypatch.setattr(accounts_service, "get_supabase_client", lambda: FakeSupabase())
 
     client = TestClient(app)

@@ -30,6 +30,7 @@ MAX_CAMPAIGNS = 12
 MAX_DRAFTS = 12
 MAX_DESTINATIONS = 20
 DESTINATION_ID_PATTERN = r"^dst_[0-9a-f]{12}$"
+CAMPAIGN_POST_ID_PATTERN = r"^cpost_[0-9a-f]{12}$"
 
 
 class Destination(BaseModel):
@@ -88,6 +89,30 @@ class CampaignView(BaseModel):
     drafts_total: int = 0
     drafts_posted: int = 0
     results_logged: int = 0
+    posts: list[dict] = Field(default_factory=list)
+
+
+class CampaignPostCreateRequest(BaseModel):
+    request_id: str = Field(pattern=REQUEST_ID_PATTERN)
+    expected_owner: str | None = Field(default=None, max_length=120)
+    expected_version: int | None = None
+
+
+class CampaignPostUpdateRequest(BaseModel):
+    hook: str | None = Field(default=None, max_length=180)
+    caption: str | None = Field(default=None, max_length=1200)
+    cta: str | None = Field(default=None, max_length=220)
+    destination_url: str | None = Field(default=None, max_length=500)
+    photo_url: str | None = Field(default=None, max_length=500)
+    status: Literal["draft", "posted", "skipped"] | None = None
+    expected_owner: str | None = Field(default=None, max_length=120)
+    expected_version: int | None = None
+
+
+class CampaignPostResponse(BaseModel):
+    post: dict
+    created: bool = False
+    version: int
 
 
 class CampaignCreateRequest(BaseModel):
