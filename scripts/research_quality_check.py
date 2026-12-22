@@ -158,12 +158,21 @@ def campaign_flags(label: str, doc: dict) -> list[Flag]:
         if campaign is None:
             flags.append(Flag(label, f"{base}.campaign_id", cid, "Missing campaign", "unknown"))
         else:
+            # A campaign edited after the post was made (a channel switch keeps old posts on
+            # their channel) can't prove a mismatch: unknown, not a failure (Codex review).
+            edited = report.timestamp(campaign.updated_at)
+            made = report.timestamp(post.get("created_at"))
+            changed_after = edited is not None and made is not None and edited > made
             for key in ("offer_ref", "channel"):
                 value = string(post.get(key))
                 if value != getattr(campaign, key):
-                    flags.append(
-                        Flag(label, f"{base}.{key}", value, "Differs from campaign", "hard")
+                    reason = (
+                        "Campaign changed after this post"
+                        if changed_after
+                        else ("Differs from campaign")
                     )
+                    severity = "unknown" if changed_after else "hard"
+                    flags.append(Flag(label, f"{base}.{key}", value, reason, severity))
 
         link = string(post.get("destination_url"))
         field = f"{base}.destination_url"

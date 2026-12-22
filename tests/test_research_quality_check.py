@@ -415,3 +415,18 @@ def test_campaign_saved_destinations(source: str) -> None:
     doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
     assert post["destination_source"] == source
     assert not hard(doc)
+
+
+def test_campaign_channel_switched_after_posts_is_unknown_not_hard() -> None:
+    """Codex review, Dec 22: a channel switch keeps old posts on their channel."""
+    doc = fixture("services")
+    cid = doc["campaigns"][0]["id"]
+    doc, _, _ = campaigns.create_post(doc, cid, "quality-1")
+    doc["campaigns"][0]["channel"] = "x"
+    doc["campaigns"][0]["updated_at"] = "2099-01-01T00:00:00+00:00"
+    assert "campaign_posts[1].channel" not in {f.field for f in hard(doc)}
+    flags = quality.check_document("C1", doc)
+    switched = [f for f in flags if f.field == "campaign_posts[1].channel"]
+    assert [(f.severity, f.reason) for f in switched] == [
+        ("unknown", "Campaign changed after this post")
+    ]
