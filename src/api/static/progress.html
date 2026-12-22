@@ -17,41 +17,89 @@
     .pg-head { margin-bottom: 2rem; }
     .pg-head h1 { font-family: var(--ms-font-display, Georgia, serif); font-size: clamp(1.9rem, 3.6vw, 2.35rem); font-weight: 400; color: #1e3a29; margin: 0 0 0.5rem; }
     .pg-head p { font-size: 0.95rem; color: #5a554a; margin: 0; line-height: 1.5; }
-    .pg-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 0.85rem; margin-bottom: 1.5rem; }
+    .pg-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 0.85rem; margin-bottom: 1.25rem; }
     .pg-kpi-card { padding: 1.1rem 1.25rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.35rem; }
     .pg-kpi-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #534f46; }
-    .pg-kpi-val { font-size: 1.75rem; font-weight: 800; color: #1e3a29; font-variant-numeric: tabular-nums; }
-    .pg-kpi-sub { font-size: 14px; color: #5d584e; }
-    .pg-roi-banner { padding: 0.9rem 1.2rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.2); font-size: 14px; color: #1e3a29; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
-    .pg-roi-banner .jr-btn-primary, .pg-actions .jr-btn-primary, .pg-actions .jr-btn-secondary { min-height: 44px; padding: 10px 18px; display: inline-flex; align-items: center; justify-content: center; }
+    .pg-kpi-val { font-size: clamp(1.35rem, 4.5vw, 1.75rem); font-weight: 800; color: #1e3a29; font-variant-numeric: tabular-nums; }
+    .pg-kpi-sub { font-size: 14px; color: #5d584e; line-height: 1.35; }
+    .pg-roi-banner { padding: 0.9rem 1.2rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.2); font-size: 14px; color: #1e3a29; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+    .pg-roi-banner .jr-btn-primary, .pg-actions .jr-btn-primary, .pg-actions .jr-btn-secondary, .pg-deferred-banner .jr-btn-secondary { min-height: 44px; padding: 10px 18px; display: inline-flex; align-items: center; justify-content: center; }
+
+    /* Goal-specific totals, deferred notice, and post-save next action */
+    .pg-reported-summary { margin-bottom: 1.5rem; padding: 1rem 1.15rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.65rem; }
+    .pg-reported-summary[hidden] { display: none !important; }
+    .pg-reported-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.4rem 1rem; }
+    .pg-reported-title { font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #534f46; }
+    .pg-reported-note { font-size: 13.5px; color: #5d584e; }
+    .pg-reported-pills { display: flex; flex-wrap: wrap; gap: 0.55rem; }
+    .pg-reported-pill { display: inline-block; padding: 0.45rem 0.8rem; border-radius: 10px; background: #f6f4ee; border: 1px solid #e5dfd3; font-size: 14px; color: #1e3a29; font-variant-numeric: tabular-nums; }
+    .pg-reported-pill small { font-size: 12.5px; color: #5d584e; font-weight: 500; }
+
+    .pg-deferred-banner { margin-bottom: 1.5rem; padding: 0.9rem 1.15rem; border-radius: 12px; background: #fbf5e6; border: 1px solid #e3cfa1; color: #4a3510; font-size: 14px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
+    .pg-deferred-banner[hidden] { display: none !important; }
+
+    .pg-next-action { margin-bottom: 1.5rem; padding: 1.1rem 1.25rem; border-radius: 14px; background: #eef7f2; border: 1.5px solid rgba(47, 111, 79, 0.35); color: #1e3a29; display: grid; gap: 0.5rem; }
+    .pg-next-action[hidden] { display: none !important; }
+    .pg-next-eyebrow { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #1b6e44; margin: 0; }
+    .pg-next-title { font-size: 1.05rem; font-weight: 700; color: #1e3a29; margin: 0; }
+    .pg-next-body { font-size: 14.5px; color: #2e3b33; line-height: 1.5; margin: 0; }
+    .pg-next-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.65rem 1.15rem; margin-top: 0.25rem; }
+    .pg-next-links a { color: #0f4d2e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+
     .pg-timeline-sec { margin-top: 2rem; }
-    .pg-timeline-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+    .pg-timeline-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; gap: 0.5rem; flex-wrap: wrap; }
     .pg-timeline-head h2 { font-size: 1.25rem; color: #1e3a29; margin: 0; }
     .pg-timeline-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.85rem; }
-    .pg-timeline-item { padding: 1rem 1.25rem; border-radius: 12px; background: #fff; border: 1px solid #e5dfd3; border-left: 4px solid #2f6f4f; display: grid; gap: 0.4rem; }
+    .pg-timeline-item { padding: 1rem 1.25rem; border-radius: 12px; background: #fff; border: 1px solid #e5dfd3; border-left: 4px solid #2f6f4f; display: grid; gap: 0.45rem; }
+    .pg-timeline-item.is-legacy { border-left-color: #8c8577; }
     .pg-item-top { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
-    .pg-item-title { font-weight: 700; font-size: 0.98rem; color: #1e3a29; }
+    .pg-item-title { font-weight: 700; font-size: 0.98rem; color: #1e3a29; overflow-wrap: anywhere; }
     .pg-item-date { font-size: 14px; color: #5d584e; }
-    .pg-item-campaign { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #0f4d2e; background: #eef7ea; padding: 3px 10px; border-radius: 999px; font-weight: 600; text-decoration: none; justify-self: start; }
+    .pg-item-badges { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
+    .pg-item-campaign { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #0f4d2e; background: #eef7ea; padding: 4px 10px; border-radius: 999px; font-weight: 600; text-decoration: none; min-height: 32px; }
     .pg-item-campaign:hover { text-decoration: underline; text-underline-offset: 2px; }
+    .pg-item-legacy { display: inline-flex; align-items: center; font-size: 12.5px; color: #534f46; background: #f2efe8; padding: 3px 9px; border-radius: 999px; font-weight: 600; }
+    .pg-item-primary { display: inline-block; font-size: 14.5px; color: #1e3a29; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.22); padding: 0.4rem 0.75rem; border-radius: 10px; justify-self: start; font-variant-numeric: tabular-nums; }
+    .pg-item-primary.is-unknown { background: #fbf5e6; border-color: #e3cfa1; color: #4a3510; }
+    .pg-item-notes { font-size: 14px; color: #49453e; margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+    .pg-item-next { font-size: 13.5px; color: #1b5c3b; background: #f7faf8; border-radius: 8px; padding: 0.45rem 0.7rem; margin: 0.1rem 0 0; line-height: 1.45; }
     .pg-campaign-back { margin-bottom: 1.25rem; padding: 0.75rem 1rem; border-radius: 12px; background: #eef7ea; border: 1px solid rgba(15, 77, 46, 0.22); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; font-size: 14px; color: #0f2a1d; }
     .pg-campaign-back[hidden] { display: none !important; }
     .pg-campaign-back a { color: #0f4d2e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
-    .pg-modal-campaign { margin: 0 0 0.4rem; padding: 0.45rem 0.75rem; border-radius: 10px; background: #eef7ea; color: #0f4d2e; font-size: 13.5px; font-weight: 600; }
+    .pg-modal-campaign { margin: 0; padding: 0.5rem 0.75rem; border-radius: 10px; background: #eef7ea; color: #0f4d2e; font-size: 13.5px; font-weight: 600; }
     .pg-modal-campaign[hidden] { display: none !important; }
-    .pg-item-metrics { display: flex; gap: 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+    .pg-item-metrics { display: flex; gap: 0.55rem 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
     .pg-empty { padding: 2.5rem 1.5rem; text-align: center; border-radius: 16px; background: #fff; border: 1px dashed #cfcabf; color: #534f46; }
     .pg-empty strong { display: block; font-size: 1.05rem; margin-bottom: 0.4rem; color: #1e3a29; }
 
     /* Modal dialog */
-    .pg-dialog { max-width: 480px; width: 92%; border: none; border-radius: 18px; padding: 1.5rem; background: #faf8f5; box-shadow: 0 10px 40px rgba(0,0,0,0.2); overscroll-behavior: contain; }
+    .pg-dialog { max-width: 540px; width: min(94vw, 540px); max-height: 90dvh; overflow-y: auto; box-sizing: border-box; border: none; border-radius: 18px; padding: 1.35rem 1.35rem 0; background: #faf8f5; box-shadow: 0 10px 40px rgba(0,0,0,0.2); overscroll-behavior: contain; }
     .pg-dialog::backdrop { background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); overflow: hidden; overscroll-behavior: contain; }
-    .pg-form { display: grid; gap: 0.85rem; margin-top: 1rem; }
-    .pg-form label { display: grid; gap: 0.3rem; font-size: 14px; font-weight: 600; color: #2e2a23; }
-    .pg-form input, .pg-form select { min-height: 44px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #cfcabf; background: #fff; font: inherit; }
+    .pg-dialog-footer { position: sticky; bottom: 0; background: #faf8f5; border-top: 1px solid #e5dfd3; padding: 0.75rem 0 1.15rem; margin-top: 0.25rem; display: grid; gap: 0.6rem; z-index: 2; }
+    .pg-form { display: grid; gap: 0.85rem; margin-top: 0.35rem; }
+    .pg-form label { display: grid; gap: 0.3rem; font-size: 14px; font-weight: 600; color: #2e2a23; min-width: 0; }
+    .pg-form input, .pg-form select, .pg-form textarea { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #cfcabf; background: #fff; font: inherit; color: #1e3a29; }
+    .pg-form textarea { min-height: 68px; resize: vertical; }
     .pg-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-    .pg-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
-    @media (max-width: 480px) { .pg-form-row { grid-template-columns: 1fr; } }
+    .pg-primary-box { padding: 0.95rem 1rem; border-radius: 14px; background: #eef7f2; border: 1.5px solid rgba(47, 111, 79, 0.35); display: grid; gap: 0.65rem; }
+    .pg-primary-question { margin: 0; font-size: 1.05rem; font-weight: 700; color: #1e3a29; line-height: 1.35; }
+    .pg-field-hint { margin: 0; font-size: 13px; color: #49554d; line-height: 1.4; }
+    .pg-primary-slot { display: grid; gap: 0.7rem; }
+    .pg-primary-slot.is-pair { grid-template-columns: 1fr 1fr; }
+    .pg-optional-box { padding: 0.85rem 0.95rem; border-radius: 12px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.65rem; }
+    .pg-section-kicker { margin: 0; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #534f46; }
+    .pg-optional-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+    .pg-details-box { padding: 0.85rem 0.95rem; border-radius: 12px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.7rem; }
+    .pg-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.25rem; }
+    .pg-actions #pgCheckLaterBtn { margin-right: auto; }
+    @media (max-width: 520px) {
+      .pg-dialog { padding: 1rem 1rem 0; }
+      .pg-dialog-footer { padding: 0.7rem 0 1rem; }
+      .pg-form-row, .pg-optional-grid, .pg-primary-slot.is-pair { grid-template-columns: 1fr; }
+      .pg-actions { justify-content: stretch; }
+      .pg-actions button { flex: 1 1 auto; }
+      .pg-actions #pgCheckLaterBtn { margin-right: 0; }
+    }
 
     /* Nav D3: Ad results on /progress (own CSV path; hidden until uploaded) */
     html[data-muse-mode="account_own"] [data-sample-only] { display: none !important; }
@@ -96,7 +144,7 @@
     <div class="pg-head">
       <p class="dg-eyebrow">Outcomes &amp; Lift</p>
       <h1 id="pgPageTitle">Progress</h1>
-      <p>Measure your returns over time. Every recommendation you mark done can have a 30-second result logged to track real return on investment against your plan cost.</p>
+      <p id="pgPageIntro">Record the real result that matches your goal. Blank stays unknown, zero means you checked and got none, and we never invent revenue.</p>
     </div>
 
     <div class="pg-campaign-back" id="pgCampaignBack" hidden></div>
@@ -108,11 +156,23 @@
       <button type="button" class="jr-btn-primary" id="pgOpenLogBtn">+ Log a result (30s)</button>
     </div>
 
+    <div class="pg-deferred-banner" id="pgDeferredBanner" role="status" aria-live="polite" hidden>
+      <span id="pgDeferredCopy">Nothing was logged yet. Check back when your numbers are ready.</span>
+      <button type="button" class="jr-btn-secondary" id="pgReopenDeferredBtn">Log result now</button>
+    </div>
+
+    <section class="pg-next-action" id="pgNextActionCard" aria-live="polite" hidden>
+      <p class="pg-next-eyebrow">Suggested next step · based only on what you logged</p>
+      <h2 class="pg-next-title" id="pgNextActionTitle"></h2>
+      <p class="pg-next-body" id="pgNextActionBody"></p>
+      <div class="pg-next-links" id="pgNextActionLinks"></div>
+    </section>
+
     <section class="pg-kpi-grid" aria-label="Monthly performance metrics">
       <div class="pg-kpi-card">
         <span class="pg-kpi-label">Moves Completed</span>
         <span class="pg-kpi-val" id="pgMovesCount">0</span>
-        <span class="pg-kpi-sub">Recommendations marked done</span>
+        <span class="pg-kpi-sub">Results logged</span>
       </div>
       <div class="pg-kpi-card">
         <span class="pg-kpi-label">Logged Revenue</span>
@@ -136,6 +196,14 @@
       </div>
     </section>
 
+    <section class="pg-reported-summary" id="pgReportedSummary" aria-label="Reported counts by goal" hidden>
+      <div class="pg-reported-head">
+        <span class="pg-reported-title">Reported counts (separate by metric)</span>
+        <span class="pg-reported-note" id="pgReportedNote"></span>
+      </div>
+      <div class="pg-reported-pills" id="pgReportedPills"></div>
+    </section>
+
     <section class="pg-timeline-sec" aria-labelledby="pgTimelineTitle">
       <div class="pg-timeline-head">
         <h2 id="pgTimelineTitle">Move History &amp; Results</h2>
@@ -144,7 +212,7 @@
 
       <div class="pg-empty" id="pgEmptyState">
         <strong>Log one result to see your ROI.</strong>
-        <p id="pgEmptyCopy">You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales, or <a href="/first-ad" data-mode-link="/first-ad">prepare your first ad →</a>.</p>
+        <p id="pgEmptyCopy">You have not logged any post results yet. When you post a recommendation, tap "Log result" to record signups, inquiries, bookings, clicks, or sales, or <a href="/first-ad" data-mode-link="/first-ad">prepare your first ad →</a>.</p>
       </div>
 
       <ul class="pg-timeline-list" id="pgTimelineList" hidden></ul>
@@ -216,68 +284,109 @@
       </div>
     </section>
 
-    <!-- Modal for 30s Result Logging -->
+    <!-- Modal for Goal-Specific Result Logging -->
     <dialog class="pg-dialog" id="pgLogModal" aria-labelledby="pgModalTitle">
-      <form id="pgLogForm" class="pg-form" method="dialog">
-        <h3 id="pgModalTitle" style="margin:0 0 0.25rem;color:#1e3a29;">Log a result</h3>
-        <p style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">Record what really happened after a post, a website change or a promotion.</p>
+      <form id="pgLogForm" class="pg-form" method="dialog" novalidate>
+        <h3 id="pgModalTitle" style="margin:0;color:#1e3a29;">Log a result</h3>
+        <p style="margin:0;font-size:14px;color:#534f46;">Start with the result that matters most for this post. Leave anything you have not checked blank.</p>
         <p id="pgModalCampaignNote" class="pg-modal-campaign" hidden></p>
-        <p id="pgSignInNote" hidden style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">You're signed out, so this result stays on this device. <button type="button" class="jr-btn-secondary" id="pgSignInBtn" style="min-height:44px;">Sign in to save it to your account</button></p>
+        <p id="pgSignInNote" hidden style="margin:0;font-size:14px;color:#534f46;">You're signed out, so this result stays on this device. <button type="button" class="jr-btn-secondary" id="pgSignInBtn" style="min-height:44px;">Sign in to save it to your account</button></p>
 
-        <label>
-          Move / Idea
-          <input type="text" name="title" id="pgFormTitle" required placeholder="e.g. Instagram post about my newest offer" maxlength="120">
-        </label>
-
-        <div class="pg-form-row">
-          <label>
-            Channel
-            <select name="channel" id="pgFormChannel">
-              <option value="instagram_feed">Instagram Feed</option>
-              <option value="instagram_story">Instagram Story</option>
-              <option value="facebook_feed">Facebook Feed</option>
-              <option value="linkedin">LinkedIn</option>
-              <option value="tiktok">TikTok</option>
-              <option value="x">X</option>
-              <option value="email">Email or newsletter</option>
-              <option value="pinterest">Pinterest</option>
-              <option value="google_business">Google Business Profile</option>
-              <option value="shop_direct">Website or direct</option>
+        <div class="pg-primary-box" id="pgPrimaryBox">
+          <label for="pgFormPrimaryMetric">
+            <span id="pgPrimarySelectorLabel">Main result to track</span>
+            <select name="primary_metric" id="pgFormPrimaryMetric">
+              <option value="signups">Email signups</option>
+              <option value="qualified_inquiries">Qualified inquiries</option>
+              <option value="bookings">Bookings</option>
+              <option value="orders" id="pgPrimaryOrdersOption">Orders</option>
+              <option value="clicks">Clicks</option>
+              <option value="reach">Reach / Views</option>
+              <option value="revenue">Revenue ($)</option>
             </select>
           </label>
+          <p class="pg-primary-question" id="pgPrimaryQuestion">How many orders?</p>
+          <p class="pg-field-hint" id="pgPrimaryHint">Enter 0 if you checked and got none. Leave blank if unknown.</p>
+          <div class="pg-primary-slot" id="pgPrimarySlot"></div>
+        </div>
+
+        <div class="pg-optional-box">
+          <p class="pg-section-kicker">Optional: other numbers you know (leave blank if unknown)</p>
+          <div class="pg-optional-grid" id="pgOptionalGrid">
+            <label id="pgFieldSignups" data-metric-field="signups">
+              <span>Email signups</span>
+              <input type="number" inputmode="numeric" step="1" name="signups" id="pgFormSignups" min="0" placeholder="Blank if unknown">
+            </label>
+            <label id="pgFieldQualifiedInquiries" data-metric-field="qualified_inquiries">
+              <span>Qualified inquiries</span>
+              <input type="number" inputmode="numeric" step="1" name="qualified_inquiries" id="pgFormQualifiedInquiries" min="0" placeholder="Blank if unknown">
+            </label>
+            <label id="pgFieldBookings" data-metric-field="bookings">
+              <span>Bookings</span>
+              <input type="number" inputmode="numeric" step="1" name="bookings" id="pgFormBookings" min="0" placeholder="Blank if unknown">
+            </label>
+            <label id="pgFieldOrders" data-metric-field="orders">
+              <span id="pgFormOrdersLabel">Orders</span>
+              <input type="number" inputmode="numeric" step="1" name="orders" id="pgFormOrders" min="0" placeholder="Blank if unknown">
+            </label>
+            <label id="pgFieldClicks" data-metric-field="clicks">
+              <span>Clicks</span>
+              <input type="number" inputmode="numeric" step="1" name="clicks" id="pgFormClicks" min="0" placeholder="Blank if unknown">
+            </label>
+            <label id="pgFieldReach" data-metric-field="reach">
+              <span>Reach / Views</span>
+              <input type="number" inputmode="numeric" step="1" name="reach" id="pgFormReach" min="0" placeholder="Blank if unknown">
+            </label>
+            <label id="pgFieldRevenue" data-metric-field="revenue">
+              <span>Revenue ($)</span>
+              <input type="number" inputmode="decimal" step="0.01" name="revenue" id="pgFormRevenue" min="0" placeholder="Blank if unknown">
+            </label>
+          </div>
+        </div>
+
+        <div class="pg-details-box">
+          <p class="pg-section-kicker">Post &amp; details</p>
           <label>
-            Minutes spent
-            <input type="number" name="minutes" id="pgFormMinutes" min="0" max="600" value="15">
+            Move / Idea
+            <input type="text" name="title" id="pgFormTitle" required placeholder="e.g. Instagram post about my newest offer" maxlength="120">
+          </label>
+
+          <div class="pg-form-row">
+            <label>
+              Channel
+              <select name="channel" id="pgFormChannel">
+                <option value="instagram_feed">Instagram Feed</option>
+                <option value="instagram_story">Instagram Story</option>
+                <option value="facebook_feed">Facebook Feed</option>
+                <option value="linkedin">LinkedIn</option>
+                <option value="tiktok">TikTok</option>
+                <option value="x">X</option>
+                <option value="email">Email or newsletter</option>
+                <option value="pinterest">Pinterest</option>
+                <option value="google_business">Google Business Profile</option>
+                <option value="shop_direct">Website or direct</option>
+              </select>
+            </label>
+            <label>
+              Minutes spent (optional)
+              <input type="number" inputmode="numeric" step="1" name="minutes" id="pgFormMinutes" min="0" max="600" value="15">
+            </label>
+          </div>
+
+          <label>
+            Notes (optional)
+            <textarea name="notes" id="pgFormNotes" maxlength="500" rows="2" placeholder="What you noticed, or anything to remember next time"></textarea>
           </label>
         </div>
 
-        <div class="pg-form-row">
-          <label>
-            Reach / Views
-            <input type="number" name="reach" id="pgFormReach" min="0" placeholder="0">
-          </label>
-          <label>
-            Clicks / Inquiries
-            <input type="number" name="clicks" id="pgFormClicks" min="0" placeholder="0">
-          </label>
-        </div>
+        <div class="pg-dialog-footer">
+          <p id="pgFormError" class="pg-form-error" role="alert" hidden></p>
 
-        <div class="pg-form-row">
-          <label>
-            <span id="pgFormOrdersLabel">Orders / bookings</span>
-            <input type="number" name="orders" id="pgFormOrders" min="0" placeholder="0">
-          </label>
-          <label>
-            Revenue ($)
-            <input type="number" step="0.01" name="revenue" id="pgFormRevenue" min="0" placeholder="0.00">
-          </label>
-        </div>
-
-        <p id="pgFormError" class="pg-form-error" role="alert" hidden></p>
-
-        <div class="pg-actions">
-          <button type="button" class="jr-btn-secondary" id="pgCancelBtn">Cancel</button>
-          <button type="submit" class="jr-btn-primary" id="pgSubmitBtn">Save Result</button>
+          <div class="pg-actions">
+            <button type="button" class="jr-btn-secondary" id="pgCheckLaterBtn">Check later</button>
+            <button type="button" class="jr-btn-secondary" id="pgCancelBtn">Cancel</button>
+            <button type="submit" class="jr-btn-primary" id="pgSubmitBtn">Save Result</button>
+          </div>
         </div>
       </form>
     </dialog>
@@ -289,22 +398,147 @@
       const $ = (id) => document.getElementById(id);
       let currentUser = null;
       let ownCreatorKind = null;
+      let ownBusinessType = null;
       let ownBusinessName = '';
       let ownCampaigns = [];
+      let ownCampaignPosts = [];
       let ownResearchPosts = [];
+      let serverSummary = null;
+      let syncSeq = 0;
+      let lastSavedOutcome = null;
+      let deferredNotice = false;
+      let primaryMetricTouchedByUser = false;
+      let pendingSubmission = null;
+
       const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
+      const SAFE_ID_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
+      const METRICS = ['signups', 'qualified_inquiries', 'bookings', 'orders', 'clicks', 'reach', 'revenue'];
+      const COUNT_METRICS = ['signups', 'qualified_inquiries', 'bookings', 'orders', 'clicks', 'reach'];
+      const GOAL_TO_PRIMARY = {
+        subscribers: 'signups',
+        leads: 'qualified_inquiries',
+        sales: 'orders',
+        audience: 'reach',
+        readers: 'clicks',
+        sponsors: 'qualified_inquiries',
+        local: 'clicks',
+      };
+      const GOAL_LABELS = {
+        subscribers: 'Email signups',
+        leads: 'Qualified inquiries',
+        sales: 'Sales',
+        audience: 'Reach',
+        readers: 'Readers',
+        sponsors: 'Sponsors',
+        local: 'Local visitors',
+      };
+      const FIELD_IDS = {
+        signups: { wrap: 'pgFieldSignups', input: 'pgFormSignups' },
+        qualified_inquiries: { wrap: 'pgFieldQualifiedInquiries', input: 'pgFormQualifiedInquiries' },
+        bookings: { wrap: 'pgFieldBookings', input: 'pgFormBookings' },
+        orders: { wrap: 'pgFieldOrders', input: 'pgFormOrders' },
+        clicks: { wrap: 'pgFieldClicks', input: 'pgFormClicks' },
+        reach: { wrap: 'pgFieldReach', input: 'pgFormReach' },
+        revenue: { wrap: 'pgFieldRevenue', input: 'pgFormRevenue' },
+      };
+      const CHANNEL_LABELS = {
+        instagram_feed: 'Instagram feed',
+        instagram_story: 'Instagram story',
+        instagram: 'Instagram',
+        facebook_feed: 'Facebook feed',
+        facebook: 'Facebook',
+        linkedin: 'LinkedIn',
+        tiktok: 'TikTok',
+        x: 'X',
+        email: 'Email or newsletter',
+        pinterest: 'Pinterest',
+        google_business: 'Google Business Profile',
+        shop_direct: 'Website or direct',
+        site: 'Website or direct',
+      };
+
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
 
-      function requestedCampaignId() {
+      function metricLabel(metric, books) {
+        if (metric === 'signups') return 'Email signups';
+        if (metric === 'qualified_inquiries') return 'Qualified inquiries';
+        if (metric === 'bookings') return 'Bookings';
+        if (metric === 'orders') return books ? 'Copies sold' : 'Orders';
+        if (metric === 'clicks') return 'Clicks';
+        if (metric === 'reach') return 'Reach / Views';
+        if (metric === 'revenue') return 'Revenue ($)';
+        return 'Result';
+      }
+
+      function metricQuestion(metric, books) {
+        if (metric === 'signups') return 'How many new signups?';
+        if (metric === 'qualified_inquiries') return 'How many qualified inquiries?';
+        if (metric === 'bookings') return 'How many bookings?';
+        if (metric === 'orders') return books ? 'How many copies sold?' : 'How many orders?';
+        if (metric === 'clicks') return 'How many clicks?';
+        if (metric === 'reach') return 'How many people saw it (reach)?';
+        if (metric === 'revenue') return 'How much revenue (USD)?';
+        return 'What happened with this post?';
+      }
+
+      function formatUsd(val, decimals) {
+        const n = Number(val);
+        if (!Number.isFinite(n)) return '-';
+        if (typeof decimals === 'number') return '$' + n.toFixed(decimals);
+        return Number.isInteger(n) ? '$' + n.toFixed(0) : '$' + n.toFixed(2);
+      }
+
+      function readLinkIds() {
         try {
-          const raw = new URLSearchParams(location.search).get('campaign') || '';
-          return CMP_ID_RE.test(raw) ? raw : '';
-        } catch (_) { return ''; }
+          const q = new URLSearchParams(location.search);
+          const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
+          return {
+            post_id: ok(q.get('post'), SAFE_ID_RE),
+            campaign_id: ok(q.get('campaign'), CMP_ID_RE),
+          };
+        } catch (_) {
+          return { post_id: null, campaign_id: null };
+        }
+      }
+
+      function requestedCampaignId() {
+        return readLinkIds().campaign_id || '';
       }
 
       function findCampaignById(cid) {
         if (!cid || !Array.isArray(ownCampaigns)) return null;
         return ownCampaigns.find((c) => c && typeof c === 'object' && c.id === cid) || null;
+      }
+
+      function findCampaignByPostId(pid) {
+        if (!pid || !Array.isArray(ownCampaigns) || !ownCampaigns.length) return null;
+        const idStr = String(pid);
+        const savedPost = ownCampaignPosts.find((p) => p && String(p.id || '') === idStr);
+        if (savedPost && savedPost.campaign_id) {
+          const bySaved = findCampaignById(savedPost.campaign_id);
+          if (bySaved) return bySaved;
+        }
+        const byDraft = ownCampaigns.find((c) => c && Array.isArray(c.draft_ids) && c.draft_ids.includes(idStr));
+        if (byDraft) return byDraft;
+        const post = ownResearchPosts.find((p) => p && String(p.id || '') === idStr);
+        if (post && post.audience_id) {
+          const byAud = ownCampaigns.find((c) => c && c.audience_id === post.audience_id);
+          if (byAud) return byAud;
+        }
+        return null;
+      }
+
+      function resolveLinkedCampaign() {
+        if (window.museModes?.isSampleMode?.() || !currentUser || !currentUser.id) return null;
+        const ids = readLinkIds();
+        if (ids.campaign_id) {
+          // Only trust a campaign that exists in the current owner's loaded workspace.
+          return findCampaignById(ids.campaign_id);
+        }
+        if (ids.post_id) {
+          return findCampaignByPostId(ids.post_id);
+        }
+        return null;
       }
 
       function findCampaignForOutcome(item) {
@@ -314,43 +548,107 @@
           if (direct) return direct;
         }
         if (item.post_id) {
-          const pid = String(item.post_id);
-          const byDraft = ownCampaigns.find((c) => c && Array.isArray(c.draft_ids) && c.draft_ids.includes(pid));
-          if (byDraft) return byDraft;
-          const post = ownResearchPosts.find((p) => p && String(p.id || '') === pid);
-          if (post && post.audience_id) {
-            const byAud = ownCampaigns.find((c) => c && c.audience_id === post.audience_id);
-            if (byAud) return byAud;
-          }
+          return findCampaignByPostId(item.post_id);
         }
         return null;
       }
 
-      function syncModalCampaignNote() {
-        const note = $('pgModalCampaignNote');
-        if (!note) return;
-        const cid = requestedCampaignId();
-        const cmp = cid ? findCampaignById(cid) : null;
-        if (!cmp || window.museModes?.isSampleMode?.()) {
-          note.textContent = '';
-          note.hidden = true;
-          return;
+      function resolveDefaultGoal() {
+        const cmp = resolveLinkedCampaign();
+        if (cmp && typeof cmp.goal === 'string' && GOAL_TO_PRIMARY[cmp.goal]) {
+          return { metric: GOAL_TO_PRIMARY[cmp.goal], fromCampaign: true, campaign: cmp };
         }
-        const chLabels = {
-          instagram: 'Instagram', facebook: 'Facebook', x: 'X', tiktok: 'TikTok',
-          linkedin: 'LinkedIn', email: 'Newsletter', pinterest: 'Pinterest',
-          google_business: 'Google Business Profile',
-        };
-        const ch = chLabels[cmp.channel] || cmp.channel || '';
-        note.textContent = `Campaign: ${cmp.audience_name || 'Your campaign'}${ch ? ` · ${ch}` : ''}`;
-        note.hidden = false;
+        const fallback = isBooks()
+          ? 'orders'
+          : (ownBusinessType === 'services' ? 'qualified_inquiries' : 'orders');
+        return { metric: fallback, fromCampaign: false, campaign: cmp };
+      }
+
+      function applyPrimaryMetricLayout(selectedMetric) {
+        const books = isBooks();
+        const metric = METRICS.includes(selectedMetric) ? selectedMetric : 'orders';
+        const sel = $('pgFormPrimaryMetric');
+        if (sel && sel.value !== metric) sel.value = metric;
+
+        const ordersOpt = $('pgPrimaryOrdersOption');
+        if (ordersOpt) ordersOpt.textContent = books ? 'Copies sold' : 'Orders';
+
+        const qEl = $('pgPrimaryQuestion');
+        if (qEl) qEl.textContent = metricQuestion(metric, books);
+
+        const hintEl = $('pgPrimaryHint');
+        if (hintEl) {
+          hintEl.textContent = metric === 'qualified_inquiries'
+            ? 'Log qualified inquiries and bookings separately. Enter 0 if you checked and got none, or leave blank if unknown.'
+            : 'Enter 0 if you checked and got none. Leave blank if unknown.';
+        }
+
+        const primarySlot = $('pgPrimarySlot');
+        const optionalGrid = $('pgOptionalGrid');
+        if (!primarySlot || !optionalGrid) return;
+
+        const promoted = metric === 'qualified_inquiries'
+          ? ['qualified_inquiries', 'bookings']
+          : [metric];
+        primarySlot.classList.toggle('is-pair', promoted.length > 1);
+
+        promoted.forEach((key) => {
+          const wrap = $(FIELD_IDS[key].wrap);
+          if (wrap) primarySlot.appendChild(wrap);
+        });
+        METRICS.forEach((key) => {
+          if (promoted.includes(key)) return;
+          const wrap = $(FIELD_IDS[key].wrap);
+          if (wrap) optionalGrid.appendChild(wrap);
+        });
+      }
+
+      function syncModalGoalAndCampaign() {
+        const note = $('pgModalCampaignNote');
+        const selLabel = $('pgPrimarySelectorLabel');
+        const resolved = resolveDefaultGoal();
+        const cmp = resolved.campaign;
+
+        if (note) {
+          if (!cmp || window.museModes?.isSampleMode?.()) {
+            note.textContent = '';
+            note.hidden = true;
+          } else {
+            const chLabels = {
+              instagram: 'Instagram', facebook: 'Facebook', x: 'X', tiktok: 'TikTok',
+              linkedin: 'LinkedIn', email: 'Newsletter', pinterest: 'Pinterest',
+              google_business: 'Google Business Profile',
+            };
+            const ch = chLabels[cmp.channel] || cmp.channel || '';
+            const goalName = cmp.goal === 'sales' && isBooks()
+              ? 'Copies sold'
+              : (GOAL_LABELS[cmp.goal] || '');
+            const parts = [cmp.audience_name || 'Your campaign'];
+            if (ch) parts.push(ch);
+            if (goalName) parts.push(`Goal: ${goalName}`);
+            note.textContent = `Campaign: ${parts.join(' · ')}`;
+            note.hidden = false;
+          }
+        }
+
+        if (selLabel) {
+          selLabel.textContent = resolved.fromCampaign
+            ? 'Main result (from your campaign, editable)'
+            : 'Main result to track (choose one)';
+        }
+
+        if (!primaryMetricTouchedByUser) {
+          applyPrimaryMetricLayout(resolved.metric);
+        } else {
+          const cur = $('pgFormPrimaryMetric')?.value || resolved.metric;
+          applyPrimaryMetricLayout(cur);
+        }
       }
 
       function syncCampaignBackBar() {
         const bar = $('pgCampaignBack');
         if (!bar) return;
-        const cid = requestedCampaignId();
-        const cmp = cid ? findCampaignById(cid) : null;
+        const cmp = resolveLinkedCampaign();
         if (!cmp || window.museModes?.isSampleMode?.()) {
           bar.textContent = '';
           bar.hidden = true;
@@ -551,21 +849,214 @@
         return currentUser && currentUser.id ? 'muse.outcomes.' + currentUser.id : 'muse.outcomes.anon';
       }
 
+      function dedupeOutcomes(list) {
+        if (!Array.isArray(list)) return [];
+        const out = [];
+        const byId = new Map();
+        list.forEach((item) => {
+          if (!item || typeof item !== 'object') return;
+          const id = typeof item.id === 'string' && item.id ? item.id : null;
+          if (id && byId.has(id)) {
+            out[byId.get(id)] = item;
+          } else {
+            if (id) byId.set(id, out.length);
+            out.push(item);
+          }
+        });
+        return out;
+      }
+
       function getOutcomes() {
         try {
           const raw = localStorage.getItem(storageKey());
-          return raw ? JSON.parse(raw) : [];
+          return raw ? dedupeOutcomes(JSON.parse(raw)) : [];
         } catch (_) { return []; }
       }
 
       function saveOutcomes(list) {
         try {
-          localStorage.setItem(storageKey(), JSON.stringify(list));
+          localStorage.setItem(storageKey(), JSON.stringify(dedupeOutcomes(list)));
         } catch (_) {}
       }
 
-      let serverSummary = null;
-      let syncSeq = 0;
+      function upsertOutcome(list, record) {
+        const clean = dedupeOutcomes(list);
+        const idx = record?.id ? clean.findIndex((o) => o && o.id === record.id) : -1;
+        if (idx >= 0) clean[idx] = record;
+        else clean.push(record);
+        return clean;
+      }
+
+      function isFiniteNum(v) {
+        return typeof v === 'number' && Number.isFinite(v);
+      }
+
+      function isV2Outcome(item) {
+        return Boolean(item && item.metrics_version === 2);
+      }
+
+      function computeLocalSummary(outcomes) {
+        const reported = {
+          signups: 0,
+          qualified_inquiries: 0,
+          bookings: 0,
+          orders: 0,
+          clicks: 0,
+          reach: 0,
+          revenue: 0,
+        };
+        const totals = {
+          signups: null,
+          qualified_inquiries: null,
+          bookings: null,
+          orders: null,
+          clicks: null,
+          reach: null,
+          revenue: null,
+        };
+        let totalMinutes = 0;
+
+        outcomes.forEach((o) => {
+          if (!o || typeof o !== 'object') return;
+          totalMinutes += isFiniteNum(o.minutes) ? o.minutes : (Number(o.minutes) || 0);
+          const v2 = isV2Outcome(o);
+          METRICS.forEach((key) => {
+            const val = o[key];
+            if (!isFiniteNum(val)) return;
+            // On legacy records without metrics_version 2, zero was the default for blank fields.
+            if (!v2 && val === 0) return;
+            if (!v2 && (key === 'signups' || key === 'qualified_inquiries' || key === 'bookings')) return;
+            reported[key] += 1;
+            totals[key] = (totals[key] ?? 0) + val;
+          });
+        });
+
+        if (totals.revenue !== null) {
+          totals.revenue = Math.round(totals.revenue * 100) / 100;
+        }
+        return {
+          moves_count: outcomes.length,
+          total_minutes: totalMinutes,
+          total_signups: totals.signups,
+          total_qualified_inquiries: totals.qualified_inquiries,
+          total_bookings: totals.bookings,
+          total_orders: totals.orders,
+          total_clicks: totals.clicks,
+          total_reach: totals.reach,
+          total_revenue_usd: totals.revenue,
+          reported_counts: reported,
+        };
+      }
+
+      function suggestNextAction(item, books) {
+        if (!item || !isV2Outcome(item)) return null;
+        const pm = item.primary_metric || null;
+        const primaryVal = pm && isFiniteNum(item[pm]) ? item[pm] : null;
+        const clicks = isFiniteNum(item.clicks) ? item.clicks : null;
+        const signups = isFiniteNum(item.signups) ? item.signups : null;
+        const inquiries = isFiniteNum(item.qualified_inquiries) ? item.qualified_inquiries : null;
+        const bookings = isFiniteNum(item.bookings) ? item.bookings : null;
+        const orders = isFiniteNum(item.orders) ? item.orders : null;
+        const reach = isFiniteNum(item.reach) ? item.reach : null;
+
+        if ((orders !== null && orders > 0) || (bookings !== null && bookings > 0)) {
+          if (bookings !== null && bookings > 0) {
+            const inqNote = inquiries !== null && inquiries > 0
+              ? ` from ${inquiries} qualified ${inquiries === 1 ? 'inquiry' : 'inquiries'}`
+              : '';
+            return {
+              title: 'Repeat the offer with one change',
+              body: `You reported ${bookings} ${bookings === 1 ? 'booking' : 'bookings'}${inqNote}. Consider repeating this topic with one small change and noting which questions led to fit conversations. One post is an early signal, not proof of what caused it.`,
+            };
+          }
+          const unit = books ? (orders === 1 ? 'copy sold' : 'copies sold') : (orders === 1 ? 'order' : 'orders');
+          const offerWord = books ? 'book angle' : 'offer';
+          const changeIdea = books ? 'a new excerpt or opening line' : 'a different photo angle or opening line';
+          return {
+            title: 'Repeat the offer with one change',
+            body: `You reported ${orders} ${unit}. Consider repeating this ${offerWord} with one clear change (such as ${changeIdea}) and comparing the next post. One result is a useful test, not a guarantee.`,
+          };
+        }
+
+        if (clicks !== null && clicks > 0 && signups === 0) {
+          return {
+            title: 'Check the signup promise and form on mobile',
+            body: `You reported ${clicks} ${clicks === 1 ? 'click' : 'clicks'} and 0 email signups. People tapped through, so consider opening your signup page on a phone to check that the headline matches what this post promised and the form is easy to finish before rewriting the post.`,
+          };
+        }
+
+        if (clicks !== null && clicks > 0 && primaryVal === 0) {
+          if (pm === 'qualified_inquiries') {
+            return {
+              title: 'Check how you invite inquiries on mobile',
+              body: `You reported ${clicks} ${clicks === 1 ? 'click' : 'clicks'} and 0 qualified inquiries. Consider checking whether the landing page states who the work is for and makes the next reply step clear.`,
+            };
+          }
+          if (pm === 'bookings') {
+            return {
+              title: 'Check the booking page on mobile',
+              body: `You reported ${clicks} ${clicks === 1 ? 'click' : 'clicks'} and 0 bookings. Consider testing your calendar link and available times on a phone before changing the post.`,
+            };
+          }
+          if (pm === 'orders') {
+            const destLabel = books ? 'book page' : 'listing page';
+            const unit = books ? 'copies sold' : 'orders';
+            return {
+              title: `Check the ${destLabel} before writing a new angle`,
+              body: `You reported ${clicks} ${clicks === 1 ? 'click' : 'clicks'} and 0 ${unit}. Consider opening the ${destLabel} on a phone to check price, clarity, and the next buying step.`,
+            };
+          }
+        }
+
+        if (clicks === 0) {
+          const reachNote = reach !== null ? ` (reach: ${reach})` : '';
+          return {
+            title: 'Check reach and the link',
+            body: `You reported 0 clicks${reachNote}. Consider checking that the link works on mobile, sits clearly in the post or bio, and gives people a concrete reason to tap.`,
+          };
+        }
+
+        if (primaryVal === null) {
+          const name = metricLabel(pm, books).toLowerCase();
+          return {
+            title: 'Check how you measure this action',
+            body: `Your main result (${name}) is still unknown. Consider setting up one simple way to count it next time (such as a dedicated link, reply keyword, or tally in your email or booking tool) so you can compare posts.`,
+          };
+        }
+
+        if (inquiries !== null && inquiries > 0) {
+          const bookNote = bookings === 0 ? ' and 0 bookings so far' : '';
+          return {
+            title: 'Review which inquiries were a fit',
+            body: `You reported ${inquiries} qualified ${inquiries === 1 ? 'inquiry' : 'inquiries'}${bookNote}. Consider noting which replies fit best and tightening the qualifying line on your next post.`,
+          };
+        }
+
+        if (signups !== null && signups > 0) {
+          return {
+            title: 'Repeat the signup offer with one change',
+            body: `You reported ${signups} new email ${signups === 1 ? 'signup' : 'signups'}. Consider keeping the same core promise and testing one change on your next post to see if it holds up.`,
+          };
+        }
+
+        if (primaryVal === 0) {
+          if (pm === 'signups') {
+            return {
+              title: 'Check reach, the link, and your signup form on mobile',
+              body: 'You reported 0 email signups and clicks are unknown. Consider checking whether anyone tapped the link and testing your signup page on a phone.',
+            };
+          }
+          return {
+            title: 'Check reach and the link',
+            body: `You reported 0 for ${metricLabel(pm, books).toLowerCase()}. Consider checking how many people saw the post, testing the link on mobile, and trying one clearer opening line next.`,
+          };
+        }
+
+        return {
+          title: 'Keep testing one change at a time',
+          body: 'Consider repeating this post with one small change and checking your main result again after a few days. Treat one post as a small test.',
+        };
+      }
 
       async function syncAccount() {
         const seq = ++syncSeq;
@@ -581,8 +1072,10 @@
           if (modeState && modeState.isSample) {
             currentUser = null;
             ownCreatorKind = null;
+            ownBusinessType = null;
             ownBusinessName = '';
             ownCampaigns = [];
+            ownCampaignPosts = [];
             ownResearchPosts = [];
             clearAdResults();
             render();
@@ -606,15 +1099,17 @@
             const [res, ws] = await Promise.all([outcomesPromise, wsPromise]);
             if (seq !== syncSeq || !guard.isCurrent()) return;
             if (!currentUser || currentUser.id !== ownerAtStart) return;
-            ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
+            ownCreatorKind = ws?.document?.onboarding?.creator_kind || null;
+            ownBusinessType = ws?.document?.onboarding?.business_type || null;
             ownBusinessName = String(ws?.document?.onboarding?.business_name || '').trim();
             ownCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
+            ownCampaignPosts = Array.isArray(ws?.document?.campaign_posts) ? ws.document.campaign_posts : [];
             const resMeta = ws?.document?.preferences?.profile_meta?.research || {};
             ownResearchPosts = [
               ...(Array.isArray(resMeta.first_posts) ? resMeta.first_posts : []),
               ...(Array.isArray(resMeta.past_posts) ? resMeta.past_posts : []),
             ];
-            const reqCmp = findCampaignById(requestedCampaignId());
+            const reqCmp = resolveLinkedCampaign();
             const stageCmp = reqCmp || ownCampaigns.find((c) => c && c.status === 'active') || ownCampaigns[0] || null;
             window.museShell?.setStageContext?.({
               ownerId: ownerAtStart,
@@ -626,15 +1121,20 @@
             if (res.ok) {
               const data = await res.json();
               if (seq !== syncSeq || !guard.isCurrent()) return;
-              if (data.summary) serverSummary = data.summary;
-              if (Array.isArray(data.outcomes) && data.outcomes.length > 0) {
+              if (!currentUser || currentUser.id !== ownerAtStart) return;
+              if (data.summary && Object.keys(data.summary).length > 0) {
+                serverSummary = data.summary;
+              }
+              if (Array.isArray(data.outcomes)) {
                 saveOutcomes(data.outcomes);
               }
             }
           } else {
             ownCreatorKind = null;
+            ownBusinessType = null;
             ownBusinessName = '';
             ownCampaigns = [];
+            ownCampaignPosts = [];
             ownResearchPosts = [];
           }
         } catch (_) {}
@@ -645,9 +1145,15 @@
         syncSeq += 1;
         serverSummary = null;
         ownCreatorKind = null;
+        ownBusinessType = null;
         ownBusinessName = '';
         ownCampaigns = [];
+        ownCampaignPosts = [];
         ownResearchPosts = [];
+        lastSavedOutcome = null;
+        deferredNotice = false;
+        pendingSubmission = null;
+        primaryMetricTouchedByUser = false;
         currentUser = ev?.detail?.user || null;
         clearAdResults();
         render();
@@ -660,7 +1166,9 @@
       function syncBooksCopy() {
         const books = isBooks();
         const ordersLabel = $('pgFormOrdersLabel');
-        if (ordersLabel) ordersLabel.textContent = books ? 'Copies sold' : 'Orders / bookings';
+        if (ordersLabel) ordersLabel.textContent = books ? 'Copies sold' : 'Orders';
+        const ordersOpt = $('pgPrimaryOrdersOption');
+        if (ordersOpt) ordersOpt.textContent = books ? 'Copies sold' : 'Orders';
         const titleInput = $('pgFormTitle');
         if (titleInput) {
           titleInput.placeholder = books
@@ -670,9 +1178,99 @@
         const emptyCopy = $('pgEmptyCopy');
         if (emptyCopy && emptyCopy.firstChild && emptyCopy.firstChild.nodeType === 3) {
           emptyCopy.firstChild.textContent = books
-            ? 'You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or copies sold, or '
-            : 'You have not logged any post results yet. When you post a recommendation, tap "Log result" to record views, clicks, or sales, or ';
+            ? 'You have not logged any post results yet. When you post a recommendation, tap "Log result" to record signups, clicks, or copies sold, or '
+            : 'You have not logged any post results yet. When you post a recommendation, tap "Log result" to record signups, inquiries, bookings, clicks, or sales, or ';
         }
+      }
+
+      function renderReportedSummary(outcomes, summary, books) {
+        const box = $('pgReportedSummary');
+        const pills = $('pgReportedPills');
+        const note = $('pgReportedNote');
+        if (!box || !pills) return;
+
+        const rc = summary?.reported_counts || {};
+        const totalMap = {
+          signups: summary?.total_signups,
+          qualified_inquiries: summary?.total_qualified_inquiries,
+          bookings: summary?.total_bookings,
+          orders: summary?.total_orders,
+          clicks: summary?.total_clicks,
+          reach: summary?.total_reach,
+        };
+        const legacyCount = outcomes.filter((o) => !isV2Outcome(o)).length;
+
+        pills.textContent = '';
+        let shown = 0;
+        COUNT_METRICS.forEach((key) => {
+          const reportedN = Number(rc[key] || 0);
+          const totalVal = totalMap[key];
+          if (reportedN <= 0 || !isFiniteNum(totalVal)) return;
+          shown += 1;
+          const pill = document.createElement('span');
+          pill.className = 'pg-reported-pill';
+          pill.dataset.reportedMetric = key;
+          const strong = document.createElement('strong');
+          if (key === 'orders' && books) {
+            strong.textContent = `${totalVal} ${totalVal === 1 ? 'copy sold' : 'copies sold'}`;
+            pill.appendChild(strong);
+          } else {
+            pill.textContent = `${metricLabel(key, books)}: `;
+            strong.textContent = String(totalVal);
+            pill.appendChild(strong);
+          }
+          const small = document.createElement('small');
+          small.textContent = ` (${reportedN} ${reportedN === 1 ? 'report' : 'reports'})`;
+          pill.appendChild(small);
+          pills.appendChild(pill);
+        });
+
+        if (note) {
+          note.textContent = legacyCount > 0
+            ? 'Includes earlier combined records where reported; blank values stay unknown.'
+            : 'Counts include explicit 0s; blank entries stay unknown.';
+        }
+        box.hidden = shown === 0;
+      }
+
+      function renderNextActionCard(outcomes, books) {
+        const card = $('pgNextActionCard');
+        const titleEl = $('pgNextActionTitle');
+        const bodyEl = $('pgNextActionBody');
+        const linksEl = $('pgNextActionLinks');
+        if (!card || !titleEl || !bodyEl || !linksEl) return;
+
+        // Show only for a confirmed v2 outcome (most recent saved in this session, or latest v2 record on reload).
+        let target = null;
+        if (lastSavedOutcome && isV2Outcome(lastSavedOutcome)) {
+          target = lastSavedOutcome;
+        } else {
+          for (let i = outcomes.length - 1; i >= 0; i -= 1) {
+            if (isV2Outcome(outcomes[i])) {
+              target = outcomes[i];
+              break;
+            }
+          }
+        }
+        const suggestion = suggestNextAction(target, books);
+        if (!target || !suggestion) {
+          card.hidden = true;
+          return;
+        }
+
+        titleEl.textContent = suggestion.title;
+        bodyEl.textContent = suggestion.body;
+        linksEl.textContent = '';
+
+        const matchedCmp = !window.museModes?.isSampleMode?.() ? findCampaignForOutcome(target) : null;
+        if (matchedCmp) {
+          const a = document.createElement('a');
+          a.id = 'pgNextActionCampaignLink';
+          a.href = `/profile?campaign=${encodeURIComponent(matchedCmp.id)}#campaigns`;
+          a.textContent = `← Back to campaign: ${matchedCmp.audience_name || 'Your campaign'}`;
+          linksEl.appendChild(a);
+        }
+        card.hidden = false;
       }
 
       function render() {
@@ -682,7 +1280,8 @@
         }
         syncBooksCopy();
         syncCampaignBackBar();
-        syncModalCampaignNote();
+        syncModalGoalAndCampaign();
+
         const books = isBooks();
         const outcomes = getOutcomes();
         const listEl = $('pgTimelineList');
@@ -691,25 +1290,47 @@
         const revEl = $('pgRevenue');
         const netEl = $('pgNetReturn');
         const hoursEl = $('pgHoursSaved');
+        const deferredEl = $('pgDeferredBanner');
+        if (deferredEl) deferredEl.hidden = !deferredNotice;
 
-        let totalRev = 0;
-        let totalMinutes = 0;
-
-        outcomes.forEach((o) => {
-          totalRev += Number(o.revenue) || 0;
-          totalMinutes += Number(o.minutes) || 0;
-        });
-
+        const localSummary = computeLocalSummary(outcomes);
+        const hasV2Summary = Boolean(
+          serverSummary && typeof serverSummary.reported_counts === 'object' && serverSummary.reported_counts !== null
+        );
+        const effectiveSummary = hasV2Summary ? serverSummary : localSummary;
         const count = outcomes.length;
+
         movesEl.textContent = count;
-        revEl.textContent = `$${totalRev.toFixed(0)}`;
+
+        const sourceNote = (currentUser && currentUser.id && serverSummary)
+          ? 'Saved to your account'
+          : 'Logged on this device';
         const revSub = $('pgRevenueSub');
-        if (revSub) {
-          revSub.textContent = (currentUser && currentUser.id && serverSummary)
-            ? 'Saved to your account'
-            : 'Logged on this device';
+
+        const revReportedCount = hasV2Summary
+          ? Number(serverSummary.reported_counts.revenue || 0)
+          : localSummary.reported_counts.revenue;
+        const reportedRevTotal = hasV2Summary
+          ? (isFiniteNum(serverSummary.total_revenue_usd) ? serverSummary.total_revenue_usd : null)
+          : localSummary.total_revenue_usd;
+
+        if (count === 0) {
+          revEl.textContent = '$0';
+          if (revSub) revSub.textContent = sourceNote;
+        } else if (revReportedCount === 0 || reportedRevTotal === null) {
+          revEl.textContent = 'Unknown';
+          if (revSub) revSub.textContent = `Revenue not reported · ${sourceNote}`;
+        } else if (revReportedCount < count) {
+          revEl.textContent = formatUsd(reportedRevTotal, 0);
+          if (revSub) {
+            revSub.textContent = `Reported on ${revReportedCount} of ${count} results (${count - revReportedCount} unknown) · ${sourceNote}`;
+          }
+        } else {
+          revEl.textContent = formatUsd(reportedRevTotal, 0);
+          if (revSub) revSub.textContent = sourceNote;
         }
-        const planCost = (serverSummary && typeof serverSummary.plan_cost_usd === 'number')
+
+        const planCost = (serverSummary && isFiniteNum(serverSummary.plan_cost_usd))
           ? serverSummary.plan_cost_usd
           : 12;
         const planCostEl = $('pgPlanCost');
@@ -723,66 +1344,145 @@
               : 'Starter monthly plan';
         }
 
+        const netSub = $('pgNetReturnSub');
         if (count === 0) {
           netEl.textContent = '-';
           netEl.style.color = '#888277';
-          const netSub = $('pgNetReturnSub');
           if (netSub) netSub.textContent = 'Requires 1 logged result';
           hoursEl.textContent = '0.0h';
           emptyEl.hidden = false;
           listEl.hidden = true;
           listEl.textContent = '';
-        } else {
-          emptyEl.hidden = true;
-          listEl.hidden = false;
-          listEl.textContent = '';
-          const net = (serverSummary && typeof serverSummary.net_roi_usd === 'number') ? serverSummary.net_roi_usd : (totalRev - planCost);
-          netEl.textContent = `${net >= 0 ? '+' : ''}$${net.toFixed(0)}`;
-          netEl.style.color = net >= 0 ? '#2f6f4f' : '#8a5a12';
-          const netSub = $('pgNetReturnSub');
+          renderReportedSummary(outcomes, effectiveSummary, books);
+          renderNextActionCard(outcomes, books);
+          return;
+        }
+
+        emptyEl.hidden = true;
+        listEl.hidden = false;
+        listEl.textContent = '';
+
+        // Never replace a server-returned null net_roi_usd with local revenue minus plan cost.
+        const serverProvidedNetKey = Boolean(
+          serverSummary && Object.prototype.hasOwnProperty.call(serverSummary, 'net_roi_usd')
+        );
+        let netValue = null;
+        if (serverProvidedNetKey) {
+          netValue = isFiniteNum(serverSummary.net_roi_usd) ? serverSummary.net_roi_usd : null;
+        } else if (revReportedCount === count && reportedRevTotal !== null) {
+          netValue = Math.round((reportedRevTotal - planCost) * 100) / 100;
+        }
+
+        if (netValue === null) {
+          netEl.textContent = '-';
+          netEl.style.color = '#5d584e';
           if (netSub) {
-            netSub.textContent = planCost > 0 ? `Revenue minus $${planCost.toFixed(0)} plan cost` : 'Revenue (free account · $0 plan)';
+            netSub.textContent = revReportedCount === 0
+              ? 'Revenue not reported (not treated as a loss)'
+              : `Needs revenue on all ${count} results (${revReportedCount} of ${count} reported)`;
+          }
+        } else {
+          netEl.textContent = `${netValue >= 0 ? '+' : ''}$${netValue.toFixed(0)}`;
+          netEl.style.color = netValue >= 0 ? '#2f6f4f' : '#8a5a12';
+          if (netSub) {
+            netSub.textContent = planCost > 0
+              ? `Revenue minus $${planCost.toFixed(0)} plan cost`
+              : 'Revenue (free account · $0 plan)';
+          }
+        }
+
+        const totalMinutes = hasV2Summary && isFiniteNum(serverSummary.total_minutes)
+          ? serverSummary.total_minutes
+          : localSummary.total_minutes;
+        hoursEl.textContent = `${(totalMinutes / 60).toFixed(1)}h`;
+
+        const countLabel = $('pgTimelineCount');
+        if (countLabel) {
+          countLabel.textContent = `${count} ${count === 1 ? 'result' : 'results'}`;
+        }
+
+        renderReportedSummary(outcomes, effectiveSummary, books);
+        renderNextActionCard(outcomes, books);
+
+        outcomes.slice().reverse().forEach((item) => {
+          const v2 = isV2Outcome(item);
+          const li = document.createElement('li');
+          li.className = v2 ? 'pg-timeline-item' : 'pg-timeline-item is-legacy';
+          li.dataset.metricsVersion = v2 ? '2' : '1';
+          if (item.id) li.dataset.outcomeId = String(item.id);
+
+          const top = document.createElement('div');
+          top.className = 'pg-item-top';
+          const title = document.createElement('span');
+          title.className = 'pg-item-title';
+          title.textContent = item.title || 'Logged result';
+          const date = document.createElement('span');
+          date.className = 'pg-item-date';
+          date.textContent = new Date(item.at || item.created_at || Date.now()).toLocaleDateString();
+          top.append(title, date);
+          li.appendChild(top);
+
+          const badges = document.createElement('div');
+          badges.className = 'pg-item-badges';
+          const matchedCmp = !window.museModes?.isSampleMode?.() ? findCampaignForOutcome(item) : null;
+          if (matchedCmp) {
+            const cmpLink = document.createElement('a');
+            cmpLink.className = 'pg-item-campaign';
+            cmpLink.href = `/profile?campaign=${encodeURIComponent(matchedCmp.id)}#campaigns`;
+            cmpLink.dataset.resultCampaignId = matchedCmp.id;
+            cmpLink.textContent = `Campaign: ${matchedCmp.audience_name || matchedCmp.offer_ref || 'Active campaign'}`;
+            badges.appendChild(cmpLink);
+          }
+          if (!v2) {
+            const legacyBadge = document.createElement('span');
+            legacyBadge.className = 'pg-item-legacy';
+            legacyBadge.textContent = 'Earlier format (combined counts)';
+            badges.appendChild(legacyBadge);
+          }
+          if (badges.childNodes.length > 0) {
+            li.appendChild(badges);
           }
 
-          const hoursLogged = (totalMinutes / 60).toFixed(1);
-          hoursEl.textContent = `${hoursLogged}h`;
-          outcomes.slice().reverse().forEach((item) => {
-            const li = document.createElement('li');
-            li.className = 'pg-timeline-item';
-            const top = document.createElement('div');
-            top.className = 'pg-item-top';
-            const title = document.createElement('span');
-            title.className = 'pg-item-title';
-            title.textContent = item.title;
-            const date = document.createElement('span');
-            date.className = 'pg-item-date';
-            date.textContent = new Date(item.at || item.created_at || Date.now()).toLocaleDateString();
-            top.appendChild(title);
-            top.appendChild(date);
+          if (v2 && item.primary_metric) {
+            const pm = item.primary_metric;
+            const pmVal = item[pm];
+            const pmKnown = isFiniteNum(pmVal);
+            const pmEl = document.createElement('div');
+            pmEl.className = pmKnown ? 'pg-item-primary' : 'pg-item-primary is-unknown';
+            const lbl = document.createElement('span');
+            lbl.textContent = `Main result · ${metricLabel(pm, books)}: `;
+            const valStrong = document.createElement('strong');
+            if (!pmKnown) {
+              valStrong.textContent = 'Unknown (not reported)';
+            } else if (pm === 'revenue') {
+              valStrong.textContent = formatUsd(pmVal, 2);
+            } else if (pm === 'orders' && books) {
+              valStrong.textContent = `${pmVal} ${pmVal === 1 ? 'copy sold' : 'copies sold'}`;
+            } else {
+              valStrong.textContent = String(pmVal);
+            }
+            pmEl.append(lbl, valStrong);
+            li.appendChild(pmEl);
+          }
 
-            const metrics = document.createElement('div');
-            metrics.className = 'pg-item-metrics';
+          const metrics = document.createElement('div');
+          metrics.className = 'pg-item-metrics';
+          const addMetric = (label, val) => {
+            const span = document.createElement('span');
+            span.textContent = label + ': ';
+            const strong = document.createElement('strong');
+            strong.textContent = String(val);
+            span.appendChild(strong);
+            metrics.appendChild(span);
+          };
 
-            const CHANNEL_LABELS = {
-              instagram_feed: 'Instagram feed', instagram_story: 'Instagram story',
-              facebook_feed: 'Facebook feed', linkedin: 'LinkedIn', tiktok: 'TikTok', x: 'X',
-              email: 'Email or newsletter', pinterest: 'Pinterest',
-              google_business: 'Google Business Profile',
-              shop_direct: 'Website or direct', site: 'Website or direct',
-            };
-            const addMetric = (label, val) => {
-              const span = document.createElement('span');
-              span.textContent = label + ': ';
-              const strong = document.createElement('strong');
-              strong.textContent = String(val);
-              span.appendChild(strong);
-              metrics.appendChild(span);
-            };
+          addMetric('Channel', CHANNEL_LABELS[item.channel] || item.channel || 'Website or direct');
 
-            addMetric('Channel', CHANNEL_LABELS[item.channel] || item.channel || 'Website or direct');
-            if (item.reach) addMetric('Reach', item.reach);
-            if (item.clicks) addMetric('Clicks / inquiries', item.clicks);
-            if (item.orders) {
+          if (v2) {
+            if (isFiniteNum(item.signups)) addMetric('Email signups', item.signups);
+            if (isFiniteNum(item.qualified_inquiries)) addMetric('Qualified inquiries', item.qualified_inquiries);
+            if (isFiniteNum(item.bookings)) addMetric('Bookings', item.bookings);
+            if (isFiniteNum(item.orders)) {
               if (books) {
                 const n = Number(item.orders);
                 const span = document.createElement('span');
@@ -791,32 +1491,66 @@
                 span.appendChild(strong);
                 metrics.appendChild(span);
               } else {
-                addMetric('Orders / bookings', item.orders);
+                addMetric('Orders', item.orders);
               }
             }
-            if (item.revenue) addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
-            addMetric('Time', (item.minutes || 15) + 'm');
-
-            li.appendChild(top);
-            const matchedCmp = !window.museModes?.isSampleMode?.() ? findCampaignForOutcome(item) : null;
-            if (matchedCmp) {
-              const cmpLink = document.createElement('a');
-              cmpLink.className = 'pg-item-campaign';
-              cmpLink.href = `/profile?campaign=${encodeURIComponent(matchedCmp.id)}#campaigns`;
-              cmpLink.dataset.resultCampaignId = matchedCmp.id;
-              cmpLink.textContent = `Campaign: ${matchedCmp.audience_name || matchedCmp.offer_ref || 'Active campaign'}`;
-              li.appendChild(cmpLink);
+            if (isFiniteNum(item.clicks)) addMetric('Clicks', item.clicks);
+            if (isFiniteNum(item.reach)) addMetric('Reach', item.reach);
+            if (isFiniteNum(item.revenue)) {
+              addMetric('Revenue', formatUsd(item.revenue, 2));
+            } else {
+              addMetric('Revenue', 'Unknown');
             }
-            li.appendChild(metrics);
-            listEl.appendChild(li);
-          });
-        }
+          } else {
+            // Legacy v1 record: keep combined labels and never fabricate signups, inquiries, or bookings.
+            if (isFiniteNum(item.reach) && item.reach > 0) addMetric('Reach', item.reach);
+            if (isFiniteNum(item.clicks) && item.clicks > 0) addMetric('Clicks / inquiries (combined)', item.clicks);
+            if (isFiniteNum(item.orders) && item.orders > 0) {
+              if (books) {
+                const n = Number(item.orders);
+                const span = document.createElement('span');
+                const strong = document.createElement('strong');
+                strong.textContent = `${n} ${n === 1 ? 'copy sold' : 'copies sold'}`;
+                span.appendChild(strong);
+                metrics.appendChild(span);
+              } else {
+                addMetric('Orders / bookings (combined)', item.orders);
+              }
+            }
+            if (isFiniteNum(item.revenue) && item.revenue > 0) {
+              addMetric('Revenue', formatUsd(item.revenue, 2));
+            }
+          }
+
+          if (isFiniteNum(item.minutes)) {
+            addMetric('Time', item.minutes + 'm');
+          } else if (!v2) {
+            addMetric('Time', (item.minutes || 15) + 'm');
+          }
+          li.appendChild(metrics);
+
+          if (typeof item.notes === 'string' && item.notes.trim()) {
+            const notesEl = document.createElement('p');
+            notesEl.className = 'pg-item-notes';
+            notesEl.textContent = `Notes: ${item.notes.trim()}`;
+            li.appendChild(notesEl);
+          }
+
+          const itemSuggestion = suggestNextAction(item, books);
+          if (itemSuggestion) {
+            const nextEl = document.createElement('p');
+            nextEl.className = 'pg-item-next';
+            nextEl.textContent = `Next suggestion: ${itemSuggestion.title}.`;
+            li.appendChild(nextEl);
+          }
+
+          listEl.appendChild(li);
+        });
       }
 
       const modal = $('pgLogModal');
       const form = $('pgLogForm');
-      // Signed out with accounts on, a result stays on this device and never reaches the account
-      // (a week-2 email opened on a phone). Say so, with a way to sign in before saving.
+
       function syncSignInNote() {
         const note = $('pgSignInNote');
         if (!note) return;
@@ -828,32 +1562,131 @@
         window.museAccount?.open?.('signin', 'Sign in to save this result to your account.');
       });
       window.addEventListener('account-change', syncSignInNote);
+
       function setLogError(text) {
         const el = $('pgFormError');
         if (!el) return;
         el.textContent = text || '';
         el.hidden = !text;
       }
-      // A log link (Create, Home, a campaign) is for one result. Once that result is saved its
-      // post and campaign leave the address, so the next result on this page is not filed under
-      // the same post, and a reload does not ask for the same post again (Dec 9).
+
       function clearLogLink() {
         try {
           const q = new URLSearchParams(location.search);
-          const keys = ['post', 'campaign', 'title', 'channel'].filter((key) => q.has(key));
+          const keys = ['post', 'campaign', 'title', 'channel', 'goal'].filter((key) => q.has(key));
           if (!keys.length) return;
           keys.forEach((key) => q.delete(key));
           const rest = q.toString();
           history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
         } catch (_) {}
       }
-      $('pgOpenLogBtn')?.addEventListener('click', () => {
+
+      function generateRequestId() {
+        try {
+          const bytes = new Uint8Array(8);
+          window.crypto.getRandomValues(bytes);
+          const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+          return `res_${hex}`;
+        } catch (_) {
+          return `res_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+        }
+      }
+
+      function getRequestIdForPayload(fingerprint) {
+        if (pendingSubmission && pendingSubmission.fingerprint === fingerprint) {
+          return pendingSubmission.requestId;
+        }
+        const requestId = generateRequestId();
+        pendingSubmission = { fingerprint, requestId };
+        return requestId;
+      }
+
+      function parseOptionalCount(raw, label) {
+        const s = String(raw ?? '').trim();
+        if (s === '') return { ok: true, value: null };
+        if (!/^\d+$/.test(s)) {
+          return { ok: false, error: `${label} must be a whole number (0 or higher), or left blank if unknown.` };
+        }
+        const n = Number(s);
+        if (!Number.isSafeInteger(n) || n < 0) {
+          return { ok: false, error: `${label} must be a whole number (0 or higher).` };
+        }
+        return { ok: true, value: n };
+      }
+
+      function parseOptionalRevenue(raw) {
+        const s = String(raw ?? '').trim();
+        if (s === '') return { ok: true, value: null };
+        if (!/^(?:\d+(?:\.\d+)?|\.\d+)$/.test(s)) {
+          return { ok: false, error: 'Revenue must be a nonnegative dollar amount, or left blank if unknown.' };
+        }
+        const n = Number(s);
+        if (!Number.isFinite(n) || n < 0) {
+          return { ok: false, error: 'Revenue must be a nonnegative dollar amount.' };
+        }
+        return { ok: true, value: Math.round(n * 100) / 100 };
+      }
+
+      function parseOptionalMinutes(raw) {
+        const s = String(raw ?? '').trim();
+        if (s === '') return { ok: true, value: null };
+        if (!/^\d+$/.test(s)) {
+          return { ok: false, error: 'Minutes spent must be a whole number (0 to 600), or left blank.' };
+        }
+        const n = Number(s);
+        if (!Number.isSafeInteger(n) || n < 0 || n > 600) {
+          return { ok: false, error: 'Minutes spent must be between 0 and 600.' };
+        }
+        return { ok: true, value: n };
+      }
+
+      function extractServerErrorDetail(body) {
+        if (!body || typeof body !== 'object') return '';
+        if (typeof body.detail === 'string') return body.detail.trim();
+        if (Array.isArray(body.detail) && body.detail.length > 0) {
+          const first = body.detail[0];
+          const msg = typeof first?.msg === 'string' ? first.msg.trim() : '';
+          return msg.replace(/^Value error,\s*/i, '');
+        }
+        return '';
+      }
+
+      function openLogModal() {
         syncSignInNote();
-        syncModalCampaignNote();
+        syncBooksCopy();
+        syncModalGoalAndCampaign();
         setLogError('');
-        if (typeof modal.showModal === 'function') modal.showModal();
-        else modal.hidden = false;
+        if (typeof modal.showModal === 'function') {
+          if (!modal.open) modal.showModal();
+        } else {
+          modal.hidden = false;
+        }
+      }
+
+      $('pgFormPrimaryMetric')?.addEventListener('change', (ev) => {
+        primaryMetricTouchedByUser = true;
+        applyPrimaryMetricLayout(ev.target.value);
       });
+
+      $('pgOpenLogBtn')?.addEventListener('click', () => {
+        openLogModal();
+      });
+
+      $('pgReopenDeferredBtn')?.addEventListener('click', () => {
+        deferredNotice = false;
+        render();
+        openLogModal();
+      });
+
+      $('pgCheckLaterBtn')?.addEventListener('click', () => {
+        // Defer without submitting, marking a result, clearing the link, or firing any success event.
+        setLogError('');
+        deferredNotice = true;
+        if (typeof modal.close === 'function') modal.close();
+        else modal.hidden = true;
+        render();
+      });
+
       $('pgCancelBtn')?.addEventListener('click', () => {
         setLogError('');
         if (typeof modal.close === 'function') modal.close();
@@ -865,42 +1698,98 @@
         e.preventDefault();
         if (logBusy) return;
         setLogError('');
-        const title = $('pgFormTitle').value.trim();
-        const channel = $('pgFormChannel').value;
-        const minutes = parseInt($('pgFormMinutes').value || '15', 10);
-        const reach = parseInt($('pgFormReach').value || '0', 10);
-        const clicks = parseInt($('pgFormClicks').value || '0', 10);
-        const orders = parseInt($('pgFormOrders').value || '0', 10);
-        const revenue = parseFloat($('pgFormRevenue').value || '0');
 
-        // A link from Create, Home or a campaign names the post (and campaign) this result is
-        // for; the server keeps them only when they are the seller's own (Dec 9).
-        const linkIds = (() => {
-          try {
-            const q = new URLSearchParams(location.search);
-            const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
-            return {
-              post_id: ok(q.get('post'), /^[A-Za-z0-9_.:-]{1,120}$/),
-              campaign_id: ok(q.get('campaign'), /^cmp_[0-9a-f]{12}$/),
-            };
-          } catch (_) {
-            return { post_id: null, campaign_id: null };
+        const books = isBooks();
+        const title = ($('pgFormTitle')?.value || '').trim();
+        if (!title) {
+          setLogError('Add a short title for this post or move before saving.');
+          return;
+        }
+        const channel = $('pgFormChannel')?.value || 'shop_direct';
+        const primaryMetric = $('pgFormPrimaryMetric')?.value || resolveDefaultGoal().metric;
+        if (!METRICS.includes(primaryMetric)) {
+          setLogError('Choose the main result you want to track.');
+          return;
+        }
+
+        const minutesParsed = parseOptionalMinutes($('pgFormMinutes')?.value);
+        if (!minutesParsed.ok) {
+          setLogError(minutesParsed.error);
+          return;
+        }
+
+        const parsedMetrics = {};
+        for (const key of COUNT_METRICS) {
+          const parsed = parseOptionalCount($(FIELD_IDS[key].input)?.value, metricLabel(key, books));
+          if (!parsed.ok) {
+            setLogError(parsed.error);
+            return;
           }
-        })();
-        const outcome = {
-          id: 'out_' + Date.now(),
-          title, channel, minutes, reach, clicks, orders, revenue,
+          parsedMetrics[key] = parsed.value;
+        }
+        const revParsed = parseOptionalRevenue($('pgFormRevenue')?.value);
+        if (!revParsed.ok) {
+          setLogError(revParsed.error);
+          return;
+        }
+        parsedMetrics.revenue = revParsed.value;
+
+        const notesRaw = ($('pgFormNotes')?.value || '').trim();
+        const notes = notesRaw ? notesRaw.slice(0, 500) : null;
+        const hasAnyObservation = METRICS.some((k) => parsedMetrics[k] !== null);
+        const linkIds = readLinkIds();
+
+        // Signed out (or sample): never allow a blank result with zero observations to save locally.
+        if (!(currentUser && currentUser.id)) {
+          if (!hasAnyObservation) {
+            setLogError('Enter at least one measurement (0 is fine), or choose Check later.');
+            return;
+          }
+        }
+
+        const reqBase = {
+          title,
+          channel,
+          metrics_version: 2,
+          primary_metric: primaryMetric,
+          ...(minutesParsed.value !== null ? { minutes: minutesParsed.value } : {}),
+          ...(notes !== null ? { notes } : {}),
           ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
           ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-          at: new Date().toISOString()
+        };
+        METRICS.forEach((key) => {
+          if (parsedMetrics[key] !== null) reqBase[key] = parsedMetrics[key];
+        });
+
+        const fingerprint = JSON.stringify(reqBase);
+        const requestId = getRequestIdForPayload(fingerprint);
+        const reqPayload = { ...reqBase, request_id: requestId };
+
+        let finalOutcome = {
+          id: 'out_' + Date.now(),
+          title,
+          channel,
+          minutes: minutesParsed.value !== null ? minutesParsed.value : 15,
+          metrics_version: 2,
+          primary_metric: primaryMetric,
+          signups: parsedMetrics.signups,
+          qualified_inquiries: parsedMetrics.qualified_inquiries,
+          bookings: parsedMetrics.bookings,
+          orders: parsedMetrics.orders,
+          clicks: parsedMetrics.clicks,
+          reach: parsedMetrics.reach,
+          revenue: parsedMetrics.revenue,
+          notes,
+          request_id: requestId,
+          ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+          ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+          at: new Date().toISOString(),
         };
 
-        // Signed in, the result belongs to the account: it is kept and counted only once the
-        // server has saved it, and a refusal shows the server's plain reason with the form still
-        // filled in. Signed out (or the sample), this device holds the only copy, and the event
-        // says so with saved_to (Dec 9 audit).
         let savedTo = 'device';
         if (currentUser && currentUser.id) {
+          const ownerAtSubmit = currentUser.id;
+          const submitSeq = syncSeq;
           const submitBtn = $('pgSubmitBtn');
           logBusy = true;
           if (submitBtn) submitBtn.disabled = true;
@@ -912,46 +1801,110 @@
                 credentials: 'same-origin',
                 headers: {
                   'Content-Type': 'application/json',
-                  'x-muse-owner': currentUser.id,
+                  'x-muse-owner': ownerAtSubmit,
                 },
-                body: JSON.stringify({
-                  title,
-                  channel,
-                  minutes,
-                  reach,
-                  clicks,
-                  orders,
-                  revenue,
-                  ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-                  ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-                }),
+                body: JSON.stringify(reqPayload),
               });
             } catch (_) {
-              setLogError('We could not reach the server, so this result is not saved yet. Check your connection and try again.');
+              setLogError(
+                hasAnyObservation
+                  ? 'We could not reach the server, so this result is not saved yet. Check your connection and try again.'
+                  : 'Enter at least one measurement (0 is fine), or choose Check later.'
+              );
               return;
             }
+
+            const snapOwnerAfterFetch = window.museAccount?.getSnapshot?.()?.user?.id || null;
+            if (
+              syncSeq !== submitSeq ||
+              !currentUser ||
+              currentUser.id !== ownerAtSubmit ||
+              (snapOwnerAfterFetch && snapOwnerAfterFetch !== ownerAtSubmit)
+            ) {
+              setLogError('Your signed-in account changed. Reload or reopen this form before saving.');
+              return;
+            }
+
             if (!saved.ok) {
               const body = await saved.json().catch(() => ({}));
-              const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
-              // A 401 here is a session that ended while the page was open; the server's own
-              // sentence ("Create an account…") would mislead someone who has one.
+              const detail = extractServerErrorDetail(body);
               setLogError(
                 saved.status === 401
                   ? 'Sign in again to save this result to your account.'
                   : detail && detail.length <= 300 && !/<html|traceback/i.test(detail)
                     ? detail
-                    : 'We could not save this result to your account. Check the numbers and try again.'
+                    : !hasAnyObservation
+                      ? 'Enter at least one measurement (0 is fine), or choose Check later.'
+                      : 'We could not save this result to your account. Check the numbers and try again.'
               );
               return;
             }
+
             const savedBody = await saved.json().catch(() => null);
-            if (savedBody && savedBody.summary) serverSummary = savedBody.summary;
-            if (savedBody && savedBody.outcome) {
-              if (savedBody.outcome.id) outcome.id = savedBody.outcome.id;
-              if (savedBody.outcome.post_id) outcome.post_id = savedBody.outcome.post_id;
-              else delete outcome.post_id;
-              if (savedBody.outcome.campaign_id) outcome.campaign_id = savedBody.outcome.campaign_id;
-              else delete outcome.campaign_id;
+            const snapOwnerAfterJson = window.museAccount?.getSnapshot?.()?.user?.id || null;
+            if (
+              syncSeq !== submitSeq ||
+              !currentUser ||
+              currentUser.id !== ownerAtSubmit ||
+              (snapOwnerAfterJson && snapOwnerAfterJson !== ownerAtSubmit)
+            ) {
+              setLogError('Your signed-in account changed. Reload or reopen this form before saving.');
+              return;
+            }
+
+            // Minutes alone or blank submissions can never count as a logged result even on a legacy mock.
+            if (!hasAnyObservation) {
+              setLogError('Enter at least one measurement (0 is fine), or choose Check later.');
+              return;
+            }
+
+            const respOut = (savedBody && typeof savedBody.outcome === 'object' && savedBody.outcome !== null)
+              ? savedBody.outcome
+              : null;
+            const hasOutcomeRecord = Boolean(respOut && Object.keys(respOut).length > 0);
+            const isV2Response = Boolean(hasOutcomeRecord && respOut.metrics_version === 2);
+
+            // An old v1 server silently ignores v2 fields and turns blanks into 0. Detect and refuse lossy saves.
+            const hasV2OnlyField = (
+              parsedMetrics.signups !== null ||
+              parsedMetrics.qualified_inquiries !== null ||
+              parsedMetrics.bookings !== null
+            );
+            const hasExplicitZero = METRICS.some((k) => parsedMetrics[k] === 0);
+            const revenueCoercedToZero = (
+              parsedMetrics.revenue === null &&
+              hasOutcomeRecord &&
+              respOut.revenue !== null &&
+              respOut.revenue !== undefined
+            );
+            const downgradedVersion = hasOutcomeRecord && respOut.metrics_version === 1;
+
+            if (
+              hasOutcomeRecord &&
+              !isV2Response &&
+              (hasV2OnlyField || hasExplicitZero || revenueCoercedToZero || downgradedVersion)
+            ) {
+              setLogError('The server did not confirm goal-specific result fields yet, so this result was not marked saved. Try again once the updated API is available.');
+              return;
+            }
+
+            if (savedBody && savedBody.summary && Object.keys(savedBody.summary).length > 0) {
+              serverSummary = savedBody.summary;
+            }
+
+            if (isV2Response) {
+              finalOutcome = {
+                ...respOut,
+                at: respOut.created_at || finalOutcome.at,
+              };
+            } else if (hasOutcomeRecord) {
+              if (respOut.id) finalOutcome.id = respOut.id;
+              if (respOut.created_at) finalOutcome.at = respOut.created_at;
+              if (respOut.date) finalOutcome.date = respOut.date;
+              if (respOut.post_id) finalOutcome.post_id = respOut.post_id;
+              else delete finalOutcome.post_id;
+              if (respOut.campaign_id) finalOutcome.campaign_id = respOut.campaign_id;
+              else delete finalOutcome.campaign_id;
             }
             savedTo = 'account';
           } finally {
@@ -960,22 +1913,25 @@
           }
         }
 
-        const list = getOutcomes();
-        list.push(outcome);
-        saveOutcomes(list);
+        const updatedList = upsertOutcome(getOutcomes(), finalOutcome);
+        saveOutcomes(updatedList);
+        lastSavedOutcome = finalOutcome;
+        deferredNotice = false;
+        pendingSubmission = null;
         clearLogLink();
 
         window.museTrack?.('result_logged', {
           page: 'progress',
           workspace: window.museModes?.isSampleMode?.() ? 'sample' : 'own',
           channel: String(channel || 'other').slice(0, 40),
-          has_orders: orders > 0,
+          has_orders: isFiniteNum(finalOutcome.orders) && finalOutcome.orders > 0,
           saved_to: savedTo,
         });
 
         if (typeof modal.close === 'function') modal.close();
         else modal.hidden = true;
         form.reset();
+        primaryMetricTouchedByUser = false;
         render();
       });
 
@@ -1054,6 +2010,9 @@
         }
       });
 
+      // Initialize the primary slot right away so the form layout is ready before any interaction.
+      applyPrimaryMetricLayout('orders');
+
       try {
         const prefill = new URLSearchParams(location.search);
         const prefillTitle = prefill.get('title');
@@ -1069,11 +2028,7 @@
           if (channelValue && channelSelect && [...channelSelect.options].some((o) => o.value === channelValue)) {
             channelSelect.value = channelValue;
           }
-          syncSignInNote();
-          if (modal && !modal.open) {
-            if (typeof modal.showModal === 'function') modal.showModal();
-            else modal.hidden = false;
-          }
+          openLogModal();
         }
       } catch (_) {}
 
