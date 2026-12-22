@@ -155,7 +155,48 @@
     - invented numbers and unsupported claims;
     - the wrong offer, destination or channel;
     - the photo's origin.
-- Production (`meta-smb-gtm.vercel.app`) runs `477ef40`, deployment `dpl_FoFk3qpR2vxZLuq5qTYAcHnUEG8k` (`meta-smb-mjr9t1rzi`), auto-released Dec 21 (2:33 PM PT) as PR #52. The PR stayed open after round 5 and was reused.
+  - **Released in PR #60 (`025aa4f`):** the quality check (PR #57) and round 7 (PR #58). Codex's
+    proposal for the campaign's next post (PR #59, `CAMPAIGN_NEXT_POST_DEC22.md`) is merged as
+    a document.
+  - **Codex, now** (`codex-campaign-posts-dec22.md`, branch `codex/campaign-posts-dec22`; Nav,
+    Dec 22: "what can i assign to codex"): the server side of Option A.
+    - A campaign's next post is a draft built from the saved research and a playbook cell, with
+      no model call, stored in `document.campaign_posts`.
+    - Posting it and logging its result move the campaign forward.
+    - Antigravity builds Create and the campaign cards on top of it after it merges.
+- Production (`meta-smb-gtm.vercel.app`) runs `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
+  - **Before:**
+    - gate 1871 on `025aa4f`, nothing skipped;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations:
+      - round 7 5/5, rerun by Claude on the merged tip;
+      - emails part 2 6/6;
+      - quality check 9/9;
+    - preview 24/24 (`meta-smb-31aysa0km`).
+  - **After:**
+    - `release_check.py --logs --cron on` 25/25;
+    - the live `/profile` serves `campaign-workspace.js` and `profile.js` at `20261222-r2r1`.
+  - **Contents:**
+    - **Antigravity round 7, PR #58** (headless via `agy`;
+      `ANTIGRAVITY_RESEARCH_TO_RESULT_DEC22.md`):
+      - **The rehearsal:** `tests/test_research_to_result_e2e.py`, covering services, art and
+        author at 375 and 1440 px.
+      - **Fix:** "I posted this" on a campaign draft kept in `past_posts` no longer answers 404.
+      - **Fix:** `posted_at` never moves once set.
+      - **Fix:** with research off, Market and campaigns offer Create.
+    - **Codex PR #56** (`CODEX_CAMPAIGN_EMAILS_2_DEC22.md`):
+      - the Day-3 check-in names the campaign's post;
+      - `campaigns.log_link` reads `past_posts`;
+      - without a campaign, the Result row names a posted post;
+      - "1 order".
+
+      The emails stay off.
+    - **Codex PR #57** (`CODEX_RESEARCH_QUALITY_DEC22.md`): `scripts/research_quality_check.py`,
+      a read-only operator pre-check of saved research and first posts. Claude made its CSV and
+      Markdown safe to open in a spreadsheet (`csv_cell`, `md_cell`).
+  - **Rollback:** `vercel rollback meta-smb-mjr9t1rzi-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `477ef40`, deployment `dpl_FoFk3qpR2vxZLuq5qTYAcHnUEG8k` (`meta-smb-mjr9t1rzi`), auto-released Dec 21 (2:33 PM PT) as PR #52. The PR stayed open after round 5 and was reused.
   - **Before:**
     - gate 1826 on `477ef40`, nothing skipped;
     - audits 27/27 and 20/20;
