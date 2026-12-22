@@ -1419,7 +1419,7 @@
     render();
     persist();
   }
-  const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', 'getPost'];
+  const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', 'getPost', 'sharePost'];
   let lockedFocus = null;
   function lock(busy, activeId = '') {
     if (busy && document.activeElement && document.activeElement !== document.body) {
@@ -1574,6 +1574,7 @@
     renderCampaignHandoffBar();
     renderCampaignPostUi();
     syncCampaignPostReadOnly();
+    syncShareButton();
     $('noPhoto').hidden = !!state.image || state.format === 'text';
     if ($('noPhotoSavedBtn')) {
       $('noPhotoSavedBtn').hidden = isEffectiveSample() || isCampaignPostReadOnly() || !todayWebsiteCandidates.length;
@@ -1652,15 +1653,58 @@
   }
   function canvasHeight() { return state.format === 'video' ? 1920 : state.channel === 'pinterest' ? 1620 : 1350; }
   function paint() { const token = ++state.paint; const height = canvasHeight(); layout(height).then(canvas => { if (token !== state.paint) return; const preview = $('postCanvas'); preview.width = canvas.width; preview.height = canvas.height; preview.getContext('2d').drawImage(canvas, 0, 0); }).catch(error => notice(error.message, true)); }
-  function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${state.product.title.replace(/[^a-z0-9]+/gi, '-').slice(0, 45)}-${state.channel}-${suffix}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); }
+  function exportFilename(suffix) {
+    const stem = String(state.product?.title || 'post').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 45) || 'post';
+    return `${stem}-${state.channel}-${suffix}`;
+  }
+  function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = exportFilename(suffix); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); }
   function captionText() { const copy = currentCopy(); const url = safeURL(state.product.destination_url); let text = `${copy.hook}\n\n${copy.caption}`; const cta = state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta); if (cta && !text.includes(cta)) text += `\n\n${cta}`; if (url && ['facebook', 'x', 'linkedin', 'email'].includes(state.channel) && !text.includes(url)) text += `\n\n${url}`; if (url && ['instagram', 'tiktok'].includes(state.channel) && !/profile link|link in my profile/i.test(text)) text += isEffectiveSample() ? '\n\nExplore the work through the link in my profile.' : `\n\nLearn more about this ${offerWords()} through the link in my profile.`; return text; }
-  async function copyText() {
-    const text = captionText(); let timeout;
+  async function tryClipboardCopy(text) {
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') return false;
+    let timeout;
     try {
       await Promise.race([navigator.clipboard.writeText(text), new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Clipboard unavailable')), 1500); })]);
       return true;
-    } catch { saveBlob(new Blob([text], { type: 'text/plain' }), 'caption.txt'); return false; }
-    finally { clearTimeout(timeout); }
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  async function copyText() {
+    const text = captionText();
+    const ok = await tryClipboardCopy(text);
+    if (ok) return true;
+    saveBlob(new Blob([text], { type: 'text/plain' }), 'caption.txt');
+    return false;
+  }
+  function preferredVideoMime() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return 'video/mp4';
+    const mime = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+    return mime ? mime.split(';')[0] : 'video/mp4';
+  }
+  function canShareCurrentFormat() {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+    if (state.format === 'text') {
+      if (typeof navigator.canShare === 'function') {
+        try { return Boolean(navigator.canShare({ text: 'test' })); } catch { return false; }
+      }
+      return true;
+    }
+    if (typeof navigator.canShare !== 'function' || typeof File !== 'function') return false;
+    try {
+      const mime = state.format === 'video' ? preferredVideoMime() : 'image/png';
+      const ext = state.format === 'video' ? (mime === 'video/mp4' ? 'mp4' : 'webm') : 'png';
+      const probe = new File([new Uint8Array([0])], `post.${ext}`, { type: mime });
+      return Boolean(navigator.canShare({ files: [probe] }));
+    } catch {
+      return false;
+    }
+  }
+  function syncShareButton() {
+    const btn = $('sharePost');
+    if (!btn) return;
+    btn.hidden = !canShareCurrentFormat();
   }
   function reviewed() {
     if (state.format !== 'text' && !state.image) { notice(isBooks() ? 'Add a cover or photo first.' : 'Add the matching product photo first.', true, false, { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
@@ -1703,6 +1747,89 @@
       markIdeaExported();
       notice(`${state.format === 'video' ? 'Clip' : 'Image'} downloaded. ${copied ? 'Caption copied' : 'Caption downloaded'}. Open ${names[state.channel]} and add your post.`);
     } catch (error) { notice(error.message, true); } finally { lock(false); }
+  }
+  async function sharePost() {
+    if (state.busy || !reviewed() || !canShareCurrentFormat()) return;
+    lock(true, 'sharePost');
+    let captionCopied = false;
+    const fmt = state.format || 'image';
+    const platform = state.channel || 'instagram';
+    try {
+      if (campaignPostState && !isCampaignPostReadOnly()) {
+        const dirty = campaignPostDirtyChanges();
+        if (Object.keys(dirty).length) {
+          const saved = await patchCampaignPost(dirty);
+          if (!saved.ok) return;
+        }
+      }
+      const caption = captionText();
+      if (fmt === 'text') {
+        captionCopied = await tryClipboardCopy(caption);
+        await navigator.share({ text: caption });
+      } else {
+        notice(fmt === 'video' ? 'Preparing your six-second clip to share… Keep this tab open.' : 'Preparing your post to share…', false, true);
+        const blob = fmt === 'video'
+          ? await makeClip()
+          : await new Promise(async (resolve, reject) => {
+              try {
+                (await layout(canvasHeight())).toBlob(
+                  value => value ? resolve(value) : reject(new Error('Could not export the image.')),
+                  'image/png'
+                );
+              } catch (error) {
+                reject(error);
+              }
+            });
+        const mime = fmt === 'video' ? (blob.type || preferredVideoMime()) : 'image/png';
+        const ext = fmt === 'video' ? (mime === 'video/mp4' ? 'mp4' : 'webm') : 'png';
+        const suffix = fmt === 'video' ? `clip.${ext}` : 'feed.png';
+        const file = new File([blob], exportFilename(suffix), { type: mime });
+        if (!navigator.canShare?.({ files: [file] })) {
+          throw new Error('This browser cannot share that file type. Use Download instead.');
+        }
+        captionCopied = await tryClipboardCopy(caption);
+        await navigator.share({ files: [file], text: caption });
+      }
+      if (captionCopied) recordDraftCopied();
+      persist();
+      render();
+      trackActivation('post_shared', {
+        platform,
+        format: fmt,
+        outcome: 'shared',
+        caption_copied: Boolean(captionCopied),
+      });
+      notice(
+        captionCopied
+          ? "Caption copied. If the app doesn't show it, paste it in."
+          : 'Shared to your app. Copy your text below if you need it.'
+      );
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        const el = $('notice');
+        if (el) {
+          el.hidden = true;
+          el.className = '';
+          el.textContent = '';
+        }
+        trackActivation('post_shared', {
+          platform,
+          format: fmt,
+          outcome: 'cancelled',
+          caption_copied: Boolean(captionCopied),
+        });
+      } else {
+        trackActivation('post_shared', {
+          platform,
+          format: fmt,
+          outcome: 'failed',
+          caption_copied: Boolean(captionCopied),
+        });
+        notice(error?.message || 'We could not open the share sheet. Use Download or Copy text instead.', true);
+      }
+    } finally {
+      lock(false);
+    }
   }
   function populateSetup() {
     syncDestinationOptions();
@@ -2444,6 +2571,7 @@
     });
   }
   $('getPost').addEventListener('click', getPost);
+  if ($('sharePost')) $('sharePost').addEventListener('click', sharePost);
   $('copyOnly').addEventListener('click', async () => {
     if (state.busy || !reviewed()) return;
     if (campaignPostState && !isCampaignPostReadOnly()) {
