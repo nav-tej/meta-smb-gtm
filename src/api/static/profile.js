@@ -1235,6 +1235,7 @@
           doc: workspaceDoc,
           version: workspaceVersion,
           bizName,
+          researchLive: Boolean(prof?.research_run),
         });
         if (seq !== syncSeq || !guard.isCurrent() || !currentUser || currentUser.id !== ownerAtStart) {
           return;
