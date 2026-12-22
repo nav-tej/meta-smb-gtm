@@ -14,6 +14,7 @@ import pytest
 
 from scripts import cohort_report as report
 from src.config import Settings
+from tests.test_creator_test_report import add_campaign_post
 
 MONDAY = datetime(2026, 11, 2, tzinfo=UTC)
 IDS = [str(UUID(int=i + 1)) for i in range(7)]
@@ -39,6 +40,33 @@ def document(*, posted: bool = False, return_post: bool = False, result: bool = 
         },
         "outcomes": [{"post_id": "first", "created_at": at(10)}] if result else [],
     }
+
+
+@pytest.mark.parametrize(("day", "expected"), [(7, True), (13, True), (14, False), (15, False)])
+def test_campaign_post_return_window(day: int, expected: bool) -> None:
+    anchor = MONDAY + timedelta(days=1)
+    at_post = anchor + timedelta(days=day)
+    doc = add_campaign_post(document(posted=True), at_post)
+    assert report.useful_week2(doc, anchor + timedelta(days=22)) is expected
+    assert not report.useful_week2(doc, at_post)
+
+
+def test_campaign_publication_and_linked_result() -> None:
+    now = MONDAY + timedelta(days=22)
+    doc = add_campaign_post(document(), MONDAY + timedelta(days=3))
+    assert not report.useful_week2(doc, now)
+    again = add_campaign_post(doc, MONDAY + timedelta(days=9))
+    assert report.useful_week2(again, now)
+    doc["outcomes"] = [{"post_id": doc["campaign_posts"][0]["id"], "created_at": at(10)}]
+    assert report.useful_week2(doc, now)
+
+
+def test_skipped_campaign_post_and_its_result_do_not_count() -> None:
+    doc = add_campaign_post(document(posted=True), MONDAY + timedelta(days=9), "skipped")
+    post = doc["campaign_posts"][0]
+    post["posted_at"] = at(9)
+    doc["outcomes"] = [{"post_id": post["id"], "created_at": at(10)}]
+    assert not report.useful_week2(doc, MONDAY + timedelta(days=22))
 
 
 class FakeBackend:

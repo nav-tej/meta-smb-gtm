@@ -13,6 +13,8 @@ import pytest
 
 from scripts import creator_test_report as report
 from src.config import Settings
+from src.services import campaigns
+from tests.test_campaign_posts import fixture
 
 START = datetime(2026, 11, 1, tzinfo=UTC)
 END = START + timedelta(days=20)
@@ -61,6 +63,54 @@ def evidence() -> report.Evidence:
         ],
         billing=[],
     )
+
+
+def add_campaign_post(doc: dict, at: datetime, status: str = "posted") -> dict:
+    source = fixture("services")
+    doc["campaigns"] = source["campaigns"]
+    campaigns.research(doc)["audiences"] = campaigns.research(source)["audiences"]
+    cid = doc["campaigns"][0]["id"]
+    request = f"report-{len(campaigns.campaign_posts(doc))}"
+    doc, post, _ = campaigns.create_post(doc, cid, request, now=at - timedelta(days=1))
+    doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": status}, now=at)
+    return doc
+
+
+def test_campaign_posts_by_week_without_inferring_edits() -> None:
+    ev = evidence()
+    ev.events = ev.lifecycle = None
+    ev.document["outcomes"] = []
+    campaigns.research(ev.document)["first_posts"] = []
+    anchor = START + timedelta(minutes=10)
+    for day in (2, 7, 13, 14, 15):
+        ev.document = add_campaign_post(ev.document, anchor + timedelta(days=day))
+    row = report.score_creator("C1", ev, START, END)
+    assert row.published_week1 and row.engaged_week2
+    assert (row.campaign_posts_week1, row.campaign_posts_week2) == (1, 2)
+    assert row.published_low_edit is None and row.edited_share == "unknown"
+    assert "campaign_posts_week1,campaign_posts_week2" in report.render([row], [])
+    clipped = report.score_creator(
+        "C1", ev, anchor + timedelta(days=7), anchor + timedelta(days=13)
+    )
+    assert clipped.campaign_posts_week1 is None and clipped.published_week1 is None
+    assert clipped.campaign_posts_week2 == 1
+    campaigns.research(ev.document).pop("posts_completed_at")
+    missing = report.score_creator("C1", ev, START, END)
+    assert missing.campaign_posts_week2 is None and missing.engaged_week2 is None
+
+
+def test_skipped_campaign_posts_never_count() -> None:
+    ev = evidence()
+    ev.events = ev.lifecycle = None
+    ev.document["outcomes"] = []
+    campaigns.research(ev.document)["first_posts"] = []
+    for day in (2, 8):
+        ev.document = add_campaign_post(ev.document, START + timedelta(days=day), "skipped")
+        # Even a stale timestamp in a saved document cannot turn a skip into a post.
+        ev.document["campaign_posts"][-1]["posted_at"] = iso(days=day)
+    row = report.score_creator("C1", ev, START, END)
+    assert row.published_week1 is None and row.engaged_week2 is None
+    assert (row.campaign_posts_week1, row.campaign_posts_week2) == (0, 0)
 
 
 class FakeBackend:

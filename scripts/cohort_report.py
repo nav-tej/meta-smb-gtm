@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.creator_test_report import (  # noqa: E402
     OperatorBackend,
     ReportError,
+    campaign_publications,
     get_operator_settings,
     in_window,
     mapping,
@@ -84,20 +85,24 @@ def useful_week2(
     start, end = anchor + timedelta(days=7), min(anchor + timedelta(days=14), now)
     if start >= end:
         return False
-    published_before = any(
-        p.get("posted") is True
-        and (posted_at := timestamp(p.get("posted_at"))) is not None
-        and posted_at < start
-        for p in all_posts
+    # Campaign posts can establish either publication, never the setup delivery date.
+    published = campaign_publications(document) + [
+        at for p in all_posts if p.get("posted") is True and (at := timestamp(p.get("posted_at")))
+    ]
+    published_before = any(at < start for at in published)
+    posted_in_week2 = any(start <= at < end for at in published) or any(
+        in_window(e.get("timestamp"), start, end) for e in post_events or []
     )
-    posted_in_week2 = any(
-        p.get("posted") is True and in_window(p.get("posted_at"), start, end) for p in all_posts
-    ) or any(in_window(e.get("timestamp"), start, end) for e in post_events or [])
     if published_before and posted_in_week2:
         return True
-    known = {p.get("id") for p in all_posts if isinstance(p.get("id"), str)}
+    linked = all_posts + [
+        p for p in records(document.get("campaign_posts")) if p.get("status") != "skipped"
+    ]
+    known = {p["id"] for p in linked if isinstance(p.get("id"), str) and p["id"]}
     return any(
-        x.get("post_id") in known and in_window(x.get("created_at"), start, end)
+        isinstance(x.get("post_id"), str)
+        and x["post_id"] in known
+        and in_window(x.get("created_at"), start, end)
         for x in records(document.get("outcomes"))
     )
 

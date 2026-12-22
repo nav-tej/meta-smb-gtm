@@ -20,6 +20,7 @@ from src.models.research_run import (
     VerifiedSimilarBusiness,
 )
 from src.models.seller import SellerMemoryEntry
+from src.services import campaigns
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -328,3 +329,89 @@ def test_existing_x_copy_limit() -> None:
     assert any(
         f.field.endswith("copy") and f.severity == "soft" for f in quality.check_document("C1", doc)
     )
+
+
+@pytest.mark.parametrize("name", ["art", "services", "author"])
+def test_each_campaign_post_has_a_row(name: str) -> None:
+    doc = fixture(name)
+    cid = doc["campaigns"][0]["id"]
+    doc, _, _ = campaigns.create_post(doc, cid, "quality-1")
+    doc, _, _ = campaigns.create_post(doc, cid, "quality-2")
+    flags = quality.check_document("C1", doc)
+    assert [(f.field, f.severity) for f in flags if f.field.startswith("campaign_posts")] == [
+        ("campaign_posts[1]", "info"),
+        ("campaign_posts[2]", "info"),
+    ]
+
+
+def test_campaign_seller_destination_and_no_cell_are_info() -> None:
+    doc = synthetic()
+    doc["campaigns"][0]["goal"] = "sponsors"
+    cid = doc["campaigns"][0]["id"]
+    doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
+    doc, _, _ = campaigns.update_post(
+        doc,
+        cid,
+        post["id"],
+        {
+            "destination_url": "https://seller.test/choose",
+            "hook": "500 reviews",
+            "caption": "Only 8 left",
+            "cta": "Save 50%",
+            "status": "posted",
+        },
+    )
+    doc, later, _ = campaigns.create_post(doc, cid, "quality-2")
+    assert later["destination_source"] == "previous_post"
+    flags = quality.check_document("C1", doc)
+    assert not [f for f in flags if f.severity == "hard"]
+    info = {f.field: f for f in flags if f.severity == "info"}
+    assert info["campaign_posts[1].destination_url"].text == "https://seller.test/choose"
+    assert "No playbook" in info["campaign_posts[2].cell_match"].reason
+
+
+def test_campaign_photo_cannot_validate_itself() -> None:
+    doc = synthetic()
+    cid = doc["campaigns"][0]["id"]
+    doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
+    doc, edited, _ = campaigns.update_post(
+        doc, cid, post["id"], {"photo_url": doc["preferences"]["memory_entries"][0]["image"]}
+    )
+    assert not hard(doc)
+    edited["photo_url"] = "https://pasted.test/image.jpg"
+    assert [f.field for f in hard(doc)] == ["campaign_posts[1].photo_url"]
+
+
+def test_campaign_checks_exact_offer_channel_and_link() -> None:
+    doc = fixture("services")
+    cid = doc["campaigns"][0]["id"]
+    doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
+    assert post["destination_source"] == "audience"
+    post.update(offer_ref="Other", channel="x", destination_url="https://northside.test/unseen")
+    assert {f.field for f in hard(doc)} == {
+        "campaign_posts[1].offer_ref",
+        "campaign_posts[1].channel",
+        "campaign_posts[1].destination_url",
+    }
+
+
+@pytest.mark.parametrize("source", ["shop", "campaign_destination", "previous_post"])
+def test_campaign_saved_destinations(source: str) -> None:
+    doc = fixture("services")
+    campaign = doc["campaigns"][0]
+    cid = campaign["id"]
+    if source == "shop":
+        campaigns.audiences(doc)[campaign["audience_id"]].pop("source_url")
+        doc["onboarding"]["shop_urls"] = ["https://Northside.test/store#section"]
+    elif source == "campaign_destination":
+        doc, _, _ = campaigns.add_destination(
+            doc, cid, campaigns.DestinationCreateRequest(url="https://place.test/group")
+        )
+    else:
+        research = campaigns.research(doc)
+        last = research["first_posts"].pop()
+        last["offer_source_url"] = "https://northside.test/book"
+        research["past_posts"] = [last]
+    doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
+    assert post["destination_source"] == source
+    assert not hard(doc)
