@@ -132,6 +132,21 @@
       - `codex-per-run-draft-ids-dec10.md`: released in PR #49;
       - `codex-cohort-report-dec10.md` (PR #51) and `codex-checker-retry-dec10.md` (PR #53):
         released Dec 21 (`477ef40`).
+- **Dec 22 assignments (Nav: "what can we assign out to antigravity or codex to keep going"):**
+  both run headless, each in its own worktree, with one PR each into the integration branch.
+  - **Antigravity, round 7** (`antigravity-research-to-result-dec22.md`, branch
+    `gemini/research-to-result-dec22`): one account goes from setup research (Muse faked)
+    through Market, a campaign, Create, Results and "Run again". It covers services, art and
+    author at 375 and 1440 px.
+    - **Known lead:** after "Run again", "I posted this" answers 404 for a campaign draft kept
+      in `past_posts`, because `mark_setup_post_posted` reads only `first_posts`.
+  - **Codex** (`codex-campaign-emails-2-dec22.md`, branch `codex/campaign-emails-2-dec22`):
+    - the Day-3 check-in names the campaign's post;
+    - `campaigns.log_link` also reads `past_posts`;
+    - without a campaign, the Result row names a posted post;
+    - "1 order" instead of "1 orders".
+  - **File split:** Codex has `src/services/campaigns.py` and the email services. Antigravity
+    has `src/api/setup_steps.py` and the frontend files.
 - Production (`meta-smb-gtm.vercel.app`) runs `477ef40`, deployment `dpl_FoFk3qpR2vxZLuq5qTYAcHnUEG8k` (`meta-smb-mjr9t1rzi`), auto-released Dec 21 (2:33 PM PT) as PR #52. The PR stayed open after round 5 and was reused.
   - **Before:**
     - gate 1826 on `477ef40`, nothing skipped;
