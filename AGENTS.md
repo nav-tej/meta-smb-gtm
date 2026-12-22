@@ -147,6 +147,14 @@
     - "1 order" instead of "1 orders".
   - **File split:** Codex has `src/services/campaigns.py` and the email services. Antigravity
     has `src/api/setup_steps.py` and the frontend files.
+  - **Codex's part 2 is merged** as PR #56 (`e9416a7`), with 6/6 mutations caught. It ships with
+    round 7.
+  - **Codex, next** (`codex-research-quality-dec22.md`, branch `codex/research-quality-dec22`):
+    `scripts/research_quality_check.py`, a read-only pre-check of each creator's saved research
+    and first posts against the rubric's hard failures:
+    - invented numbers and unsupported claims;
+    - the wrong offer, destination or channel;
+    - the photo's origin.
 - Production (`meta-smb-gtm.vercel.app`) runs `477ef40`, deployment `dpl_FoFk3qpR2vxZLuq5qTYAcHnUEG8k` (`meta-smb-mjr9t1rzi`), auto-released Dec 21 (2:33 PM PT) as PR #52. The PR stayed open after round 5 and was reused.
   - **Before:**
     - gate 1826 on `477ef40`, nothing skipped;
