@@ -89,6 +89,8 @@ class CampaignView(BaseModel):
     drafts_total: int = 0
     drafts_posted: int = 0
     results_logged: int = 0
+    research_checked_at: str | None = None
+    last_result: dict | None = None
     posts: list[dict] = Field(default_factory=list)
     # Results link for the first posted post without a result (`campaigns.log_link`'s choice).
     log_href: str | None = None

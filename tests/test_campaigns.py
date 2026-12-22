@@ -133,6 +133,58 @@ def test_copying_or_opening_a_draft_is_never_counted_as_posted() -> None:
     assert all(not p["posted"] for p in service.first_posts(doc))
 
 
+# ---------- evidence beside the next draft ----------
+
+
+def test_last_result_orders_post_and_campaign_matches_by_creation_then_date() -> None:
+    doc = fixture("services")
+    active = doc["campaigns"][0]["id"]
+    # The newer setup result is matched by title. Its outcome carries no post id.
+    latest = views(doc)[active].last_result
+    assert latest["date"] == "2026-12-04" and latest["post_id"] is None
+    direct = {"campaign_id": active, "title": "Follow-up", "date": "2026-12-05"}
+    doc["outcomes"].insert(0, direct)
+    assert views(doc)[active].last_result["title"] == "Follow-up"
+
+    direct["created_at"] = "2026-12-07T10:00:00Z"
+    post = {"post_id": "svc-post-3", "date": "2026-12-06", "created_at": "2026-12-07T09:00:00Z"}
+    doc["outcomes"].append(post)
+    assert views(doc)[active].last_result["title"] == "Follow-up"
+    post["created_at"] = direct["created_at"]
+    assert views(doc)[active].last_result["post_id"] == "svc-post-3"
+
+
+def test_last_result_includes_posted_campaign_post_by_id_only() -> None:
+    doc = fixture("art")
+    campaign_id = doc["campaigns"][0]["id"]
+    doc, post, _ = service.create_post(doc, campaign_id, "fixture-post", now=NOW)
+    doc, post, _ = service.update_post(doc, campaign_id, post["id"], {"status": "posted"}, now=NOW)
+    doc["outcomes"].extend(
+        [
+            {"post_id": post["id"], "created_at": "2026-12-10"},
+            {"post_id": post["id"], "created_at": "2026-12-08", "orders": 2},
+        ]
+    )
+    result = views(doc)[campaign_id].last_result
+    assert result["post_id"] == post["id"] and result["orders"] is None
+
+
+def test_last_result_excludes_another_campaign_even_with_a_matching_title() -> None:
+    doc = fixture("services")
+    active, paused = (c["id"] for c in doc["campaigns"])
+    doc["outcomes"].append(
+        {
+            "campaign_id": paused,
+            "title": "GTM audit",
+            "channel": "linkedin",
+            "created_at": "2026-12-09",
+        }
+    )
+    by_id = views(doc)
+    assert by_id[active].last_result["date"] == "2026-12-04"
+    assert by_id[paused].last_result["title"] == "GTM audit"
+
+
 # ---------- create and update ----------
 
 
@@ -342,6 +394,44 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
 
 def client() -> TestClient:
     return TestClient(app)
+
+
+def test_list_projects_only_draft_evidence_and_refreshes_without_saving(
+    server: dict[str, Any],
+) -> None:
+    doc = server["doc"]
+    research = service.research(doc)
+    research["market_completed_at"] = "2026-12-08T17:00:00-08:00"
+    result = doc["outcomes"][0]
+    result.update(title="M" * 151, notes="Private fixture note", clicks=0, revenue=48.75)
+    del result["reach"]
+    with client() as c:
+        response = c.get("/api/v1/campaigns", headers={"X-Muse-Owner": OWNER})
+        view = response.json()["campaigns"][0]
+        assert view["research_checked_at"] == research.pop("market_completed_at")
+        assert "Private fixture note" not in response.text
+        assert view["last_result"] == {
+            "title": "M" * 150,
+            "channel": "pinterest",
+            "date": "2026-12-04",
+            "orders": 1,
+            "clicks": 0,
+            "reach": None,
+            "revenue": 48.75,
+            "post_id": "art-post-1",
+        }
+        doc["outcomes"].clear()
+        refreshed = c.get("/api/v1/campaigns", headers={"X-Muse-Owner": OWNER}).json()
+        assert refreshed["campaigns"][0]["research_checked_at"] is None
+        assert refreshed["campaigns"][0]["last_result"] is None
+    assert server["saves"] == []
+
+
+def test_a_research_date_that_is_not_a_date_is_not_shown(server: dict[str, Any]) -> None:
+    service.research(server["doc"])["market_completed_at"] = "not a date"
+    with client() as c:
+        response = c.get("/api/v1/campaigns", headers={"X-Muse-Owner": OWNER})
+    assert response.json()["campaigns"][0]["research_checked_at"] is None
 
 
 def test_routes_need_a_signed_in_account(server: dict[str, Any]) -> None:

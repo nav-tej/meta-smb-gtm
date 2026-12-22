@@ -225,6 +225,19 @@ The first unposted setup or campaign post, in that order, determines `add_photo`
 do not block `next_post`. The result link uses the campaign post's id; a result with mismatched
 campaign and post ids drops both. Title matching only considers results after post creation.
 
+`GET /api/v1/campaigns` derives two fields on each `CampaignView` from the same workspace
+read. Neither field is stored.
+
+- `research_checked_at: str | None` is the saved ISO string from
+  `research.market_completed_at`, or null when unavailable.
+- `last_result: dict | None` is the newest outcome linked by `campaign_id` or matched by
+  `logged_for` to a setup draft or campaign post. An explicit campaign id takes precedence
+  over a shared post or title match. Order by `created_at`, using `date` for missing or tied
+  timestamps. Return null if there is no result. Otherwise return exactly
+  `{title, channel, date, orders, clicks, reach, revenue, post_id}` from the outcome.
+  Cap the title at 150 characters, preserve logged numbers including zero, and use null
+  for missing fields. Omit notes and all other ids.
+
 ## Review (Dec 9, Claude)
 
 A read-only review of the shipped routes found no exploitable security issue. Its correctness
