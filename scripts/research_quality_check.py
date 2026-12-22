@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Read-only pre-check of saved setup research, first posts and campaign post sources."""
+"""Read-only pre-check of saved setup research, first posts, campaign post sources and logged
+results."""
 
 from __future__ import annotations
 
@@ -23,6 +24,13 @@ sys.path.insert(0, str(ROOT))
 from scripts import creator_test_report as report  # noqa: E402
 from src.config import get_operator_settings  # noqa: E402
 from src.models.campaigns import Campaign  # noqa: E402
+from src.models.outcome import (  # noqa: E402
+    CLASSIC_FIELDS,
+    COUNT_FIELDS,
+    count_value,
+    measured_names,
+    read_result,
+)
 from src.models.seller import SellerMemoryEntry  # noqa: E402
 from src.services import campaigns  # noqa: E402
 from src.services.research_posts import _extract_step1_photos  # noqa: E402
@@ -207,6 +215,48 @@ def campaign_flags(label: str, doc: dict) -> list[Flag]:
     return flags
 
 
+def result_flags(label: str, doc: dict) -> list[Flag]:
+    """Logged results against the rubric's invented-performance failure. A stored count the
+    seller didn't report is invented (hard). An older result's 0 may be a blank the old form
+    saved (unknown). Field names only: the counts stay out of the report."""
+    flags: list[Flag] = []
+    for i, raw in enumerate(rows(doc.get("outcomes")), 1):
+        base = f"outcomes[{i}]"
+        reading = read_result(raw)
+        before = len(flags)
+        if reading["legacy"]:
+            for key in CLASSIC_FIELDS:
+                if count_value(raw.get(key)) == 0:
+                    reason = "Older result: this 0 may be a blank"
+                    flags.append(Flag(label, f"{base}.{key}", "0", reason, "unknown"))
+        else:
+            kept = set(reading["measured"])
+            listed = (
+                set(measured_names(raw.get("measured")))
+                if reading["status"] == "reported"
+                else set()
+            )
+            for key in COUNT_FIELDS:
+                if key in kept:
+                    continue
+                if key in listed:
+                    reason = "Counted, but no number was saved"
+                    flags.append(Flag(label, f"{base}.{key}", key, reason, "unknown"))
+                elif raw.get(key) is not None:
+                    reason = "Not a number the seller counted"
+                    flags.append(Flag(label, f"{base}.{key}", key, reason, "hard"))
+        if len(flags) == before:
+            if reading["status"] == "unknown":
+                text = "I don't know"
+            elif reading["legacy"]:
+                text = ", ".join(k for k in CLASSIC_FIELDS if reading[k] is not None)
+            else:
+                text = ", ".join(reading["measured"])
+            reason = "Checked older result" if reading["legacy"] else "Checked result"
+            flags.append(Flag(label, base, text, reason, "info"))
+    return flags
+
+
 def check_document(label: str, doc: dict) -> list[Flag]:
     found = research_of(doc)
     prefs = obj(doc.get("preferences"))
@@ -365,6 +415,8 @@ def check_document(label: str, doc: dict) -> list[Flag]:
                 add(f"{base}.photo_url", photo, "Image not in saved originals", "hard")
     if doc.get("campaign_posts"):
         flags.extend(campaign_flags(label, doc))
+    if doc.get("outcomes"):
+        flags.extend(result_flags(label, doc))
     return flags
 
 

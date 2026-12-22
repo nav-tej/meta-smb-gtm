@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.config import Settings, get_operator_settings  # noqa: E402
+from src.models.outcome import decided_counts, goal_count  # noqa: E402
 
 
 class ReportError(Exception):
@@ -54,6 +55,7 @@ class CreatorRow(BaseModel):
     billing_state: str = "unknown"
     campaign_posts_week1: int | None = None
     campaign_posts_week2: int | None = None
+    goal_result: str = "unknown"
 
 
 class Backend(Protocol):
@@ -96,6 +98,26 @@ def choice(value: Any, allowed: set[str]) -> str:
     return value if isinstance(value, str) and value in allowed else "unknown"
 
 
+def goal_result(
+    document: dict[str, Any], start: datetime | None = None, end: datetime | None = None
+) -> str:
+    """Whether results logged in [start, end) reported the goal's count (orders for sales,
+    signups for subscribers, inquiries for leads): `counted` (a number, 0 included),
+    `not_counted` (results, but none reported it: "I don't know", other counts, a goal without
+    one count, or an older result whose 0 may be a blank the old form saved) or `no_result`."""
+    results = [
+        x
+        for x in records(document.get("outcomes"))
+        if start is None or end is None or in_window(x.get("created_at"), start, end)
+    ]
+    if not results:
+        return "no_result"
+    goal = goal_count(mapping(document.get("onboarding")).get("goal"))
+    if goal and any(goal in decided_counts(x) for x in results):
+        return "counted"
+    return "not_counted"
+
+
 def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime) -> CreatorRow:
     """Score observed activity within [start,end), never infer missing edit shares."""
     row = CreatorRow(creator=label)
@@ -106,6 +128,8 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
         or doc.get("is_sample") is True
     ):
         return row
+    # A measured 0 counts as reporting the goal; an unmeasured count never reads as 0.
+    row.goal_result = goal_result(doc, start, end)
     research = mapping(mapping(mapping(doc.get("preferences")).get("profile_meta")).get("research"))
     all_posts = records(research.get("first_posts")) + records(research.get("past_posts"))
     began, completed = (
@@ -430,6 +454,10 @@ async def build_report(backend: Backend, emails: list[str], start: datetime, end
     )
     notes.append(
         "Billing state is current context only; checkout clicks require dated PostHog events."
+    )
+    notes.append(
+        "goal_result counted means a result reported the goal's number, 0 included; "
+        "an older result's 0 may be a blank and never counts."
     )
     return render(rows, notes)
 

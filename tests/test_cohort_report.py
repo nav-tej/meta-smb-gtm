@@ -106,9 +106,10 @@ async def test_cohort_week_math_and_counts() -> None:
     csv_text, md = await report.build_report(
         backend, MONDAY, MONDAY + timedelta(days=14), MONDAY + timedelta(days=22), set()
     )
+    # One account logged a result without the goal's number (an older result, no goal saved).
     assert cells(csv_text) == [
         ["iso_week", *report.METRICS],
-        ["2026-W45", "7", "7", "7", "2", "1", "1"],
+        ["2026-W45", "7", "7", "7", "2", "1", "1", "0", "1"],
     ]
     assert IDS[0] not in csv_text + md
     assert report.week_start(MONDAY + timedelta(days=6, hours=23)).date() == MONDAY.date()
@@ -137,7 +138,7 @@ async def test_sample_and_operator_exclusions_and_small_cohort() -> None:
     csv_text, md = await report.build_report(
         backend, MONDAY, MONDAY + timedelta(days=7), MONDAY + timedelta(days=22), {IDS[0], IDS[1]}
     )
-    assert cells(csv_text)[1] == ["2026-W45", "<5", "<5", "<5", "<5", "<5", "<5"]
+    assert cells(csv_text)[1] == ["2026-W45", *["<5"] * len(report.METRICS)]
     assert all(owner not in csv_text + md for owner in IDS)
     assert "3 signed up" not in md
 
@@ -275,3 +276,29 @@ def test_cli_writes_only_outside_checkout(tmp_path: Path, monkeypatch: pytest.Mo
 
 def test_empty_account_window_is_not_a_personal_data_dump() -> None:
     assert report.safe_count(0, 3) == "<5"
+
+
+@pytest.mark.asyncio
+async def test_goal_counted_keeps_a_measured_zero_apart_from_an_unmeasured_count() -> None:
+    backend = FakeBackend()
+    typed = {"post_id": "first", "created_at": at(10), "status": "reported"}
+    legacy = {"post_id": "first", "created_at": at(10)}
+    results = [
+        [{**typed, "measured": ["orders"], "orders": 0}],  # a measured 0 counts
+        [{**typed, "measured": ["clicks"], "clicks": 4, "orders": 0}],  # orders not counted
+        [{**legacy, "orders": 0, "clicks": 4}],  # an older 0 may be a blank
+        [{**legacy, "orders": 2}],  # an older number above 0 was typed in
+        [{**typed, "status": "unknown", "measured": []}],  # "I don't know"
+        [],
+        [],
+    ]
+    for owner, outcomes in zip(IDS, results, strict=True):
+        backend.docs[owner]["outcomes"] = outcomes
+        backend.docs[owner]["onboarding"]["goal"] = "sales"
+    csv_text, md = await report.build_report(
+        backend, MONDAY, MONDAY + timedelta(days=7), MONDAY + timedelta(days=22), set()
+    )
+    header, row = cells(csv_text)
+    values = dict(zip(header, row, strict=True))
+    assert (values["goal_counted"], values["goal_not_counted"]) == ("2", "3")
+    assert "Goal counted means" in md

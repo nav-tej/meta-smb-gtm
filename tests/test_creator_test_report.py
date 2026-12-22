@@ -536,3 +536,27 @@ def test_day3_answer_and_the_post_it_marked_in_week_one_are_one_publication() ->
     alone = only(first_posts=[marked(early)])
     row = report.score_creator("C1", alone, START, END)
     assert row.published_week1 is True and row.day3_answer == "unknown"
+
+
+def test_goal_result_counts_a_measured_zero_but_never_an_unmeasured_count() -> None:
+    ev = evidence()
+    ev.document["onboarding"] = {"goal": "sales"}
+    typed = {"created_at": iso(days=8), "status": "reported"}
+
+    def result(*outcomes: dict[str, Any]) -> str:
+        ev.document["outcomes"] = list(outcomes)
+        return report.score_creator("C1", ev, START, END).goal_result
+
+    assert result({**typed, "measured": ["orders"], "orders": 0}) == "counted"
+    assert result({**typed, "measured": ["clicks"], "clicks": 4, "orders": 0}) == "not_counted"
+    assert result({**typed, "measured": [], "status": "unknown"}) == "not_counted"
+    # An older result's 0 may be a blank the old form saved; a number above 0 was typed in.
+    assert result({"created_at": iso(days=8), "orders": 0, "clicks": 4}) == "not_counted"
+    assert result({"created_at": iso(days=8), "orders": 3}) == "counted"
+    assert result(
+        {**typed, "measured": ["orders"], "orders": 2, "created_at": END.isoformat()}
+    ) == ("no_result")
+    ev.document["onboarding"]["goal"] = "readers"
+    assert result({**typed, "measured": ["orders"], "orders": 2}) == "not_counted"
+    row = report.score_creator("C1", ev, START, END)
+    assert report.render([row], []).splitlines()[0].endswith(",goal_result")

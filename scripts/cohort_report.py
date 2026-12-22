@@ -24,6 +24,7 @@ from scripts.creator_test_report import (  # noqa: E402
     ReportError,
     campaign_publications,
     get_operator_settings,
+    goal_result,
     in_window,
     mapping,
     outside_repo,
@@ -46,6 +47,10 @@ METRICS = (
     "useful_week2_return",
     "checkout_started",
     "settled_payment",
+    # Dec 22, typed results: accounts whose results reported the goal's count (0 included), and
+    # accounts with results that never did.
+    "goal_counted",
+    "goal_not_counted",
 )
 
 
@@ -200,6 +205,7 @@ async def build_report(
         if sample(document):
             continue
         all_posts = posts(document)
+        goal = goal_result(document)
         cohorts[week_start(timestamp(account["created_at"]))].append(
             {
                 "signed_up": True,
@@ -209,6 +215,8 @@ async def build_report(
                 "useful_week2_return": useful_week2(document, now, post_events[owner]),
                 "checkout_started": "checkout_started" in events[owner],
                 "settled_payment": "subscription_paid" in events[owner],
+                "goal_counted": goal == "counted",
+                "goal_not_counted": goal == "not_counted",
             }
         )
     output = io.StringIO()
@@ -243,6 +251,11 @@ async def build_report(
             "post or a saved post-linked result. Copies, downloads, page views and email opens "
             "do not establish a reviewed export. Payment means a recorded paid invoice; "
             "refunds are not represented by these events.",
+            "",
+            "Goal counted means a logged result reported the goal's number (orders for sales, "
+            "signups for subscribers, inquiries for leads), 0 included. Goal not counted means "
+            'results were logged without it: "I don\'t know", other numbers, a goal without one '
+            "number, or an older result whose 0 may have been a blank.",
             "",
         )
     )
