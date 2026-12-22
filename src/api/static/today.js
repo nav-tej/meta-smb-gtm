@@ -3241,9 +3241,10 @@
               state.setupPostId = String(matchedSetupPost.id);
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
+              // The buyer's link: the post's offer page, else the shop. A campaign's place to
+              // share (a community or event) is never the buyer's link (Dec 22 growth review).
               const destUrl = safeURL(
                 matchedSetupPost.offer_source_url ||
-                matchedCampaign?.destinations?.[0]?.url ||
                 state.shopWebsiteUrl
               ) || '';
               state.product = {
@@ -3318,11 +3319,13 @@
                 audCard?.why_they_buy || `Share ${cmpTitle} with ${state.campaignName || 'your buyers'}.`
               ).trim();
               state.draftBaselineText = `${draftHook}\n${draftCaption}`.trim();
-              const destUrl = safeURL(
-                matchedCampaign.destinations?.[0]?.url ||
-                audCard?.source_url ||
-                state.shopWebsiteUrl
-              ) || '';
+              // The buyer's link: this offer's own page, else the shop. Never a campaign's place
+              // to share or the page an audience was seen on (Dec 22 growth review).
+              const savedOffer = researchMeta.offer && typeof researchMeta.offer === 'object' ? researchMeta.offer : {};
+              const offerPage = String(savedOffer.title || '').trim() === String(matchedCampaign.offer_ref || '').trim()
+                ? savedOffer.source_url
+                : '';
+              const destUrl = safeURL(offerPage || state.shopWebsiteUrl) || '';
               state.product = {
                 title: cmpTitle,
                 description: draftCaption.slice(0, 1500),
