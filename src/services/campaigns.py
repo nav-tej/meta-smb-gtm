@@ -273,6 +273,25 @@ def _is_posted(post: dict[str, Any]) -> bool:
     return bool(post.get("posted") or post.get("posted_at"))
 
 
+def _result_href(campaign: Campaign, post: dict[str, Any]) -> str:
+    return "/progress?" + urlencode(
+        {
+            "title": _link_title(_post_title(post)),
+            "channel": _channel_id(post.get("channel"), campaign.channel),
+            "post": _safe_id(post.get("id")),
+            "campaign": campaign.id,
+        }
+    )
+
+
+def log_link(campaign: Campaign, document: dict[str, Any]) -> str | None:
+    """Results link for the first posted campaign draft without a logged result."""
+    drafts = campaign_drafts(campaign, first_posts(document))
+    logged = logged_for(document)
+    post = next((p for p in drafts if _is_posted(p) and _safe_id(p.get("id")) not in logged), None)
+    return _result_href(campaign, post) if post else None
+
+
 def view(
     campaign: Campaign,
     document: dict[str, Any],
@@ -333,16 +352,10 @@ def view(
     unlogged = next((i for i in posted if ids[i] not in logged), None)
     if unlogged is not None:
         post, pid = drafts[unlogged], ids[unlogged]
-        params = {
-            "title": _link_title(_post_title(post)),
-            "channel": _channel_id(post.get("channel"), campaign.channel),
-            "post": pid,
-            "campaign": campaign.id,
-        }
         action = NextAction(
             kind="log_result",
             label=f"Log how post {unlogged + 1} did",
-            href="/progress?" + urlencode(params),
+            href=_result_href(campaign, post),
             post_id=pid,
         )
         return CampaignView(campaign=campaign, next_action=action, **counts)

@@ -85,39 +85,6 @@ def _campaign_post_row(
     return ("Post", "\n\n".join(lines), POST_ACTIONS.get(action.kind, "Open in Create"), app + href)
 
 
-def _posted_only(document: dict[str, Any]) -> dict[str, Any]:
-    """A copy of the document whose first posts are only the posted ones."""
-    research = campaigns.research(document)
-    posts = [
-        p
-        for p in research.get("first_posts") or []
-        if isinstance(p, dict) and (p.get("posted") or p.get("posted_at"))
-    ]
-    preferences = document.get("preferences")
-    meta = preferences.get("profile_meta") if isinstance(preferences, dict) else None
-    if not isinstance(meta, dict):
-        return document
-    meta = {**meta, "research": {**research, "first_posts": posts}}
-    return {**document, "preferences": {**preferences, "profile_meta": meta}}
-
-
-def _campaign_log_link(view: CampaignView, document: dict[str, Any]) -> str | None:
-    """The campaign's results link for its first posted draft that has no result yet.
-
-    `campaigns.view` finishes a waiting draft before it logs an earlier one, so it is asked
-    again with only the posted drafts in the document. Its answer is then the same link the
-    campaign card gives, whichever way the campaign links its drafts.
-    """
-    if view.next_action.kind == "log_result":
-        return view.next_action.href
-    if view.next_action.kind not in {"finish_draft", "add_photo"}:
-        return None
-    earlier = campaigns.view(
-        view.campaign, _posted_only(document), research_live=_research_live()
-    ).next_action
-    return earlier.href if earlier.kind == "log_result" else None
-
-
 def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
     """Compute Changed, Move, Post, Result from this document alone."""
     if not own_document(document):
@@ -186,12 +153,12 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
     post_row = ("Post", post_text, "Open in Create", post_link)
     result_link = app + "/progress"
     # With an active campaign, Post follows its next action and Result names the post to log.
-    # Without one, both rows stay exactly as they were before campaigns.
     views = active_campaigns(document)
     if views:
         post_row = _campaign_post_row(views[0], document, app)
         log_link = next(
-            (link for link in (_campaign_log_link(v, document) for v in views) if link), None
+            (link for link in (campaigns.log_link(v.campaign, document) for v in views) if link),
+            None,
         )
         if log_link:
             result_link = app + log_link
@@ -202,7 +169,23 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         if isinstance(outcomes, list)
         else []
     )
-    newest = max(outcomes, key=lambda o: str(o.get("date") or ""), default=None)
+    newest = max(
+        outcomes, key=lambda o: str(o.get("created_at") or o.get("date") or ""), default=None
+    )
+    if not views:
+        posted = [p for p in first_posts(document) if p.get("posted")]
+        latest = max(posted, key=lambda p: str(p.get("posted_at") or ""), default=None)
+        newest_time = str((newest or {}).get("created_at") or (newest or {}).get("date") or "")
+        if latest and (not newest or str(latest.get("posted_at") or "") > newest_time):
+            title = campaigns._link_title(
+                str(latest.get("offer_ref") or latest.get("hook") or "your post").strip()
+            )
+            params = {"title": title}
+            if channel := campaigns._channel_id(latest.get("channel"), ""):
+                params["channel"] = channel
+            if post_id := campaigns._safe_id(latest.get("id")):
+                params["post"] = post_id
+            result_link += "?" + urlencode(params)
     result = "No results logged yet. Log a result after you post."
     if newest:
         result = "Last logged: " + str(newest["title"])
@@ -211,7 +194,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         for key in ("orders", "clicks"):
             value = newest.get(key)
             if type(value) in {int, float} and value > 0:
-                result += f" · {value} {key}"
+                result += f" · {value} {key[:-1] if value == 1 else key}"
     return [
         ("Changed", change_text, "Review sites", app + "/profile#competitors"),
         ("Move", move_text, "Review profile", app + "/profile"),

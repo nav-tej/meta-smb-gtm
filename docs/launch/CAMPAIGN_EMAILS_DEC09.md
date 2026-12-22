@@ -269,23 +269,24 @@ brief's "never moves `posted_at`" and compare-and-set rules.
 
 ## Choices and open questions
 
-- **"No campaign: exactly today's rows" was read literally.** Without an active campaign the
+- **Closed Dec 22:** [part 2 report](CODEX_CAMPAIGN_EMAILS_2_DEC22.md) names a newer posted
+  setup post in the Result link when there is no active campaign. Originally, without one, the
   Result link stays `/progress`, even when a setup post was posted after the newest result. Home
   already names that post in its own log link, so the email could too; that needs Claude's call.
 - **The Result link names only a posted post without a result.** For the art and author fixtures
   nothing is waiting, so the link stays `/progress`. It never names a post the seller hasn't
   posted yet.
-- **The Day-3 email still names the first setup post** (`first_posts[0]`), as before. With a
-  campaign it could name the campaign's first post instead; not changed here.
+- **Closed Dec 22:** Day-3 now names the first draft of the first active campaign with drafts;
+  without one it keeps `first_posts[0]`. See the [part 2 report](CODEX_CAMPAIGN_EMAILS_2_DEC22.md).
 - **The title hash is plain SHA-256** (16 hex). The token's HMAC protects it, and the email shows
   the same words in clear text, so a keyed hash would hide nothing more.
 - **The email link's owner** is passed to `accounts.load_workspace` and `save_workspace` as an
   `AccountSession` with no token (an email link has no browser session; both read only
   `user_id`). If `save_workspace` ever needs the session's token, this path will fail loudly,
   never fall back to another account.
-- **A public helper would be cleaner:** something like `campaigns.log_link(campaign, document)`
-  would replace the posted-only copy of the document. `campaigns.py` was read-only here.
-- **Already in production, unchanged:** the Result row says "1 orders" for one order. Fixing it
-  changes the no-campaign rows, which the brief keeps as they are.
+- **Closed Dec 22:** `campaigns.log_link(campaign, document)` replaces the posted-only copy and
+  reads `past_posts`. See the [part 2 report](CODEX_CAMPAIGN_EMAILS_2_DEC22.md).
+- **Closed Dec 22:** the Result row now says "1 order" and "1 click". See the
+  [part 2 report](CODEX_CAMPAIGN_EMAILS_2_DEC22.md).
 - **Per-run setup draft ids** (open before `RESEARCH_RUN_LIVE`) would make the title hash a second
   check rather than the only one.

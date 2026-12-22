@@ -496,6 +496,37 @@ def test_day3_links_name_the_post_the_email_shows(harness: dict[str, Any]) -> No
             assert "post_id" not in service.verify_token(token)
 
 
+def test_day3_names_first_active_campaign_draft_from_past_posts(harness: dict[str, Any]) -> None:
+    import json
+    from pathlib import Path
+
+    doc = json.loads((Path(__file__).parent / "fixtures/campaigns/services.json").read_text())
+    research = doc["preferences"]["profile_meta"]["research"]
+    research["past_posts"] = research["first_posts"]
+    research["first_posts"] = [{"id": "new-post", "hook": "A newer setup post"}]
+    _, _, text = service.render_day3(OWNER, doc)
+    assert "Your first GTM hire" in text
+    assert "A newer setup post" not in text
+    payload = service.verify_token(email_links(OWNER, doc)["Posted"])
+    assert payload["post_id"] == "svc-post-1"
+    assert payload["title_hash"] == service.title_hash("Your first GTM hire")
+
+
+def test_posted_document_marks_only_named_past_post_and_keeps_its_time() -> None:
+    doc = setup_document()
+    research = doc["preferences"]["profile_meta"]["research"]
+    research["past_posts"] = [research["first_posts"].pop(0), {"id": "other", "posted": False}]
+    original = deepcopy(doc)
+    updated = service.posted_document(doc, POST_ID, service.title_hash(HOOK), "2026-12-08")
+    assert updated is not None and doc == original
+    saved = updated["preferences"]["profile_meta"]["research"]
+    assert saved["past_posts"][0]["posted_at"] == "2026-12-08"
+    assert saved["past_posts"][1] == research["past_posts"][1]
+    assert saved["first_posts"] == research["first_posts"]
+    assert service.posted_document(updated, POST_ID, service.title_hash(HOOK), "2026-12-09") is None
+    assert saved["past_posts"][0]["posted_at"] == "2026-12-08"
+
+
 @pytest.mark.parametrize("label", ["Posted", "Edited and posted"])
 async def test_posted_answer_marks_the_named_post_once(
     harness: dict[str, Any], store: dict[str, Any], label: str

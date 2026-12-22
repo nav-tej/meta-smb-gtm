@@ -343,6 +343,27 @@ def test_result_link_names_the_posted_post_still_without_a_result() -> None:
     assert plan.plan_rows(doc)[3][3] == log_link(2)
 
 
+def test_result_link_reads_past_posts_after_a_rerun() -> None:
+    doc = campaign_document([draft(3)], [logged(1)])
+    doc["preferences"]["profile_meta"]["research"]["past_posts"] = [posted(1), posted(2)]
+    assert "Finish post" in plan.plan_rows(doc)[2][1]
+    assert plan.plan_rows(doc)[3][3] == log_link(2)
+
+
+def test_without_campaign_only_a_newer_post_gets_a_named_result_link() -> None:
+    doc = document()
+    doc["preferences"]["profile_meta"]["research"]["first_posts"][0].update(
+        {"channel": "linkedin", "offer_ref": "A useful result", "posted_at": "2026-12-03T12:00:00Z"}
+    )
+    row = plan.plan_rows(doc)[3]
+    assert row[3] == APP + "/progress?title=A+useful+result&channel=linkedin&post=already"
+    doc["outcomes"][0]["created_at"] = "2026-12-04T12:00:00Z"
+    assert plan.plan_rows(doc)[3][3] == APP + "/progress"
+    doc["outcomes"][0]["orders"] = 1
+    doc["outcomes"][0]["clicks"] = 1
+    assert "1 order · 1 click" in plan.plan_rows(doc)[3][1]
+
+
 def test_a_campaign_with_work_comes_before_one_to_review() -> None:
     doc = campaign_document([posted(1), draft(2), draft(3)], [logged(1)])
     gone = campaign_record(

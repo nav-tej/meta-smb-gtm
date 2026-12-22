@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from src.clients import email
 from src.clients.supabase import SupabaseError, configured, get_supabase_client
 from src.config import get_settings
-from src.services import accounts, digest_email, job_leases, weekly_plan_email
+from src.services import accounts, campaigns, digest_email, job_leases, weekly_plan_email
 
 logger = logging.getLogger(__name__)
 KINDS = {"day3_checkin": 3, "week2_pack": 7}
@@ -230,7 +230,7 @@ async def _rpc(name: str, params: dict[str, Any]) -> dict[str, Any]:
 def posted_document(
     document: dict[str, Any], post_id: str, expected_title: str, posted_at: str
 ) -> dict[str, Any] | None:
-    """A copy of the owner's document with that first post marked posted, or None to save nothing.
+    """A copy of the owner's document with the named setup post marked, or None.
 
     The post must still have the id and the words (`expected_title`, a `title_hash`) the email
     showed. None when it is gone, when "Run again" put a different post under that id, or when
@@ -241,26 +241,26 @@ def posted_document(
     preferences = document.get("preferences")
     meta = preferences.get("profile_meta") if isinstance(preferences, dict) else None
     research = meta.get("research") if isinstance(meta, dict) else None
-    posts = research.get("first_posts") if isinstance(research, dict) else None
-    if not isinstance(posts, list):
+    if not isinstance(research, dict):
         return None
-    changed = False
-    marked: list[Any] = []
-    for post in posts:
-        if (
-            isinstance(post, dict)
-            and str(post.get("id") or "") == post_id
-            and title_hash(checkin_title(post)) == expected_title
-            and not (post.get("posted") or post.get("posted_at"))
-        ):
-            post = {**post, "posted": True, "posted_at": posted_at}
-            changed = True
-        marked.append(post)
-    if not changed:
-        return None
-    research = {**research, "first_posts": marked}
-    preferences = {**preferences, "profile_meta": {**meta, "research": research}}
-    return {**document, "preferences": preferences}
+    for key in ("first_posts", "past_posts"):
+        posts = research.get(key)
+        if not isinstance(posts, list):
+            continue
+        for index, post in enumerate(posts):
+            if (
+                isinstance(post, dict)
+                and str(post.get("id") or "") == post_id
+                and title_hash(checkin_title(post)) == expected_title
+            ):
+                if post.get("posted") or post.get("posted_at"):
+                    return None
+                marked = [*posts]
+                marked[index] = {**post, "posted": True, "posted_at": posted_at}
+                updated = {**research, key: marked}
+                preferences = {**preferences, "profile_meta": {**meta, "research": updated}}
+                return {**document, "preferences": preferences}
+    return None
 
 
 def _link_owner(user_id: str) -> accounts.AccountSession:
@@ -367,14 +367,22 @@ def unsubscribe_url(user_id: str, kind: str, *, now: datetime | None = None) -> 
 def render_day3(
     user_id: str, document: dict[str, Any], *, now: datetime | None = None
 ) -> tuple[str, str, str]:
-    """Render an offline check-in from the owner's saved first posts."""
+    """Render an offline check-in for the first active campaign draft, when present."""
     now = now or datetime.now(UTC)
     subject = "Did you post your first post?"
     posts = weekly_plan_email.first_posts(document)
-    title = (checkin_title(posts[0]) if posts else "") or "Your first post"
+    named = None
+    for view in weekly_plan_email.active_campaigns(document):
+        drafts = campaigns.campaign_drafts(view.campaign, campaigns.first_posts(document))
+        if drafts:
+            named = drafts[0]
+            break
+    if named is None and posts:
+        named = posts[0]
+    title = (checkin_title(named) if named else "") or "Your first post"
     # Each answer link names the post shown here (its id and words), so "Posted" marks that
     # post and no other.
-    post = link_post(posts[0]) if posts else None
+    post = link_post(named) if named else None
     body = [f"<p>{html.escape(title)}</p>"]
     text = [subject, title]
     for answer, label in ANSWERS.items():

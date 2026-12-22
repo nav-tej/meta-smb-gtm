@@ -27,6 +27,11 @@ def test_offline_previews(tmp_path: Path) -> None:
     assert "layers and materials" in artist
     assert "Starter is $12 a month" in artist
     assert "Starter is $12 a month" not in (tmp_path / "consultant-week2.html").read_text()
+    assert "4 clicks" in (tmp_path / "artist-week2.txt").read_text()
+    assert (
+        "Log a result: https://lifecycle-preview.invalid/progress"
+        in (tmp_path / "artist-week2.txt").read_text()
+    )
     # The three campaign fixtures: the Post row follows each one's campaign, and every Day-3
     # answer link names the first post the email shows (its id and the hash of its words).
     for name, words, post_id, hook in [
@@ -50,6 +55,9 @@ def test_offline_previews(tmp_path: Path) -> None:
         ),
     ]:
         assert words in (tmp_path / f"{name}-week2.txt").read_text()
+        pack = (tmp_path / f"{name}-week2.txt").read_text()
+        if name in {"campaign-art", "campaign-consultant"}:
+            assert "1 order" in pack and "1 orders" not in pack
         day3 = (tmp_path / f"{name}-day3.txt").read_text()
         assert hook in day3
         links = [line for line in day3.split("\n\n") if "/api/v1/checkin?t=" in line]

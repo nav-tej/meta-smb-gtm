@@ -62,6 +62,24 @@ def test_consultant_logs_post_three_after_one_by_id_and_one_by_title() -> None:
     assert paused.next_action.kind == "none" and paused.next_action.label == "Paused"
 
 
+def test_log_link_reads_past_posts_even_when_a_new_draft_needs_finishing() -> None:
+    doc = fixture("services")
+    research = doc["preferences"]["profile_meta"]["research"]
+    waiting = {"id": "new-run", "audience_id": "aud-seed-founders", "posted": False}
+    research["past_posts"] = research["first_posts"]
+    research["first_posts"] = [waiting]
+    campaign = service.campaigns(doc)[0]
+    assert service.view(campaign, doc, research_live=True).next_action.kind == "finish_draft"
+    expected = (
+        "/progress?title=GTM+audit&channel=linkedin&post=svc-post-3&campaign=cmp_b1c2d3e4f5a6"
+    )
+    assert service.log_link(campaign, doc) == expected
+    doc["outcomes"].append(
+        {"post_id": "svc-post-3", "title": "GTM audit", "created_at": "2026-12-06"}
+    )
+    assert service.log_link(campaign, doc) is None
+
+
 def test_author_finishes_the_newsletter_and_a_stale_campaign_asks_for_review() -> None:
     by_id = views(fixture("author"))
     active = by_id["cmp_d1e2f3a4b5c6"]
