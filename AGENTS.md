@@ -193,8 +193,25 @@
       - playbook coverage is 6 of 56 channel and goal pairs.
 
       Codex's 5/5 mutations, plus Claude's 4/4 reruns, caught.
-    - **Codex, now:** a second-opinion review of the combined change set (branch
-      `codex/review-campaign-posts-dec22`, `CODEX_REVIEW_CAMPAIGN_POSTS_DEC22.md`).
+    - **Codex's second-opinion review** (`CODEX_REVIEW_CAMPAIGN_POSTS_DEC22.md`): 3 high,
+      5 medium and 2 low findings.
+      - Claude fixed 8: `f659285` on the campaign posts branch, `5237a45` on Home and `9d4c3f9`
+        on metrics, each with a mutation check.
+      - Two wait on round 8.
+      - The triage table is in the review document.
+    - **Rule (Dec 22): `PUT /api/v1/account/workspace` never changes `outcomes`, `campaigns` or
+      `campaign_posts`.**
+      - They keep their stored values, or stay absent. Only their own routes write them, and no
+        page writes them through this save.
+      - The save answers 503 and saves nothing when its preliminary read fails. Before, a failed
+        read stood in an empty document, and a save with the right version erased them.
+      - A new top-level key with its own routes joins that list.
+    - **Release candidate:** `claude/rc-campaign-posts-dec22` (local) merges campaign posts,
+      Home and metrics. 1,785 non-browser tests pass. It waits for round 8, then the full gate.
+    - **Codex, now** (`codex-draft-evidence-dec22.md`, branch `codex/draft-evidence-dec22`):
+      - `CampaignView.research_checked_at` and `last_result`, the evidence beside a draft (step 2
+        of Nav's Monya comparison, draft PR #61);
+      - ships in the release after this one.
     - **Nav's own sessions,** left alone: an interactive Codex strategy pass (monya.io and Explee
       compared, what to assign next) and an `agy` session in Nav's terminal.
 - Production (`meta-smb-gtm.vercel.app`) runs `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
