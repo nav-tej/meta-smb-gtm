@@ -39,6 +39,7 @@ from src.models.campaigns import (
     Observed,
 )
 from src.models.content_plan import Channel
+from src.services import playbooks
 from src.services.competitor_checks import normalize_competitor_url
 
 logger = logging.getLogger(__name__)
@@ -56,6 +57,9 @@ LINK_TITLE_CHARS = 80
 LINK_TITLE_ENCODED = 360
 # The campaigns list's share of the 3 MB workspace, measured as stored (escaped) JSON.
 CAMPAIGNS_BYTE_BUDGET = 1_000_000
+POSTS_BYTE_BUDGET = 300_000
+MAX_POSTS_PER_CAMPAIGN = 24
+MAX_CAMPAIGN_POSTS = 120
 FULL = "Your campaigns are full. Remove a few saved places first."
 _EARLIEST = datetime.min.replace(tzinfo=UTC)
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -124,6 +128,13 @@ def first_posts(document: dict[str, Any]) -> list[dict[str, Any]]:
         if post_id and post_id not in found:
             found[post_id] = post
     return list(found.values())
+
+
+def campaign_posts(
+    document: dict[str, Any], campaign_id: str | None = None
+) -> list[dict[str, Any]]:
+    posts = _records(document.get("campaign_posts"))
+    return [p for p in posts if p.get("campaign_id") == campaign_id] if campaign_id else posts
 
 
 def outcomes(document: dict[str, Any]) -> list[dict[str, Any]]:
@@ -196,7 +207,7 @@ def logged_posts(
 
     def after_writing(result: dict[str, Any], post: dict[str, Any]) -> bool:
         created = _when(result.get("created_at"))
-        boundary = _when(post.get("written_at")) or written_at
+        boundary = _when(post.get("written_at")) or _when(post.get("created_at")) or written_at
         return boundary is None or created is None or created >= boundary
 
     matched: dict[str, dict[str, Any]] = {}
@@ -230,7 +241,7 @@ def logged_posts(
 def logged_for(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Every first post's logged result, matched once for the whole workspace."""
     return logged_posts(
-        first_posts(document),
+        first_posts(document) + campaign_posts(document),
         outcomes(document),
         written_at=_when(research(document).get("posts_completed_at")),
     )
@@ -286,7 +297,9 @@ def _result_href(campaign: Campaign, post: dict[str, Any]) -> str:
 
 def log_link(campaign: Campaign, document: dict[str, Any]) -> str | None:
     """Results link for the first posted campaign draft without a logged result."""
-    drafts = campaign_drafts(campaign, first_posts(document))
+    drafts = campaign_drafts(campaign, first_posts(document)) + campaign_posts(
+        document, campaign.id
+    )
     logged = logged_for(document)
     post = next((p for p in drafts if _is_posted(p) and _safe_id(p.get("id")) not in logged), None)
     return _result_href(campaign, post) if post else None
@@ -300,7 +313,9 @@ def view(
     logged: dict[str, dict[str, Any]] | None = None,
 ) -> CampaignView:
     """The campaign plus its next action, derived from the records it points at."""
-    drafts = campaign_drafts(campaign, first_posts(document))
+    setup_drafts = campaign_drafts(campaign, first_posts(document))
+    own_posts = campaign_posts(document, campaign.id)
+    drafts = setup_drafts + [p for p in own_posts if p.get("status") != "skipped"]
     if logged is None:
         logged = logged_for(document)
     ids = [_safe_id(p.get("id")) for p in drafts]
@@ -310,6 +325,7 @@ def view(
         "drafts_posted": len(posted),
         "results_logged": sum(1 for pid in ids if pid in logged),
     }
+    counts["posts"] = own_posts
     total = len(drafts)
 
     if campaign.status != "active":
@@ -324,7 +340,7 @@ def view(
             href="/profile#competitors",
         )
         return CampaignView(campaign=campaign, next_action=action, needs_review=True, **counts)
-    if not drafts:
+    if not drafts and not own_posts:
         action = NextAction(
             kind="prepare_draft", label="Write the first post", href=_campaign_link(campaign)
         )
@@ -334,18 +350,23 @@ def view(
     if waiting is not None:
         post, pid = drafts[waiting], ids[waiting]
         channel = _channel_id(post.get("channel"), campaign.channel)
+        href = (
+            _campaign_link(campaign) + "&" + urlencode({"post": pid})
+            if waiting >= len(setup_drafts)
+            else _draft_link(pid)
+        )
         if channel in PHOTO_CHANNELS and not post.get("photo_url"):
             action = NextAction(
                 kind="add_photo",
                 label=f"Add a photo to post {waiting + 1}",
-                href=_draft_link(pid),
+                href=href,
                 post_id=pid,
             )
         else:
             action = NextAction(
                 kind="finish_draft",
                 label=f"Finish post {waiting + 1} of {total}",
-                href=_draft_link(pid),
+                href=href,
                 post_id=pid,
             )
         return CampaignView(campaign=campaign, next_action=action, **counts)
@@ -362,7 +383,7 @@ def view(
     action = NextAction(
         kind="next_post", label="Write the next post", href=_campaign_link(campaign)
     )
-    blocked = [] if research_live else ["research_off"]
+    blocked = [] if research_live or own_posts else ["research_off"]
     return CampaignView(campaign=campaign, next_action=action, blocked_by=blocked, **counts)
 
 
@@ -530,13 +551,177 @@ def known_post_id(document: dict[str, Any], post_id: str | None) -> str | None:
     """A results link's `post` id, kept only when it names one of the owner's first posts."""
     if not post_id:
         return None
-    return post_id if any(_safe_id(p.get("id")) == post_id for p in first_posts(document)) else None
+    return (
+        post_id
+        if any(
+            _safe_id(p.get("id")) == post_id
+            for p in first_posts(document) + campaign_posts(document)
+        )
+        else None
+    )
 
 
 def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str | None:
     if not campaign_id:
         return None
     return campaign_id if any(c.id == campaign_id for c in campaigns(document)) else None
+
+
+def create_post(
+    document: dict[str, Any], campaign_id: str, request_id: str, *, now: datetime | None = None
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    """Make one bounded draft from saved words and a matching playbook cell."""
+    campaign = next((c for c in campaigns(document) if c.id == campaign_id), None)
+    if campaign is None:
+        raise CampaignError(404, "We couldn't find that campaign. Reload and try again.")
+    old = campaign_posts(document)
+    for post in old:
+        if post.get("campaign_id") == campaign_id and post.get("request_id") == request_id:
+            return document, post, False
+    if campaign.status != "active":
+        raise CampaignError(409, "Open this campaign before writing a post.")
+    audience = audiences(document).get(campaign.audience_id)
+    if audience is None:
+        raise CampaignError(409, "We couldn't find this audience. Review the campaign.")
+    if len(campaign_posts(document, campaign_id)) >= MAX_POSTS_PER_CAMPAIGN:
+        raise CampaignError(409, "This campaign has all the posts it can hold.")
+    if len(old) >= MAX_CAMPAIGN_POSTS:
+        raise CampaignError(409, "Your saved campaign posts are full.")
+    kind = _text(_dict(document.get("onboarding")).get("creator_kind"), 40)
+    cell = playbooks.find_cell(campaign.channel, campaign.goal, kind)
+    if cell and (cell.channel != campaign.channel or cell.goal != campaign.goal):
+        cell = None
+    used = [p.get("structure_id") for p in campaign_posts(document, campaign_id)]
+    structure = next((s for s in cell.structures if s.id not in used), None) if cell else None
+    revisit = bool(cell and structure is None)
+    if cell and structure is None:
+        structure = min(
+            cell.structures,
+            key=lambda s: max((i for i, id_ in enumerate(used) if id_ == s.id), default=-1),
+        )
+    offer = campaign.offer_ref
+    cta = cell.cta[0].text if cell else ""
+    for placeholder in ("item", "product", "service", "offer", "title"):
+        cta = cta.replace(f"[{placeholder}]", offer)
+    previous = campaign_drafts(campaign, first_posts(document)) + campaign_posts(
+        document, campaign_id
+    )
+    posted = [p for p in previous if _is_posted(p)]
+    destination = ""
+    destination_source = "none"
+    for candidate, source in (
+        (
+            (posted[-1].get("destination_url") or posted[-1].get("offer_source_url"))
+            if posted
+            else None,
+            "previous_post",
+        ),
+        (campaign.destinations[0].url if campaign.destinations else None, "campaign_destination"),
+        (audience.get("source_url"), "audience"),
+        (next(iter(_dict(document.get("onboarding")).get("shop_urls") or []), None), "shop"),
+    ):
+        if isinstance(candidate, str):
+            try:
+                destination = clean_destination_url(candidate)
+                destination_source = source
+                break
+            except CampaignError:
+                continue
+    photo = next(
+        (
+            p.get("photo_url")
+            for p in reversed(previous)
+            if p.get("offer_ref") == offer and p.get("photo_url")
+        ),
+        None,
+    )
+    post = {
+        "id": "cpost_" + secrets.token_hex(6),
+        "campaign_id": campaign_id,
+        "request_id": request_id,
+        "audience_id": campaign.audience_id,
+        "offer_ref": offer,
+        "channel": campaign.channel,
+        "format": cell.format if cell else "",
+        "source": "playbook",
+        "cell_match": ("exact" if kind in cell.kinds else "other_kind") if cell else "none",
+        "cell_id": cell.id if cell else None,
+        "cell_version": cell.version if cell else None,
+        "structure_id": structure.id if structure else None,
+        "structure_name": structure.name if structure else "",
+        "structure_steps": structure.steps if structure else [],
+        "revisit": revisit,
+        "hook": _text(audience.get("what_to_make"), 180),
+        "caption": _text(audience.get("why_they_buy"), 1200),
+        "cta": cta[:220],
+        "destination_url": destination,
+        "destination_source": destination_source,
+        "photo_url": photo,
+        "photo_source": "previous_post" if photo else "none",
+        "status": "draft",
+        "created_at": _now(now),
+        "posted_at": None,
+    }
+    raw = (
+        list(document.get("campaign_posts"))
+        if isinstance(document.get("campaign_posts"), list)
+        else []
+    )
+    raw.append(post)
+    if len(json.dumps(raw, separators=(",", ":"), ensure_ascii=False).encode()) > POSTS_BYTE_BUDGET:
+        raise CampaignError(409, "Your saved campaign posts are full.")
+    return {**document, "campaign_posts": raw}, post, True
+
+
+def update_post(
+    document: dict[str, Any],
+    campaign_id: str,
+    post_id: str,
+    changes: dict[str, Any],
+    *,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], bool]:
+    raw = (
+        list(document.get("campaign_posts"))
+        if isinstance(document.get("campaign_posts"), list)
+        else []
+    )
+    index = next(
+        (
+            i
+            for i, p in enumerate(raw)
+            if isinstance(p, dict)
+            and p.get("id") == post_id
+            and p.get("campaign_id") == campaign_id
+        ),
+        None,
+    )
+    if index is None:
+        raise CampaignError(404, "We couldn't find that post in this campaign.")
+    post = raw[index]
+    if post.get("status") == "posted":
+        if changes == {"status": "posted"}:
+            return document, post, False
+        raise CampaignError(409, "This post is already posted. Its words are saved.")
+    updated = dict(post)
+    for key, value in changes.items():
+        if key == "destination_url":
+            value = clean_destination_url(value) if value else ""
+            updated["destination_source"] = "seller"
+        if key == "photo_url":
+            known = {p.get("photo_url") for p in first_posts(document) + campaign_posts(document)}
+            if value and value not in known:
+                raise CampaignError(422, "Choose one of your saved photos.")
+            updated["photo_source"] = "seller" if value else "none"
+        updated[key] = value
+    if updated.get("status") == "posted" and post.get("status") != "posted":
+        updated["posted_at"] = _now(now)
+    if updated == post:
+        return document, post, False
+    raw[index] = updated
+    if len(json.dumps(raw, separators=(",", ":"), ensure_ascii=False).encode()) > POSTS_BYTE_BUDGET:
+        raise CampaignError(409, "Your saved campaign posts are full.")
+    return {**document, "campaign_posts": raw}, updated, True
 
 
 # ---------- destinations (stored inside their campaign) ----------

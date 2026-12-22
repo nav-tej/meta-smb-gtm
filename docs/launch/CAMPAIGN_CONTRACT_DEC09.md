@@ -116,11 +116,15 @@ The first row that applies wins:
 |---|---|---|
 | `paused` or `archived` | `none` | |
 | The audience id is no longer in `research.audiences` | `review` ("Your research changed") | `/profile#competitors` |
-| No linked draft | `prepare_draft` | `/today?from=campaign&campaign=<id>` (until Create reads it, a normal draft opens) |
+| No linked draft or campaign post | `prepare_draft` | `/today?from=campaign&campaign=<id>` (until Create reads it, a normal draft opens) |
 | A linked draft that isn't posted | `finish_draft` | `/today?from=setup&post=<id>` |
 | An art or craft draft with no `photo_url` | `add_photo` | `/today?from=setup&post=<id>` |
 | Posted, with no outcome for that post | `log_result` | `/progress?title=…&channel=…&post=<id>&campaign=<id>` |
 | Every linked draft posted and logged | `next_post` | `/today?from=campaign&campaign=<id>` |
+| A campaign post is unposted and needs a photo | `add_photo` | `/today?from=campaign&campaign=<id>&post=<post id>` |
+| A campaign post is unposted, with a photo if needed | `finish_draft` | Same campaign post link. |
+| A campaign post is posted without a result | `log_result` | `/progress` with this campaign and post id. |
+| All unskipped posts posted and logged | `next_post` | `/today?from=campaign&campaign=<id>` |
 
 **Blocking reasons are separate** (`blocked_by`, a list):
 - `research_off`: `RESEARCH_RUN_LIVE` is off;
@@ -143,7 +147,9 @@ own document.
 
 | Route | Does | Notes |
 |---|---|---|
-| `GET /api/v1/campaigns` | Campaigns, each with `next_action` and `blocked_by` | No model calls, no runs. |
+| `GET /api/v1/campaigns` | Campaigns, each with `posts`, `next_action` and `blocked_by` | No model calls, no runs. |
+| `POST /api/v1/campaigns/{id}/posts` | Make and save a playbook draft | `request_id`, owner and version bound. A retry returns the same post. |
+| `PATCH /api/v1/campaigns/{id}/posts/{post}` | Edit words, destination, known photo or status | A posted post's words and time are fixed. |
 | `POST /api/v1/campaigns` | Create from `{audience_id, channel?, goal?, weekly_minutes?, offer_ref?, request_id}` | Links the audience's existing first posts. With the same `request_id`, the same campaign comes back. One active campaign per audience and channel; another create for it returns the existing one. |
 | `PATCH /api/v1/campaigns/{id}` | `status`, `channel`, `goal`, `weekly_minutes` | Changing the channel never rewrites a draft. A resume or channel change that would make a second active campaign for the same audience and channel gets 409. |
 | `POST /api/v1/campaigns/{id}/destinations` | Add a seller destination | 20 at most. |
@@ -181,11 +187,39 @@ Names and sites are made up (`.test` domains).
 
 ## Not in this contract
 
+The paid rewrite in Option B of `CAMPAIGN_NEXT_POST_DEC22.md` is not built.
 - people or email enrichment;
 - outreach or sending;
 - automatic posting;
 - traffic or market-size numbers;
 - automatic destination discovery.
+
+## Campaign posts (Dec 22)
+
+`document.campaign_posts[]` is a separate list in the owner's workspace. A workspace PUT
+without this key preserves it. Account deletion removes it with the workspace. No SQL or
+provider call is involved. A draft is assembled from the saved audience's `what_to_make` and
+`why_they_buy`, the campaign's offer and channel, and a playbook cell for the same channel and
+goal. A cell for another seller kind is labelled `other_kind`; a missing cell is `none` and has
+no structure or CTA guidance. The seller reviews all words before posting.
+
+| Field | Type | Rule |
+|---|---|---|
+| `id`, `campaign_id`, `request_id` | strings | Server id, owning campaign id and idempotency key. |
+| `audience_id`, `offer_ref`, `channel`, `format` | strings | Saved campaign and research references; format comes from the cell when available. |
+| `source`, `cell_match`, `cell_id`, `cell_version` | strings / integer / null | `playbook`; match is `exact`, `other_kind` or `none`. Cell id and version are absent for `none`. |
+| `structure_id`, `structure_name`, `structure_steps`, `revisit` | strings / list / boolean | Guidance beside the words. Use an unused structure first, then least recently used. |
+| `hook`, `caption`, `cta` | strings | Seller editable, at most 180, 1,200 and 220 characters. The initial hook and caption use saved research strings; CTA uses the reviewed cell and fills known offer placeholders. |
+| `destination_url`, `destination_source` | string | Clean public URL, from latest posted campaign post, first campaign destination, audience URL or saved shop URL, in that order; a seller can replace it. |
+| `photo_url`, `photo_source` | string or null, string | Only a known owner photo. Carried from the latest matching offer campaign post, or explicitly chosen by the seller. No image bytes. |
+| `status`, `created_at`, `posted_at` | enum, timestamps | `draft`, `posted`, `skipped`; creation is server time. Posting sets `posted_at` once. A posted post is immutable; skipped can return to draft. |
+
+At most 24 posts fit one campaign and 120 fit the workspace, skipped posts included. The list
+has a 300,000-byte stored JSON budget. Writes past a cap return 409 and remove nothing.
+The first unposted setup or campaign post, in that order, determines `add_photo` or
+`finish_draft`. The first posted post without a result determines `log_result`. Skipped posts
+do not block `next_post`. The result link uses the campaign post's id; a result with mismatched
+campaign and post ids drops both. Title matching only considers results after post creation.
 
 ## Review (Dec 9, Claude)
 

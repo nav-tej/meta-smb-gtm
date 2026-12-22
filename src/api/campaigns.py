@@ -18,6 +18,9 @@ from src.models.campaigns import (
     DESTINATION_ID_PATTERN,
     CampaignCreateRequest,
     CampaignListResponse,
+    CampaignPostCreateRequest,
+    CampaignPostResponse,
+    CampaignPostUpdateRequest,
     CampaignResponse,
     CampaignUpdateRequest,
     DestinationCreateRequest,
@@ -170,6 +173,85 @@ async def update_campaign(
             return saved
         version = saved
     return CampaignResponse(campaign=result, created=False, version=version)
+
+
+@router.post("/{campaign_id}/posts", response_model=CampaignPostResponse)
+async def create_campaign_post(
+    body: CampaignPostCreateRequest,
+    request: Request,
+    response: Response,
+    campaign_id: Annotated[str, Path(pattern=CAMPAIGN_ID_PATTERN)],
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> CampaignPostResponse | JSONResponse:
+    account = await _guard(request, response, x_muse_owner, body.expected_owner)
+    ws = await load_workspace(account)
+    doc = _document(ws)
+    version = int(ws.get("version") or 0)
+    # A retry may carry the version from before the first successful save.
+    prior = next(
+        (
+            p
+            for p in service.campaign_posts(doc, campaign_id)
+            if p.get("request_id") == body.request_id
+        ),
+        None,
+    )
+    if prior is not None:
+        return CampaignPostResponse(post=prior, version=version)
+    if body.expected_version != version:
+        return _stale(response, version)
+    try:
+        doc, post, created = service.create_post(doc, campaign_id, body.request_id)
+    except service.CampaignError as err:
+        return _error(response, err.status_code, {"detail": err.detail})
+    saved = await _save(account, ws, doc, response)
+    if isinstance(saved, JSONResponse):
+        return saved
+    return CampaignPostResponse(post=post, created=created, version=saved)
+
+
+@router.patch("/{campaign_id}/posts/{post_id}", response_model=CampaignPostResponse)
+async def update_campaign_post(
+    body: CampaignPostUpdateRequest,
+    request: Request,
+    response: Response,
+    campaign_id: Annotated[str, Path(pattern=CAMPAIGN_ID_PATTERN)],
+    post_id: str,
+    x_muse_owner: Annotated[str | None, Header()] = None,
+) -> CampaignPostResponse | JSONResponse:
+    account = await _guard(request, response, x_muse_owner, body.expected_owner)
+    ws = await load_workspace(account)
+    version = int(ws.get("version") or 0)
+    if body.model_dump(exclude_unset=True, exclude={"expected_owner", "expected_version"}) == {
+        "status": "posted"
+    }:
+        prior = next(
+            (
+                p
+                for p in service.campaign_posts(_document(ws), campaign_id)
+                if p.get("id") == post_id
+            ),
+            None,
+        )
+        if prior is not None and prior.get("status") == "posted":
+            return CampaignPostResponse(post=prior, version=version)
+    if body.expected_version != version:
+        return _stale(response, version)
+    try:
+        doc, post, changed = service.update_post(
+            _document(ws),
+            campaign_id,
+            post_id,
+            body.model_dump(exclude_unset=True, exclude={"expected_owner", "expected_version"}),
+        )
+    except service.CampaignError as err:
+        return _error(response, err.status_code, {"detail": err.detail})
+    if changed:
+        saved = await _save(account, ws, doc, response)
+        if isinstance(saved, JSONResponse):
+            return saved
+        version = saved
+    return CampaignPostResponse(post=post, version=version)
 
 
 @router.post("/{campaign_id}/destinations", response_model=CampaignResponse)

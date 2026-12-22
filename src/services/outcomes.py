@@ -68,10 +68,15 @@ async def save_account_outcome(account: AccountSession, outcome: Outcome) -> Out
     raw_outcomes = list(doc.get("outcomes") or [])
 
     # A link's ids are untrusted: keep them only when they name this owner's records.
+    post_id = campaigns.known_post_id(doc, outcome.post_id)
+    campaign_id = campaigns.known_campaign_id(doc, outcome.campaign_id)
+    campaign_post = next((p for p in campaigns.campaign_posts(doc) if p.get("id") == post_id), None)
+    if campaign_post and campaign_post.get("campaign_id") != campaign_id:
+        post_id = campaign_id = None
     outcome = outcome.model_copy(
         update={
-            "post_id": campaigns.known_post_id(doc, outcome.post_id),
-            "campaign_id": campaigns.known_campaign_id(doc, outcome.campaign_id),
+            "post_id": post_id,
+            "campaign_id": campaign_id,
         }
     )
     outcome_dict = outcome.model_dump(mode="json", exclude_none=True)

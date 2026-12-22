@@ -296,6 +296,8 @@ def check_api(
         "campaigns",
         "cross_site_campaigns",
         "campaign_update",
+        "campaign_posts",
+        "cross_site_campaign_posts",
         "cross_site_destinations",
         "market",
     ):
@@ -427,6 +429,18 @@ def check_api(
                     origin=transport.base,
                 ).status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name in {"campaign_posts", "cross_site_campaign_posts"}:
+                cross_site = name == "cross_site_campaign_posts"
+                status = transport.request(
+                    "/api/v1/campaigns/cmp_000000000000/posts",
+                    "POST",
+                    {"request_id": "releasecheck1", "expected_version": 0},
+                    origin="https://release-check.example.invalid"
+                    if cross_site
+                    else transport.base,
+                ).status
+                expected = 403 if cross_site else 401
+                check = Check(name, status == expected, f"HTTP {status}; expected {expected}")
             elif name == "cross_site_destinations":
                 # Adding a place to a campaign must refuse another site before anything else.
                 status = transport.request(

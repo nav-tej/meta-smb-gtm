@@ -1,0 +1,144 @@
+"""Saved campaign post contract, using only synthetic creator fixtures."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.services import campaigns
+
+FIXTURES = Path(__file__).parent / "fixtures" / "campaigns"
+
+
+def fixture(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text())
+
+
+@pytest.mark.parametrize(
+    "name,campaign_id",
+    [
+        ("art", "cmp_a1b2c3d4e5f6"),
+        ("services", "cmp_b1c2d3e4f5a6"),
+        ("author", "cmp_d1e2f3a4b5c6"),
+    ],
+)
+def test_draft_is_saved_and_retry_is_one_post(name, campaign_id):
+    doc = fixture(name)
+    doc, post, created = campaigns.create_post(doc, campaign_id, "request001")
+    assert created and post["campaign_id"] == campaign_id
+    assert post["offer_ref"] in json.dumps(doc["campaigns"])
+    audience = campaigns.audiences(doc)[post["audience_id"]]
+    assert post["hook"] == audience["what_to_make"][:180]
+    assert post["caption"] == audience["why_they_buy"][:1200]
+    assert post["channel"] == next(
+        c.channel for c in campaigns.campaigns(doc) if c.id == campaign_id
+    )
+    assert post["destination_url"].startswith("https://")
+    assert post["cell_match"] in {"exact", "other_kind"}
+    assert len(doc["campaign_posts"]) == 1
+    assert campaigns.campaign_posts(json.loads(json.dumps(doc)), campaign_id)[0] == post
+    retried, same, changed = campaigns.create_post(doc, campaign_id, "request001")
+    assert retried is doc and same == post and not changed
+
+
+def test_rotation_and_revisit():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    ids = []
+    for i in range(3):
+        doc, post, _ = campaigns.create_post(doc, cid, f"request{i:03}")
+        ids.append(post["structure_id"])
+    assert ids[0] != ids[1]
+    assert ids[2] == ids[0] and post["revisit"]
+
+
+def test_edit_post_skip_and_posting_progress():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    pid = post["id"]
+    doc, edited, _ = campaigns.update_post(doc, cid, pid, {"hook": "Edited words"})
+    assert edited["status"] == "draft" and edited["posted_at"] is None
+    doc, skipped, _ = campaigns.update_post(doc, cid, pid, {"status": "skipped"})
+    assert skipped["status"] == "skipped"
+    doc, draft, _ = campaigns.update_post(doc, cid, pid, {"status": "draft"})
+    assert draft["status"] == "draft"
+    doc, posted, _ = campaigns.update_post(doc, cid, pid, {"status": "posted"})
+    assert posted["posted_at"]
+    _, repeated, changed = campaigns.update_post(doc, cid, pid, {"status": "posted"})
+    assert repeated["posted_at"] == posted["posted_at"] and not changed
+    with pytest.raises(campaigns.CampaignError):
+        campaigns.update_post(doc, cid, pid, {"hook": "Changed after posting"})
+
+
+def test_wrong_campaign_and_caps():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    with pytest.raises(campaigns.CampaignError) as err:
+        campaigns.update_post(doc, "cmp_c1d2e3f4a5b6", post["id"], {"status": "posted"})
+    assert err.value.status_code == 404
+    doc["campaign_posts"] *= campaigns.MAX_POSTS_PER_CAMPAIGN
+    with pytest.raises(campaigns.CampaignError) as err:
+        campaigns.create_post(doc, cid, "request002")
+    assert err.value.status_code == 409
+
+
+def test_campaign_post_progress_and_result():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc["outcomes"].append({"post_id": "svc-post-3", "created_at": "2026-12-20"})
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
+    assert view.next_action.post_id == post["id"]
+    doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": "posted"})
+    view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
+    assert view.next_action.kind == "log_result" and view.next_action.post_id == post["id"]
+    doc["outcomes"].append({"post_id": post["id"], "campaign_id": cid, "created_at": "2026-12-30"})
+    view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
+    assert view.next_action.kind == "next_post"
+
+
+def test_missing_cell_never_borrows_other_goal(monkeypatch):
+    doc = fixture("art")
+    doc["campaigns"][0]["goal"] = "sponsors"
+    doc, post, _ = campaigns.create_post(doc, "cmp_a1b2c3d4e5f6", "request001")
+    assert post["cell_match"] == "none"
+    assert post["structure_steps"] == [] and post["cta"] == ""
+
+
+def test_total_cap_and_safe_photo():
+    doc = fixture("art")
+    cid = "cmp_a1b2c3d4e5f6"
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    with pytest.raises(campaigns.CampaignError) as err:
+        campaigns.update_post(doc, cid, post["id"], {"photo_url": "https://other.test/photo.jpg"})
+    assert err.value.status_code == 422
+    doc["campaign_posts"] = [{**post, "campaign_id": f"cmp_{i:012x}"} for i in range(120)]
+    with pytest.raises(campaigns.CampaignError) as err:
+        campaigns.create_post(doc, cid, "request002")
+    assert err.value.status_code == 409
+
+
+def test_title_result_before_creation_does_not_count():
+    post = {
+        "id": "cpost_123456789abc",
+        "offer_ref": "Mug",
+        "channel": "pinterest",
+        "posted_at": "2026-12-10",
+        "created_at": "2026-12-09",
+    }
+    result = {"title": "Mug", "channel": "pinterest", "created_at": "2026-12-08"}
+    assert campaigns.logged_posts([post], [result]) == {}
+
+
+def test_skip_does_not_hold_up_next_post():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc["outcomes"].append({"post_id": "svc-post-3", "created_at": "2026-12-20"})
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": "skipped"})
+    campaign = campaigns.campaigns(doc)[0]
+    assert campaigns.view(campaign, doc, research_live=True).next_action.kind == "next_post"
+    doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": "draft"})
+    assert campaigns.view(campaign, doc, research_live=True).next_action.post_id == post["id"]

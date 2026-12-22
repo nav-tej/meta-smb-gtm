@@ -420,7 +420,7 @@ async def update_workspace(
     next_doc = dict(body.document)
     # Results and campaigns have their own routes. A page that saves a document without them
     # (setup's save after a failed reload, Dec 9 review) must not erase them.
-    for key in ("outcomes", "campaigns"):
+    for key in ("outcomes", "campaigns", "campaign_posts"):
         if key not in next_doc and key in existing_doc:
             next_doc[key] = existing_doc[key]
     if (

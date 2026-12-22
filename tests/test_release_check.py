@@ -46,6 +46,8 @@ CHECKS = {
     "campaigns",
     "cross_site_campaigns",
     "campaign_update",
+    "campaign_posts",
+    "cross_site_campaign_posts",
     "cross_site_destinations",
     "market",
 }
@@ -236,6 +238,19 @@ def release_server(
                 assert request.headers.get("origin") == "https://release-check.example.invalid"
                 if mutation.startswith("cross_destinations_"):
                     return Response(status_code=int(mutation.removeprefix("cross_destinations_")))
+            if path == "/api/v1/campaigns/cmp_000000000000/posts":
+                assert request.method == "POST"
+                assert not request.headers.get("cookie")
+                if (
+                    mutation.startswith("campaign_posts_")
+                    and request.headers.get("origin") != "https://release-check.example.invalid"
+                ):
+                    return Response(status_code=int(mutation.removeprefix("campaign_posts_")))
+                if (
+                    mutation.startswith("cross_posts_")
+                    and request.headers.get("origin") == "https://release-check.example.invalid"
+                ):
+                    return Response(status_code=int(mutation.removeprefix("cross_posts_")))
             if mutation.startswith("checkin_") and path == "/api/v1/checkin":
                 return Response(status_code=int(mutation.removeprefix("checkin_")))
             if mutation.startswith("research_") and path == "/api/v1/setup/market":
@@ -380,6 +395,7 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
     assert "GET /api/v1/market" in requests
     assert "PATCH /api/v1/campaigns/cmp_000000000000" in requests
     assert "POST /api/v1/campaigns/cmp_000000000000/destinations" in requests
+    assert requests.count("POST /api/v1/campaigns/cmp_000000000000/posts") == 2
     assert "POST /api/v1/competitors/saved/remove" in requests
     assert "POST /api/v1/analyze-competitors" in requests
     assert "GET /api/v1/watchlist/run" in requests
@@ -422,6 +438,10 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("update_campaign_500", "campaign_update"),
         ("cross_destinations_200", "cross_site_destinations"),
         ("cross_destinations_401", "cross_site_destinations"),
+        ("campaign_posts_200", "campaign_posts"),
+        ("campaign_posts_500", "campaign_posts"),
+        ("cross_posts_200", "cross_site_campaign_posts"),
+        ("cross_posts_401", "cross_site_campaign_posts"),
         ("market_200", "market"),
         ("market_500", "market"),
     ],
@@ -588,6 +608,7 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
         ("POST", "/api/v1/profile/confirm"): 401,
         ("PATCH", "/api/v1/campaigns/cmp_000000000000"): 401,
         ("POST", "/api/v1/campaigns/cmp_000000000000/destinations"): 403,
+        ("POST", "/api/v1/campaigns/cmp_000000000000/posts"): 401,
         ("POST", "/api/v1/campaigns"): 403,
         ("POST", "/api/v1/setup/market"): 404,
         ("POST", "/api/v1/competitors/saved/remove"): 401,
@@ -600,6 +621,8 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
         "profile_confirm",
         "cross_site_profile_confirm",
         "campaign_update",
+        "campaign_posts",
+        "cross_site_campaign_posts",
         "cross_site_destinations",
         "cross_site_campaigns",
         "setup_research",
@@ -615,6 +638,8 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
             assert (method, path) in refusals
             status = 200 if accepted else refusals[(method, path)]
             if path == "/api/v1/profile/confirm" and kwargs.get("origin") != base:
+                status = 200 if accepted else 403
+            if path == "/api/v1/campaigns/cmp_000000000000/posts" and kwargs.get("origin") != base:
                 status = 200 if accepted else 403
             body = (
                 json.dumps({"detail": checker["SOCIAL_REFUSAL"]}).encode()

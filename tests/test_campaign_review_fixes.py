@@ -315,6 +315,7 @@ def test_a_workspace_save_without_results_or_campaigns_keeps_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     stored = fixture("services")
+    stored["campaign_posts"] = [{"id": "cpost_fixture", "hook": "Saved words"}]
     saved: dict[str, Any] = {}
 
     async def fake_resolve(*_args: Any, **_kwargs: Any) -> AccountSession:
@@ -339,3 +340,4 @@ def test_a_workspace_save_without_results_or_campaigns_keeps_them(
     assert resp.status_code == 200, resp.text
     assert saved["doc"]["outcomes"] == stored["outcomes"]
     assert saved["doc"]["campaigns"] == stored["campaigns"]
+    assert saved["doc"]["campaign_posts"] == stored["campaign_posts"]
