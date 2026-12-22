@@ -3,12 +3,23 @@
 from __future__ import annotations
 
 import copy
+import csv
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from scripts import research_quality_check as quality
+from src.models.research_posts import VerifiedPostDraft
+from src.models.research_run import (
+    VerifiedAudienceCard,
+    VerifiedOfferCard,
+    VerifiedPreset,
+    VerifiedSimilarBusiness,
+)
+from src.models.seller import SellerMemoryEntry
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,30 +30,66 @@ def fixture(name: str) -> dict:
 
 def synthetic() -> dict:
     doc = fixture("art")
-    doc["preferences"]["memory_entries"] = [
-        {
-            "key": "offer.item.mug",
-            "title": "Speckled stoneware mug",
-            "value": "Speckled stoneware mug costs $45. Only 3 left. 12 reviews.",
-            "source": "shop_scan",
-            "confidence": "observed",
-            "source_url": "https://saffronclay.test/shop",
-            "image": "/samples/fixture-mug.webp",
-        },
-        {
-            "key": "offer.item.mug2",
-            "value": "Second mug",
-            "source": "user_input",
-            "confidence": "confirmed",
-            "image": "/samples/fixture-mug-2.webp",
-        },
-        {
-            "key": "site.about",
-            "value": "Made in a small studio.",
-            "source": "shop_scan",
-            "confidence": "observed",
-            "source_url": "https://saffronclay.test/wholesale",
-        },
+    entries = [
+        SellerMemoryEntry(
+            id="mug",
+            key="offer.item.mug",
+            label="Mug",
+            title="Handmade mug listing",
+            value="Speckled stoneware mug costs $45. 3 left. 12 reviews.",
+            price="$45",
+            source="shop_scan",
+            confidence="observed",
+            source_url="https://saffronclay.test/shop",
+            image="https://saffronclay.test/images/mug.webp",
+        ),
+        SellerMemoryEntry(
+            id="service",
+            key="services.1",
+            label="Wholesale",
+            value="Wholesale cups",
+            source="shop_scan",
+            confidence="observed",
+            source_url="https://saffronclay.test/wholesale",
+        ),
+        SellerMemoryEntry(
+            id="seller",
+            key="site.about",
+            label="About",
+            value="Made in a small studio.",
+            source="voice_transcript",
+            confidence="confirmed",
+            seller_edited=True,
+        ),
+    ]
+    doc["preferences"]["memory_entries"] = [e.model_dump(mode="json") for e in entries]
+    research = quality.research_of(doc)
+    research["offer"] = VerifiedOfferCard(
+        title="Speckled stoneware mug", source_url="https://saffronclay.test/shop"
+    ).model_dump(mode="json")
+    research["presets"] = {
+        "main_channel": VerifiedPreset(
+            value="pinterest", reason="Seller chose it", source_url="https://saffronclay.test/shop"
+        ).model_dump(mode="json")
+    }
+    research["similar_businesses"] = [
+        VerifiedSimilarBusiness.model_validate(research["similar_businesses"][0]).model_dump(
+            mode="json"
+        )
+    ]
+    research["audiences"] = [
+        VerifiedAudienceCard.model_validate(a).model_dump(mode="json")
+        for a in research["audiences"]
+    ]
+    research["first_posts"] = [
+        VerifiedPostDraft.model_validate(
+            {
+                **p,
+                "photo_url": "https://saffronclay.test/images/mug.webp" if p["photo_url"] else None,
+                "offer_source_url": "https://saffronclay.test/shop",
+            }
+        ).model_dump(mode="json")
+        for p in research["first_posts"]
     ]
     return doc
 
@@ -88,6 +135,63 @@ def test_supported_price_normalized_and_inferred_price_ignored() -> None:
     )
     quality.research_of(doc)["first_posts"][0]["hook"] = "$99"
     assert any(f.field.endswith("hook") for f in hard(doc))
+
+
+def test_realistic_workspace_is_clean_and_counts_match_noun() -> None:
+    doc = synthetic()
+    assert not hard(doc)
+    post = quality.research_of(doc)["first_posts"][0]
+    post["hook"] = "Only 3 left"
+    post["caption"] = "12 reviews"
+    assert not hard(doc)
+    post["caption"] = "12 orders"
+    assert any(f.text == "12 orders" for f in hard(doc))
+
+
+def test_main_channel_preset_and_verified_market() -> None:
+    doc = synthetic()
+    doc["preferences"]["access"]["channels"] = []
+    assert not hard(doc)
+    research = quality.research_of(doc)
+    research["similar_businesses"][0]["verified"] = False
+    assert any(
+        f.severity == "soft" and f.field.startswith("similar_businesses")
+        for f in quality.check_document("C1", doc)
+    )
+    research.pop("market_completed_at")
+    assert any(
+        f.severity == "unknown" and f.field.startswith("similar_businesses")
+        for f in quality.check_document("C1", doc)
+    )
+
+
+def test_seller_confirmed_entry_counts_but_inferred_does_not() -> None:
+    doc = synthetic()
+    doc["preferences"]["memory_entries"].append(
+        SellerMemoryEntry(
+            id="confirmed",
+            key="seller.note",
+            label="Note",
+            value="Guaranteed results",
+            source="voice_transcript",
+            confidence="confirmed",
+            seller_edited=True,
+        ).model_dump(mode="json")
+    )
+    post = quality.research_of(doc)["first_posts"][0]
+    post["hook"] = "Guaranteed results"
+    assert not hard(doc)
+    doc["preferences"]["memory_entries"][-1]["confidence"] = "inferred"
+    assert any(f.field.endswith("hook") for f in hard(doc))
+
+
+def test_offer_source_must_be_observed_page() -> None:
+    doc = synthetic()
+    quality.research_of(doc)["first_posts"][0]["offer_source_url"] = "https://other.test"
+    assert any(
+        f.field.endswith("offer_source_url") and f.severity == "soft"
+        for f in quality.check_document("C1", doc)
+    )
 
 
 @pytest.mark.parametrize(
@@ -144,6 +248,75 @@ def test_render_uses_labels_and_exact_text() -> None:
     md, csv_text = quality.render(quality.check_document("C1", doc), ["C1"])
     assert "Only 8 left" in md and "Only 8 left" in csv_text
     assert "C1" in md
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    ['=HYPERLINK("https://evil.test","see")', "+1 call now", "-2+3", "@SUM(A1)", "\t=1+1"],
+)
+def test_csv_never_starts_a_cell_with_a_formula(hostile: str) -> None:
+    flag = quality.Flag("C1", "first_posts[1].caption", hostile, "price absent", "hard")
+    _, csv_text = quality.render([flag], ["C1"])
+    row = next(r for r in csv_text.splitlines() if r.startswith("C1,first_posts"))
+    cells = next(csv.reader([row]))
+    assert cells[2] == "'" + hostile
+
+
+def test_markdown_shows_page_html_as_text() -> None:
+    flag = quality.Flag(
+        "C1", "first_posts[1].hook", "<img src=x onerror=alert(1)> & co", "r", "soft"
+    )
+    md, _ = quality.render([flag], ["C1"])
+    assert "<img" not in md and "&lt;img src=x onerror=alert(1)&gt; &amp; co" in md
+
+
+def test_confirmed_entry_page_counts_as_read() -> None:
+    doc = synthetic()
+    entries = doc["preferences"]["memory_entries"]
+    cited = quality.research_of(doc)["audiences"][0]["source_url"]
+    for entry in entries:
+        if entry.get("source_url") == cited:
+            entry["confidence"] = "confirmed"
+    flags = quality.check_document("C1", doc)
+    assert not any(f.field == "audiences[1].source_url" for f in flags)
+
+
+def test_render_has_summary_for_every_creator() -> None:
+    md, csv_text = quality.render([], ["C1", "C2"])
+    assert "| C1 | summary |  | no flags | summary |" in md
+    assert "| C2 | summary |  | no flags | summary |" in md
+    assert "C1,summary,,no flags,summary" in csv_text
+    assert "—" not in md
+
+
+def test_script_starts_by_path_without_writing(tmp_path: Path) -> None:
+    script = ROOT / "scripts/research_quality_check.py"
+    help_result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert help_result.returncode == 0
+    assert "--workspace" in help_result.stdout
+    workspace = ROOT / "tests/fixtures/campaigns/art.json"
+    refused = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "--workspace",
+            str(workspace),
+            "--out",
+            str(ROOT / "quality-output-test"),
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert refused.returncode == 1
+    assert "No module named" not in refused.stderr
 
 
 def test_existing_x_copy_limit() -> None:

@@ -17,8 +17,13 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from scripts import creator_test_report as report
-from src.config import get_operator_settings
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from scripts import creator_test_report as report  # noqa: E402
+from src.config import get_operator_settings  # noqa: E402
+from src.models.seller import SellerMemoryEntry  # noqa: E402
+from src.services.research_posts import _extract_step1_photos  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -84,6 +89,22 @@ def canonical(kind: str, value: str) -> str:
             if amount
             else value
         )
+    if kind == "count":
+        match = COUNT.search(value)
+        if match:
+            words = match.group().casefold().split()
+            if words[0] == "only":
+                words.pop(0)
+            if len(words) > 2 and words[1] == "happy":
+                words.pop(1)
+            noun = words[-1]
+            noun = {
+                "customers": "customer",
+                "reviews": "review",
+                "sales": "sale",
+                "orders": "order",
+            }.get(noun, noun)
+            return words[0].replace(",", "") + ":" + noun
     return re.sub(r"[^a-z0-9]", "", value.casefold())
 
 
@@ -99,13 +120,17 @@ def check_document(label: str, doc: dict) -> list[Flag]:
     found = research_of(doc)
     prefs = obj(doc.get("preferences"))
     onb = obj(doc.get("onboarding"))
+    excluded_sources = {"setup_run", "feedback_suggestion", "sample_snapshot", "voice_demo_fixture"}
     entries = [
         e
         for e in rows(prefs.get("memory_entries"))
         if e.get("status") != "dismissed"
+        and e.get("source") not in excluded_sources
+        and e.get("confidence") not in {"inferred", "uncertain"}
         and (
-            e.get("source") in {"user_input", "onboarding_questions"}
-            or (e.get("confidence") == "observed" and string(e.get("source_url")))
+            e.get("confidence") in {"observed", "confirmed"}
+            or e.get("seller_edited") is True
+            or e.get("source") in {"user_input", "onboarding_questions", "voice_transcript"}
         )
     ]
     evidence = " ".join(string(e.get(k)) for e in entries for k in ("value", "title", "price"))
@@ -129,13 +154,16 @@ def check_document(label: str, doc: dict) -> list[Flag]:
 
     audiences = rows(found.get("audiences"))
     posts = rows(found.get("first_posts"))
+    # A seller's "Looks right" saves a scanned entry as confirmed; its page was still read.
+    read_urls = {
+        string(e.get("source_url"))
+        for e in entries
+        if e.get("confidence") in {"observed", "confirmed"} and string(e.get("source_url"))
+    }
     for i, audience in enumerate(audiences, 1):
         for key in ("name", "what_to_make", "why_they_buy", "where_they_are"):
             inspect(f"audiences[{i}].{key}", string(audience.get(key)))
         source = string(audience.get("source_url"))
-        read_urls = {
-            string(e.get("source_url")) for e in entries if e.get("confidence") == "observed"
-        }
         if not source or (read_urls and source not in read_urls):
             add(
                 f"audiences[{i}].source_url",
@@ -157,34 +185,28 @@ def check_document(label: str, doc: dict) -> list[Flag]:
                     "soft",
                 )
     for i, similar in enumerate(rows(found.get("similar_businesses")), 1):
-        checks = obj(prefs.get("competitor_checks"))
-        checked = obj(checks.get(string(similar.get("url"))))
-        if not (
-            similar.get("checked_at")
-            or checked.get("checked_at")
-            or similar.get("status") == "unknown"
-        ):
+        if not string(found.get("market_completed_at")):
             add(
                 f"similar_businesses[{i}]",
                 string(similar.get("name")),
-                "No check date or unknown status",
+                "No market check date",
+                "unknown",
+            )
+        elif similar.get("verified") is False:
+            add(
+                f"similar_businesses[{i}]",
+                string(similar.get("name")),
+                "Similar business was not verified",
                 "soft",
             )
 
-    saved_offers: set[str] = set()
-    saved_offers |= {
-        string(e.get(key)).casefold()
-        for e in entries
-        if string(e.get("key")).startswith("offer.")
-        for key in ("value", "title")
-        if string(e.get(key))
-    }
+    saved_offer = string(obj(found.get("offer")).get("title")).casefold()
     channels = {
         string(v).casefold()
         for v in obj(prefs.get("access")).get("channels", [])
         if isinstance(v, str)
     }
-    main = string(found.get("main_channel"))
+    main = string(obj(obj(found.get("presets")).get("main_channel")).get("value"))
     if main:
         channels.add(main.casefold())
     sites = {host(v) for v in onb.get("shop_urls", []) if isinstance(v, str)}
@@ -196,17 +218,30 @@ def check_document(label: str, doc: dict) -> list[Flag]:
         for c in rows(doc.get("campaigns"))
         for d in rows(c.get("destinations"))
     }
-    photos = {string(e.get("image")) for e in entries if string(e.get("image"))}
-    photos |= {string(e.get("photo_url")) for e in entries if string(e.get("photo_url"))}
+    photo_entries = []
+    for raw in rows(prefs.get("memory_entries")):
+        try:
+            photo_entries.append(SellerMemoryEntry.model_validate(raw))
+        except ValueError:
+            continue
+    photos = {url for url, _ in _extract_step1_photos(photo_entries)}
     for i, post in enumerate(posts, 1):
         base = f"first_posts[{i}]"
         for key in ("hook", "caption", "cta"):
             inspect(f"{base}.{key}", string(post.get(key)))
         ref = string(post.get("offer_ref"))
-        if ref and saved_offers and ref.casefold() not in saved_offers:
-            add(f"{base}.offer_ref", ref, "Offer not saved", "hard")
-        elif not saved_offers:
+        if not saved_offer:
             add(f"{base}.offer_ref", ref, "No saved offer", "unknown")
+        elif ref.casefold() != saved_offer:
+            add(f"{base}.offer_ref", ref, "names an offer that isn't the saved offer card", "hard")
+        offer_source = string(post.get("offer_source_url"))
+        if offer_source and offer_source not in read_urls:
+            add(
+                f"{base}.offer_source_url",
+                offer_source,
+                "Offer source is not a saved observed page",
+                "soft",
+            )
         link = string(post.get("link") or post.get("url") or post.get("destination_url"))
         if link:
             link_host = host(link)
@@ -240,20 +275,42 @@ def check_document(label: str, doc: dict) -> list[Flag]:
     return flags
 
 
+def csv_cell(value: str) -> str:
+    """Quoted page and model text is untrusted: a spreadsheet must show it, never run it."""
+    if value[:1] in {"\t", "\r", "\n"} or value.lstrip()[:1] in {"=", "+", "-", "@"}:
+        return "'" + value
+    return value
+
+
+def md_cell(value: str) -> str:
+    """Plain text in a Markdown table cell: no column breaks, line breaks or HTML."""
+    text = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
 def render(flags: list[Flag], labels: list[str]) -> tuple[str, str]:
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(("creator", "field", "text", "reason", "severity"))
     for flag in flags:
-        writer.writerow((flag.creator, flag.field, flag.text, flag.reason, flag.severity))
+        cells = (flag.creator, flag.field, flag.text, flag.reason, flag.severity)
+        writer.writerow(tuple(csv_cell(c) for c in cells))
     markdown = ["| Creator | Field | Exact text | Reason | Severity |", "|---|---|---|---|---|"]
     for flag in flags:
         cells = (flag.creator, flag.field, flag.text, flag.reason, flag.severity)
-        markdown.append(
-            "| " + " | ".join(c.replace("|", "\\|").replace("\n", " ") for c in cells) + " |"
+        markdown.append("| " + " | ".join(md_cell(c) for c in cells) + " |")
+    for label in labels:
+        counts = {
+            severity: sum(f.creator == label and f.severity == severity for f in flags)
+            for severity in ("hard", "soft", "unknown")
+        }
+        summary = (
+            f"{counts['hard']} hard, {counts['soft']} soft, {counts['unknown']} unknown"
+            if any(counts.values())
+            else "no flags"
         )
-    if not flags:
-        markdown.append("| " + ", ".join(labels) + " | — | — | No flags in saved fields | — |")
+        writer.writerow((label, "summary", "", summary, "summary"))
+        markdown.append(f"| {label} | summary |  | {summary} | summary |")
     return "\n".join(markdown) + "\n", output.getvalue()
 
 
