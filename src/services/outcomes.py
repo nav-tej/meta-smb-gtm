@@ -71,7 +71,12 @@ async def save_account_outcome(account: AccountSession, outcome: Outcome) -> Out
     post_id = campaigns.known_post_id(doc, outcome.post_id)
     campaign_id = campaigns.known_campaign_id(doc, outcome.campaign_id)
     campaign_post = next((p for p in campaigns.campaign_posts(doc) if p.get("id") == post_id), None)
-    if campaign_post and campaign_post.get("campaign_id") != campaign_id:
+    # A campaign post needs its own campaign, and when both ids are named the post must be one
+    # of that campaign's, setup drafts included. A mismatched pair is dropped together (Dec 22).
+    mismatched = (campaign_post and campaign_post.get("campaign_id") != campaign_id) or (
+        post_id and campaign_id and not campaigns.post_belongs(doc, campaign_id, post_id)
+    )
+    if mismatched:
         post_id = campaign_id = None
     outcome = outcome.model_copy(
         update={

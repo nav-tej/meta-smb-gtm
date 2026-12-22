@@ -185,3 +185,53 @@ def test_null_fields_change_nothing():
     doc, post, _ = campaigns.create_post(doc, cid, "request001")
     _, same, changed = campaigns.update_post(doc, cid, post["id"], {"status": None, "hook": None})
     assert not changed and same["status"] == "draft"
+
+
+def test_title_matching_never_picks_a_campaign_post():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    doc, posted, _ = campaigns.update_post(doc, cid, post["id"], {"status": "posted"})
+    result = {
+        "title": posted["offer_ref"],
+        "channel": posted["channel"],
+        "created_at": "2099-01-01T00:00:00+00:00",
+    }
+    own = campaigns.campaign_posts(doc)
+    assert posted["id"] not in campaigns.logged_posts(own, [result])
+    assert posted["id"] in campaigns.logged_posts(own, [{**result, "post_id": posted["id"]}])
+
+
+def test_post_belongs_to_its_own_campaign_only():
+    doc = fixture("services")
+    assert campaigns.post_belongs(doc, "cmp_b1c2d3e4f5a6", "svc-post-1")
+    assert not campaigns.post_belongs(doc, "cmp_c1d2e3f4a5b6", "svc-post-1")
+    assert not campaigns.post_belongs(doc, "cmp_000000000000", "svc-post-1")
+
+
+def test_next_draft_takes_the_link_of_the_post_that_went_out_last():
+    from datetime import UTC, datetime
+
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, first, _ = campaigns.create_post(doc, cid, "request001")
+    doc, second, _ = campaigns.create_post(doc, cid, "request002")
+    went_out = ((second, "https://b-shop.test/b", 1), (first, "https://a-shop.test/a", 2))
+    for post, link, day in went_out:
+        doc, _, _ = campaigns.update_post(
+            doc,
+            cid,
+            post["id"],
+            {"destination_url": link, "status": "posted"},
+            now=datetime(2099, 1, day, tzinfo=UTC),
+        )
+    doc, third, _ = campaigns.create_post(doc, cid, "request003")
+    assert third["destination_url"] == "https://a-shop.test/a"
+    assert third["destination_source"] == "previous_post"
+
+
+def test_author_cta_names_the_book():
+    doc = fixture("author")
+    doc, post, _ = campaigns.create_post(doc, "cmp_d1e2f3a4b5c6", "request001")
+    assert post["cell_match"] in {"exact", "other_kind"}
+    assert "[book]" not in post["cta"] and post["offer_ref"] in post["cta"]

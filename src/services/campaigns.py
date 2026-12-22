@@ -213,7 +213,9 @@ def logged_posts(
     carry only a title: those match the earliest posted, still unmatched draft with exactly that
     title (or the 80 characters a log link carries) on the same platform, posted before the
     result was logged. Nothing logged before the post was written counts for it;
-    `written_at` is the fallback for older drafts without their own timestamp.
+    `written_at` is the fallback for older drafts without their own timestamp. A campaign post
+    matches by id only: its log links always carry the id, and a campaign's posts share the
+    offer's title, so a title can't tell them apart (Codex review, Dec 22).
     """
     posted = sorted(
         (p for p in posts if _safe_id(p.get("id")) and (p.get("posted") or p.get("posted_at"))),
@@ -243,7 +245,7 @@ def logged_posts(
         platform = _platform(result.get("channel"))
         for post in posted:
             pid = _safe_id(post.get("id"))
-            if pid in matched or not after_writing(result, post):
+            if pid in matched or post.get("campaign_id") or not after_writing(result, post):
                 continue
             full = _post_title(post)
             if title not in {_norm(full), _norm(full[:LINK_TITLE_CHARS])}:
@@ -581,6 +583,17 @@ def known_post_id(document: dict[str, Any], post_id: str | None) -> str | None:
     )
 
 
+def post_belongs(document: dict[str, Any], campaign_id: str, post_id: str) -> bool:
+    """The post is one of the named campaign's: a setup draft it links or its own post."""
+    campaign = next((c for c in campaigns(document) if c.id == campaign_id), None)
+    if campaign is None:
+        return False
+    drafts = campaign_drafts(campaign, first_posts(document)) + campaign_posts(
+        document, campaign_id
+    )
+    return any(_safe_id(p.get("id")) == post_id for p in drafts)
+
+
 def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str | None:
     if not campaign_id:
         return None
@@ -621,19 +634,28 @@ def create_post(
         )
     offer = campaign.offer_ref
     cta = cell.cta[0].text if cell else ""
-    for placeholder in ("item", "product", "service", "offer", "title"):
+    # The reviewed cells name the offer as [item] (a pin) or [book] (an author's cells).
+    for placeholder in ("item", "book", "product", "service", "offer", "title"):
         cta = cta.replace(f"[{placeholder}]", offer)
     previous = campaign_drafts(campaign, first_posts(document)) + campaign_posts(
         document, campaign_id
     )
     posted = [p for p in previous if _is_posted(p)]
+    # The link of the post that went out last (by posted_at; stored order breaks ties), not
+    # the last one in the list: a post brought back and posted later is the newer one.
+    latest = (
+        max(
+            enumerate(posted),
+            key=lambda pair: (_when(pair[1].get("posted_at")) or _EARLIEST, pair[0]),
+        )[1]
+        if posted
+        else None
+    )
     destination = ""
     destination_source = "none"
     for candidate, source in (
         (
-            (posted[-1].get("destination_url") or posted[-1].get("offer_source_url"))
-            if posted
-            else None,
+            (latest.get("destination_url") or latest.get("offer_source_url")) if latest else None,
             "previous_post",
         ),
         (campaign.destinations[0].url if campaign.destinations else None, "campaign_destination"),

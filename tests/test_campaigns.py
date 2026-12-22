@@ -586,3 +586,19 @@ def test_campaign_post_null_status_changes_nothing(server: dict[str, Any]) -> No
     assert result.status_code == 200, result.text
     assert result.json()["post"]["status"] == "draft"
     assert server["saves"] == []
+
+
+def test_setup_post_with_another_campaign_drops_both_ids(server: dict[str, Any]) -> None:
+    server["doc"] = fixture("services")
+    with client() as c:
+        for cid in ("cmp_c1d2e3f4a5b6", "cmp_b1c2d3e4f5a6"):
+            result = c.post(
+                "/api/v1/outcomes",
+                json={"title": "A post", "post_id": "svc-post-1", "campaign_id": cid},
+                headers=SAME_ORIGIN,
+            )
+            assert result.status_code == 200, result.text
+    rejected, accepted = server["doc"]["outcomes"][-2:]
+    assert "post_id" not in rejected and "campaign_id" not in rejected
+    assert accepted["post_id"] == "svc-post-1"
+    assert accepted["campaign_id"] == "cmp_b1c2d3e4f5a6"
