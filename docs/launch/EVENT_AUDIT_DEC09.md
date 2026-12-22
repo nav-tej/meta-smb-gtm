@@ -97,8 +97,8 @@ changed in this branch.
 |---|---|---|---|---|
 | `this_week_changes_opened` | A link in the Changed row: see or check changes (digest), or add, analyze or view a competitor (Profile). | `from_move`: a ranked move was on the card | The seller acted on the Changed row. | Which of its links, or that a check or analysis ran. |
 | `this_week_move_opened` *(new name)* | The Move row's "Review profile". | same | The seller opened Profile from the Move row. | That they read or changed anything. |
-| `this_week_post_opened` *(fixed)* | The Post row's button. | `from_move`: true only when it opened the ranked move (false for a setup post) | The seller opened a post to work on. | That they finished it. |
-| `this_week_result_opened` | The Result row's link to Results. | `from_move`: a ranked move was on the card | The seller opened the log form. | That a result was saved (`result_logged`). |
+| `this_week_post_opened` *(fixed)* | The Post row's button. | `from_move`: true only when it opened the ranked move (false for a setup post); `from_campaign` (Dec 22): it opened the active campaign's next step | The seller opened a post to work on. | That they finished it. |
+| `this_week_result_opened` | The Result row's link to Results. | `from_move`: a ranked move was on the card; `from_campaign` (Dec 22): the link logs a campaign's post, with its post and campaign ids | The seller opened the log form. | That a result was saved (`result_logged`). |
 
 ### Setup (`/welcome`)
 

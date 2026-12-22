@@ -235,3 +235,18 @@ def test_author_cta_names_the_book():
     doc, post, _ = campaigns.create_post(doc, "cmp_d1e2f3a4b5c6", "request001")
     assert post["cell_match"] in {"exact", "other_kind"}
     assert "[book]" not in post["cta"] and post["offer_ref"] in post["cta"]
+
+
+def test_log_href_names_the_posted_post_while_a_later_one_waits():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc["outcomes"].append({"post_id": "svc-post-3", "created_at": "2026-12-20"})
+    doc, first, _ = campaigns.create_post(doc, cid, "request001")
+    doc, _, _ = campaigns.update_post(doc, cid, first["id"], {"status": "posted"})
+    doc, second, _ = campaigns.create_post(doc, cid, "request002")
+    view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
+    assert view.next_action.post_id == second["id"]
+    assert view.log_href and f"post={first['id']}" in view.log_href
+    assert f"campaign={cid}" in view.log_href
+    doc["outcomes"].append({"post_id": first["id"], "campaign_id": cid, "created_at": "2026-12-30"})
+    assert campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True).log_href is None

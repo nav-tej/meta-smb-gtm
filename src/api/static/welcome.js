@@ -4558,7 +4558,50 @@
   //   Result   the newest logged result (document.outcomes) and a link to log one.
   // It replaces "Start here" and the separate "Top next move" card.
   let thisWeekArgs = null;
-  function syncFirstMoveCard(show, onboarding, user, doc) {
+  // Home reads campaigns only when the workspace holds an active one: one GET (Dec 22).
+  async function loadActiveCampaigns(ownerId, doc) {
+    const stored = Array.isArray(doc?.campaigns) ? doc.campaigns : [];
+    if (!ownerId || !stored.some((c) => c && c.status === 'active')) return null;
+    try {
+      const resp = await fetch('/api/v1/campaigns', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-Muse-Owner': ownerId },
+      });
+      if (!resp.ok) return null;
+      const data = await resp.json();
+      return Array.isArray(data?.campaigns) ? data.campaigns : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  const CAMPAIGN_STEP_KINDS = ['finish_draft', 'add_photo', 'prepare_draft', 'next_post', 'log_result'];
+  const CAMPAIGN_CHANNEL_NAMES = {
+    instagram: 'Instagram',
+    facebook: 'Facebook',
+    x: 'X',
+    tiktok: 'TikTok',
+    linkedin: 'LinkedIn',
+    email: 'your newsletter',
+    pinterest: 'Pinterest',
+    google_business: 'Google Business',
+  };
+  // The Monday email's order: stored order, with a campaign that only asks for a review last.
+  function campaignOrder(views) {
+    return (Array.isArray(views) ? views : [])
+      .filter((v) => v && v.campaign && v.campaign.status === 'active' && v.next_action)
+      .sort((a, b) => Number(a.next_action.kind === 'review') - Number(b.next_action.kind === 'review'));
+  }
+  function campaignTitle(campaign) {
+    const who = String(campaign?.audience_name || '').trim() || 'Your campaign';
+    return `${who} on ${CAMPAIGN_CHANNEL_NAMES[campaign?.channel] || 'your channel'}`;
+  }
+  // Server-made links are site paths; anything else is ignored.
+  function sameSiteHref(href) {
+    return typeof href === 'string' && /^\/(?!\/)/.test(href) ? href : '';
+  }
+
+  function syncFirstMoveCard(show, onboarding, user, doc, campaignViews = null) {
     const card = document.getElementById('firstMoveCard');
     if (!card) return;
     if (!show) {
@@ -4574,7 +4617,7 @@
       delete document.documentElement.dataset.thisWeek;
       return;
     }
-    thisWeekArgs = { onboarding, user, doc };
+    thisWeekArgs = { onboarding, user, doc, campaignViews };
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -4668,8 +4711,35 @@
     const nextSetupPost = nextSetupPostIdx >= 0 ? firstPosts[nextSetupPostIdx] : null;
     // True only when the Post button opens the ranked move in the editor (not a setup post).
     let postOpensMove = false;
+    // An active campaign leads the Post row with its server-made next step (Dec 22). While a
+    // posted post waits for its result, the Result row holds the one filled button instead.
+    const focus = campaignOrder(campaignViews).find((v) => CAMPAIGN_STEP_KINDS.includes(v.next_action.kind)) || null;
+    const focusAction = focus ? focus.next_action : null;
+    // A campaign whose research changed only asks for a review; with nothing ahead of it, Home
+    // says so, as the Monday email does (Codex review, Dec 22).
+    const reviewFocus = focus
+      ? null
+      : campaignOrder(campaignViews).find((v) => v.next_action.kind === 'review' && sameSiteHref(v.next_action.href)) || null;
+    let postRowHasButton = true;
 
-    if (nextSetupPost) {
+    if (focus && focusAction.kind === 'log_result') {
+      postRowHasButton = false;
+      const li = row('post', 'Post', [`Next post for ${campaignTitle(focus.campaign)}`, 'Log how your last post did first. Then we set up the next one.']);
+      li.dataset.campaign = focus.campaign.id;
+    } else if (focus && sameSiteHref(focusAction.href)) {
+      const fresh = focusAction.kind === 'next_post' || focusAction.kind === 'prepare_draft';
+      const label = fresh ? 'Write the next post' : focusAction.kind === 'add_photo' ? 'Add the photo' : 'Open this post';
+      const post = link(label, own(sameSiteHref(focusAction.href)), 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      const note = fresh ? `${campaignTitle(focus.campaign)}. Free: we build it from your saved research.` : campaignTitle(focus.campaign);
+      const li = row('post', 'Post', [focusAction.label || label, note], post);
+      li.dataset.campaign = focus.campaign.id;
+    } else if (reviewFocus) {
+      const post = link('Review the campaign', own(sameSiteHref(reviewFocus.next_action.href)), 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      const li = row('post', 'Post', [reviewFocus.next_action.label || 'Your research changed. Review this campaign', campaignTitle(reviewFocus.campaign)], post);
+      li.dataset.campaign = reviewFocus.campaign.id;
+    } else if (nextSetupPost) {
       const postHref = own(`/today?from=setup&post=${encodeURIComponent(nextSetupPost.id)}`);
       const post = link('Open this post', postHref, 'first-move-btn primary');
       post.id = 'thisWeekPostBtn';
@@ -4703,7 +4773,17 @@
     let resultText;
     let resultLinkLabel = 'Log a result';
     let resultHref = own('/progress');
-    if (setupPostedNewer) {
+    // A campaign's posted post still waiting for its result: the link carries its post and
+    // campaign ids, so the result moves that campaign on (as in the Monday email).
+    const logView = campaignOrder(campaignViews).find((v) => sameSiteHref(v.log_href)) || null;
+    if (logView) {
+      const logHref = sameSiteHref(logView.log_href);
+      const params = new URLSearchParams(logHref.split('?')[1] || '');
+      const loggedTitle = String(params.get('title') || 'your post').trim().slice(0, 80);
+      resultText = [`You posted "${loggedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
+      resultLinkLabel = 'Log how it did';
+      resultHref = own(logHref);
+    } else if (setupPostedNewer) {
       const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
       resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
       resultLinkLabel = 'Log how it did';
@@ -4721,7 +4801,7 @@
     } else {
       resultText = ['No results logged yet.', 'Posted something? Logging how it did takes 30 seconds.'];
     }
-    row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref));
+    row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref, postRowHasButton ? 'first-move-btn' : 'first-move-btn primary'));
 
     // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
     // `from_move` on the Post row: its button opened the ranked move (a setup post is not a
@@ -4738,8 +4818,11 @@
       const event = tracked[li.dataset.row];
       if (!event) return;
       const fromMove = li.dataset.row === 'post' ? postOpensMove : Boolean(top);
+      // Dec 22: the Post button opened the active campaign's next step, or the Result link
+      // logs a campaign's post.
+      const fromCampaign = li.dataset.row === 'post' ? Boolean(focus || reviewFocus) : li.dataset.row === 'result' ? Boolean(logView) : false;
       li.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
-        trackEvent(event, { from_move: fromMove });
+        trackEvent(event, { from_move: fromMove, from_campaign: fromCampaign });
       }));
     });
     card.append(title, rows);
@@ -4820,8 +4903,8 @@
   // Seller memory finishes ranking after the card is drawn: redraw with the move (no network).
   document.addEventListener('muse:moves-ready', () => {
     if (!thisWeekArgs) return;
-    const { onboarding, user, doc } = thisWeekArgs;
-    syncFirstMoveCard(true, onboarding, user, doc);
+    const { onboarding, user, doc, campaignViews } = thisWeekArgs;
+    syncFirstMoveCard(true, onboarding, user, doc, campaignViews);
   });
 
   let setupHeroHidLoggedOut = [];
@@ -4869,6 +4952,8 @@
 
     if (modeState.isLoading) return;
     if (modeState.isError || modeState.isExpired) {
+      // Emptied, not only hidden: it holds the last owner's names and links.
+      syncFirstMoveCard(false);
       const rd = document.getElementById('returningDashboard');
       if (rd) rd.hidden = true;
       const sf = document.getElementById('sampleAdFormatsGallery');
@@ -4896,6 +4981,7 @@
     const server = await loadServerWorkspaceDoc();
     if (seq !== homeSyncEpoch || !guard.isCurrent()) return;
     if (server.authStatus === 'error' || server.authStatus === 'expired' || server.authStatus === 'loading') {
+      syncFirstMoveCard(false);
       const rd = document.getElementById('returningDashboard');
       if (rd) rd.hidden = true;
       const sf2 = document.getElementById('sampleAdFormatsGallery');
@@ -4910,6 +4996,12 @@
     const onboarding = isSignedIn ? (server.doc?.onboarding || null) : null;
 
     const setupPending = isSignedIn && !hasCompletedSetup(onboarding, server.doc);
+    // An active campaign's next step is read before anything is drawn, so the page changes
+    // owners in one step and never shows one owner's card beside another's workspace (Codex
+    // review, Dec 22). One more read, only for a seller with an active campaign.
+    const showWeek = Boolean(isSignedIn && !setupPending && !modeState.isSample);
+    const campaignViews = showWeek ? await loadActiveCampaigns(server.user.id, server.doc) : null;
+    if (seq !== homeSyncEpoch || !guard.isCurrent()) return;
 
     // Setup not finished. Arriving from sign-in (the /account landing, an OAuth return, or a
     // sign-in on this page) still goes to the wizard. A seller who comes back to the dashboard
@@ -4956,7 +5048,7 @@
       applyFn();
     }
     syncSetupHero(Boolean(setupPending && modeState.isSample), Boolean(modeState.isSample));
-    syncFirstMoveCard(Boolean(isSignedIn && !setupPending && !modeState.isSample), onboarding, server.user, server.doc);
+    syncFirstMoveCard(showWeek, onboarding, server.user, server.doc, campaignViews);
   }
 
   let homeModeSubscribed = false;
