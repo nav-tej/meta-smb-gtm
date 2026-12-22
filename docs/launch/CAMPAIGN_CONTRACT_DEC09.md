@@ -7,6 +7,8 @@ contract.
 **Status:**
 - **Live (PR #39):** campaigns, their next action and result links (A1).
 - **Merged for the next release:** Market and destinations (A2).
+- **Built, not merged (Dec 22, `claude/typed-results-dec22`):** typed results and the
+  campaign's next change. Report: `CLAUDE_TYPED_RESULTS_DEC22.md`.
 
 ## What a campaign is
 
@@ -77,10 +79,49 @@ marketplace page).
 The campaigns list has a 1 MB budget inside the 3 MB workspace: past it, adding a place or a
 campaign answers 409 "Your campaigns are full."
 
-### Outcome (existing, two optional fields)
+### Outcome (existing; typed since Dec 22)
 
 `post_id` (a `first_posts[].id`) and `campaign_id`. An outcome without them still counts, as
 today. Publication is never inferred from opening a platform or from copying a draft.
+
+**Typed results (Dec 22).** A result says what the seller counted, so "0", "I don't know" and
+"Check later" stay apart (`src/models/outcome.py`):
+
+| Field | Type | Rule |
+|---|---|---|
+| `reach`, `clicks`, `orders` | int ≥ 0 or null | Null means not counted. |
+| `revenue` | number ≥ 0 or null | Null means not counted. |
+| `signups`, `inquiries`, `bookings` | int ≥ 0 or null | New. Never backfilled with 0, on any row. |
+| `measured` | list of the seven count names, or absent | The counts the seller reported, in a fixed order. Absent marks a legacy result. |
+| `status` | `reported` (default) or `unknown` | `unknown` is "I don't know": every count stays null and `measured` is `[]`. |
+| `legacy` | bool, derived on every read, never stored | True when `measured` is absent. |
+
+- **"Check later"** saves nothing. The page keeps it as a reminder only.
+- **`POST /api/v1/outcomes`:**
+  - With `measured` (or `status`) the request is typed. Exactly the counts it lists are numbers.
+    Any other count must be null or left out.
+  - `status: unknown` carries no numbers.
+  - A refusal is a plain 422: "Add a number for each result you counted.", "Send only the
+    numbers you counted.", "Add a number you counted, or choose I don't know." or "A result you
+    don't know yet has no numbers."
+  - Without `measured` or `status` it is a legacy client (today's progress page) and is stored
+    exactly as before: a missing classic count is 0, there is no `measured` or `status`, and a
+    null number is still refused. A legacy request with `signups`, `inquiries` or `bookings`
+    gets 422 "Say which numbers you counted to log signups, inquiries or bookings."
+  - `known_post_id`, `known_campaign_id` and the mismatched-pair rule apply as before.
+- **Stored:** unmeasured counts are left out, never stored as 0.
+- **Reading a stored result:** a typed result keeps only the counts it lists that hold a number.
+  A count it doesn't list is ignored, and a name from a newer writer is skipped, not fatal.
+- **Legacy results** keep their old meaning: the four classic numbers, where the form saved a
+  blank as 0. Every view marks them `legacy`. A decision (the next change, the reports' goal
+  count) uses only their numbers above 0, because a legacy 0 may be a blank.
+- **`GET /api/v1/outcomes` and `/summary`:**
+  - each outcome carries `measured`, `status` and `legacy`;
+  - totals add only reported numbers (legacy results report their four classic ones);
+  - `counted` says how many results reported each count, so 0 orders from three results that
+    counted orders differs from nobody counting orders;
+  - `unknown_results` and `legacy_results` count those rows;
+  - `net_roi_usd` stays null until a result reported revenue.
 
 **How a result meets its post** (matched once per workspace, one result per post):
 - by `post_id`;
@@ -148,7 +189,7 @@ own document.
 
 | Route | Does | Notes |
 |---|---|---|
-| `GET /api/v1/campaigns` | Campaigns, each with `posts`, `next_action` and `blocked_by` | No model calls, no runs. |
+| `GET /api/v1/campaigns` | Campaigns, each with `posts`, `next_action`, `next_change` and `blocked_by` | No model calls, no runs. |
 | `POST /api/v1/campaigns/{id}/posts` | Make and save a playbook draft | `request_id`, owner and version bound. A retry returns the same post. |
 | `PATCH /api/v1/campaigns/{id}/posts/{post}` | Edit words, destination, known photo or status | A posted post's words and time are fixed. |
 | `POST /api/v1/campaigns` | Create from `{audience_id, channel?, goal?, weekly_minutes?, offer_ref?, request_id}` | Links the audience's existing first posts. With the same `request_id`, the same campaign comes back. One active campaign per audience and channel; another create for it returns the existing one. |
@@ -156,7 +197,7 @@ own document.
 | `POST /api/v1/campaigns/{id}/destinations` | Add a seller destination | 20 at most. |
 | `DELETE /api/v1/campaigns/{id}/destinations/{dst}` | Remove one | Send a JSON body with `expected_owner` and `expected_version` (without one: 422). |
 | `GET /api/v1/market` | The Market projection | No model calls, no runs. Signed out, it answers 401. |
-| `POST /api/v1/outcomes` (existing) | Accepts `post_id` and `campaign_id` | Checked against the owner's document. Unknown ids are dropped, not stored. |
+| `POST /api/v1/outcomes` (existing) | Accepts `post_id` and `campaign_id`, and since Dec 22 typed counts (`measured`, `status`) | Ids are checked against the owner's document; unknown ids are dropped, not stored. A typed request names exactly its numbers (see Outcome). |
 
 **Release order:**
 - **PR A1:** contract, fixtures, campaign create/update/list, the next action and outcome links
@@ -225,8 +266,8 @@ The first unposted setup or campaign post, in that order, determines `add_photo`
 do not block `next_post`. The result link uses the campaign post's id; a result with mismatched
 campaign and post ids drops both. Title matching only considers results after post creation.
 
-`GET /api/v1/campaigns` derives two fields on each `CampaignView` from the same workspace
-read. Neither field is stored.
+`GET /api/v1/campaigns` derives these fields on each `CampaignView` from the same workspace
+read. None of them is stored.
 
 - `research_checked_at: str | None` is the saved ISO string from
   `research.market_completed_at`, or null when unavailable.
@@ -234,9 +275,47 @@ read. Neither field is stored.
   `logged_for` to a setup draft or campaign post. An explicit campaign id takes precedence
   over a shared post or title match. Order by `created_at`, using `date` for missing or tied
   timestamps. Return null if there is no result. Otherwise return exactly
-  `{title, channel, date, orders, clicks, reach, revenue, post_id}` from the outcome.
+  `{title, channel, date, orders, clicks, reach, revenue, signups, inquiries, bookings,
+  measured, status, legacy, post_id}` from the outcome (the typed fields since Dec 22).
   Cap the title at 150 characters, preserve logged numbers including zero, and use null
-  for missing fields. Omit notes and all other ids.
+  for missing fields. A typed result's unmeasured counts are null. Omit notes and all other
+  ids.
+- `next_change` is the campaign's one next change; see below.
+
+## Next change (Dec 22; derived on every read, never stored)
+
+`CampaignView.next_change` is `{kind, why, keep, change, check_after}`, computed on every
+`GET /api/v1/campaigns` read from saved data, with no model call.
+
+- **What decides:** the campaign's posted post that went out last (by `posted_at`; stored order
+  breaks ties) and the result matched to that post (`logged_for`).
+- **The goal** comes from `document.onboarding.goal`, not the campaign's own `goal`:
+  - `sales` reads `orders`;
+  - `subscribers` reads `signups`;
+  - `leads` reads `inquiries`;
+  - bookings stay separate. Other goals have no single count yet.
+- **Legacy results:** only their numbers above 0 decide.
+
+The first row that applies wins:
+
+| Observation | `kind` |
+|---|---|
+| Paused, archived or review-only (the audience left the research) | `none` |
+| No posted post | `finish_post` |
+| Posted, no result or `status: unknown`, inside the review window (3 days; 7 when the post's channel is `email`) | `wait`, with `check_after` = `posted_at` + window (ISO 8601 UTC) |
+| Same, after the window or without a `posted_at` | `measure_next_time` |
+| Reach measured above 0, clicks measured 0, goal count not above 0 | `change_opening` |
+| Clicks measured above 0, goal count measured 0 | `check_path` |
+| Goal count above 0 | `repeat_with_one_change` |
+| Anything the measured fields cannot decide | `measure_next_time` |
+
+**The words:**
+- `why` is one plain sentence using only measured numbers, for example "40 people saw it and
+  nobody clicked." or "12 people clicked, but we don't know how many ordered."
+- `keep` and `change` are fixed phrases (`change` names the goal's count for
+  `measure_next_time`).
+- Copy says "we", never "Muse", with no em dashes and no invented numbers.
+- `check_after` is null except for `wait`.
 
 ## Review (Dec 9, Claude)
 
