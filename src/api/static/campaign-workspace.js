@@ -84,6 +84,7 @@
   let workspaceDoc = null;
   let workspaceVersion = 0;
   let businessName = '';
+  let researchLive = false;
 
   let marketData = null;
   let marketUnavailable = false;
@@ -937,17 +938,42 @@
     const comparisons = Array.isArray(marketData?.comparisons) ? marketData.comparisons : [];
     const opportunities = Array.isArray(marketData?.opportunities) ? marketData.opportunities : [];
     const researchDate = shortDate(marketData?.research_rev || '');
+    const isMarketEmpty = !offer && !searches.length && !comparisons.length && !opportunities.length;
+    const marketSub = document.getElementById('pfCompetitorsSub');
+    if (marketSub) {
+      marketSub.textContent =
+        isMarketEmpty && !researchLive
+          ? 'Watch similar sites below or open Create to write your next post.'
+          : 'Your offer, what buyers search for, similar businesses, and ideas you can turn into a campaign.';
+    }
 
-    if (!offer && !searches.length && !comparisons.length && !opportunities.length) {
+    if (isMarketEmpty) {
       const empty = el('div', { class: 'pf-empty-box', id: 'cwMarketEmpty' });
-      empty.appendChild(el('p', {}, 'We have not saved market research for your business yet.'));
-      empty.appendChild(
-        el(
-          'a',
-          { class: 'pf-btn pf-btn-outline', href: '/welcome?edit=1' },
-          'Build my market view in setup'
-        )
-      );
+      if (researchLive) {
+        empty.appendChild(el('p', {}, 'We have not saved market research for your business yet.'));
+        empty.appendChild(
+          el(
+            'a',
+            { class: 'pf-btn pf-btn-outline', href: '/welcome?edit=1', 'data-empty-action': 'setup' },
+            'Build my market view in setup'
+          )
+        );
+      } else {
+        empty.appendChild(
+          el(
+            'p',
+            {},
+            'Market research in setup is not turned on yet. You can write a post in Create or watch similar sites below.'
+          )
+        );
+        empty.appendChild(
+          el(
+            'a',
+            { class: 'pf-btn pf-btn-outline', href: '/today', 'data-empty-action': 'create' },
+            'Open Create'
+          )
+        );
+      }
       root.appendChild(empty);
       mount.appendChild(root);
       return;
@@ -1914,16 +1940,50 @@
 
     if (!campaignViews.length) {
       const empty = el('div', { class: 'pf-empty-box', id: 'cwCampaignsEmpty' });
-      empty.appendChild(
-        el(
-          'p',
-          {},
-          'You have not started a campaign yet. Pick an opportunity in Market above to turn it into a campaign.'
-        )
-      );
-      empty.appendChild(
-        el('a', { class: 'pf-btn pf-btn-outline', href: '/profile#competitors' }, 'See Market opportunities')
-      );
+      const hasOpportunities =
+        Array.isArray(marketData?.opportunities) && marketData.opportunities.length > 0;
+      if (hasOpportunities) {
+        empty.appendChild(
+          el(
+            'p',
+            {},
+            'You have not started a campaign yet. Pick an opportunity in Market above to turn it into a campaign.'
+          )
+        );
+        empty.appendChild(
+          el(
+            'a',
+            { class: 'pf-btn pf-btn-outline', href: '/profile#competitors', 'data-empty-action': 'market' },
+            'See Market opportunities'
+          )
+        );
+      } else if (researchLive) {
+        empty.appendChild(
+          el(
+            'p',
+            {},
+            'You have not started a campaign yet. Finish setup research to pick an audience and start a campaign.'
+          )
+        );
+        empty.appendChild(
+          el(
+            'a',
+            { class: 'pf-btn pf-btn-outline', href: '/welcome?edit=1', 'data-empty-action': 'setup' },
+            'Build my market view in setup'
+          )
+        );
+      } else {
+        empty.appendChild(
+          el('p', {}, 'No campaigns yet. You can write and edit posts for free in Create.')
+        );
+        empty.appendChild(
+          el(
+            'a',
+            { class: 'pf-btn pf-btn-outline', href: '/today', 'data-empty-action': 'create' },
+            'Open Create'
+          )
+        );
+      }
       root.appendChild(empty);
       mount.appendChild(root);
       return;
@@ -1972,6 +2032,7 @@
     workspaceDoc = null;
     workspaceVersion = 0;
     businessName = '';
+    researchLive = false;
     marketData = null;
     marketUnavailable = false;
     marketError = '';
@@ -2001,7 +2062,7 @@
     }
   }
 
-  async function sync({ ownerId, doc, version, bizName } = {}) {
+  async function sync({ ownerId, doc, version, bizName, researchLive: isResearchLive } = {}) {
     loadSeq += 1;
     const guard = window.museModes?.bindAsyncGuard?.() || { isCurrent: () => true };
     if (!ownerId || window.museModes?.isSampleMode?.()) {
@@ -2019,6 +2080,7 @@
       workspaceVersion = Number(version);
     }
     businessName = String(bizName || workspaceDoc?.onboarding?.business_name || '').trim();
+    researchLive = Boolean(isResearchLive);
     selectedCampaignId = readRequestedCampaignId() || selectedCampaignId;
     marketUnavailable = false;
     marketError = '';

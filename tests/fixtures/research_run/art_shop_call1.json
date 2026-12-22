@@ -1,0 +1,119 @@
+{
+  "business_type": "products",
+  "business_type_evidence": {
+    "text": "Site lists small-batch archival watercolor prints and framed originals for sale.",
+    "source_url": "https://cedar-ridge-prints.test/products/misty-harbor-print"
+  },
+  "goal": "sales",
+  "goal_why": {
+    "text": "Product pages include Add to cart buttons and direct print pricing.",
+    "source_url": "https://cedar-ridge-prints.test/products/misty-harbor-print"
+  },
+  "main_channel": "instagram",
+  "main_channel_why": {
+    "text": "Shop footer links directly to Instagram for coastal art buyers.",
+    "source_url": "https://cedar-ridge-prints.test/"
+  },
+  "offer": {
+    "title": "Small-batch coastal watercolor prints on cotton rag paper",
+    "source_url": "https://cedar-ridge-prints.test/products/misty-harbor-print",
+    "bullets": [
+      {
+        "text": "11x14 archival pigment prints proofed and hand-signed in batches of twenty.",
+        "source_url": "https://cedar-ridge-prints.test/about"
+      },
+      {
+        "text": "Framed original coastal watercolors painted from morning low-tide sketches.",
+        "source_url": "https://cedar-ridge-prints.test/products/alpine-morning-original"
+      },
+      {
+        "text": "5x7 mini watercolor prints ready for small shelves and gift wrapping.",
+        "source_url": "https://cedar-ridge-prints.test/products/coastal-study-mini"
+      }
+    ]
+  },
+  "buyer_searches": [
+    {
+      "phrase": "coastal watercolor print cotton rag",
+      "why": "Home decorators want textured archival paper instead of glossy posters."
+    },
+    {
+      "phrase": "small batch signed landscape art gift",
+      "why": "Gift buyers look for personal housewarming and anniversary wall art."
+    },
+    {
+      "phrase": "framed original watercolor mountain painting",
+      "why": "Collectors search for one-of-a-kind pieces framed in solid wood."
+    }
+  ],
+  "similar_businesses": [
+    {
+      "name": "Pebble Wash Studio",
+      "website": "pebble-wash-studio.test",
+      "why_similar": "Sells signed coastal watercolor editions printed on heavy rag paper."
+    },
+    {
+      "name": "Harbor Rag Paper",
+      "website": "harbor-rag-paper.test",
+      "why_similar": "Offers small-batch bay landscape prints and mini shelf studies."
+    },
+    {
+      "name": "Salt Marsh Editions",
+      "website": "salt-marsh-editions.test",
+      "why_similar": "Pairs plein-air shoreline originals with numbered archival prints."
+    }
+  ],
+  "audiences": [
+    {
+      "name": "Quiet living room decorators",
+      "what_to_make": "Show Misty Harbor Archival Print on a calm wall with cotton rag paper texture.",
+      "why_they_buy": "They want grounded coastal color that feels handmade rather than mass-printed.",
+      "fit_signs": [
+        "Saves calm coastal interiors",
+        "Asks about paper weight and framing",
+        "Buys direct from small studios"
+      ],
+      "where_they_are": "Instagram, Pinterest, local studio open houses",
+      "example_types": [
+        "coastal homeowners",
+        "interior stylists",
+        "calm-room decorators"
+      ],
+      "source_url": "https://cedar-ridge-prints.test/about"
+    },
+    {
+      "name": "Housewarming and anniversary gift buyers",
+      "what_to_make": "Highlight the signed 5x7 mini print and 11x14 print as personal keepsake gifts.",
+      "why_they_buy": "They want a lasting gift with a real sense of place and clear pricing.",
+      "fit_signs": [
+        "Shops for wedding or anniversary gifts",
+        "Looks for flat-packed shipping notes",
+        "Prefers hand-signed small editions"
+      ],
+      "where_they_are": "Instagram, Pinterest, craft markets",
+      "example_types": [
+        "housewarming gift shoppers",
+        "anniversary gift buyers",
+        "family gift planners"
+      ],
+      "source_url": "https://cedar-ridge-prints.test/"
+    },
+    {
+      "name": "Original watercolor collectors",
+      "what_to_make": "Walk through the plein-air sketch behind Alpine Morning Original Watercolor.",
+      "why_they_buy": "They value one-of-a-kind paintings framed in solid white oak.",
+      "fit_signs": [
+        "Follows plein-air painting stories",
+        "Collects original framed works",
+        "Reads studio process notes"
+      ],
+      "where_they_are": "Instagram, studio newsletters, regional art fairs",
+      "example_types": [
+        "original art collectors",
+        "regional landscape buyers",
+        "gallery browsers"
+      ],
+      "source_url": "https://cedar-ridge-prints.test/products/alpine-morning-original"
+    }
+  ]
+}

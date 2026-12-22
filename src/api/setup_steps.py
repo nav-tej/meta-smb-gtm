@@ -549,41 +549,66 @@ async def mark_setup_post_posted(
         if isinstance(existing_meta.get("research"), dict)
         else {}
     )
-    raw_posts = research_meta.get("first_posts")
-    if not isinstance(raw_posts, list):
-        raise HTTPException(404, "We could not find that draft post.")
-
     now = datetime.now(UTC).isoformat()
-    found = False
-    updated_posts: list[dict[str, Any]] = []
-    for item in raw_posts:
-        if isinstance(item, dict) and str(item.get("id") or "") == post_id:
-            updated_posts.append({**item, "posted": True, "posted_at": now})
-            found = True
-        elif isinstance(item, dict):
-            updated_posts.append(item)
+    target_key: str | None = None
+    updated_list: list[dict[str, Any]] = []
+    posted_at: str | None = None
+    changed = False
 
-    if not found:
+    for key in ("first_posts", "past_posts"):
+        raw_posts = research_meta.get(key)
+        if not isinstance(raw_posts, list):
+            continue
+        candidate_list: list[dict[str, Any]] = []
+        found_here = False
+        for item in raw_posts:
+            if not isinstance(item, dict):
+                continue
+            if not found_here and str(item.get("id") or "") == post_id:
+                found_here = True
+                raw_posted_at = item.get("posted_at")
+                existing_at = (
+                    raw_posted_at.strip()
+                    if isinstance(raw_posted_at, str) and raw_posted_at.strip()
+                    else None
+                )
+                already_posted = item.get("posted") is True
+                posted_at = existing_at or now
+                if already_posted and existing_at is not None:
+                    candidate_list.append(item)
+                else:
+                    candidate_list.append({**item, "posted": True, "posted_at": posted_at})
+                    changed = True
+            else:
+                candidate_list.append(item)
+        if found_here:
+            target_key = key
+            updated_list = candidate_list
+            break
+
+    if target_key is None or posted_at is None:
         raise HTTPException(404, "We could not find that draft post.")
 
-    next_meta = {**existing_meta, "research": {**research_meta, "first_posts": updated_posts}}
-    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, cur_pref, cur_voice)
-    merged_pref["profile_meta"] = next_meta
-    doc["preferences"] = merged_pref
-    doc["voice_profile"] = merged_voice
+    new_version = ws_version
+    if changed:
+        next_meta = {**existing_meta, "research": {**research_meta, target_key: updated_list}}
+        merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, cur_pref, cur_voice)
+        merged_pref["profile_meta"] = next_meta
+        doc["preferences"] = merged_pref
+        doc["voice_profile"] = merged_voice
 
-    saved = await save_workspace(
-        account,
-        doc,
-        expected_version=ws.get("version"),
-        expected_owner=account.user_id,
-    )
-    new_version = int(saved.get("version") or ws_version + 1)
+        saved = await save_workspace(
+            account,
+            doc,
+            expected_version=ws.get("version"),
+            expected_owner=account.user_id,
+        )
+        new_version = int(saved.get("version") or ws_version + 1)
 
     return MarkPostedResponse(
         post_id=post_id,
         posted=True,
-        posted_at=now,
+        posted_at=posted_at,
         what_happens_next=WHAT_HAPPENS_NEXT_LOG,
         version=new_version,
     )

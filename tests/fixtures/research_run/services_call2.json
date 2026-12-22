@@ -1,0 +1,46 @@
+{
+  "run1": {
+    "drafts": [
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "Why most Series A teams misread their pipeline reports",
+        "caption": "Software founders often inherit three dashboards that disagree on stage conversion.\n\nFix stage definitions before buying another sales tool so marketing and sales share one scorecard.",
+        "cta": "Message me if your team wants a clear launch plan this quarter."
+      },
+      {
+        "structure_id": "myth-reality",
+        "hook": "Three signs your sales tools are slowing down new market launches",
+        "caption": "Complex workflows feel productive until weekly pipeline reviews turn into spreadsheet debates.\n\nClean handoffs between outbound and inbound beat another dashboard layer every time.",
+        "cta": "Reply with your biggest pipeline bottleneck and I will share what we check first."
+      },
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "How we map a new market launch in one afternoon",
+        "caption": "Start with the four search phrases buyers type when they want help, then align sales and marketing around one launch scorecard.",
+        "cta": "Try the free Funnel Velocity tool on our site and tell us what stands out."
+      }
+    ]
+  },
+  "run2": {
+    "drafts": [
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "What changes when founders replace three dashboards with one funnel view",
+        "caption": "When marketing and sales argue over pipeline definitions, new launches stall for weeks.\n\nAligning on one clear stage rubric lets a part-time marketing leader focus on real buyer conversations.",
+        "cta": "Send a message if you want our one-page launch checklist."
+      },
+      {
+        "structure_id": "myth-reality",
+        "hook": "You do not need a full-time hire before testing a new software market",
+        "caption": "Hiring too early locks in headcount before messaging is proven.\n\nA focused fractional plan tests buyer search intent and fixes reporting first.",
+        "cta": "Book a quick growth audit through the link on our site."
+      },
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "The first question we ask before rewriting a startup launch plan",
+        "caption": "Before changing ad spend or outbound scripts, check whether first-time visitors understand what you offer in five seconds.",
+        "cta": "Try the Funnel Velocity Calculator on our site to spot the first gap."
+      }
+    ]
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "business_type": "products",
+  "business_type_evidence": {
+    "text": "Site lists trade paperback novels and short story collections with book pricing.",
+    "source_url": "https://claire-bennett-books.test/books/lanterns-at-low-tide"
+  },
+  "goal": "readers",
+  "goal_why": {
+    "text": "Home page invites readers to join the monthly reader newsletter for chapter notes.",
+    "source_url": "https://claire-bennett-books.test/"
+  },
+  "main_channel": "email",
+  "main_channel_why": {
+    "text": "Site features a Reader Newsletter signup form and monthly letter for chapter notes.",
+    "source_url": "https://claire-bennett-books.test/"
+  },
+  "offer": {
+    "title": "Coastal literary fiction novels and monthly reader letter",
+    "source_url": "https://claire-bennett-books.test/books/lanterns-at-low-tide",
+    "bullets": [
+      {
+        "text": "Lanterns at Low Tide trade paperback and ebook set in a coastal lighthouse town.",
+        "source_url": "https://claire-bennett-books.test/books/lanterns-at-low-tide"
+      },
+      {
+        "text": "The Glass Orchard paperback edition with book club discussion questions.",
+        "source_url": "https://claire-bennett-books.test/books/the-glass-orchard"
+      },
+      {
+        "text": "Monthly reader letter sharing chapter notes and coastal reading lists.",
+        "source_url": "https://claire-bennett-books.test/about"
+      }
+    ]
+  },
+  "buyer_searches": [
+    {
+      "phrase": "quiet coastal literary fiction novels",
+      "why": "Readers look for atmospheric, character-driven books set in maritime towns."
+    },
+    {
+      "phrase": "book club fiction with discussion questions",
+      "why": "Book club hosts search for thoughtful paperbacks ready for group talks."
+    },
+    {
+      "phrase": "linked short story collections winter sea",
+      "why": "Short-fiction readers look for seasonal collections printed on uncoated paper."
+    }
+  ],
+  "similar_businesses": [
+    {
+      "name": "Harbor Leaf Letters",
+      "website": "harbor-leaf-letters.test",
+      "why_similar": "Independent novelist sharing coastal fiction excerpts by monthly email."
+    },
+    {
+      "name": "Tidewater Reader Notes",
+      "website": "tidewater-reader-notes.test",
+      "why_similar": "Publishes maritime short stories alongside a reader reading-list letter."
+    },
+    {
+      "name": "Cove Ink Fiction",
+      "website": "cove-ink-fiction.test",
+      "why_similar": "Direct-to-reader trade paperbacks built for quiet book clubs."
+    }
+  ],
+  "audiences": [
+    {
+      "name": "Atmospheric literary fiction readers",
+      "what_to_make": "Send a monthly letter with one excerpt from Lanterns at Low Tide and the harbor note behind it.",
+      "why_they_buy": "They enjoy slow-burn family mysteries set in working coastal towns.",
+      "fit_signs": [
+        "Subscribes to author reading letters",
+        "Buys trade paperbacks from indie bookshops",
+        "Loves maritime settings and quiet pacing"
+      ],
+      "where_they_are": "Email newsletters, independent bookstores, Goodreads shelves",
+      "example_types": [
+        "literary fiction readers",
+        "indie bookstore regulars",
+        "author newsletter subscribers"
+      ],
+      "source_url": "https://claire-bennett-books.test/about"
+    },
+    {
+      "name": "Small-group book club hosts",
+      "what_to_make": "Share two discussion prompts from The Glass Orchard in your reader newsletter.",
+      "why_they_buy": "They pick character-driven paperbacks that include discussion questions.",
+      "fit_signs": [
+        "Organizes monthly reading groups",
+        "Looks for paperback editions under $20",
+        "Shares author notes with group members"
+      ],
+      "where_they_are": "Email newsletters, library book groups, neighborhood bookshops",
+      "example_types": [
+        "book club organizers",
+        "library discussion leads",
+        "reading-group members"
+      ],
+      "source_url": "https://claire-bennett-books.test/books/the-glass-orchard"
+    },
+    {
+      "name": "Short-story commuters and seasonal readers",
+      "what_to_make": "Feature one opening scene from Winter Ferry Stories on a quiet morning crossing.",
+      "why_they_buy": "They like linked stories they can finish in a single ferry ride or evening.",
+      "fit_signs": [
+        "Reads short collections in winter",
+        "Collects cream uncoated paper editions",
+        "Forwards favorite author letters to friends"
+      ],
+      "where_they_are": "Email newsletters, regional bookstores, reader circles",
+      "example_types": [
+        "short-fiction readers",
+        "seasonal anthology fans",
+        "commuter readers"
+      ],
+      "source_url": "https://claire-bennett-books.test/books/winter-ferry-stories"
+    }
+  ]
+}
