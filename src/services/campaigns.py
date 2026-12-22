@@ -327,6 +327,33 @@ def log_link(campaign: Campaign, document: dict[str, Any]) -> str | None:
     return _result_href(campaign, post) if post else None
 
 
+def _last_result(
+    campaign_id: str, document: dict[str, Any], matched: Iterable[dict[str, Any]]
+) -> dict[str, Any] | None:
+    """An explicit campaign wins over a shared setup post or title match."""
+    candidates = [r for r in matched if not r.get("campaign_id")]
+    candidates.extend(r for r in outcomes(document) if r.get("campaign_id") == campaign_id)
+    if not candidates:
+        return None
+
+    def recency(result: dict[str, Any]) -> tuple[datetime, datetime]:
+        date = _when(result.get("date")) or _EARLIEST
+        return _when(result.get("created_at")) or date, date
+
+    newest = max(candidates, key=recency)
+    # Only project scalar fields. Loading an Outcome would fill absent metrics with zero.
+    summary: dict[str, Any] = {}
+    for key in ("title", "channel", "date", "post_id"):
+        value = newest.get(key)
+        summary[key] = value if isinstance(value, str) else None
+    if summary["title"] is not None:
+        summary["title"] = summary["title"][:150]
+    for key in ("orders", "clicks", "reach", "revenue"):
+        value = newest.get(key)
+        summary[key] = value if type(value) in (int, float) else None
+    return summary
+
+
 def view(
     campaign: Campaign,
     document: dict[str, Any],
@@ -342,10 +369,14 @@ def view(
         logged = logged_for(document)
     ids = [_safe_id(p.get("id")) for p in drafts]
     posted = [i for i, post in enumerate(drafts) if _is_posted(post)]
-    counts = {
+    matched = [logged[pid] for pid in ids if pid in logged]
+    checked_at = research(document).get("market_completed_at")
+    counts: dict[str, Any] = {
         "drafts_total": len(drafts),
         "drafts_posted": len(posted),
-        "results_logged": sum(1 for pid in ids if pid in logged),
+        "results_logged": len(matched),
+        "research_checked_at": checked_at if _when(checked_at) else None,
+        "last_result": _last_result(campaign.id, document, matched),
     }
     counts["posts"] = own_posts
     # The first posted post still waiting for a result, even while a later one is unposted.
