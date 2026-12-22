@@ -1,5 +1,13 @@
 # AGENTS.md
 
+## Resume Muse growth work
+
+Nav asked on Dec 22 to keep the work in this repo so another session can pick it up mid-task.
+Start with the [growth handoff](docs/launch/MUSE_GROWTH_HANDOFF.md). Keep the current owner,
+branch, decisions, evidence, open work and next step there or in a linked task log. Update it
+as work progresses, including before a long check or a handoff. Distinguish proposals, accepted
+assignments, merged changes and verified releases. Keep secrets and private customer data out.
+
 ## Production and releases — November 28
 
 - **Shipping rules (Nav, Nov 30: "we can automate pushing prs i'm good with faster shipping we can always revert or roll back", then "start auto releasing be faster"):**

@@ -8,6 +8,7 @@ Built for the **Meta Global AI Developer Hackathon** (Cerebral Valley), November
 - **Quick creator demo:** [Make today’s post](https://meta-smb-gtm.vercel.app/today) · [Business research example](https://meta-smb-gtm.vercel.app/today?example=nplusalpha)
 - **GitHub Repository:** [https://github.com/nav-tej/meta-smb-gtm](https://github.com/nav-tej/meta-smb-gtm)
 - **Demo Video Script:** [`docs/DEMO_VIDEO_SCRIPT.md`](docs/DEMO_VIDEO_SCRIPT.md)
+- Follow [current growth work](docs/launch/MUSE_GROWTH_HANDOFF.md), read the [product proposal](docs/product/MUSE_GROWTH_LOOP_DEC22.md) or [preview the example](docs/product/muse-growth-example.png).
 - **Quality Gate:** **233 passed offline tests**, 100% ruff lint/format clean, XSS-audited frontend.
 - **License:** [AGPL-3.0](LICENSE)
 
