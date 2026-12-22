@@ -305,3 +305,18 @@ def test_no_buyer_link_anywhere_leaves_it_blank():
         post.pop("offer_source_url", None)
     _, post, _ = campaigns.create_post(doc, cid, "request001")
     assert post["destination_url"] == "" and post["destination_source"] == "none"
+
+
+def test_the_third_draft_opens_with_the_offer_pages_own_bullet():
+    doc = fixture("art")
+    cid = "cmp_a1b2c3d4e5f6"
+    bullet = campaigns.research(doc)["offer"]["bullets"][0]["text"]
+    for i in range(3):
+        doc, post, _ = campaigns.create_post(doc, cid, f"request00{i}")
+    assert post["hook"] == bullet[:180]
+    # A campaign on another offer never borrows this offer's bullets.
+    other = fixture("art")
+    other["campaigns"][0]["offer_ref"] = "A different offer"
+    for i in range(3):
+        other, post, _ = campaigns.create_post(other, cid, f"request00{i}")
+    assert bullet not in post["hook"] and bullet not in post["caption"]
