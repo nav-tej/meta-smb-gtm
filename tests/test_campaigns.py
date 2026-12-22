@@ -410,6 +410,7 @@ def test_list_projects_only_draft_evidence_and_refreshes_without_saving(
         view = response.json()["campaigns"][0]
         assert view["research_checked_at"] == research.pop("market_completed_at")
         assert "Private fixture note" not in response.text
+        # A legacy result (no `measured`): its classic numbers as stored, the typed ones null.
         assert view["last_result"] == {
             "title": "M" * 150,
             "channel": "pinterest",
@@ -418,6 +419,12 @@ def test_list_projects_only_draft_evidence_and_refreshes_without_saving(
             "clicks": 0,
             "reach": None,
             "revenue": 48.75,
+            "signups": None,
+            "inquiries": None,
+            "bookings": None,
+            "measured": None,
+            "status": "reported",
+            "legacy": True,
             "post_id": "art-post-1",
         }
         doc["outcomes"].clear()

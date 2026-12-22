@@ -15,7 +15,7 @@ import logging
 import re
 import secrets
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import quote, quote_plus, urlencode, urlsplit, urlunsplit
 
@@ -36,9 +36,11 @@ from src.models.campaigns import (
     MarketProposal,
     MarketResponse,
     NextAction,
+    NextChange,
     Observed,
 )
 from src.models.content_plan import Channel
+from src.models.outcome import COUNT_FIELDS, decided_counts, goal_count, read_result
 from src.services import playbooks
 from src.services.competitor_checks import normalize_competitor_url
 
@@ -343,17 +345,170 @@ def _last_result(
         return _when(result.get("created_at")) or date, date
 
     newest = max(candidates, key=recency)
-    # Only project scalar fields. Loading an Outcome would fill absent metrics with zero.
+    # Only project scalar fields, read from the stored record: a typed result's unmeasured
+    # counts and a legacy result's missing ones stay null, never 0.
     summary: dict[str, Any] = {}
     for key in ("title", "channel", "date", "post_id"):
         value = newest.get(key)
         summary[key] = value if isinstance(value, str) else None
     if summary["title"] is not None:
         summary["title"] = summary["title"][:150]
-    for key in ("orders", "clicks", "reach", "revenue"):
-        value = newest.get(key)
-        summary[key] = value if type(value) in (int, float) else None
+    reading = read_result(newest)
+    for key in (*COUNT_FIELDS, "measured", "status", "legacy"):
+        summary[key] = reading[key]
     return summary
+
+
+# ---------- the next change (derived on every read, never saved; no model call) ----------
+
+# How long a post gets before its result is judged. A newsletter is read more slowly.
+REVIEW_DAYS = 3
+EMAIL_REVIEW_DAYS = 7
+FINISH_WHY = "Nothing from this campaign is posted yet."
+WAIT_WHY = "Your post is still new, so it's too early to judge it."
+NO_RESULT_WHY = "We don't have a result for your last post."
+UNKNOWN_WHY = "You didn't have numbers for your last post."
+NO_NUMBERS_WHY = "We don't have the numbers to judge your last post."
+UNSEEN_WHY = "Nobody saw your last post, so we can't judge it yet."
+KEEP_OFFER = "Your offer and channel"
+_GOAL_NOBODY = {
+    "orders": "nobody ordered",
+    "signups": "nobody signed up",
+    "inquiries": "nobody sent an inquiry",
+}
+_GOAL_ASK = {
+    "orders": "we don't know how many ordered",
+    "signups": "we don't know how many signed up",
+    "inquiries": "we don't know how many sent an inquiry",
+}
+_GOAL_TO_COUNT = {"orders": "orders", "signups": "new signups", "inquiries": "inquiries"}
+
+
+def _amount(value: int | float, one: str, many: str) -> str:
+    whole = int(value) if float(value).is_integer() else value
+    return f"{whole:,} {one if whole == 1 else many}"
+
+
+def _people(value: int | float) -> str:
+    return _amount(value, "person", "people")
+
+
+def _measure_change(goal: str | None) -> str:
+    if goal:
+        return f"Count {_GOAL_TO_COUNT[goal]} on your next post"
+    return "Choose one number to count on your next post"
+
+
+def _undecided_why(known: dict[str, int | float], goal: str | None) -> str:
+    """One sentence for a result the measured numbers can't decide. It states only measured
+    numbers, then names the missing one a rule would need."""
+    reach, clicks = known.get("reach"), known.get("clicks")
+    done = known.get(goal) if goal else None
+    if reach == 0:
+        return UNSEEN_WHY
+    facts = []
+    if reach is not None:
+        facts.append(f"{_people(reach)} saw it")
+    if clicks is not None:
+        facts.append(f"{_people(clicks)} clicked" if clicks else "nobody clicked")
+    if goal and done is not None:
+        if not done:
+            facts.append(_GOAL_NOBODY[goal])
+        elif goal == "signups":
+            facts.append(f"{_people(done)} signed up")
+        else:
+            one, many = ("order", "orders") if goal == "orders" else ("inquiry", "inquiries")
+            facts.append(f"{_amount(done, one, many)} came in")
+    if not facts:
+        return NO_NUMBERS_WHY
+    if clicks is None:
+        ask = "we don't know how many clicked"
+    elif not clicks:
+        ask = "we don't know how many people saw it"
+    else:
+        ask = _GOAL_ASK[goal] if goal else "we don't have a number for your goal yet"
+    text = facts[0] if len(facts) == 1 else ", ".join(facts[:-1]) + " and " + facts[-1]
+    return f"{text[0].upper()}{text[1:]}, but {ask}."
+
+
+def next_change(
+    campaign: Campaign,
+    document: dict[str, Any],
+    drafts: list[dict[str, Any]],
+    logged: dict[str, dict[str, Any]],
+    *,
+    now: datetime,
+) -> NextChange:
+    """One explainable change for an active campaign, from its latest posted post and the result
+    matched to that post (the contract's table, first row that applies). The goal comes from
+    `onboarding.goal`: sales counts orders, subscribers signups, leads inquiries."""
+    goal = goal_count(_dict(document.get("onboarding")).get("goal"))
+    posted = [(index, post) for index, post in enumerate(drafts) if _is_posted(post)]
+    if not posted:
+        return NextChange(
+            kind="finish_post",
+            why=FINISH_WHY,
+            keep=KEEP_OFFER,
+            change="Finish and post your draft",
+        )
+    # The post that went out last (stored order breaks ties), as the buyer link picks it.
+    _, post = max(posted, key=lambda pair: (_when(pair[1].get("posted_at")) or _EARLIEST, pair[0]))
+    result = logged.get(_safe_id(post.get("id")))
+    if result is None or read_result(result)["status"] == "unknown":
+        posted_at = _when(post.get("posted_at"))
+        channel = _channel_id(post.get("channel"), campaign.channel)
+        days = EMAIL_REVIEW_DAYS if channel == "email" else REVIEW_DAYS
+        due = posted_at + timedelta(days=days) if posted_at else None
+        if due is not None and now < due:
+            return NextChange(
+                kind="wait",
+                why=WAIT_WHY,
+                keep="Your post as it is",
+                change="Nothing yet",
+                check_after=due.astimezone(UTC).isoformat(),
+            )
+        return NextChange(
+            kind="measure_next_time",
+            why=UNKNOWN_WHY if result is not None else NO_RESULT_WHY,
+            keep=KEEP_OFFER,
+            change=_measure_change(goal),
+        )
+    known = decided_counts(result)
+    reach, clicks = known.get("reach"), known.get("clicks")
+    done = known.get(goal) if goal else None
+    if reach and clicks == 0 and not done:
+        return NextChange(
+            kind="change_opening",
+            why=f"{_people(reach)} saw it and nobody clicked.",
+            keep="Your offer and where you posted it",
+            change="The opening line",
+        )
+    if goal and clicks and done == 0:
+        return NextChange(
+            kind="check_path",
+            why=f"{_people(clicks)} clicked and {_GOAL_NOBODY[goal]}.",
+            keep="Your post",
+            change="Check the link, form or checkout on a phone",
+        )
+    if goal and done:
+        if goal == "signups":
+            why = f"{_people(done)} signed up."
+        elif goal == "orders":
+            why = f"It brought in {_amount(done, 'order', 'orders')}."
+        else:
+            why = f"It brought in {_amount(done, 'inquiry', 'inquiries')}."
+        return NextChange(
+            kind="repeat_with_one_change",
+            why=why,
+            keep="What worked in this post",
+            change="One thing, like the opening line or the photo",
+        )
+    return NextChange(
+        kind="measure_next_time",
+        why=_undecided_why(known, goal),
+        keep=KEEP_OFFER,
+        change=_measure_change(goal),
+    )
 
 
 def view(
@@ -362,8 +517,9 @@ def view(
     *,
     research_live: bool,
     logged: dict[str, dict[str, Any]] | None = None,
+    now: datetime | None = None,
 ) -> CampaignView:
-    """The campaign plus its next action, derived from the records it points at."""
+    """The campaign plus its next action and next change, derived from the records it points at."""
     setup_drafts = campaign_drafts(campaign, first_posts(document))
     own_posts = campaign_posts(document, campaign.id)
     drafts = setup_drafts + [p for p in own_posts if p.get("status") != "skipped"]
@@ -386,6 +542,11 @@ def view(
     unlogged = next((i for i in posted if ids[i] not in logged), None)
     counts["log_href"] = _result_href(campaign, drafts[unlogged]) if unlogged is not None else None
     total = len(drafts)
+    # Paused, archived and review-only campaigns propose no change.
+    if campaign.status == "active" and campaign.audience_id in audiences(document):
+        counts["next_change"] = next_change(
+            campaign, document, drafts, logged, now=now or datetime.now(UTC)
+        )
 
     if campaign.status != "active":
         label = "Paused" if campaign.status == "paused" else "Archived"
@@ -452,10 +613,11 @@ def safe_view(
     *,
     research_live: bool,
     logged: dict[str, dict[str, Any]] | None = None,
+    now: datetime | None = None,
 ) -> CampaignView:
     """`view`, except one campaign whose records don't read never breaks a list or a save."""
     try:
-        return view(campaign, document, research_live=research_live, logged=logged)
+        return view(campaign, document, research_live=research_live, logged=logged, now=now)
     except (ValidationError, ValueError, TypeError, KeyError, AttributeError):
         logger.warning("Showing a campaign without its next step: its records didn't read")
         return CampaignView(

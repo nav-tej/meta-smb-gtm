@@ -19,6 +19,15 @@ CampaignStatus = Literal["active", "paused", "archived"]
 NextActionKind = Literal[
     "none", "review", "prepare_draft", "finish_draft", "add_photo", "log_result", "next_post"
 ]
+NextChangeKind = Literal[
+    "none",
+    "finish_post",
+    "wait",
+    "measure_next_time",
+    "change_opening",
+    "check_path",
+    "repeat_with_one_change",
+]
 # `runs_used` and `budget` come with paid campaign drafts; today only `research_off` is sent.
 BlockReason = Literal["research_off", "runs_used", "budget"]
 DestinationKind = Literal["community", "event", "publication", "marketplace", "other"]
@@ -79,11 +88,24 @@ class NextAction(BaseModel):
     post_id: str | None = Field(default=None, max_length=120)
 
 
+class NextChange(BaseModel):
+    """The campaign's one next change, derived from its latest posted post and that post's result
+    on every read (never saved, no model call). `why` uses only numbers the seller reported;
+    `keep` and `change` are fixed phrases; `check_after` (ISO 8601 UTC) is set only for `wait`."""
+
+    kind: NextChangeKind = "none"
+    why: str = Field(default="", max_length=240)
+    keep: str = Field(default="", max_length=120)
+    change: str = Field(default="", max_length=120)
+    check_after: str | None = Field(default=None, max_length=64)
+
+
 class CampaignView(BaseModel):
     """A campaign as the pages read it: the record plus what to do next, derived on read."""
 
     campaign: Campaign
     next_action: NextAction
+    next_change: NextChange = Field(default_factory=NextChange)
     blocked_by: list[BlockReason] = Field(default_factory=list)
     needs_review: bool = False
     drafts_total: int = 0
