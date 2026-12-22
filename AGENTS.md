@@ -158,12 +158,45 @@
   - **Released in PR #60 (`025aa4f`):** the quality check (PR #57) and round 7 (PR #58). Codex's
     proposal for the campaign's next post (PR #59, `CAMPAIGN_NEXT_POST_DEC22.md`) is merged as
     a document.
-  - **Codex, now** (`codex-campaign-posts-dec22.md`, branch `codex/campaign-posts-dec22`; Nav,
+  - **Codex** (`codex-campaign-posts-dec22.md`, branch `codex/campaign-posts-dec22`; Nav,
     Dec 22: "what can i assign to codex"): the server side of Option A.
     - A campaign's next post is a draft built from the saved research and a playbook cell, with
       no model call, stored in `document.campaign_posts`.
     - Posting it and logging its result move the campaign forward.
-    - Antigravity builds Create and the campaign cards on top of it after it merges.
+    - **Done.** Claude's review fixes (`b411368`):
+      - the seller's own page photos count as known photos;
+      - edited words lose control characters;
+      - a null field changes nothing;
+      - the post id is format-checked;
+      - `research_off` no longer blocks the next post.
+
+      9/9 mutations caught. Not merged: it ships with round 8.
+  - **Dec 22 afternoon (Nav: "keep going… we can assign more work to agy and antigravity
+    too").** Everything branches from `adbaf97` and ships together after the full gate.
+    - **Antigravity, round 8** (`antigravity-campaign-posts-ui-dec22.md`, branch
+      `gemini/campaign-posts-ui-dec22`):
+      - **Part 1:** campaign posts in Create and on the campaign cards. Create makes or reopens
+        the post from any `/today?from=campaign&campaign=<id>` link (Home, the card and the
+        emails), with `request_id` `next-<campaign>-<post count>`.
+      - **Part 2:** the phone share sheet.
+      - The first launch was stopped before any edit when the brief changed (`8fdd25c`).
+    - **Claude** (branch `claude/home-campaign-dec22`, `6d9ac64`): Home's "This week" card
+      follows the active campaign.
+      - It reads `GET /api/v1/campaigns` only when one is active.
+      - It uses the new `CampaignView.log_href`.
+      - Its events carry `from_campaign`.
+      - `welcome.js` is `20261222-hc1`. 7/7 mutations caught.
+    - **Codex** (`codex-campaign-metrics-dec22.md`, branch `codex/campaign-metrics-dec22`,
+      `5dd81c7`):
+      - the cohort report, the scorecard and the quality check count campaign posts;
+      - the weekly email's Post row finds a campaign post's words;
+      - playbook coverage is 6 of 56 channel and goal pairs.
+
+      Codex's 5/5 mutations, plus Claude's 4/4 reruns, caught.
+    - **Codex, now:** a second-opinion review of the combined change set (branch
+      `codex/review-campaign-posts-dec22`, `CODEX_REVIEW_CAMPAIGN_POSTS_DEC22.md`).
+    - **Nav's own sessions,** left alone: an interactive Codex strategy pass (monya.io and Explee
+      compared, what to assign next) and an `agy` session in Nav's terminal.
 - Production (`meta-smb-gtm.vercel.app`) runs `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
   - **Before:**
     - gate 1871 on `025aa4f`, nothing skipped;
