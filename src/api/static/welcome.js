@@ -4715,6 +4715,11 @@
     // posted post waits for its result, the Result row holds the one filled button instead.
     const focus = campaignOrder(campaignViews).find((v) => CAMPAIGN_STEP_KINDS.includes(v.next_action.kind)) || null;
     const focusAction = focus ? focus.next_action : null;
+    // A campaign whose research changed only asks for a review; with nothing ahead of it, Home
+    // says so, as the Monday email does (Codex review, Dec 22).
+    const reviewFocus = focus
+      ? null
+      : campaignOrder(campaignViews).find((v) => v.next_action.kind === 'review' && sameSiteHref(v.next_action.href)) || null;
     let postRowHasButton = true;
 
     if (focus && focusAction.kind === 'log_result') {
@@ -4729,6 +4734,11 @@
       const note = fresh ? `${campaignTitle(focus.campaign)}. Free: we build it from your saved research.` : campaignTitle(focus.campaign);
       const li = row('post', 'Post', [focusAction.label || label, note], post);
       li.dataset.campaign = focus.campaign.id;
+    } else if (reviewFocus) {
+      const post = link('Review the campaign', own(sameSiteHref(reviewFocus.next_action.href)), 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      const li = row('post', 'Post', [reviewFocus.next_action.label || 'Your research changed. Review this campaign', campaignTitle(reviewFocus.campaign)], post);
+      li.dataset.campaign = reviewFocus.campaign.id;
     } else if (nextSetupPost) {
       const postHref = own(`/today?from=setup&post=${encodeURIComponent(nextSetupPost.id)}`);
       const post = link('Open this post', postHref, 'first-move-btn primary');
@@ -4810,7 +4820,7 @@
       const fromMove = li.dataset.row === 'post' ? postOpensMove : Boolean(top);
       // Dec 22: the Post button opened the active campaign's next step, or the Result link
       // logs a campaign's post.
-      const fromCampaign = li.dataset.row === 'post' ? Boolean(focus) : li.dataset.row === 'result' ? Boolean(logView) : false;
+      const fromCampaign = li.dataset.row === 'post' ? Boolean(focus || reviewFocus) : li.dataset.row === 'result' ? Boolean(logView) : false;
       li.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
         trackEvent(event, { from_move: fromMove, from_campaign: fromCampaign });
       }));
@@ -4942,6 +4952,8 @@
 
     if (modeState.isLoading) return;
     if (modeState.isError || modeState.isExpired) {
+      // Emptied, not only hidden: it holds the last owner's names and links.
+      syncFirstMoveCard(false);
       const rd = document.getElementById('returningDashboard');
       if (rd) rd.hidden = true;
       const sf = document.getElementById('sampleAdFormatsGallery');
@@ -4969,6 +4981,7 @@
     const server = await loadServerWorkspaceDoc();
     if (seq !== homeSyncEpoch || !guard.isCurrent()) return;
     if (server.authStatus === 'error' || server.authStatus === 'expired' || server.authStatus === 'loading') {
+      syncFirstMoveCard(false);
       const rd = document.getElementById('returningDashboard');
       if (rd) rd.hidden = true;
       const sf2 = document.getElementById('sampleAdFormatsGallery');
@@ -4983,6 +4996,12 @@
     const onboarding = isSignedIn ? (server.doc?.onboarding || null) : null;
 
     const setupPending = isSignedIn && !hasCompletedSetup(onboarding, server.doc);
+    // An active campaign's next step is read before anything is drawn, so the page changes
+    // owners in one step and never shows one owner's card beside another's workspace (Codex
+    // review, Dec 22). One more read, only for a seller with an active campaign.
+    const showWeek = Boolean(isSignedIn && !setupPending && !modeState.isSample);
+    const campaignViews = showWeek ? await loadActiveCampaigns(server.user.id, server.doc) : null;
+    if (seq !== homeSyncEpoch || !guard.isCurrent()) return;
 
     // Setup not finished. Arriving from sign-in (the /account landing, an OAuth return, or a
     // sign-in on this page) still goes to the wizard. A seller who comes back to the dashboard
@@ -5028,10 +5047,6 @@
       window.__museApplySignedInWorkspace = applyFn;
       applyFn();
     }
-    const showWeek = Boolean(isSignedIn && !setupPending && !modeState.isSample);
-    // One more read, only for a seller with an active campaign: its server-made next step.
-    const campaignViews = showWeek ? await loadActiveCampaigns(server.user.id, server.doc) : null;
-    if (seq !== homeSyncEpoch || !guard.isCurrent()) return;
     syncSetupHero(Boolean(setupPending && modeState.isSample), Boolean(modeState.isSample));
     syncFirstMoveCard(showWeek, onboarding, server.user, server.doc, campaignViews);
   }

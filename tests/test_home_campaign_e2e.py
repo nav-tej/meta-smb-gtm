@@ -65,6 +65,13 @@ def test_home_campaign_wiring() -> None:
     assert "campaignOrder(campaignViews)" in fn and "sameSiteHref(" in fn
     assert "from_campaign: fromCampaign" in fn
     assert "—" not in fn
+    # The campaigns read happens before the page draws the new owner's workspace, so one
+    # owner's card never shows beside another's (Codex review, Dec 22), and the error paths
+    # empty the card.
+    mode = home[home.index("async function applyHomeModeState(") :]
+    mode = mode[: mode.index("let homeModeSubscribed")]
+    assert mode.index("await loadActiveCampaigns(") < mode.index("renderSignedInHomeWorkspace(")
+    assert mode.count("syncFirstMoveCard(false);") >= 3
     start = home.index("async function loadActiveCampaigns(")
     loader = home[start : home.index("function syncFirstMoveCard(")]
     assert "c.status === 'active'" in loader and "'/api/v1/campaigns'" in loader
@@ -228,6 +235,17 @@ def test_home_follows_the_active_campaign_e2e(live_server_url: str) -> None:
             ctx, page, s, errors = open_home(browser, 375, active_doc, None, status=500)
             assert s["campaign_reads"] == 1, s
             assert page.locator("#firstMoveCard [data-row=post][data-campaign]").count() == 0
+            assert primaries(page) == 1 and not errors, errors
+            ctx.close()
+
+            # 6b. The only active campaign asks for a review: Home says so, as the email does,
+            #     instead of promoting an unrelated draft.
+            ctx, page, s, errors = open_home(browser, 375, active_doc, [view(
+                "review", "Your research changed. Review this campaign", "/profile#competitors")])
+            post = page.locator("#thisWeekPostBtn")
+            assert post.inner_text() == "Review the campaign", post.inner_text()
+            assert post.get_attribute("href") == "/profile#competitors"
+            assert "Your research changed." in row_text(page, "post")
             assert primaries(page) == 1 and not errors, errors
             ctx.close()
 
