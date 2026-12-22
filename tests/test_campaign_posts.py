@@ -29,7 +29,7 @@ def test_draft_is_saved_and_retry_is_one_post(name, campaign_id):
     assert post["offer_ref"] in json.dumps(doc["campaigns"])
     audience = campaigns.audiences(doc)[post["audience_id"]]
     assert post["hook"] == audience["what_to_make"][:180]
-    assert post["caption"] == audience["why_they_buy"][:1200]
+    assert post["caption"].startswith(audience["why_they_buy"][:1200])
     assert post["channel"] == next(
         c.channel for c in campaigns.campaigns(doc) if c.id == campaign_id
     )
@@ -235,3 +235,73 @@ def test_author_cta_names_the_book():
     doc, post, _ = campaigns.create_post(doc, "cmp_d1e2f3a4b5c6", "request001")
     assert post["cell_match"] in {"exact", "other_kind"}
     assert "[book]" not in post["cta"] and post["offer_ref"] in post["cta"]
+
+
+def _saved_facts(doc, campaign_id):
+    campaign = next(c for c in campaigns.campaigns(doc) if c.id == campaign_id)
+    audience = campaigns.audiences(doc)[campaign.audience_id]
+    offer = campaigns.research(doc).get("offer") or {}
+    facts = [audience["what_to_make"], audience["why_they_buy"]]
+    if offer.get("title") == campaign.offer_ref:
+        facts += [b["text"] if isinstance(b, dict) else b for b in offer.get("bullets") or []]
+    return facts
+
+
+@pytest.mark.parametrize(
+    "name,campaign_id",
+    [("art", "cmp_a1b2c3d4e5f6"), ("services", "cmp_b1c2d3e4f5a6"), ("author", "cmp_d1e2f3a4b5c6")],
+)
+def test_the_next_draft_opens_with_a_different_saved_fact(name, campaign_id):
+    """Dec 22 growth review: two drafts had identical words despite a structure change."""
+    doc = fixture(name)
+    doc, first, _ = campaigns.create_post(doc, campaign_id, "request001")
+    doc, _, _ = campaigns.update_post(doc, campaign_id, first["id"], {"status": "posted"})
+    doc, second, _ = campaigns.create_post(doc, campaign_id, "request002")
+    assert (first["hook"], first["caption"]) != (second["hook"], second["caption"])
+    facts = _saved_facts(doc, campaign_id)
+    for post in (first, second):
+        assert post["hook"] in {f[:180] for f in facts}, post["hook"]
+        for part in filter(None, post["caption"].split("\n\n")):
+            assert part in facts, part
+
+
+@pytest.mark.parametrize("eligibility", ["not_allowed", "unknown", "allowed"])
+def test_a_place_to_share_never_becomes_the_buyer_link(eligibility):
+    doc = fixture("art")
+    cid = "cmp_a1b2c3d4e5f6"
+    doc["campaigns"][0]["destinations"] = [
+        {
+            "id": "dst_abcdef123456",
+            "kind": "community",
+            "url": "https://forum.test/rules",
+            "eligibility": eligibility,
+            "added_at": "2026-12-22",
+        }
+    ]
+    _, post, _ = campaigns.create_post(doc, cid, "request001")
+    assert post["destination_url"] != "https://forum.test/rules"
+    assert post["destination_source"] in {"previous_post", "offer", "shop"}
+
+
+def test_an_earlier_post_carries_its_link_only_when_it_was_a_buyer_link():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, first, _ = campaigns.create_post(doc, cid, "request001")
+    doc, _, _ = campaigns.update_post(doc, cid, first["id"], {"status": "posted"})
+    stale = doc["campaign_posts"][-1]
+    stale.update(
+        destination_url="https://forum.test/group", destination_source="campaign_destination"
+    )
+    _, second, _ = campaigns.create_post(doc, cid, "request002")
+    assert second["destination_url"] != "https://forum.test/group"
+
+
+def test_no_buyer_link_anywhere_leaves_it_blank():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    campaigns.research(doc)["offer"].pop("source_url", None)
+    doc.get("onboarding", {}).pop("shop_urls", None)
+    for post in campaigns.research(doc).get("first_posts") or []:
+        post.pop("offer_source_url", None)
+    _, post, _ = campaigns.create_post(doc, cid, "request001")
+    assert post["destination_url"] == "" and post["destination_source"] == "none"

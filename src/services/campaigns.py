@@ -58,6 +58,8 @@ LINK_TITLE_ENCODED = 360
 # The campaigns list's share of the 3 MB workspace, measured as stored (escaped) JSON.
 CAMPAIGNS_BYTE_BUDGET = 1_000_000
 POSTS_BYTE_BUDGET = 300_000
+# Where a campaign post's buyer link may come from (a place to share never is one).
+BUYER_LINK_SOURCES = frozenset({"seller", "previous_post", "offer", "shop"})
 MAX_POSTS_PER_CAMPAIGN = 24
 MAX_CAMPAIGN_POSTS = 120
 FULL = "Your campaigns are full. Remove a few saved places first."
@@ -633,7 +635,32 @@ def create_post(
             key=lambda s: max((i for i, id_ in enumerate(used) if id_ == s.id), default=-1),
         )
     offer = campaign.offer_ref
-    cta = cell.cta[0].text if cell else ""
+    saved_offer = _dict(research(document).get("offer"))
+    same_offer = _text(saved_offer.get("title"), 200) == offer
+    # Each new draft leads with a different saved fact: the audience's content idea, the
+    # buyer's reason, then the offer page's own bullets (only for that same offer). Nothing
+    # else is written for the seller, so the next draft's words change with it (Dec 22, Nav's
+    # growth review: two drafts had identical words despite a structure change).
+    position = len(campaign_posts(document, campaign_id))
+    facts: list[str] = []
+    bullets = saved_offer.get("bullets") if same_offer else None
+    # A bullet is stored as {text, source_url}; older research may hold a plain string.
+    bullet_texts = [
+        b.get("text") if isinstance(b, dict) else b
+        for b in (bullets if isinstance(bullets, list) else [])
+    ]
+    for raw_fact in [audience.get("what_to_make"), audience.get("why_they_buy"), *bullet_texts]:
+        fact = _text(raw_fact, 1200)
+        if fact and fact not in facts:
+            facts.append(fact)
+    hook = caption = ""
+    if facts:
+        lead = position % len(facts)
+        hook = _text(facts[lead], 180)
+        rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
+        caption = _text("\n\n".join(rest), 1200)
+    ctas = cell.cta if cell else []
+    cta = ctas[position % len(ctas)].text if ctas else ""
     # The reviewed cells name the offer as [item] (a pin) or [book] (an author's cells).
     for placeholder in ("item", "book", "product", "service", "offer", "title"):
         cta = cta.replace(f"[{placeholder}]", offer)
@@ -651,15 +678,22 @@ def create_post(
         if posted
         else None
     )
+
+    # The buyer's link: where the last post sent buyers, the offer's own page, or the shop. A
+    # place to share (a community, event or submission page) or the page where an audience was
+    # seen is never the buyer's link, whatever its eligibility (Dec 22 growth review).
+    def buyer_link(post: dict[str, Any]) -> str | None:
+        if post.get("campaign_id"):
+            if post.get("destination_source") in BUYER_LINK_SOURCES:
+                return post.get("destination_url")
+            return None
+        return post.get("offer_source_url")
+
     destination = ""
     destination_source = "none"
     for candidate, source in (
-        (
-            (latest.get("destination_url") or latest.get("offer_source_url")) if latest else None,
-            "previous_post",
-        ),
-        (campaign.destinations[0].url if campaign.destinations else None, "campaign_destination"),
-        (audience.get("source_url"), "audience"),
+        (buyer_link(latest) if latest else None, "previous_post"),
+        (saved_offer.get("source_url") if same_offer else None, "offer"),
         (next(iter(_dict(document.get("onboarding")).get("shop_urls") or []), None), "shop"),
     ):
         if isinstance(candidate, str):
@@ -693,8 +727,8 @@ def create_post(
         "structure_name": structure.name if structure else "",
         "structure_steps": structure.steps if structure else [],
         "revisit": revisit,
-        "hook": _text(audience.get("what_to_make"), 180),
-        "caption": _text(audience.get("why_they_buy"), 1200),
+        "hook": hook,
+        "caption": caption,
         "cta": cta[:220],
         "destination_url": destination,
         "destination_source": destination_source,
