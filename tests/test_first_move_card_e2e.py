@@ -216,10 +216,11 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 # The Move row's link (since Dec 4) went out as an event named "undefined".
                 page.locator("#firstMoveCard [data-row=move] a").click()
                 events = page.evaluate("window.__events")
-                assert events == [["this_week_post_opened", {{"from_move": True}}],
-                                  ["this_week_result_opened", {{"from_move": True}}],
-                                  ["this_week_changes_opened", {{"from_move": True}}],
-                                  ["this_week_move_opened", {{"from_move": True}}]], events
+                no_camp = {{"from_move": True, "from_campaign": False}}
+                assert events == [["this_week_post_opened", no_camp],
+                                  ["this_week_result_opened", no_camp],
+                                  ["this_week_changes_opened", no_camp],
+                                  ["this_week_move_opened", no_camp]], events
                 assert not errors, errors
                 ctx.close()
 
@@ -304,8 +305,9 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
             page.click("#thisWeekPostBtn")
             page.get_by_role("link", name="Log a result").click()
             events = page.evaluate("window.__events")
-            assert events == [["this_week_post_opened", {{"from_move": False}}],
-                              ["this_week_result_opened", {{"from_move": True}}]], events
+            assert events == [
+                ["this_week_post_opened", {{"from_move": False, "from_campaign": False}}],
+                ["this_week_result_opened", {{"from_move": True, "from_campaign": False}}]], events
             assert not errors, errors
             ctx.close()
 

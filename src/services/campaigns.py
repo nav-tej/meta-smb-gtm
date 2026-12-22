@@ -346,6 +346,10 @@ def view(
         "results_logged": sum(1 for pid in ids if pid in logged),
     }
     counts["posts"] = own_posts
+    # The first posted post still waiting for a result, even while a later one is unposted.
+    # Home's Result row uses it, as the weekly email uses `log_link`.
+    unlogged = next((i for i in posted if ids[i] not in logged), None)
+    counts["log_href"] = _result_href(campaign, drafts[unlogged]) if unlogged is not None else None
     total = len(drafts)
 
     if campaign.status != "active":

@@ -90,6 +90,8 @@ class CampaignView(BaseModel):
     drafts_posted: int = 0
     results_logged: int = 0
     posts: list[dict] = Field(default_factory=list)
+    # Results link for the first posted post without a result (`campaigns.log_link`'s choice).
+    log_href: str | None = None
 
 
 class CampaignPostCreateRequest(BaseModel):
