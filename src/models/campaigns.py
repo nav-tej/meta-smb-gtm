@@ -30,6 +30,7 @@ MAX_CAMPAIGNS = 12
 MAX_DRAFTS = 12
 MAX_DESTINATIONS = 20
 DESTINATION_ID_PATTERN = r"^dst_[0-9a-f]{12}$"
+CAMPAIGN_POST_ID_PATTERN = r"^cpost_[0-9a-f]{12}$"
 
 
 class Destination(BaseModel):

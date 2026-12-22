@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from src.config import get_settings
 from src.models.campaigns import (
     CAMPAIGN_ID_PATTERN,
+    CAMPAIGN_POST_ID_PATTERN,
     DESTINATION_ID_PATTERN,
     CampaignCreateRequest,
     CampaignListResponse,
@@ -216,15 +217,17 @@ async def update_campaign_post(
     request: Request,
     response: Response,
     campaign_id: Annotated[str, Path(pattern=CAMPAIGN_ID_PATTERN)],
-    post_id: str,
+    post_id: Annotated[str, Path(pattern=CAMPAIGN_POST_ID_PATTERN)],
     x_muse_owner: Annotated[str | None, Header()] = None,
 ) -> CampaignPostResponse | JSONResponse:
     account = await _guard(request, response, x_muse_owner, body.expected_owner)
     ws = await load_workspace(account)
     version = int(ws.get("version") or 0)
-    if body.model_dump(exclude_unset=True, exclude={"expected_owner", "expected_version"}) == {
-        "status": "posted"
-    }:
+    # An explicit null changes nothing (a null status would leave the post in no state).
+    changes = body.model_dump(
+        exclude_unset=True, exclude_none=True, exclude={"expected_owner", "expected_version"}
+    )
+    if changes == {"status": "posted"}:
         prior = next(
             (
                 p
@@ -238,12 +241,7 @@ async def update_campaign_post(
     if body.expected_version != version:
         return _stale(response, version)
     try:
-        doc, post, changed = service.update_post(
-            _document(ws),
-            campaign_id,
-            post_id,
-            body.model_dump(exclude_unset=True, exclude={"expected_owner", "expected_version"}),
-        )
+        doc, post, changed = service.update_post(_document(ws), campaign_id, post_id, changes)
     except service.CampaignError as err:
         return _error(response, err.status_code, {"detail": err.detail})
     if changed:

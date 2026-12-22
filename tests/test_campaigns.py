@@ -105,7 +105,8 @@ def test_everything_posted_and_logged_asks_for_the_next_post() -> None:
     assert view.next_action.kind == "next_post"
     assert view.next_action.href == "/today?from=campaign&campaign=cmp_b1c2d3e4f5a6"
     assert view.blocked_by == []
-    assert views(doc, live=False)["cmp_b1c2d3e4f5a6"].blocked_by == ["research_off"]
+    # The next post is built from saved research with no live call, so research off blocks nothing.
+    assert views(doc, live=False)["cmp_b1c2d3e4f5a6"].blocked_by == []
 
 
 def test_a_result_logged_before_the_post_went_out_does_not_count() -> None:
@@ -559,3 +560,29 @@ def test_campaign_post_error_keeps_refreshed_session_cookie(
         )
     assert result.status_code == 409
     assert "muse_session=renewed" in result.headers.get("set-cookie", "")
+
+
+def test_campaign_post_id_is_format_checked(server: dict[str, Any]) -> None:
+    with client() as c:
+        bad = c.patch(
+            "/api/v1/campaigns/cmp_a1b2c3d4e5f6/posts/not-a-post",
+            json={"status": "posted", "expected_owner": OWNER, "expected_version": 7},
+            headers=SAME_ORIGIN,
+        )
+    assert bad.status_code == 422
+    assert server["saves"] == []
+
+
+def test_campaign_post_null_status_changes_nothing(server: dict[str, Any]) -> None:
+    cid = "cmp_a1b2c3d4e5f6"
+    doc, post, _ = service.create_post(server["doc"], cid, "request001")
+    server["doc"] = doc
+    with client() as c:
+        result = c.patch(
+            f"/api/v1/campaigns/{cid}/posts/{post['id']}",
+            json={"status": None, "hook": None, "expected_owner": OWNER, "expected_version": 7},
+            headers=SAME_ORIGIN,
+        )
+    assert result.status_code == 200, result.text
+    assert result.json()["post"]["status"] == "draft"
+    assert server["saves"] == []

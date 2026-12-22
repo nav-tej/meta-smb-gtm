@@ -137,6 +137,26 @@ def campaign_posts(
     return [p for p in posts if p.get("campaign_id") == campaign_id] if campaign_id else posts
 
 
+def own_photos(document: dict[str, Any]) -> set[str]:
+    """Photo addresses from the seller's own records: their pages' photos (the same non-dismissed
+    profile entries setup offers) and photos already on their posts. Never a pasted address."""
+    found: set[str] = set()
+    prefs = _dict(document.get("preferences"))
+    for entry in _records(prefs.get("memory_entries")):
+        image = entry.get("image")
+        if (
+            entry.get("status") != "dismissed"
+            and isinstance(image, str)
+            and image.startswith(("https://", "http://"))
+            and not _UNSAFE_URL.search(image)
+        ):
+            found.add(image)
+    for post in first_posts(document) + campaign_posts(document):
+        if isinstance(post.get("photo_url"), str) and post["photo_url"]:
+            found.add(post["photo_url"])
+    return found
+
+
 def outcomes(document: dict[str, Any]) -> list[dict[str, Any]]:
     return _records(document.get("outcomes"))
 
@@ -344,8 +364,7 @@ def view(
         action = NextAction(
             kind="prepare_draft", label="Write the first post", href=_campaign_link(campaign)
         )
-        blocked = [] if research_live else ["research_off"]
-        return CampaignView(campaign=campaign, next_action=action, blocked_by=blocked, **counts)
+        return CampaignView(campaign=campaign, next_action=action, **counts)
     waiting = next((i for i, post in enumerate(drafts) if not _is_posted(post)), None)
     if waiting is not None:
         post, pid = drafts[waiting], ids[waiting]
@@ -383,8 +402,9 @@ def view(
     action = NextAction(
         kind="next_post", label="Write the next post", href=_campaign_link(campaign)
     )
-    blocked = [] if research_live or own_posts else ["research_off"]
-    return CampaignView(campaign=campaign, next_action=action, blocked_by=blocked, **counts)
+    # The next post is built from saved research with no live call (Dec 22), so the research
+    # flag no longer blocks it.
+    return CampaignView(campaign=campaign, next_action=action, **counts)
 
 
 def safe_view(
@@ -705,12 +725,15 @@ def update_post(
         raise CampaignError(409, "This post is already posted. Its words are saved.")
     updated = dict(post)
     for key, value in changes.items():
+        if value is None:
+            continue
+        if key in ("hook", "caption", "cta"):
+            value = _clean_text(value)
         if key == "destination_url":
             value = clean_destination_url(value) if value else ""
             updated["destination_source"] = "seller"
         if key == "photo_url":
-            known = {p.get("photo_url") for p in first_posts(document) + campaign_posts(document)}
-            if value and value not in known:
+            if value and value not in own_photos(document):
                 raise CampaignError(422, "Choose one of your saved photos.")
             updated["photo_source"] = "seller" if value else "none"
         updated[key] = value

@@ -131,7 +131,8 @@ The first row that applies wins:
 - `runs_used`: no runs left for a paid draft;
 - `budget`: the free setup pool is used for the day.
 
-Today only `research_off` is sent. The other two arrive with paid campaign drafts.
+Since Dec 22 none is sent: the next post is built from saved research with no live call, so
+`research_off` no longer blocks it. The other two arrive with paid campaign drafts.
 
 A blocked step still shows its free alternative (edit the saved draft, write your own).
 
@@ -211,8 +212,11 @@ no structure or CTA guidance. The seller reviews all words before posting.
 | `structure_id`, `structure_name`, `structure_steps`, `revisit` | strings / list / boolean | Guidance beside the words. Use an unused structure first, then least recently used. |
 | `hook`, `caption`, `cta` | strings | Seller editable, at most 180, 1,200 and 220 characters. The initial hook and caption use saved research strings; CTA uses the reviewed cell and fills known offer placeholders. |
 | `destination_url`, `destination_source` | string | Clean public URL, from latest posted campaign post, first campaign destination, audience URL or saved shop URL, in that order; a seller can replace it. |
-| `photo_url`, `photo_source` | string or null, string | Only a known owner photo. Carried from the latest matching offer campaign post, or explicitly chosen by the seller. No image bytes. |
+| `photo_url`, `photo_source` | string or null, string | Only a photo from the seller's own records: a non-dismissed profile entry's image (the photos setup offers) or a photo already on one of their posts. A pasted address gets 422. Carried from the latest post for the same offer, or chosen by the seller. No image bytes. |
 | `status`, `created_at`, `posted_at` | enum, timestamps | `draft`, `posted`, `skipped`; creation is server time. Posting sets `posted_at` once. A posted post is immutable; skipped can return to draft. |
+
+Post ids are `cpost_` plus 12 hex characters; a PATCH naming any other shape gets 422. Edited
+words lose control characters (line breaks stay), and a null field changes nothing.
 
 At most 24 posts fit one campaign and 120 fit the workspace, skipped posts included. The list
 has a 300,000-byte stored JSON budget. Writes past a cap return 409 and remove nothing.

@@ -142,3 +142,46 @@ def test_skip_does_not_hold_up_next_post():
     assert campaigns.view(campaign, doc, research_live=True).next_action.kind == "next_post"
     doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": "draft"})
     assert campaigns.view(campaign, doc, research_live=True).next_action.post_id == post["id"]
+
+
+def test_seller_page_photo_is_known_but_pasted_or_dismissed_is_not():
+    doc = fixture("art")
+    cid = "cmp_a1b2c3d4e5f6"
+    doc.setdefault("preferences", {})["memory_entries"] = [
+        {"key": "offer.item.mug", "image": "https://artshop.test/mug.jpg", "status": "accepted"},
+        {"key": "offer.item.old", "image": "https://artshop.test/old.jpg", "status": "dismissed"},
+        {"key": "offer.item.bad", "image": "javascript:alert(1)", "status": "accepted"},
+    ]
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    doc, chosen, _ = campaigns.update_post(
+        doc, cid, post["id"], {"photo_url": "https://artshop.test/mug.jpg"}
+    )
+    assert chosen["photo_url"] == "https://artshop.test/mug.jpg"
+    assert chosen["photo_source"] == "seller"
+    for refused in (
+        "https://artshop.test/old.jpg",
+        "javascript:alert(1)",
+        "https://elsewhere.test/photo.jpg",
+    ):
+        with pytest.raises(campaigns.CampaignError) as err:
+            campaigns.update_post(doc, cid, post["id"], {"photo_url": refused})
+        assert err.value.status_code == 422
+
+
+def test_words_lose_control_characters_but_keep_line_breaks():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    doc, edited, _ = campaigns.update_post(
+        doc, cid, post["id"], {"hook": "Hi\x00 there\x1b", "caption": "Line one\nLine two\x07"}
+    )
+    assert edited["hook"] == "Hi there"
+    assert edited["caption"] == "Line one\nLine two"
+
+
+def test_null_fields_change_nothing():
+    doc = fixture("services")
+    cid = "cmp_b1c2d3e4f5a6"
+    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    _, same, changed = campaigns.update_post(doc, cid, post["id"], {"status": None, "hook": None})
+    assert not changed and same["status"] == "draft"
