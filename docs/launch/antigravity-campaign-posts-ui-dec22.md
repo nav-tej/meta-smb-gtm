@@ -33,19 +33,23 @@ Coordinator: Claude. On Dec 22 Nav asked to keep Antigravity working.
 ## Part 1: the campaign posts loop
 
 1. **Campaign card** (`campaign-workspace.js` on `/profile`):
-   - **`prepare_draft` and `next_post`:** the server's label becomes a button.
-     - One click sends one POST with a `request_id` kept until it succeeds. A retry after a network failure reuses it.
-     - Then open `/today?from=campaign&campaign=<id>&post=<post id>`.
-     - **A 409 with `server_version`:** retry once at that version with the same `request_id`.
-     - **Any other refusal:** show its sentence.
-   - **The other kinds:** `finish_draft`, `add_photo` and `log_result` keep the server's `href`.
+   - **Every kind links to the server's `href`.** That includes `prepare_draft` and `next_post` (`/today?from=campaign&campaign=<id>`).
+   - **The card makes no POST.** Create makes the post (item 2), because Home and the emails link the same way and an email can't POST.
    - **The post list:** list the campaign's posts with:
      - their first words, as text only;
      - a status: Draft, "Posted <date>" or Skipped;
      - "Bring back" on a skipped post (PATCH `status: draft`).
    - **`research_off` is gone from the server.** Remove its card path, and update `tests/test_campaign_workspace_e2e.py` (about line 290), which expects `[data-blocked-by="research_off"]`.
-2. **Create** (`today.js`) with `from=campaign&campaign=<id>&post=<post id>`:
-   - **Load the post:** find it in `GET /api/v1/campaigns`. Keep `/today` within its call ceiling in `tests/test_api_calls_per_page_e2e.py`, or raise it and say why.
+2. **Create** (`today.js`):
+   - **Opened with `from=campaign&campaign=<id>` and no `post`:** this is how Home, the card and the emails all link. Read the campaign in `GET /api/v1/campaigns`, then:
+     - **`next_action.post_id` names a campaign post (`cpost_…`):** open that post.
+     - **`next_post` or `prepare_draft`:**
+       - POST with `request_id` = `next-<campaign id>-<number of the campaign's posts, skipped included>`. Two tabs, a reload or a retry then make one post, not two.
+       - Then open the post, and put `post=<id>` in the address with `history.replaceState`.
+       - **A 409 with `server_version`:** retry once at that version with the same `request_id`.
+       - **Any other refusal:** show its sentence and keep today's plain campaign handoff.
+     - **A setup draft:** today's setup path.
+   - **Opened with `post=<post id>`:** find the post in `GET /api/v1/campaigns`. Keep `/today` within its call ceiling in `tests/test_api_calls_per_page_e2e.py`, or raise it and say why.
    - **Fill the editor:** words, channel and format, destination, and the photo when `photo_url` is set.
    - **Show where the draft came from, in plain words:**
      - the structure's name and steps;
@@ -81,11 +85,11 @@ Coordinator: Claude. On Dec 22 Nav asked to keep Antigravity working.
    - the second post rotates its structure;
    - skip and bring back;
    - a reload and a second browser context see the same words;
-   - a retried click makes one post;
+   - two tabs opening the same campaign link at once make one post;
    - a hook such as `<img src=x onerror=alert(1)>` shows as text.
 4. **Mutations:** run each one, confirm a test fails, then restore:
    - copying marks the post posted;
-   - each retry of the card button uses a new `request_id`;
+   - Create's `request_id` is random, so two tabs make two posts;
    - Create ignores `post` and opens a plain campaign handoff;
    - the log link drops the campaign id;
    - words render as HTML.
