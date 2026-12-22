@@ -386,7 +386,7 @@ def test_campaign_checks_exact_offer_channel_and_link() -> None:
     doc = fixture("services")
     cid = doc["campaigns"][0]["id"]
     doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
-    assert post["destination_source"] == "audience"
+    assert post["destination_source"] == "offer"
     post.update(offer_ref="Other", channel="x", destination_url="https://northside.test/unseen")
     assert {f.field for f in hard(doc)} == {
         "campaign_posts[1].offer_ref",
@@ -395,15 +395,15 @@ def test_campaign_checks_exact_offer_channel_and_link() -> None:
     }
 
 
-@pytest.mark.parametrize("source", ["shop", "campaign_destination", "previous_post"])
+@pytest.mark.parametrize("source", ["shop", "offer", "previous_post"])
 def test_campaign_saved_destinations(source: str) -> None:
     doc = fixture("services")
     campaign = doc["campaigns"][0]
     cid = campaign["id"]
     if source == "shop":
-        campaigns.audiences(doc)[campaign["audience_id"]].pop("source_url")
+        campaigns.research(doc)["offer"].pop("source_url")
         doc["onboarding"]["shop_urls"] = ["https://Northside.test/store#section"]
-    elif source == "campaign_destination":
+    elif source == "offer":
         doc, _, _ = campaigns.add_destination(
             doc, cid, campaigns.DestinationCreateRequest(url="https://place.test/group")
         )
@@ -430,3 +430,17 @@ def test_campaign_channel_switched_after_posts_is_unknown_not_hard() -> None:
     assert [(f.severity, f.reason) for f in switched] == [
         ("unknown", "Campaign changed after this post")
     ]
+
+
+def test_a_campaign_post_linking_a_place_to_share_fails() -> None:
+    """Dec 22 growth review: a community or event page is never the buyer's link."""
+    doc = fixture("services")
+    cid = doc["campaigns"][0]["id"]
+    doc, _, _ = campaigns.add_destination(
+        doc, cid, campaigns.DestinationCreateRequest(url="https://place.test/group")
+    )
+    doc, post, _ = campaigns.create_post(doc, cid, "quality-1")
+    assert post["destination_url"] != "https://place.test/group"
+    doc["campaign_posts"][-1].update(destination_url="https://place.test/group")
+    flags = [f for f in hard(doc) if f.field == "campaign_posts[1].destination_url"]
+    assert [f.reason for f in flags] == ["A place to share, not a buyer link"]

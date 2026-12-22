@@ -119,15 +119,17 @@ def host(url: str) -> str:
 
 
 def saved_links(doc: dict, by_id: dict[str, Campaign]) -> dict[str, set[str]]:
-    """Use the same URL cleanup as draft creation, including removal of fragments."""
-    audiences = campaigns.audiences(doc)
+    """Buyer links a campaign post may carry, cleaned the way draft creation cleans them: the
+    shop, the offer's own page and earlier posts' links. A place to share (a campaign
+    destination) is never one (Dec 22 growth review)."""
     setup = campaigns.first_posts(doc)
     shops = obj(doc.get("onboarding")).get("shop_urls")
+    offer = obj(campaigns.research(doc).get("offer"))
     links: dict[str, set[str]] = {}
     for campaign in by_id.values():
         candidates = list(shops) if isinstance(shops, list) else []
-        candidates.extend(d.url for d in campaign.destinations)
-        candidates.append(audiences.get(campaign.audience_id, {}).get("source_url"))
+        if string(offer.get("title")) == campaign.offer_ref:
+            candidates.append(offer.get("source_url"))
         candidates.extend(
             p.get("destination_url") or p.get("offer_source_url")
             for p in campaigns.campaign_drafts(campaign, setup)
@@ -176,7 +178,16 @@ def campaign_flags(label: str, doc: dict) -> list[Flag]:
 
         link = string(post.get("destination_url"))
         field = f"{base}.destination_url"
-        if post.get("destination_source") == "seller":
+        venues = set()
+        for place in campaign.destinations if campaign else []:
+            try:
+                venues.add(campaigns.clean_destination_url(place.url))
+            except campaigns.CampaignError:
+                continue
+        if link and link in venues:
+            reason = "A place to share, not a buyer link"
+            flags.append(Flag(label, field, link, reason, "hard"))
+        elif post.get("destination_source") == "seller":
             flags.append(Flag(label, field, link, "Seller chose the destination", "info"))
         elif link and campaign and link not in links[cid]:
             flags.append(Flag(label, field, link, "No matching saved destination", "hard"))
