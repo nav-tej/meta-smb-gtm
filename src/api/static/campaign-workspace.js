@@ -69,8 +69,6 @@
   };
 
   const BLOCK_REASON_MESSAGES = {
-    research_off:
-      'Automatic draft generation is not turned on yet. You can still write or edit your own draft for free.',
     runs_used:
       'Your runs are used for now. You can still edit saved drafts or write your own for free.',
     budget:
@@ -846,6 +844,82 @@
     }
   }
 
+  async function bringBackCampaignPost(campaign, post, btn) {
+    const ownerAtStart = activeOwner;
+    if (!ownerAtStart || !isSameActiveOwner(ownerAtStart) || !campaign?.id || !post?.id) {
+      return;
+    }
+    const guard = window.museModes?.bindAsyncGuard?.() || { isCurrent: () => true };
+    campaignsStatusMsg = '';
+    campaignsStatusIsError = false;
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+    }
+    try {
+      const resp = await fetch(
+        `/api/v1/campaigns/${encodeURIComponent(campaign.id)}/posts/${encodeURIComponent(post.id)}`,
+        {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': ownerAtStart },
+          body: JSON.stringify({
+            status: 'draft',
+            expected_owner: ownerAtStart,
+            expected_version: workspaceVersion,
+          }),
+        }
+      );
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      const data = await resp.json().catch(() => ({}));
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      if (resp.status === 409 && typeof data?.server_version === 'number') {
+        const prevVersion = workspaceVersion;
+        publishVersion(data.server_version);
+        campaignConflict = {
+          campaignId: campaign.id,
+          label: `Bring back post on ${campaign.audience_name || 'this campaign'}`,
+          previousVersion: prevVersion,
+          serverVersion: data.server_version,
+          detail:
+            typeof data?.detail === 'string'
+              ? data.detail
+              : 'Your workspace changed in another tab.',
+          retryFn: (retryBtn) => bringBackCampaignPost(campaign, post, retryBtn),
+        };
+        await reloadMarketAndCampaigns(ownerAtStart, guard);
+        renderCampaigns();
+        return;
+      }
+      if (!resp.ok) {
+        campaignsStatusMsg =
+          typeof data?.detail === 'string' && data.detail.trim()
+            ? data.detail.trim()
+            : 'We could not bring that post back right now. Try again.';
+        campaignsStatusIsError = true;
+        renderCampaigns();
+        return;
+      }
+      campaignConflict = null;
+      if (typeof data?.version === 'number') publishVersion(data.version);
+      await reloadMarketAndCampaigns(ownerAtStart, guard);
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      campaignsStatusMsg = 'Brought that post back to draft.';
+      campaignsStatusIsError = false;
+      renderCampaigns();
+    } catch (_) {
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      campaignsStatusMsg = 'We could not reach the server to bring that post back. Try again.';
+      campaignsStatusIsError = true;
+      renderCampaigns();
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+      }
+    }
+  }
+
   // ---------- Market Rendering ----------
 
   function renderMarket() {
@@ -1264,7 +1338,9 @@
     const campaign = view?.campaign;
     if (!campaign) return null;
     const na = view.next_action || { kind: 'none', label: '' };
-    const blocked = Array.isArray(view.blocked_by) ? view.blocked_by : [];
+    const blocked = (Array.isArray(view.blocked_by) ? view.blocked_by : []).filter(
+      (reason) => reason && reason !== 'research_off'
+    );
     const aud = audienceInfoFor(campaign.audience_id);
     const isSelected = selectedCampaignId === campaign.id;
     const isInactive = campaign.status !== 'active';
@@ -1629,6 +1705,111 @@
       });
       draftsBlock.appendChild(ul);
       card.appendChild(draftsBlock);
+    }
+
+    // Campaign posts (saved in document.campaign_posts, skipped ones included)
+    const cposts = Array.isArray(view.posts) ? view.posts : [];
+    if (cposts.length) {
+      const postsBlock = el('div', {
+        class: 'cw-subblock',
+        'data-campaign-posts': campaign.id,
+      });
+      postsBlock.appendChild(el('h4', { class: 'cw-panel-label' }, 'Campaign posts'));
+      const ul = el('ul', { class: 'cw-drafts-list' });
+      cposts.forEach((post, idx) => {
+        if (!post || typeof post !== 'object' || !post.id) return;
+        const pid = String(post.id);
+        const rawStatus = String(post.status || 'draft').toLowerCase();
+        const statusKey =
+          rawStatus === 'posted' ? 'posted' : rawStatus === 'skipped' ? 'skipped' : 'draft';
+        const postedDate = statusKey === 'posted' ? shortDate(post.posted_at || '') : '';
+        const statusLabel =
+          statusKey === 'posted'
+            ? postedDate
+              ? `Posted ${postedDate}`
+              : 'Posted'
+            : statusKey === 'skipped'
+            ? 'Skipped'
+            : 'Draft';
+        const isLogged = loggedSet.has(pid);
+
+        const li = el('li', {
+          class: 'cw-draft-row',
+          'data-campaign-post-id': pid,
+          'data-campaign-post-status': statusKey,
+        });
+        const info = el('div', { class: 'cw-draft-info' });
+        const rawFirstWords = String(
+          post.hook || post.caption || post.offer_ref || `Post ${idx + 1}`
+        ).trim();
+        const firstWords =
+          rawFirstWords.length > 140 ? `${rawFirstWords.slice(0, 137)}...` : rawFirstWords;
+        info.appendChild(
+          el('strong', { class: 'cw-kv', 'data-campaign-post-words': '' }, firstWords)
+        );
+
+        const metaBits = [channelLabel(post.channel || campaign.channel)];
+        if (post.structure_name) metaBits.push(String(post.structure_name));
+        if (isLogged) metaBits.push('Result logged');
+        info.appendChild(el('span', { class: 'cw-meta-line' }, metaBits.join(' · ')));
+
+        const rowActs = el('div', { class: 'cw-draft-actions' });
+        rowActs.appendChild(
+          el(
+            'span',
+            {
+              class: `cw-pill${statusKey === 'posted' ? '' : statusKey === 'skipped' ? ' is-warn' : ' is-muted'}`,
+              'data-campaign-post-status-pill': statusKey,
+            },
+            statusLabel
+          )
+        );
+        const postHref = `/today?from=campaign&campaign=${encodeURIComponent(campaign.id)}&post=${encodeURIComponent(pid)}`;
+        if (statusKey === 'skipped') {
+          const bringBackBtn = el(
+            'button',
+            {
+              type: 'button',
+              class: 'pf-btn pf-btn-outline pf-btn-sm',
+              'data-bring-back-post': pid,
+            },
+            'Bring back'
+          );
+          bringBackBtn.addEventListener('click', () =>
+            bringBackCampaignPost(campaign, post, bringBackBtn)
+          );
+          rowActs.appendChild(bringBackBtn);
+        } else {
+          rowActs.appendChild(
+            el(
+              'a',
+              {
+                class: 'pf-btn pf-btn-outline pf-btn-sm',
+                href: postHref,
+                'data-open-campaign-post': pid,
+              },
+              statusKey === 'posted' ? 'View post' : 'Open post'
+            )
+          );
+        }
+        if (statusKey === 'posted') {
+          rowActs.appendChild(
+            el(
+              'a',
+              {
+                class: 'pf-btn pf-btn-quiet pf-btn-sm',
+                href: buildLogResultHref(post, campaign),
+                'data-log-campaign-post-result': pid,
+              },
+              isLogged ? 'Log another result' : 'Log how it did'
+            )
+          );
+        }
+        li.append(info, rowActs);
+        ul.appendChild(li);
+      });
+      postsBlock.appendChild(ul);
+      card.appendChild(postsBlock);
     }
 
     // Public Destinations (text-only fields, http(s)-only links, unknown kind -> Other, unknown eligibility -> unknown)

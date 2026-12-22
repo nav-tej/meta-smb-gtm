@@ -116,7 +116,7 @@
     shopWebsiteUrl: '', cta: '', why_this: '', idea_id: null,
     handoffId: null, handoff: null,
     setupPostId: null, setupPostTitle: '', draftBaselineText: '',
-    campaignId: null, campaignName: '', campaignOfferRef: '',
+    campaignId: null, campaignName: '', campaignOfferRef: '', campaignPostId: null,
     channel: 'instagram',
     format: 'image',
     goal: 'visits',
@@ -137,14 +137,525 @@
 
   const draftNamespace = 'daily';
   const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
-  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef'].map(key => [key, state[key]])) }; }
+  const CPOST_ID_RE = /^cpost_[0-9a-f]{12}$/;
+  let campaignPostState = null;
+
+  function shortDate(value) {
+    if (!value || typeof value !== 'string') return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
+  function isCampaignPostReadOnly() {
+    return Boolean(campaignPostState && campaignPostState.serverPost?.status === 'posted');
+  }
+
+  function mapCampaignPostFormat(channel, rawFormat, hasPhoto) {
+    const ch = String(channel || '').toLowerCase();
+    const fmt = String(rawFormat || '').toLowerCase();
+    if (ch === 'pinterest') return fmt.includes('video') ? 'video' : 'image';
+    if (ch === 'tiktok' || fmt.includes('video') || fmt.includes('reel')) return 'video';
+    if (ch === 'email' || ch === 'x' || fmt.includes('newsletter') || fmt.includes('text')) return 'text';
+    if (ch === 'linkedin' && !hasPhoto) return 'text';
+    return 'image';
+  }
+
+  function extractWordsFromPost(post) {
+    return {
+      hook: String(post?.hook || '').trim(),
+      caption: String(post?.caption || '').trim(),
+      cta: String(post?.cta || '').trim(),
+      destination_url: String(post?.destination_url || '').trim(),
+    };
+  }
+
+  function currentCampaignPostWords() {
+    return {
+      hook: String($('postHook')?.value || '').trim(),
+      caption: String($('postCaption')?.value || '').trim(),
+      cta: $('campaignPostCta') ? String($('campaignPostCta').value || '').trim() : String(state.cta || '').trim(),
+      destination_url: $('campaignPostDestUrl') ? String($('campaignPostDestUrl').value || '').trim() : String(state.product.destination_url || '').trim(),
+    };
+  }
+
+  function campaignPostDirtyChanges() {
+    if (!campaignPostState || isCampaignPostReadOnly()) return {};
+    const cur = currentCampaignPostWords();
+    const base = campaignPostState.loadedWords || { hook: '', caption: '', cta: '', destination_url: '' };
+    const diff = {};
+    for (const key of ['hook', 'caption', 'cta', 'destination_url']) {
+      if (cur[key] !== base[key]) diff[key] = cur[key];
+    }
+    return diff;
+  }
+
+  function serverWordsDifferFromLoaded(serverPost, loadedWords) {
+    if (!serverPost || !loadedWords) return true;
+    const srv = extractWordsFromPost(serverPost);
+    return (
+      srv.hook !== loadedWords.hook ||
+      srv.caption !== loadedWords.caption ||
+      srv.cta !== loadedWords.cta ||
+      srv.destination_url !== loadedWords.destination_url ||
+      serverPost.status === 'posted'
+    );
+  }
+
+  async function fetchCampaignsList(ownerId) {
+    const resp = await fetch('/api/v1/campaigns', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'X-Muse-Owner': ownerId },
+    });
+    const data = await resp.json().catch(() => ({}));
+    return { ok: resp.ok, status: resp.status, data };
+  }
+
+  async function createOrResumeCampaignPost(ownerId, campaignId, requestId, initialVersion) {
+    const send = async (version) => {
+      const resp = await fetch(`/api/v1/campaigns/${encodeURIComponent(campaignId)}/posts`, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': ownerId },
+        body: JSON.stringify({
+          request_id: requestId,
+          expected_owner: ownerId,
+          expected_version: version,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      return { ok: resp.ok, status: resp.status, data };
+    };
+    try {
+      let res = await send(initialVersion);
+      if (res.status === 409 && typeof res.data?.server_version === 'number') {
+        res = await send(res.data.server_version);
+      }
+      if (res.ok && res.data?.post) {
+        return {
+          ok: true,
+          post: res.data.post,
+          created: Boolean(res.data.created),
+          version: Number(res.data.version ?? initialVersion),
+        };
+      }
+      const detail = typeof res.data?.detail === 'string' && res.data.detail.trim()
+        ? res.data.detail.trim()
+        : 'We could not prepare the next post right now. You can still write your draft below.';
+      return { ok: false, status: res.status, detail };
+    } catch (_) {
+      return {
+        ok: false,
+        status: 0,
+        detail: 'We could not reach the server to prepare the next post. You can still write your draft below.',
+      };
+    }
+  }
+
+  async function patchCampaignPost(changes, { showError = true } = {}) {
+    if (!campaignPostState || !draftOwner || isEffectiveSample()) {
+      return { ok: true, skipped: true };
+    }
+    const keys = Object.keys(changes || {});
+    if (!keys.length) {
+      return { ok: true, unchanged: true, post: campaignPostState.serverPost, version: campaignPostState.version };
+    }
+    const ownerAtStart = draftOwner;
+    const epochAtStart = draftEpoch;
+    const { campaignId, postId } = campaignPostState;
+    const send = async (version) => {
+      const resp = await fetch(
+        `/api/v1/campaigns/${encodeURIComponent(campaignId)}/posts/${encodeURIComponent(postId)}`,
+        {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': ownerAtStart },
+          body: JSON.stringify({
+            ...changes,
+            expected_owner: ownerAtStart,
+            expected_version: version,
+          }),
+        }
+      );
+      const data = await resp.json().catch(() => ({}));
+      return { ok: resp.ok, status: resp.status, data };
+    };
+
+    try {
+      let res = await send(campaignPostState.version);
+      if (!currentOwner(epochAtStart, ownerAtStart)) return { ok: false, aborted: true };
+
+      if (res.status === 409) {
+        const fresh = await fetchCampaignsList(ownerAtStart);
+        if (!currentOwner(epochAtStart, ownerAtStart)) return { ok: false, aborted: true };
+        const freshViews = Array.isArray(fresh.data?.campaigns) ? fresh.data.campaigns : [];
+        const freshView = freshViews.find(v => v?.campaign?.id === campaignId);
+        const freshPost = Array.isArray(freshView?.posts)
+          ? freshView.posts.find(p => p && p.id === postId)
+          : null;
+        const freshVersion =
+          typeof fresh.data?.version === 'number'
+            ? fresh.data.version
+            : (typeof res.data?.server_version === 'number' ? res.data.server_version : null);
+
+        if (freshPost && serverWordsDifferFromLoaded(freshPost, campaignPostState.loadedWords)) {
+          if (keys.length === 1 && keys[0] === 'status' && changes.status === 'posted' && freshPost.status === 'posted') {
+            if (typeof freshVersion === 'number') campaignPostState.version = freshVersion;
+            campaignPostState.serverPost = freshPost;
+            campaignPostState.loadedWords = extractWordsFromPost(freshPost);
+            return { ok: true, post: freshPost, version: campaignPostState.version };
+          }
+          const msg = 'This post changed on another device. Reload to see it.';
+          if (showError) {
+            notice(msg, true);
+            draftStatus(msg);
+          }
+          return { ok: false, status: 409, conflict: true, detail: msg };
+        }
+
+        if (typeof freshVersion === 'number') {
+          campaignPostState.version = freshVersion;
+          res = await send(freshVersion);
+          if (!currentOwner(epochAtStart, ownerAtStart)) return { ok: false, aborted: true };
+        }
+      }
+
+      if (!res.ok) {
+        const detail = typeof res.data?.detail === 'string' && res.data.detail.trim()
+          ? res.data.detail.trim()
+          : 'We could not save this post right now. Your edits are still here.';
+        if (showError) notice(detail, true);
+        return { ok: false, status: res.status, detail };
+      }
+
+      const updatedPost = res.data?.post || campaignPostState.serverPost;
+      const nextVersion = typeof res.data?.version === 'number' ? res.data.version : campaignPostState.version;
+      campaignPostState.version = nextVersion;
+      campaignPostState.serverPost = updatedPost;
+      campaignPostState.loadedWords = extractWordsFromPost(updatedPost);
+      state.cta = String(updatedPost.cta || '').trim();
+      state.product.destination_url = safeURL(updatedPost.destination_url || '') || '';
+      if ($('campaignPostDestUrl') && typeof updatedPost.destination_url === 'string' && 'destination_url' in changes) {
+        $('campaignPostDestUrl').value = updatedPost.destination_url;
+      }
+      window.dispatchEvent?.(new CustomEvent('muse:workspace-version', { detail: { owner: ownerAtStart, version: nextVersion } }));
+      return { ok: true, post: updatedPost, version: nextVersion };
+    } catch (_) {
+      const msg = 'We could not reach the server to save this post. Your edits are still here.';
+      if (showError) notice(msg, true);
+      return { ok: false, status: 0, detail: msg };
+    }
+  }
+
+  function savedPagePhotoCandidates(wsDoc) {
+    const seen = new Set();
+    const list = [];
+    const add = (url, title, sourceUrl, sourceLabel) => {
+      const clean = safeURL(url) || (imageSource(url) && !inline(url) ? url : '');
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      list.push({
+        id: `own-photo-${list.length + 1}`,
+        title: String(title || 'Saved page photo').slice(0, 140),
+        image_data_url: clean,
+        image_url: clean,
+        source_url: safeURL(sourceUrl) || '',
+        source_label: sourceLabel || 'From your pages',
+        width: null,
+        height: null,
+        is_low_res: false,
+        provenance: 'website',
+      });
+    };
+    const entries = Array.isArray(wsDoc?.preferences?.memory_entries) ? wsDoc.preferences.memory_entries : [];
+    for (const e of entries) {
+      if (e && typeof e === 'object' && e.status !== 'dismissed' && typeof e.image === 'string') {
+        add(e.image, e.title || e.value, e.source_url || e.url, 'From your pages');
+      }
+    }
+    const res = wsDoc?.preferences?.profile_meta?.research || {};
+    const allPosts = [
+      ...(Array.isArray(res.first_posts) ? res.first_posts : []),
+      ...(Array.isArray(res.past_posts) ? res.past_posts : []),
+      ...(Array.isArray(wsDoc?.campaign_posts) ? wsDoc.campaign_posts : []),
+    ];
+    for (const p of allPosts) {
+      if (p && typeof p === 'object' && typeof p.photo_url === 'string' && p.photo_url) {
+        add(p.photo_url, p.offer_ref || p.hook || 'Saved post photo', p.offer_source_url || p.destination_url || '', 'From your posts');
+      }
+    }
+    return list;
+  }
+
+  function syncCampaignPostReadOnly() {
+    const hasCpost = Boolean(campaignPostState);
+    const ro = isCampaignPostReadOnly();
+    const hookEl = $('postHook');
+    const capEl = $('postCaption');
+    const ctaEl = $('campaignPostCta');
+    const destEl = $('campaignPostDestUrl');
+    if (hookEl) {
+      hookEl.readOnly = ro;
+      hookEl.setAttribute?.('aria-readonly', String(ro));
+    }
+    if (capEl) {
+      capEl.readOnly = ro;
+      capEl.setAttribute?.('aria-readonly', String(ro));
+      capEl.maxLength = hasCpost ? 1200 : 2200;
+    }
+    if (ctaEl) {
+      ctaEl.readOnly = ro;
+      ctaEl.setAttribute?.('aria-readonly', String(ro));
+    }
+    if (destEl) {
+      destEl.readOnly = ro;
+      destEl.setAttribute?.('aria-readonly', String(ro));
+    }
+    const reviewedEl = $('reviewed');
+    if (ro) {
+      if (reviewedEl) {
+        reviewedEl.checked = true;
+        reviewedEl.disabled = true;
+      }
+      if ($('format')) $('format').disabled = true;
+      document.querySelectorAll?.('[data-channel], #moreChannelsBtn').forEach(b => { b.disabled = true; });
+      if ($('changeItemToggle')) $('changeItemToggle').disabled = true;
+      if ($('openSetup')) $('openSetup').disabled = true;
+      if ($('photo')) $('photo').disabled = true;
+      if ($('uploadPhotoLabel')) $('uploadPhotoLabel').hidden = true;
+      if ($('noPhotoAddBtn')) $('noPhotoAddBtn').disabled = true;
+      if ($('museImage')) $('museImage').disabled = true;
+      if ($('useOriginal')) $('useOriginal').disabled = true;
+      if ($('musePlan')) $('musePlan').disabled = true;
+      if ($('saveAccountDraft')) $('saveAccountDraft').disabled = true;
+      if ($('loadAccountDraft')) $('loadAccountDraft').disabled = true;
+      if ($('todayFrameControls')) $('todayFrameControls').hidden = true;
+    } else if (!state.busy) {
+      if (reviewedEl) reviewedEl.disabled = false;
+      if ($('format')) $('format').disabled = false;
+      document.querySelectorAll?.('[data-channel], #moreChannelsBtn').forEach(b => { b.disabled = false; });
+      if ($('changeItemToggle')) $('changeItemToggle').disabled = false;
+      if ($('openSetup')) $('openSetup').disabled = false;
+      if ($('photo')) $('photo').disabled = false;
+      if ($('uploadPhotoLabel')) $('uploadPhotoLabel').hidden = false;
+      if ($('noPhotoAddBtn')) $('noPhotoAddBtn').disabled = false;
+      if ($('saveAccountDraft')) $('saveAccountDraft').disabled = false;
+      if ($('loadAccountDraft')) $('loadAccountDraft').disabled = false;
+      if ($('todayFrameControls')) $('todayFrameControls').hidden = false;
+    }
+  }
+
+  function renderCampaignPostUi() {
+    const fields = $('campaignPostFields');
+    const guide = $('campaignPostGuide');
+    const skipBtn = $('skipCampaignPost');
+    const bringBackBtn = $('bringBackCampaignPost');
+    const markBtn = $('markPosted');
+    const weekSection = typeof document.querySelector === 'function' ? document.querySelector('.week') : null;
+    const hasCpost = Boolean(campaignPostState);
+
+    if (fields) fields.hidden = !hasCpost;
+    if (weekSection) weekSection.hidden = hasCpost;
+
+    if (!hasCpost) {
+      if (guide) {
+        guide.hidden = true;
+        guide.replaceChildren?.();
+      }
+      if (skipBtn) skipBtn.hidden = true;
+      if (bringBackBtn) bringBackBtn.hidden = true;
+      if (markBtn) markBtn.hidden = false;
+      return;
+    }
+
+    const post = campaignPostState.serverPost || {};
+    const status = String(post.status || 'draft').toLowerCase();
+    const postedDate = status === 'posted' ? shortDate(post.posted_at || '') : '';
+    const match = String(post.cell_match || 'none');
+    const isRevisit = Boolean(post.revisit);
+
+    if (guide && typeof document.createElement === 'function') {
+      guide.hidden = false;
+      guide.replaceChildren?.();
+      if (guide.dataset) {
+        guide.dataset.cellMatch = match;
+        guide.dataset.structureId = String(post.structure_id || '');
+        guide.dataset.revisit = String(isRevisit);
+      }
+
+      const heading = document.createElement('p');
+      heading.className = 'eyebrow';
+      heading.textContent = 'Where this draft came from';
+      guide.append(heading);
+
+      const origin = document.createElement('p');
+      origin.className = 'today-cpost-origin';
+      const chName = names[post.channel] || post.channel || 'this channel';
+      if (match === 'exact') {
+        origin.textContent = `Built from your saved research and our ${chName} guide. No new research was run.`;
+      } else if (match === 'other_kind') {
+        origin.textContent = 'Built from your saved research and a guide written for another kind of seller. Check that the angle fits your work. No new research was run.';
+      } else {
+        origin.textContent = 'There is no playbook for this channel and goal yet, so this draft uses your saved research only. No new research was run.';
+      }
+      guide.append(origin);
+
+      if (isRevisit) {
+        const rev = document.createElement('p');
+        rev.className = 'today-cpost-revisit';
+        rev.setAttribute('data-cpost-revisit', 'true');
+        rev.textContent = 'Every angle for this offer has been used once, so this draft comes back to this one.';
+        guide.append(rev);
+      }
+
+      const sName = String(post.structure_name || '').trim();
+      const steps = Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : [];
+      if (sName) {
+        const titleP = document.createElement('p');
+        const strong = document.createElement('strong');
+        strong.textContent = `Structure: ${sName}`;
+        titleP.append(strong);
+        guide.append(titleP);
+      }
+      if (steps.length) {
+        const ol = document.createElement('ol');
+        ol.className = 'today-cpost-steps';
+        steps.forEach((step) => {
+          const li = document.createElement('li');
+          li.textContent = String(step);
+          ol.append(li);
+        });
+        guide.append(ol);
+      }
+
+      if (status === 'posted') {
+        const roNote = document.createElement('p');
+        roNote.className = 'today-cpost-readonly-note';
+        roNote.setAttribute('data-cpost-readonly', 'true');
+        roNote.textContent = postedDate
+          ? `Posted ${postedDate}. This post is read-only. You can still copy, download, or log results.`
+          : 'Posted. This post is read-only. You can still copy, download, or log results.';
+        guide.append(roNote);
+      } else if (status === 'skipped') {
+        const skNote = document.createElement('p');
+        skNote.className = 'today-cpost-readonly-note';
+        skNote.setAttribute('data-cpost-skipped', 'true');
+        skNote.textContent = 'This post is skipped. Bring it back to draft when you want to use it.';
+        guide.append(skNote);
+      }
+    }
+
+    const postedEl = $('postedStatus');
+    const logEl = $('logResultLink');
+    if (status === 'posted') {
+      if (markBtn) markBtn.hidden = true;
+      if (skipBtn) skipBtn.hidden = true;
+      if (bringBackBtn) bringBackBtn.hidden = true;
+      if (postedEl) {
+        if (postedEl.dataset) postedEl.dataset.postState = 'posted';
+        postedEl.textContent = postedDate ? `Posted ${postedDate}` : 'Posted';
+      }
+      if (logEl) {
+        logEl.href = buildLogResultHref();
+        logEl.hidden = false;
+      }
+    } else if (status === 'skipped') {
+      if (markBtn) markBtn.hidden = true;
+      if (skipBtn) skipBtn.hidden = true;
+      if (bringBackBtn) bringBackBtn.hidden = false;
+      if (postedEl) {
+        if (postedEl.dataset) postedEl.dataset.postState = 'skipped';
+        postedEl.textContent = 'Skipped';
+      }
+      if (logEl) logEl.hidden = true;
+    } else {
+      if (markBtn) markBtn.hidden = false;
+      if (skipBtn) skipBtn.hidden = false;
+      if (bringBackBtn) bringBackBtn.hidden = true;
+    }
+  }
+
+  function openCampaignPost(view, post, version, shopName) {
+    const campaign = view?.campaign || {};
+    const cmpChannel = String(post?.channel || campaign.channel || '').toLowerCase();
+    const rawPhoto = String(post?.photo_url || '').trim();
+    const photoUrl = imageSource(rawPhoto) ? rawPhoto : safeURL(rawPhoto);
+    const words = extractWordsFromPost(post);
+    const title = String(post?.offer_ref || campaign.offer_ref || words.hook || shopName || 'Your campaign post').trim().slice(0, 180);
+
+    campaignPostState = {
+      campaignId: String(post.campaign_id || campaign.id),
+      postId: String(post.id),
+      version: Number(version || 0),
+      serverPost: cloneDraft(post),
+      loadedWords: { ...words },
+    };
+
+    applyingDraft = true;
+    try {
+      state.campaignId = campaignPostState.campaignId;
+      state.campaignName = String(campaign.audience_name || '').trim();
+      state.campaignOfferRef = title;
+      state.campaignPostId = campaignPostState.postId;
+      state.setupPostId = null;
+      state.setupPostTitle = title.slice(0, 120);
+      if (Object.hasOwn(names, cmpChannel)) {
+        state.channel = cmpChannel;
+        setupPostChannel = cmpChannel;
+      }
+      state.format = mapCampaignPostFormat(state.channel, post?.format, Boolean(photoUrl));
+      state.selected = 0;
+      state.draftBaselineText = `${words.hook}\n${words.caption}`.trim();
+      state.cta = words.cta;
+      state.product = {
+        title,
+        description: words.caption.slice(0, 1500),
+        seller: shopName || state.product.seller || '',
+        collection: '',
+        price: '',
+        destination_url: safeURL(words.destination_url) || '',
+        destination: 'website',
+        placeholder: false,
+      };
+      if (photoUrl) {
+        state.original = photoUrl;
+        state.image = photoUrl;
+        state.imageMode = 'original';
+      } else {
+        state.original = '';
+        state.image = '';
+        state.imageMode = 'original';
+      }
+      state.source = 'From your campaign';
+      state.why_this = `Drafted from your saved research for ${state.campaignName || 'this campaign'}. Edit the words before you post.`;
+      ['image', 'video', 'text'].forEach(fmt => {
+        state.edits[`${state.channel}:0:${fmt}`] = { hook: words.hook, caption: words.caption };
+      });
+      state.plans = {};
+      if ($('campaignPostCta')) $('campaignPostCta').value = words.cta;
+      if ($('campaignPostDestUrl')) $('campaignPostDestUrl').value = words.destination_url;
+      if (post.status === 'posted') {
+        state.posted[postIdentity()] = String(post.posted_at || new Date().toISOString());
+      }
+      setImportFailLine(false);
+      populateSetup();
+      render();
+    } finally {
+      applyingDraft = false;
+    }
+    persist();
+  }
+
+  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef', 'campaignPostId'].map(key => [key, state[key]])) }; }
   const isDraftObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
   function applyDocument(data) {
     if (!data || (data.schema !== undefined && data.schema !== 1) || typeof data.product?.title !== 'string' || (data.original !== '' && !imageSource(data.original) && !safeURL(data.original))) throw new Error('Unsupported daily draft.');
     for (const key of ['plans', 'edits', 'posted', 'copied', 'offers']) if (data[key] !== undefined && !isDraftObject(data[key])) throw new Error('Invalid daily draft fields.');
-    state.plans = {}; state.edits = {}; state.posted = {}; state.copied = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.draftBaselineText = ''; state.campaignId = null; state.campaignName = ''; state.campaignOfferRef = ''; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
-      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef']) if (data[key] !== undefined) state[key] = data[key];
+    state.plans = {}; state.edits = {}; state.posted = {}; state.copied = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.draftBaselineText = ''; state.campaignId = null; state.campaignName = ''; state.campaignOfferRef = ''; state.campaignPostId = null; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
+      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef', 'campaignPostId']) if (data[key] !== undefined) state[key] = data[key];
       if (state.campaignId && !CMP_ID_RE.test(String(state.campaignId))) state.campaignId = null;
+      if (state.campaignPostId && !CPOST_ID_RE.test(String(state.campaignPostId))) state.campaignPostId = null;
       if (!isDraftObject(state.handoff)) state.handoff = null;
       if (!isDraftObject(state.imageFrame)) state.imageFrame = { fit: 'contain', x: 0, y: 0 };
       state.channel = Object.hasOwn(names, data.channel) ? data.channel : 'instagram';
@@ -330,6 +841,30 @@
       return;
     }
     if (!draftOwner || !api) { api?.open?.('signin'); draftStatus('Sign in, then choose Save to account or Load from account. Device drafts are not transferred automatically.'); return; }
+    if (campaignPostState && action === 'save') {
+      if (isCampaignPostReadOnly()) {
+        draftStatus('This post is already posted. Its words are saved.');
+        return;
+      }
+      cloudBusy = true;
+      try {
+        const dirty = campaignPostDirtyChanges();
+        if (!Object.keys(dirty).length) {
+          draftStatus('Your campaign post is already saved to your account.');
+          return;
+        }
+        const res = await patchCampaignPost(dirty);
+        if (res.ok) {
+          persistDraft();
+          render();
+          draftStatus('Saved to your account. Reload or open another device to see these words.');
+          notice('Campaign post saved to your account.');
+        }
+      } finally {
+        cloudBusy = false;
+      }
+      return;
+    }
     const epoch = draftEpoch, owner = draftOwner;
     const local = cloneDraft(editorDocument());
     cloudBusy = true;
@@ -583,13 +1118,14 @@
     if (!isDraftObject(state.copied)) state.copied = {};
     state.copied[id] = new Date().toISOString();
     // Keep per-owner copied state for linked campaign draft rows without ever marking posted.
-    if (draftOwner && state.setupPostId && !isEffectiveSample()) {
+    const linkedId = state.campaignPostId || state.setupPostId;
+    if (draftOwner && linkedId && !isEffectiveSample()) {
       try {
         const key = `muse.postCopied.v1:${encodeURIComponent(draftOwner)}`;
         const raw = localStorage.getItem(key);
         const map = raw ? JSON.parse(raw) : {};
         if (map && typeof map === 'object') {
-          map[String(state.setupPostId)] = state.copied[id];
+          map[String(linkedId)] = state.copied[id];
           localStorage.setItem(key, JSON.stringify(map));
         }
       } catch (_) {}
@@ -603,7 +1139,8 @@
       `title=${encodeURIComponent(titleHint)}`,
       `channel=${encodeURIComponent(state.channel || '')}`,
     ];
-    if (state.setupPostId) parts.push(`post=${encodeURIComponent(state.setupPostId)}`);
+    const postId = state.campaignPostId || state.setupPostId;
+    if (postId) parts.push(`post=${encodeURIComponent(postId)}`);
     if (state.campaignId && CMP_ID_RE.test(state.campaignId)) parts.push(`campaign=${encodeURIComponent(state.campaignId)}`);
     return `/progress?${parts.join('&')}`;
   }
@@ -882,7 +1419,7 @@
     render();
     persist();
   }
-  const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', 'getPost'];
+  const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', 'getPost', 'sharePost'];
   let lockedFocus = null;
   function lock(busy, activeId = '') {
     if (busy && document.activeElement && document.activeElement !== document.body) {
@@ -892,17 +1429,33 @@
     document.querySelectorAll('button, input, select, textarea').forEach(el => { el.disabled = busy; });
     for (const id of BUSY_BUTTONS) $(id)?.setAttribute('aria-busy', String(Boolean(busy && activeId === id)));
     document.body.classList.toggle('exporting', busy);
+    if (!busy) {
+      syncCampaignPostReadOnly();
+      syncAccountLive();
+    }
     if (!busy && lockedFocus && document.contains(lockedFocus) && !lockedFocus.disabled) {
       try { lockedFocus.focus({ preventScroll: true }); } catch {}
       lockedFocus = null;
     }
   }
-  function invalidate() { state.revision += 1; $('reviewed').checked = false; }
+  function invalidate() { state.revision += 1; if (!isCampaignPostReadOnly()) $('reviewed').checked = false; }
   function currentPlan() { return state.plans[state.channel]; }
   function currentPost() { return currentPlan()?.posts?.[state.selected] || null; }
   const editKey = () => `${state.channel}:${state.selected}:${state.format}`;
   function currentCopy() { return { hook: $('postHook').value.trim(), caption: $('postCaption').value.trim() }; }
-  function saveEdit() { state.edits[editKey()] = currentCopy(); invalidate(); $('copyCount').textContent = `${$('postCaption').value.length} characters`; persist(); paint(); }
+  function saveEdit() {
+    if (isCampaignPostReadOnly()) return;
+    const copy = currentCopy();
+    if (campaignPostState) {
+      ['image', 'video', 'text'].forEach(fmt => { state.edits[`${state.channel}:0:${fmt}`] = copy; });
+    } else {
+      state.edits[editKey()] = copy;
+    }
+    invalidate();
+    $('copyCount').textContent = `${$('postCaption').value.length} characters`;
+    persist();
+    paint();
+  }
   function formatCopy(post) {
     const stored = state.edits[editKey()];
     if (stored) return stored;
@@ -989,7 +1542,7 @@
     $('format').value = state.format;
     syncChannelPicker();
     document.querySelectorAll('[data-channel]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.channel === state.channel)));
-    $('planMode').textContent = plan?.mode === 'muse' ? 'Muse Spark draft' : 'Starter draft';
+    $('planMode').textContent = campaignPostState ? 'Saved campaign draft' : (plan?.mode === 'muse' ? 'Muse Spark draft' : 'Starter draft');
     const linkWords = isEffectiveSample() ? 'shop link' : 'link';
     const tips = {
       instagram: `Use the image for Feed. Put your ${linkWords} in your profile or a Story link sticker.`,
@@ -1004,7 +1557,7 @@
     $('channelTip').textContent = tips[state.channel];
     const sampleWords = isEffectiveSample();
     $('visualDirection').textContent = post?.visual_direction || (sampleWords ? 'Show the original artwork clearly, then a detail and your invitation.' : 'Show your photo clearly, then one detail and your invitation.');
-    const url = safeURL(state.product.destination_url); $('destinationLink').hidden = !url; if (url) $('destinationLink').href = url;
+    const url = safeURL(state.product.destination_url); $('destinationLink').hidden = !url; if (url) $('destinationLink').href = url; else $('destinationLink').removeAttribute?.('href');
     $('destinationLink').textContent = `${shopLabel(state.product.destination)} ↗`;
     $('offerNote').textContent = state.product.price ? `${state.product.price} · confirm before posting` : 'No price included';
     $('imageNote').textContent = state.imageMode === 'live' ? (sampleWords ? 'Muse scene · compare artwork details' : 'Muse scene · compare it with your photo') : 'Original image · fitted without cropping';
@@ -1019,7 +1572,13 @@
     const logEl = $('logResultLink');
     if (logEl) logEl.href = buildLogResultHref();
     renderCampaignHandoffBar();
+    renderCampaignPostUi();
+    syncCampaignPostReadOnly();
+    syncShareButton();
     $('noPhoto').hidden = !!state.image || state.format === 'text';
+    if ($('noPhotoSavedBtn')) {
+      $('noPhotoSavedBtn').hidden = isEffectiveSample() || isCampaignPostReadOnly() || !todayWebsiteCandidates.length;
+    }
     if ($('visualFooter')) $('visualFooter').hidden = !state.image;
     if ($('uploadPhotoText')) $('uploadPhotoText').textContent = state.image ? 'Change photo' : 'Add photo';
     syncCustomPostLink();
@@ -1089,23 +1648,67 @@
       ctx.restore?.();
     }
     ctx.fillStyle = '#253d34'; fitText(ctx, copy.hook || state.product.title, 80, height - 280, 880, 46, 3);
-    ctx.font = '24px sans-serif'; ctx.fillText((state.cta || currentPost()?.cta || 'Explore the work').slice(0, 55), 80, height - 95); return canvas;
+    const canvasCta = state.campaignPostId ? (state.cta || '') : (state.cta || currentPost()?.cta || 'Explore the work');
+    ctx.font = '24px sans-serif'; ctx.fillText(canvasCta.slice(0, 55), 80, height - 95); return canvas;
   }
   function canvasHeight() { return state.format === 'video' ? 1920 : state.channel === 'pinterest' ? 1620 : 1350; }
   function paint() { const token = ++state.paint; const height = canvasHeight(); layout(height).then(canvas => { if (token !== state.paint) return; const preview = $('postCanvas'); preview.width = canvas.width; preview.height = canvas.height; preview.getContext('2d').drawImage(canvas, 0, 0); }).catch(error => notice(error.message, true)); }
-  function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `${state.product.title.replace(/[^a-z0-9]+/gi, '-').slice(0, 45)}-${state.channel}-${suffix}`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); }
-  function captionText() { const copy = currentCopy(); const url = safeURL(state.product.destination_url); let text = `${copy.hook}\n\n${copy.caption}`; const cta = state.cta || currentPost()?.cta; if (cta && !text.includes(cta)) text += `\n\n${cta}`; if (url && ['facebook', 'x', 'linkedin', 'email'].includes(state.channel) && !text.includes(url)) text += `\n\n${url}`; if (url && ['instagram', 'tiktok'].includes(state.channel) && !/profile link|link in my profile/i.test(text)) text += isEffectiveSample() ? '\n\nExplore the work through the link in my profile.' : `\n\nLearn more about this ${offerWords()} through the link in my profile.`; return text; }
-  async function copyText() {
-    const text = captionText(); let timeout;
+  function exportFilename(suffix) {
+    const stem = String(state.product?.title || 'post').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 45) || 'post';
+    return `${stem}-${state.channel}-${suffix}`;
+  }
+  function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = exportFilename(suffix); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); }
+  function captionText() { const copy = currentCopy(); const url = safeURL(state.product.destination_url); let text = `${copy.hook}\n\n${copy.caption}`; const cta = state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta); if (cta && !text.includes(cta)) text += `\n\n${cta}`; if (url && ['facebook', 'x', 'linkedin', 'email'].includes(state.channel) && !text.includes(url)) text += `\n\n${url}`; if (url && ['instagram', 'tiktok'].includes(state.channel) && !/profile link|link in my profile/i.test(text)) text += isEffectiveSample() ? '\n\nExplore the work through the link in my profile.' : `\n\nLearn more about this ${offerWords()} through the link in my profile.`; return text; }
+  async function tryClipboardCopy(text) {
+    if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') return false;
+    let timeout;
     try {
       await Promise.race([navigator.clipboard.writeText(text), new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('Clipboard unavailable')), 1500); })]);
       return true;
-    } catch { saveBlob(new Blob([text], { type: 'text/plain' }), 'caption.txt'); return false; }
-    finally { clearTimeout(timeout); }
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  async function copyText() {
+    const text = captionText();
+    const ok = await tryClipboardCopy(text);
+    if (ok) return true;
+    saveBlob(new Blob([text], { type: 'text/plain' }), 'caption.txt');
+    return false;
+  }
+  function preferredVideoMime() {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') return 'video/mp4';
+    const mime = ['video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(type => MediaRecorder.isTypeSupported(type));
+    return mime ? mime.split(';')[0] : 'video/mp4';
+  }
+  function canShareCurrentFormat() {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return false;
+    if (state.format === 'text') {
+      if (typeof navigator.canShare === 'function') {
+        try { return Boolean(navigator.canShare({ text: 'test' })); } catch { return false; }
+      }
+      return true;
+    }
+    if (typeof navigator.canShare !== 'function' || typeof File !== 'function') return false;
+    try {
+      const mime = state.format === 'video' ? preferredVideoMime() : 'image/png';
+      const ext = state.format === 'video' ? (mime === 'video/mp4' ? 'mp4' : 'webm') : 'png';
+      const probe = new File([new Uint8Array([0])], `post.${ext}`, { type: mime });
+      return Boolean(navigator.canShare({ files: [probe] }));
+    } catch {
+      return false;
+    }
+  }
+  function syncShareButton() {
+    const btn = $('sharePost');
+    if (!btn) return;
+    btn.hidden = !canShareCurrentFormat();
   }
   function reviewed() {
     if (state.format !== 'text' && !state.image) { notice(isBooks() ? 'Add a cover or photo first.' : 'Add the matching product photo first.', true, false, { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
-    if (!$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
+    if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
     if (state.channel === 'x' && captionText().length > 280) { notice('Shorten your X post to 280 characters including the link.', true); return false; }
     return true;
@@ -1128,6 +1731,13 @@
   async function getPost() {
     if (state.busy || !reviewed()) return; lock(true, 'getPost');
     try {
+      if (campaignPostState && !isCampaignPostReadOnly()) {
+        const dirty = campaignPostDirtyChanges();
+        if (Object.keys(dirty).length) {
+          const saved = await patchCampaignPost(dirty);
+          if (!saved.ok) return;
+        }
+      }
       if (state.format === 'text') { const copied = await copyText(); recordDraftCopied(); persist(); render(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Text ready. Paste it into your post.' : 'We saved your text as a .txt file. Open it and paste it into your post.'); return; }
       notice(state.format === 'video' ? 'Preparing your six-second clip… Keep this tab open.' : 'Preparing your post…', false, true);
       const blob = state.format === 'video' ? await makeClip() : await new Promise(async (resolve, reject) => { try { (await layout(canvasHeight())).toBlob(value => value ? resolve(value) : reject(new Error('Could not export the image.')), 'image/png'); } catch (error) { reject(error); } });
@@ -1137,6 +1747,89 @@
       markIdeaExported();
       notice(`${state.format === 'video' ? 'Clip' : 'Image'} downloaded. ${copied ? 'Caption copied' : 'Caption downloaded'}. Open ${names[state.channel]} and add your post.`);
     } catch (error) { notice(error.message, true); } finally { lock(false); }
+  }
+  async function sharePost() {
+    if (state.busy || !reviewed() || !canShareCurrentFormat()) return;
+    lock(true, 'sharePost');
+    let captionCopied = false;
+    const fmt = state.format || 'image';
+    const platform = state.channel || 'instagram';
+    try {
+      if (campaignPostState && !isCampaignPostReadOnly()) {
+        const dirty = campaignPostDirtyChanges();
+        if (Object.keys(dirty).length) {
+          const saved = await patchCampaignPost(dirty);
+          if (!saved.ok) return;
+        }
+      }
+      const caption = captionText();
+      if (fmt === 'text') {
+        captionCopied = await tryClipboardCopy(caption);
+        await navigator.share({ text: caption });
+      } else {
+        notice(fmt === 'video' ? 'Preparing your six-second clip to share… Keep this tab open.' : 'Preparing your post to share…', false, true);
+        const blob = fmt === 'video'
+          ? await makeClip()
+          : await new Promise(async (resolve, reject) => {
+              try {
+                (await layout(canvasHeight())).toBlob(
+                  value => value ? resolve(value) : reject(new Error('Could not export the image.')),
+                  'image/png'
+                );
+              } catch (error) {
+                reject(error);
+              }
+            });
+        const mime = fmt === 'video' ? (blob.type || preferredVideoMime()) : 'image/png';
+        const ext = fmt === 'video' ? (mime === 'video/mp4' ? 'mp4' : 'webm') : 'png';
+        const suffix = fmt === 'video' ? `clip.${ext}` : 'feed.png';
+        const file = new File([blob], exportFilename(suffix), { type: mime });
+        if (!navigator.canShare?.({ files: [file] })) {
+          throw new Error('This browser cannot share that file type. Use Download instead.');
+        }
+        captionCopied = await tryClipboardCopy(caption);
+        await navigator.share({ files: [file], text: caption });
+      }
+      if (captionCopied) recordDraftCopied();
+      persist();
+      render();
+      trackActivation('post_shared', {
+        platform,
+        format: fmt,
+        outcome: 'shared',
+        caption_copied: Boolean(captionCopied),
+      });
+      notice(
+        captionCopied
+          ? "Caption copied. If the app doesn't show it, paste it in."
+          : 'Shared to your app. Copy your text below if you need it.'
+      );
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        const el = $('notice');
+        if (el) {
+          el.hidden = true;
+          el.className = '';
+          el.textContent = '';
+        }
+        trackActivation('post_shared', {
+          platform,
+          format: fmt,
+          outcome: 'cancelled',
+          caption_copied: Boolean(captionCopied),
+        });
+      } else {
+        trackActivation('post_shared', {
+          platform,
+          format: fmt,
+          outcome: 'failed',
+          caption_copied: Boolean(captionCopied),
+        });
+        notice(error?.message || 'We could not open the share sheet. Use Download or Copy text instead.', true);
+      }
+    } finally {
+      lock(false);
+    }
   }
   function populateSetup() {
     syncDestinationOptions();
@@ -1153,6 +1846,12 @@
     const url = $('productLink').value.trim(); if (url && !safeURL(url)) { notice('Use a complete http or https listing link.', true); return; }
     const product = { title: $('productName').value.trim(), seller: $('sellerName').value.trim(), description: $('productDescription').value.trim(), price: $('price').value.trim(), destination_url: safeURL(url), destination: $('destination').value, collection: $('collection').value.trim() };
     if (!product.title) return;
+    if (campaignPostState && !isCampaignPostReadOnly()) {
+      state.product = { ...state.product, ...product, placeholder: false };
+      if ($('campaignPostDestUrl')) $('campaignPostDestUrl').value = product.destination_url || '';
+      setupBackup = null; invalidate(); $('setup').close(); render(); persist();
+      return;
+    }
     if (product.title !== state.product.title && state.original === originalSample) { state.original = ''; state.image = ''; state.source = 'Your item · add a matching photo'; }
     state.product = product; state.goal = $('goal').value; state.salesGoal = Number($('salesGoal').value) || null; state.plans = {}; state.edits = {}; state.selected = 0; setupBackup = null; invalidate(); $('setup').close(); await buildPlan(false, true); persist();
   }
@@ -1208,9 +1907,10 @@
     return `Selected from your website (${dims}) · Confirm it matches your work.`;
   }
 
-  function selectTodayCandidateImage(item) {
+  async function selectTodayCandidateImage(item) {
     if (!item || !item.image_data_url) return;
     if (!isEffectiveSample() && item.provenance?.startsWith('sample_')) return;
+    if (isCampaignPostReadOnly()) return;
     state.original = item.image_data_url;
     state.image = item.image_data_url;
     state.imageMode = item.provenance === 'sample_generated' ? 'live' : 'original';
@@ -1232,6 +1932,21 @@
     render();
     renderTodayImagePicker();
     persist();
+    if (campaignPostState && item.provenance !== 'upload') {
+      const candidatePhotoUrl =
+        safeURL(item.image_url || '') ||
+        safeURL(item.image_data_url || '') ||
+        (imageSource(item.image_data_url) && !inline(item.image_data_url) ? item.image_data_url : '');
+      if (candidatePhotoUrl && candidatePhotoUrl !== (campaignPostState.serverPost?.photo_url || '')) {
+        const res = await patchCampaignPost({ photo_url: candidatePhotoUrl }, { showError: false });
+        if (!res.ok) {
+          notice(res.detail || 'Choose one of your saved photos.', true);
+          return;
+        }
+        notice('Photo saved to your campaign post.');
+        return;
+      }
+    }
     notice('Image selected. You can reposition, crop, or swap it anytime.');
   }
 
@@ -1734,6 +2449,15 @@
   $('findItems').addEventListener('click', findItems); $('readListing').addEventListener('click', readListing);
   $('photo').addEventListener('change', event => upload(event.target.files?.[0]));
   if ($('noPhotoAddBtn')) $('noPhotoAddBtn').addEventListener('click', promptPhotoUpload);
+  if ($('noPhotoSavedBtn')) {
+    $('noPhotoSavedBtn').addEventListener('click', () => {
+      if (state.busy || isCampaignPostReadOnly()) return;
+      todayImageSource = 'website';
+      setChangeItemOpen(true, { manual: true });
+      renderTodayImagePicker();
+      $('todayImagePicker')?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }
   for (const id of ['postHook', 'postCaption']) $(id).addEventListener('input', saveEdit);
   const channelButtons = [...document.querySelectorAll('[data-channel]')];
   const channelButtonMap = new Map(channelButtons.map(b => [b.dataset.channel, b]));
@@ -1821,8 +2545,54 @@
     });
   });
   $('format').addEventListener('change', () => { state.format = $('format').value; invalidate(); render(); persist(); });
+  if ($('campaignPostCta')) {
+    $('campaignPostCta').addEventListener('input', () => {
+      if (isCampaignPostReadOnly()) return;
+      state.cta = $('campaignPostCta').value.trim();
+      invalidate();
+      persist();
+      paint();
+    });
+  }
+  if ($('campaignPostDestUrl')) {
+    $('campaignPostDestUrl').addEventListener('input', () => {
+      if (isCampaignPostReadOnly()) return;
+      const clean = safeURL($('campaignPostDestUrl').value.trim());
+      state.product.destination_url = clean || '';
+      const link = $('destinationLink');
+      if (link) {
+        link.hidden = !clean;
+        if (clean) link.href = clean;
+        else link.removeAttribute?.('href');
+      }
+      if ($('productLink')) $('productLink').value = clean || '';
+      invalidate();
+      persist();
+    });
+  }
   $('getPost').addEventListener('click', getPost);
-  $('copyOnly').addEventListener('click', async () => { if (state.busy || !reviewed()) return; const copied = await copyText(); recordDraftCopied(); persist(); render(); trackActivation(copied ? 'post_copied' : 'post_downloaded'); notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.'); });
+  if ($('sharePost')) $('sharePost').addEventListener('click', sharePost);
+  $('copyOnly').addEventListener('click', async () => {
+    if (state.busy || !reviewed()) return;
+    if (campaignPostState && !isCampaignPostReadOnly()) {
+      const dirty = campaignPostDirtyChanges();
+      if (Object.keys(dirty).length) {
+        lock(true);
+        try {
+          const saved = await patchCampaignPost(dirty);
+          if (!saved.ok) return;
+        } finally {
+          lock(false);
+        }
+      }
+    }
+    const copied = await copyText();
+    recordDraftCopied();
+    persist();
+    render();
+    trackActivation(copied ? 'post_copied' : 'post_downloaded');
+    notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.');
+  });
   async function markSetupPostPostedOnServer(postId) {
     if (!postId || !draftOwner || isEffectiveSample()) return;
     try {
@@ -1836,8 +2606,42 @@
       /* non-blocking: device posted state is already saved */
     }
   }
-  $('markPosted').addEventListener('click', () => {
+  $('markPosted').addEventListener('click', async () => {
     if (state.busy || !reviewed()) return;
+    if (campaignPostState) {
+      if (isCampaignPostReadOnly()) return;
+      const alreadyPosted = Boolean(state.posted[postIdentity()]);
+      const baseline = state.draftBaselineText || '';
+      const finalCopy = `${$('postHook')?.value || ''}\n${$('postCaption')?.value || ''}`;
+      lock(true);
+      try {
+        const dirty = campaignPostDirtyChanges();
+        if (Object.keys(dirty).length) {
+          const saved = await patchCampaignPost(dirty);
+          if (!saved.ok) return;
+        }
+        const postedRes = await patchCampaignPost({ status: 'posted' });
+        if (!postedRes.ok) return;
+        state.posted[postIdentity()] = String(postedRes.post?.posted_at || new Date().toISOString());
+        persist();
+        render();
+        if (!alreadyPosted) trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
+        markIdeaExported();
+        const progressHref = buildLogResultHref();
+        const postedDate = shortDate(postedRes.post?.posted_at || '');
+        notice(
+          postedDate
+            ? `Posted ${postedDate}. Log how it did when results come in.`
+            : 'Marked posted. Log how it did when results come in.',
+          false,
+          false,
+          { href: progressHref, text: 'Log result →' }
+        );
+      } finally {
+        lock(false);
+      }
+      return;
+    }
     // A second tap on a post already marked posted (same item, channel, format and words) is
     // not a second publication, so it is not counted again (Dec 9 audit).
     const alreadyPosted = Boolean(state.posted[postIdentity()]);
@@ -1855,6 +2659,40 @@
     const progressHref = buildLogResultHref();
     notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: progressHref, text: 'Log result →' });
   });
+  if ($('skipCampaignPost')) {
+    $('skipCampaignPost').addEventListener('click', async () => {
+      if (state.busy || !campaignPostState || isCampaignPostReadOnly()) return;
+      lock(true);
+      try {
+        const res = await patchCampaignPost({ status: 'skipped' });
+        if (!res.ok) return;
+        persist();
+        render();
+        const backHref = `/profile?campaign=${encodeURIComponent(campaignPostState.campaignId)}#campaigns`;
+        notice('Post skipped. You can bring it back from your campaign anytime.', false, false, {
+          href: backHref,
+          text: 'Back to campaign →',
+        });
+      } finally {
+        lock(false);
+      }
+    });
+  }
+  if ($('bringBackCampaignPost')) {
+    $('bringBackCampaignPost').addEventListener('click', async () => {
+      if (state.busy || !campaignPostState || isCampaignPostReadOnly()) return;
+      lock(true);
+      try {
+        const res = await patchCampaignPost({ status: 'draft' });
+        if (!res.ok) return;
+        persist();
+        render();
+        notice('Brought this post back to draft.');
+      } finally {
+        lock(false);
+      }
+    });
+  }
   $('downloadPlan').addEventListener('click', () => { const plan = currentPlan(); if (!plan || state.busy) return; const rows = plan.posts.map((post, i) => { const edited = state.edits[`${state.channel}:${i}:${post.format}`]; return `${post.day_offset === 0 ? 'Today' : `In ${post.day_offset} days`} · ${names[post.channel]} · ${post.format}\n${edited?.hook || post.hook}\n${edited?.caption || post.caption}\n${post.visual_direction}\n${post.posting_tip}`; }); saveBlob(new Blob([`${state.product.title}\n${plan.mode === 'muse' ? 'Muse Spark plan' : 'Starter plan'} · manual posting\n\n${rows.join('\n\n')}\n\nDestination: ${safeURL(state.product.destination_url)}\nSuggested days, not scheduled posts. Add only offers you can fulfill.`], { type: 'text/plain' }), 'posting-plan.txt'); });
   $('resultsForm').addEventListener('submit', async event => { event.preventDefault(); if (state.busy) return; const values = {}; for (const key of ['views', 'clicks', 'inquiries', 'sales']) values[key] = Number($(key).value) || 0; if (Object.values(values).some(value => !Number.isSafeInteger(value) || value < 0)) { notice('Use whole, non-negative counts.', true); return; } state.performance = values; state.plans = {}; invalidate(); await buildPlan(false, true); persist(); $('resultsDetails').open = false; });
   $('clearResults').addEventListener('click', async () => { if (state.busy) return; state.performance = null; for (const key of ['views', 'clicks', 'inquiries', 'sales']) $(key).value = ''; state.plans = {}; invalidate(); await buildPlan(false, true); persist(); $('resultsDetails').open = false; });
@@ -2031,10 +2869,11 @@
   }
 
   let todayModeSeq = 0;
+  let lastAppliedModeKey = '';
   async function applyTodayMode(modeState) {
-    const seq = ++todayModeSeq;
     const s = modeState || window.museModes?.current?.() || { state: 'guest_entry', isSample: isSampleMode(), isLoading: false, isError: false, isExpired: false, ownerId: null };
     if (s.isLoading || s.isError || s.isExpired) {
+      lastAppliedModeKey = '';
       draftReady = false;
       if ($('todayWebsiteSaveRow')) $('todayWebsiteSaveRow').hidden = true;
       return;
@@ -2044,6 +2883,13 @@
     if (draftOwnerBound && nextOwner !== draftOwner) {
       return;
     }
+
+    const modeKey = `${s.state || ''}:${nextOwner || ''}:${s.isSample ? '1' : '0'}`;
+    if (todayInitializedOnce && modeKey === lastAppliedModeKey) {
+      return;
+    }
+    const seq = ++todayModeSeq;
+    lastAppliedModeKey = modeKey;
 
     if (todayInitializedOnce && draftReady && activeSampleMode !== !!s.isSample) {
       persistDraft();
@@ -2094,6 +2940,8 @@
         state.campaignId = null;
         state.campaignName = '';
         state.campaignOfferRef = '';
+        state.campaignPostId = null;
+        campaignPostState = null;
         state.offers = {};
         state.plans = {};
         state.edits = {};
@@ -2140,7 +2988,7 @@
     if (!s.ownerId && !s.isSample) {
       let linked = null;
       try { linked = new URLSearchParams(location.search); } catch (_) { linked = null; }
-      if ((linked?.get('from') === 'setup' && linked.get('post')) || (linked?.get('from') === 'campaign' && linked.get('campaign'))) {
+      if ((linked?.get('from') === 'setup' && linked.get('post')) || (linked?.get('from') === 'campaign' && linked.get('campaign')) || CPOST_ID_RE.test(linked?.get('post') || '')) {
         notice('Sign in to open this post from your setup.', false, false, {
           text: 'Sign in',
           onClick: () => window.museAccount?.open?.('signin', 'Sign in to open your post.'),
@@ -2199,7 +3047,9 @@
           }
         })();
         const requestedFrom = requestedParams.get('from') || '';
-        const requestedSetupPostId = requestedFrom === 'setup' ? (requestedParams.get('post') || '') : '';
+        const requestedPostParam = requestedParams.get('post') || '';
+        const isRequestedCpost = CPOST_ID_RE.test(requestedPostParam);
+        const requestedSetupPostId = requestedFrom === 'setup' && !isRequestedCpost ? requestedPostParam : '';
         const rawRequestedCampaign = requestedParams.get('campaign') || '';
         const requestedCampaignId = CMP_ID_RE.test(rawRequestedCampaign) ? rawRequestedCampaign : '';
         const requestedProfileItemId = requestedParams.get('item') || '';
@@ -2209,7 +3059,7 @@
           ...(Array.isArray(researchMeta.past_posts) ? researchMeta.past_posts : []),
         ];
         const workspaceCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
-        const matchedSetupPost = requestedSetupPostId
+        let matchedSetupPost = requestedSetupPostId
           ? setupFirstPosts.find(p => p && typeof p === 'object' && String(p.id || '') === requestedSetupPostId) || null
           : null;
         let matchedCampaign = requestedCampaignId
@@ -2222,6 +3072,106 @@
               (c.audience_id && c.audience_id === matchedSetupPost.audience_id)
             )
           ) || null;
+        }
+        const savedPhotos = savedPagePhotoCandidates(ws?.document);
+        if (savedPhotos.length) todayWebsiteCandidates = savedPhotos;
+
+        let openedCampaignPost = false;
+        let campaignPostRefusal = '';
+        if (isRequestedCpost || (requestedFrom === 'campaign' && requestedCampaignId)) {
+          const cmpList = await fetchCampaignsList(s.ownerId);
+          if (seq !== todayModeSeq || !guard.isCurrent()) return;
+          const views = cmpList.ok && Array.isArray(cmpList.data?.campaigns) ? cmpList.data.campaigns : [];
+          const cmpVersion = typeof cmpList.data?.version === 'number' ? cmpList.data.version : Number(ws?.version || 0);
+
+          if (isRequestedCpost) {
+            let foundView = null;
+            let foundPost = null;
+            for (const v of views) {
+              if (requestedCampaignId && v?.campaign?.id !== requestedCampaignId) continue;
+              const match = (Array.isArray(v?.posts) ? v.posts : []).find(p => p && p.id === requestedPostParam);
+              if (match) {
+                foundView = v;
+                foundPost = match;
+                break;
+              }
+            }
+            if (foundView && foundPost) {
+              matchedCampaign = foundView.campaign;
+              if (
+                campaignPostState &&
+                campaignPostState.postId === foundPost.id &&
+                campaignPostState.campaignId === foundView.campaign.id &&
+                JSON.stringify(campaignPostState.serverPost) === JSON.stringify(foundPost)
+              ) {
+                campaignPostState.version = cmpVersion;
+              } else {
+                openCampaignPost(foundView, foundPost, cmpVersion, shopName);
+              }
+              openedCampaignPost = true;
+            } else {
+              campaignPostState = null;
+              state.campaignPostId = null;
+              campaignPostRefusal = 'We could not find that campaign post. Reload or open your campaign.';
+            }
+          } else if (requestedFrom === 'campaign' && requestedCampaignId) {
+            const targetView = views.find(v => v?.campaign?.id === requestedCampaignId) || null;
+            if (targetView) {
+              matchedCampaign = targetView.campaign;
+              const na = targetView.next_action || {};
+              const ownPosts = Array.isArray(targetView.posts) ? targetView.posts : [];
+              if (na.post_id && CPOST_ID_RE.test(na.post_id)) {
+                const existingPost = ownPosts.find(p => p && p.id === na.post_id) || null;
+                if (existingPost) {
+                  try {
+                    const u = new URL(location.href);
+                    u.searchParams.set('from', 'campaign');
+                    u.searchParams.set('campaign', targetView.campaign.id);
+                    u.searchParams.set('post', existingPost.id);
+                    history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`);
+                  } catch (_) {}
+                  openCampaignPost(targetView, existingPost, cmpVersion, shopName);
+                  openedCampaignPost = true;
+                }
+              } else if (na.kind === 'next_post' || na.kind === 'prepare_draft') {
+                const requestId = `next-${targetView.campaign.id}-${ownPosts.length}`;
+                const createdRes = await createOrResumeCampaignPost(
+                  s.ownerId,
+                  targetView.campaign.id,
+                  requestId,
+                  cmpVersion
+                );
+                if (seq !== todayModeSeq || !guard.isCurrent()) return;
+                if (createdRes.ok && createdRes.post) {
+                  try {
+                    const u = new URL(location.href);
+                    u.searchParams.set('from', 'campaign');
+                    u.searchParams.set('campaign', targetView.campaign.id);
+                    u.searchParams.set('post', createdRes.post.id);
+                    history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`);
+                  } catch (_) {}
+                  openCampaignPost(targetView, createdRes.post, createdRes.version, shopName);
+                  openedCampaignPost = true;
+                } else {
+                  campaignPostState = null;
+                  state.campaignPostId = null;
+                  campaignPostRefusal = createdRes.detail || '';
+                }
+              } else if (na.post_id && !CPOST_ID_RE.test(na.post_id)) {
+                const linkedSetup = setupFirstPosts.find(
+                  p => p && typeof p === 'object' && String(p.id || '') === String(na.post_id)
+                ) || null;
+                if (linkedSetup) {
+                  matchedSetupPost = linkedSetup;
+                }
+              }
+            } else if (!cmpList.ok && typeof cmpList.data?.detail === 'string' && cmpList.data.detail.trim()) {
+              campaignPostRefusal = cmpList.data.detail.trim();
+            }
+          }
+        } else {
+          campaignPostState = null;
+          state.campaignPostId = null;
         }
         const offerEntries = activeEntries.filter(e => /^(offer\.item\.|books\.|services\.)/.test(String(e.key || '')));
         let chosenProfileItem = null;
@@ -2246,7 +3196,11 @@
         }
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
-        if (matchedSetupPost) {
+        if (openedCampaignPost) {
+          /* already populated and rendered via openCampaignPost */
+        } else if (matchedSetupPost) {
+          campaignPostState = null;
+          state.campaignPostId = null;
           const sameRecoveredPost = recovered && state.setupPostId === String(matchedSetupPost.id);
           const setupHook = String(matchedSetupPost.hook || '').trim();
           const setupCaption = [matchedSetupPost.caption, matchedSetupPost.cta]
@@ -2287,9 +3241,10 @@
               state.setupPostId = String(matchedSetupPost.id);
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
+              // The buyer's link: the post's offer page, else the shop. A campaign's place to
+              // share (a community or event) is never the buyer's link (Dec 22 growth review).
               const destUrl = safeURL(
                 matchedSetupPost.offer_source_url ||
-                matchedCampaign?.destinations?.[0]?.url ||
                 state.shopWebsiteUrl
               ) || '';
               state.product = {
@@ -2364,11 +3319,13 @@
                 audCard?.why_they_buy || `Share ${cmpTitle} with ${state.campaignName || 'your buyers'}.`
               ).trim();
               state.draftBaselineText = `${draftHook}\n${draftCaption}`.trim();
-              const destUrl = safeURL(
-                matchedCampaign.destinations?.[0]?.url ||
-                audCard?.source_url ||
-                state.shopWebsiteUrl
-              ) || '';
+              // The buyer's link: this offer's own page, else the shop. Never a campaign's place
+              // to share or the page an audience was seen on (Dec 22 growth review).
+              const savedOffer = researchMeta.offer && typeof researchMeta.offer === 'object' ? researchMeta.offer : {};
+              const offerPage = String(savedOffer.title || '').trim() === String(matchedCampaign.offer_ref || '').trim()
+                ? savedOffer.source_url
+                : '';
+              const destUrl = safeURL(offerPage || state.shopWebsiteUrl) || '';
               state.product = {
                 title: cmpTitle,
                 description: draftCaption.slice(0, 1500),
@@ -2399,6 +3356,7 @@
             applyingDraft = false;
           }
           persist();
+          if (campaignPostRefusal) notice(campaignPostRefusal, true);
         } else if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
           const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
           if (itemTitle) {
@@ -2439,6 +3397,9 @@
           try { retireArtistTitle(shopName); applyOfferWording(); syncChangeItemDisclosure(); }
           finally { applyingDraft = false; }
         }
+        if (campaignPostRefusal && !openedCampaignPost && !(requestedFrom === 'campaign' && matchedCampaign)) {
+          notice(campaignPostRefusal, true);
+        }
         const stageCmp = matchedCampaign || workspaceCampaigns.find(c => c && c.status === 'active') || workspaceCampaigns[0] || null;
         window.museShell?.setStageContext?.({
           ownerId: s.ownerId,
@@ -2467,9 +3428,11 @@
     syncTodayFrameControls();
     renderTodayImagePicker();
     syncChangeItemDisclosure();
-    buildPlan();
-    // Only after this account's workspace loaded, and never over a recommendation handoff.
-    if (savedShop && !handoff) autoImportSavedShop(s.ownerId, savedShop.name, savedShop.workspace);
+    if (!campaignPostState) {
+      buildPlan();
+      // Only after this account's workspace loaded, and never over a recommendation handoff.
+      if (savedShop && !handoff) autoImportSavedShop(s.ownerId, savedShop.name, savedShop.workspace);
+    }
   }
 
   if ($('todayImgSrcWebsiteBtn')) $('todayImgSrcWebsiteBtn').addEventListener('click', () => { todayImageSource = 'website'; renderTodayImagePicker(); });
@@ -2513,5 +3476,5 @@
   }
 
   fetch('/api/v1/readiness').then(response => response.json()).then(data => { state.readiness = data; syncAccountLive(); }).catch(() => { if ($('readinessNote')) $('readinessNote').textContent = 'Could not check server configuration. Your draft is still available.'; });
-  window.museDailySnapshot = () => JSON.parse(JSON.stringify({ product: state.product, channel: state.channel, format: state.format, copy: currentCopy(), cta: state.cta || currentPost()?.cta || '', why_this: state.why_this, idea_id: state.idea_id, plan: currentPlan(), performance: state.performance, imageMode: state.imageMode, imageMeta: state.imageMeta, imageFrame: state.imageFrame, source: state.source, campaignId: state.campaignId, setupPostId: state.setupPostId, postState: currentPostState() }));
+  window.museDailySnapshot = () => JSON.parse(JSON.stringify({ product: state.product, channel: state.channel, format: state.format, copy: currentCopy(), cta: state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta || ''), why_this: state.why_this, idea_id: state.idea_id, plan: currentPlan(), performance: state.performance, imageMode: state.imageMode, imageMeta: state.imageMeta, imageFrame: state.imageFrame, source: state.source, campaignId: state.campaignId, setupPostId: state.setupPostId, campaignPostId: state.campaignPostId, campaignPostStatus: campaignPostState?.serverPost?.status || null, campaignPostStructureId: campaignPostState?.serverPost?.structure_id || null, campaignPostCellMatch: campaignPostState?.serverPost?.cell_match || null, campaignPostRevisit: Boolean(campaignPostState?.serverPost?.revisit), postState: currentPostState() }));
 })();
