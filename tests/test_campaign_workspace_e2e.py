@@ -287,12 +287,13 @@ with sync_playwright() as p:
             assert snap1["postState"] == "posted", snap1
             assert page.evaluate("() => document.getElementById('noPhoto').hidden") is True
 
-            # Test blocked_by: research_off on a new campaign (Small cafe owners) keeps free draft enabled
+            # New campaign (Small cafe owners) links directly to Create with no research_off block
             page.locator('#msStageBar .ms-stage-step[data-stage="market"]').click()
             page.wait_for_selector('button[data-use-idea="aud-cafe-owners"]', state="visible", timeout=15000)
             page.locator('button[data-use-idea="aud-cafe-owners"]').click()
-            page.wait_for_selector('.cw-campaign-card[data-campaign-status="active"] [data-blocked-by="research_off"]', state="visible", timeout=15000)
-            cafe_card = page.locator('.cw-campaign-card', has_text="Small cafe owners")
+            cafe_card = page.locator('.cw-campaign-card[data-campaign-status="active"]', has_text="Small cafe owners")
+            cafe_card.wait_for(state="visible", timeout=15000)
+            assert cafe_card.locator('[data-blocked-by="research_off"]').count() == 0
             assert cafe_card.locator('a[data-next-action="prepare_draft"]').is_visible()
             assert errors == [], f"Art errors@{{width}}: {{errors}}"
             ctx.close()
