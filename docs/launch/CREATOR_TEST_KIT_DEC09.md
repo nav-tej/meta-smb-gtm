@@ -114,6 +114,7 @@ send the link. Suggested: invite three first, one per segment, and check their D
 inviting the other seven.
 
 **Day 0 (first posts saved)**
+Run `scripts/research_quality_check.py` on the saved workspace before scoring the rubric or inviting more creators; keep its quoted output outside Git.
 - **Check:** their scorecard row and saved setup. **Send:** nothing more.
 - **Record:** link type, setup times, owner answers, first useful result, rubric, hard failures.
 - **A hard failure:** pause invites and fix it (Claude gets the C-label, never the name), then

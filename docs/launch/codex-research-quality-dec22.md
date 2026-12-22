@@ -119,3 +119,56 @@ Write `docs/launch/CODEX_RESEARCH_QUALITY_DEC22.md` with:
 - anything you left out and why.
 
 Your final answer repeats it briefly.
+
+## Review of the first pass (Claude, Dec 22)
+
+The first pass is committed. Fix these in the same files, then update the report and the
+mutation list.
+
+1. **The script doesn't start by path.**
+   - `python scripts/research_quality_check.py --help` fails with `No module named 'scripts'`,
+     and the kit line runs it by path.
+   - Put the repo root on `sys.path` the way `scripts/creator_test_report.py` does.
+   - Add a test that runs it by path (subprocess) on a fixture, writing to a new temporary
+     folder outside the repo.
+2. **The offer check flags every real post.**
+   - `offer_ref` is the saved research offer card's title (`src/services/research_posts.py:502`,
+     taken from `raw.offer.title` in `src/services/research_run.py:434`). It is not a memory
+     entry's title or value.
+   - Check it against `research.offer.title` (trimmed, case-insensitive). A mismatch is hard:
+     "names an offer that isn't the saved offer card".
+   - A soft flag when `offer_source_url` isn't a page we read.
+3. **The main channel is in the wrong place.** Setup saves `research.presets.main_channel.value`
+   (`src/api/setup_steps.py:305`), not `research.main_channel`.
+4. **Count what the seller confirmed as evidence.** Non-dismissed entries count when:
+   - `confidence` is `observed` or `confirmed`;
+   - or `seller_edited` is true;
+   - or `source` is `user_input`, `onboarding_questions` or `voice_transcript`.
+
+   Never count `inferred` or `uncertain` entries, or entries from `setup_run`,
+   `feedback_suggestion`, `sample_snapshot` or `voice_demo_fixture`.
+5. **The original photos:** build the set with `research_posts._extract_step1_photos(...)` (import
+   it, applied to `SellerMemoryEntry` models), so the checker and the generator agree on what
+   counts as an original.
+6. **Similar businesses:** saved items are `VerifiedSimilarBusiness` (`verified`, no
+   `checked_at`). The check date is `research.market_completed_at`.
+   - soft only when `verified` is false;
+   - `unknown` when there's no `market_completed_at`.
+
+   Today every saved one is flagged.
+7. **One row per creator, always:**
+   - a summary row with the hard, soft and unknown counts, or "no flags", so a clean creator
+     doesn't look unchecked;
+   - plain text instead of the "—" placeholders.
+8. **Counts:** compare the number and the noun, so "only 3 left" matches "3 left" in the
+   evidence.
+9. **A realistic fixture.** Build a workspace in the test from the real models
+   (`SellerMemoryEntry`, `VerifiedPostDraft`, the verified research cards) with:
+   - observed `services.N` and `offer.item.*` entries (with `image` and `price`);
+   - `access.channels`;
+   - `presets.main_channel`;
+   - `market_completed_at`.
+
+   A clean one must have no hard flags. Run the broken variants on it too.
+   - **New mutation M6:** compare `offer_ref` with memory entries again. The realistic clean
+     fixture must then fail.
