@@ -413,6 +413,52 @@
   padding: 4px 2px;
 }
 
+/* Campaign next change block under last result (Dec 22) */
+.cw-next-change {
+  padding: var(--gs-space-3);
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-mint);
+  border: 1px solid #c2decb;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-ink);
+  min-width: 0;
+}
+
+.cw-next-change-label {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gs-color-primary);
+}
+
+.cw-next-change-why {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  font-weight: 700;
+  color: var(--gs-color-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cw-next-change-facts {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cw-next-change-log-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  min-height: var(--gs-target);
+  padding: 4px 2px;
+}
+
 .cw-drafts-list,
 .cw-dest-list {
   list-style: none;

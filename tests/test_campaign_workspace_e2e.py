@@ -455,7 +455,7 @@ with sync_playwright() as p:
             page.wait_for_selector("#pgModalCampaignNote:not([hidden])", timeout=10000)
             assert "Cozy mystery readers" in page.locator("#pgModalCampaignNote").inner_text()
             assert page.input_value("#pgFormChannel") == "email"
-            page.fill("#pgFormOrders", "3")
+            page.fill("#pgGoalCount", "3")
             page.fill("#pgFormRevenue", "45")
             with page.expect_response(
                 lambda r: r.url.endswith("/api/v1/outcomes") and r.request.method == "POST",

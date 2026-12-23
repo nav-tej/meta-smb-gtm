@@ -826,8 +826,8 @@ with sync_playwright() as p:
                     spec["expected_results_channel"],
                 )
                 if spec["key"] == "author":
-                    assert "Copies sold" in page.locator("#pgFormOrdersLabel").inner_text()
-                page.fill("#pgFormOrders", spec["log_orders"])
+                    assert "copies sold" in page.locator("#pgGoalQuestion").inner_text().lower()
+                page.fill("#pgGoalCount", spec["log_orders"])
                 page.fill("#pgFormRevenue", spec["log_revenue"])
                 with page.expect_response(
                     lambda r: r.url.endswith("/api/v1/outcomes") and r.request.method == "POST",

@@ -1222,16 +1222,36 @@
           if (Object.hasOwn(OUTCOME_CHANNEL_LABELS, key)) return OUTCOME_CHANNEL_LABELS[key];
           return String(raw).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
         };
+        const isFiniteCount = (v) => typeof v === 'number' && Number.isFinite(v);
+        const formatShellRevenue = (v) => {
+          const raw = String(v);
+          if (Number.isInteger(v)) return `$${raw}`;
+          if (/^-?\d+\.\d$/.test(raw)) return `$${raw}0`;
+          return `$${raw}`;
+        };
+        const formatOutcomeMetrics = (result) => {
+          if (!result || typeof result !== 'object') return '';
+          const typed = Array.isArray(result.measured) || result.status === 'unknown';
+          if (typed && result.status === 'unknown') return 'Numbers not known yet';
+          const allowed = typed ? new Set(result.measured || []) : null;
+          const has = (key) => (!allowed || allowed.has(key)) && isFiniteCount(result[key]);
+          const parts = [];
+          if (has('reach')) parts.push(`${result.reach} reached`);
+          if (has('clicks')) parts.push(`${result.clicks} ${result.clicks === 1 ? 'click' : 'clicks'}`);
+          if (has('signups')) parts.push(`${result.signups} ${result.signups === 1 ? 'new subscriber' : 'new subscribers'}`);
+          if (has('inquiries')) parts.push(`${result.inquiries} ${result.inquiries === 1 ? 'inquiry' : 'inquiries'}`);
+          if (has('bookings')) parts.push(`${result.bookings} ${result.bookings === 1 ? 'booking' : 'bookings'}`);
+          if (has('orders')) parts.push(`${result.orders} ${result.orders === 1 ? 'order' : 'orders'}`);
+          if (has('revenue')) parts.push(`${formatShellRevenue(result.revenue)} revenue`);
+          return parts.length ? parts.join(' · ') : 'Numbers not counted yet';
+        };
         const outcomes = Array.isArray(brief.outcomes) ? brief.outcomes : [];
         card(trendsBox, 'Your logged results', outcomes.map((result) => {
           const li = el('li', { class: 'ms-trend' });
-          const ordersNum = Number(result.orders || 0);
-          const clicksNum = Number(result.clicks || 0);
-          const ordersText = ordersNum === 1 ? '1 order' : `${ordersNum} orders`;
-          const clicksText = clicksNum === 1 ? '1 click' : `${clicksNum} clicks`;
           li.appendChild(el('strong', {}, String(result.title || 'Logged result')));
-          li.appendChild(el('span', { class: 'ms-note' }, `${String(result.date || '')} · ${formatOutcomeChannel(result.channel)}`));
-          li.appendChild(el('span', { class: 'ms-note' }, `${result.reach} reached · ${clicksText} · ${ordersText} · $${result.revenue} revenue`));
+          const metaLine = [String(result.date || '').trim(), formatOutcomeChannel(result.channel)].filter(Boolean).join(' · ');
+          if (metaLine) li.appendChild(el('span', { class: 'ms-note' }, metaLine));
+          li.appendChild(el('span', { class: 'ms-note' }, formatOutcomeMetrics(result)));
           if (result.notes) li.appendChild(el('span', { class: 'ms-note' }, String(result.notes)));
           return li;
         }), String(brief.results_note || 'Log a result after posting to see it here.'), outcomes.length ? String(brief.results_note || '') : '');

@@ -508,7 +508,7 @@ with sync_playwright() as p:
         logged = [pr for n, pr in prog_events if n == "result_logged"]
         assert len(logged) == 1, prog_events
         assert set(logged[0].keys()) == {{
-            "page", "workspace", "channel", "has_orders", "saved_to"
+            "page", "workspace", "channel", "has_orders", "counted", "saved_to"
         }}, logged[0]
         # The server saved it, so the event says the account has it (Dec 9 audit).
         assert logged[0] == {{
@@ -516,6 +516,7 @@ with sync_playwright() as p:
             "workspace": "own",
             "channel": "instagram_feed",
             "has_orders": True,
+            "counted": "yes",
             "saved_to": "account",
         }}, logged[0]
         assert_no_sensitive_props(prog_events)

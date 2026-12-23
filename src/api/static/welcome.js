@@ -4830,6 +4830,7 @@
     }
   }
   const CAMPAIGN_STEP_KINDS = ['finish_draft', 'add_photo', 'prepare_draft', 'next_post', 'log_result'];
+  const NEXT_CHANGE_KINDS = ['finish_post', 'wait', 'measure_next_time', 'change_opening', 'check_path', 'repeat_with_one_change'];
   const CAMPAIGN_CHANNEL_NAMES = {
     instagram: 'Instagram',
     facebook: 'Facebook',
@@ -4882,6 +4883,10 @@
     const shortDate = (value) => {
       const d = new Date(value || '');
       return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    };
+    const fullDate = (value) => {
+      const d = new Date(value || '');
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
     };
     const watched = (Array.isArray(onboarding?.competitors) ? onboarding.competitors : []).filter((c) => c && c.url && c.selected !== false);
     const first = watched[0] || null;
@@ -4978,7 +4983,11 @@
 
     if (focus && focusAction.kind === 'log_result') {
       postRowHasButton = false;
-      const li = row('post', 'Post', [`Next post for ${campaignTitle(focus.campaign)}`, 'Log how your last post did first. Then we set up the next one.']);
+      const waitDate = focus.next_change?.kind === 'wait' ? fullDate(focus.next_change.check_after) : '';
+      const postNote = waitDate
+        ? `Log how your last post did first, or check again ${waitDate}.`
+        : 'Log how your last post did first. Then we set up the next one.';
+      const li = row('post', 'Post', [`Next post for ${campaignTitle(focus.campaign)}`, postNote]);
       li.dataset.campaign = focus.campaign.id;
     } else if (focus && sameSiteHref(focusAction.href)) {
       const fresh = focusAction.kind === 'next_post' || focusAction.kind === 'prepare_draft';
@@ -5034,7 +5043,11 @@
       const logHref = sameSiteHref(logView.log_href);
       const params = new URLSearchParams(logHref.split('?')[1] || '');
       const loggedTitle = String(params.get('title') || 'your post').trim().slice(0, 80);
-      resultText = [`You posted "${loggedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
+      const waitDate = logView.next_change?.kind === 'wait' ? fullDate(logView.next_change.check_after) : '';
+      const logNote = waitDate
+        ? `Check again ${waitDate}, or log how it did once you have numbers.`
+        : 'Logging how it did takes 30 seconds.';
+      resultText = [`You posted "${loggedTitle}". Log how it did`, logNote];
       resultLinkLabel = 'Log how it did';
       resultHref = own(logHref);
     } else if (setupPostedNewer) {
@@ -5048,14 +5061,89 @@
       if (latestSetupPosted.id) logParams.set('post', String(latestSetupPosted.id));
       resultHref = own(`/progress?${logParams}`);
     } else if (newest) {
-      const bits = [];
-      if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);
-      if (Number(newest.clicks) > 0) bits.push(`${newest.clicks} ${Number(newest.clicks) === 1 ? 'click' : 'clicks'}`);
-      resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
+      const typed = Array.isArray(newest.measured) || newest.status === 'unknown';
+      if (typed && newest.status === 'unknown') {
+        resultText = [`Last logged: ${newest.title} (numbers not known yet).`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
+      } else if (typed) {
+        const allowed = new Set(newest.measured || []);
+        const hasNum = (k) => allowed.has(k) && typeof newest[k] === 'number' && Number.isFinite(newest[k]);
+        const bits = [];
+        if (hasNum('signups')) bits.push(`${newest.signups} ${newest.signups === 1 ? 'new subscriber' : 'new subscribers'}`);
+        if (hasNum('inquiries')) bits.push(`${newest.inquiries} ${newest.inquiries === 1 ? 'inquiry' : 'inquiries'}`);
+        if (hasNum('bookings')) bits.push(`${newest.bookings} ${newest.bookings === 1 ? 'booking' : 'bookings'}`);
+        if (hasNum('orders')) bits.push(`${newest.orders} ${newest.orders === 1 ? 'order' : 'orders'}`);
+        if (hasNum('clicks')) bits.push(`${newest.clicks} ${newest.clicks === 1 ? 'click' : 'clicks'}`);
+        if (hasNum('reach')) bits.push(`${newest.reach} reached`);
+        if (hasNum('revenue')) {
+          const revStr = Number.isInteger(newest.revenue) ? String(newest.revenue) : Number(newest.revenue).toFixed(2);
+          bits.push(`$${revStr} revenue`);
+        }
+        resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
+      } else {
+        const bits = [];
+        if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);
+        if (Number(newest.clicks) > 0) bits.push(`${newest.clicks} ${Number(newest.clicks) === 1 ? 'click' : 'clicks'}`);
+        resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
+      }
     } else {
       resultText = ['No results logged yet.', 'Posted something? Logging how it did takes 30 seconds.'];
     }
     row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref, postRowHasButton ? 'first-move-btn' : 'first-move-btn primary'));
+
+    // Campaign next change (Dec 22): show the server's why, keep, change, and wait check_after
+    // date (never for other kinds). For measure_next_time, offer the safe log link.
+    let nextChangeBox = null;
+    const changeView = focus && focus.next_change && NEXT_CHANGE_KINDS.includes(focus.next_change.kind) ? focus : null;
+    if (changeView) {
+      const nc = changeView.next_change;
+      nextChangeBox = make('div', 'tw-next-change');
+      nextChangeBox.dataset.homeNextChange = changeView.campaign.id;
+      nextChangeBox.dataset.nextChangeKind = nc.kind;
+      nextChangeBox.appendChild(make('span', 'tw-next-change-label', `Next change · ${campaignTitle(changeView.campaign)}`));
+      if (typeof nc.why === 'string' && nc.why.trim()) {
+        const whyNode = make('p', 'tw-next-change-why', nc.why.trim());
+        whyNode.dataset.nextChangeWhy = '';
+        nextChangeBox.appendChild(whyNode);
+      }
+      const facts = make('div', 'tw-next-change-facts');
+      if (typeof nc.keep === 'string' && nc.keep.trim()) {
+        const keepP = make('p', 'tw-next-change-kv');
+        keepP.dataset.nextChangeKeep = '';
+        keepP.append(make('strong', '', 'Keep: '), document.createTextNode(nc.keep.trim()));
+        facts.appendChild(keepP);
+      }
+      if (typeof nc.change === 'string' && nc.change.trim()) {
+        const changeP = make('p', 'tw-next-change-kv');
+        changeP.dataset.nextChangeChange = '';
+        changeP.append(make('strong', '', 'Change: '), document.createTextNode(nc.change.trim()));
+        facts.appendChild(changeP);
+      }
+      const checkDate = nc.kind === 'wait' ? fullDate(nc.check_after) : '';
+      if (checkDate) {
+        const checkP = make('p', 'tw-next-change-kv');
+        checkP.dataset.nextChangeCheckAfter = '';
+        checkP.append(make('strong', '', 'Check again: '), document.createTextNode(checkDate));
+        facts.appendChild(checkP);
+      }
+      if (facts.children.length) nextChangeBox.appendChild(facts);
+      if (nc.kind === 'measure_next_time') {
+        let ncLogHref = '';
+        if (typeof changeView.log_href === 'string' && changeView.log_href.trim()) {
+          const safe = sameSiteHref(changeView.log_href.trim());
+          if (safe.startsWith('/progress')) ncLogHref = own(safe);
+        } else if (changeView.campaign?.id && /^cmp_[0-9a-f]{12}$/.test(changeView.campaign.id)) {
+          ncLogHref = own(`/progress?campaign=${encodeURIComponent(changeView.campaign.id)}`);
+        }
+        if (ncLogHref) {
+          const ncLink = link('Log how it did', ncLogHref, 'tw-next-change-link');
+          ncLink.dataset.nextChangeLogLink = '';
+          ncLink.addEventListener('click', () => {
+            trackEvent('this_week_result_opened', { from_move: Boolean(top), from_campaign: true });
+          });
+          nextChangeBox.appendChild(ncLink);
+        }
+      }
+    }
 
     // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
     // `from_move` on the Post row: its button opened the ranked move (a setup post is not a
@@ -5079,7 +5167,8 @@
         trackEvent(event, { from_move: fromMove, from_campaign: fromCampaign });
       }));
     });
-    card.append(title, rows);
+    if (nextChangeBox) card.append(title, nextChangeBox, rows);
+    else card.append(title, rows);
     card.hidden = false;
     document.documentElement.dataset.thisWeek = '1';
 

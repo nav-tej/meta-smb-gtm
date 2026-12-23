@@ -75,13 +75,14 @@ changed in this branch.
 
 | Event | Fires when | Properties | Proves | Does not prove |
 |---|---|---|---|---|
-| `result_logged` *(fixed)* | A logged result was saved: to the account (signed in, server said OK) or to this device (guest or sample). | `page: progress`, `workspace: own \| sample`, `channel` (form id, 40 chars), `has_orders`, `saved_to: account \| device` | The seller reported a result, and where it is kept. | That the numbers are true, that the result belongs to a post (ids are kept by the server only for the owner's own posts), or that a device result ever reaches an account. |
+| `result_logged` *(fixed)* | A logged result was saved: to the account (signed in, server said OK) or to this device (guest or sample). Never fires on "Check later". | `page: progress`, `workspace: own \| sample`, `channel` (form id, 40 chars), `has_orders`, `counted: yes \| no \| unknown`, `saved_to: account \| device` | The seller reported a result, whether the goal count (or orders on the legacy form) was counted (`yes`, 0 included; `no`, left blank; `unknown`, "I don't know"), and where it is kept. | That the numbers are true, that the result belongs to a post (ids are kept by the server only for the owner's own posts), or that a device result ever reaches an account. |
 
-**Typed results (Dec 22, server only; `CLAUDE_TYPED_RESULTS_DEC22.md`):** no event changed.
-- `has_orders` comes from today's form, which saves a blank as 0, so it can't tell "0 orders"
-  from "orders not counted".
-- When the typed result form lands, send `status: reported | unknown` and the `measured` names
-  in place of `has_orders`, never the numbers, and update this row.
+**Typed results (Dec 22; `CLAUDE_TYPED_RESULTS_DEC22.md`, `ANTIGRAVITY_TYPED_RESULTS_UI_DEC22.md`):**
+- `has_orders` stays for backward compatibility, and `counted: yes | no | unknown` sits beside
+  it (enum values only, never raw counts) so "0 counted" (`has_orders: false, counted: yes`),
+  "not counted" (`has_orders: false, counted: no`), and "I don't know"
+  (`has_orders: false, counted: unknown`) stay apart.
+- "Check later" saves nothing and fires no event.
 
 ### Create (`/today`) and Custom post (`/create`)
 
