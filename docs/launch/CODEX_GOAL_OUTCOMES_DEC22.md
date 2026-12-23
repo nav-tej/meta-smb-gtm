@@ -10,6 +10,13 @@ It is uncommitted and has no PR yet. I inspected the branch read-only. PR #63 pl
 the earlier `metrics_version/primary_metric/qualified_inquiries` path. Keep these as separate
 integration options until round 10 passes its tests. Do not combine both server schemas.
 
+**Channel-learning boundary.** PR #68 exposes the latest two distinct linked posts for each
+individual campaign, channel and goal. It does not compare separate campaigns across channels,
+and PR #63 does not render this summary. A later channel recommendation must match offer and
+audience, keep the goal and evidence window comparable, and show counts and coverage before
+suggesting a change. If PR #64/round 10 is selected, carry these evidence rules over without
+merging the incompatible request schemas.
+
 **Dec 22, 2026 · 22:27 PT · Codex · review-ready.** The full offline gate on this exact
 code passed Ruff lint, Ruff format and **1,893 tests, zero failed, zero skipped**. The one warning
 is Pillow's existing oversized-image rejection fixture. Ran
