@@ -56,7 +56,8 @@ def test_loading_indicators_and_aria_busy_across_all_generation_surfaces() -> No
     assert "$('draftButton').setAttribute('aria-busy'" in creator_js
     assert "$('generateButton').setAttribute('aria-busy'" in creator_js
     busy_list = (
-        "const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', 'getPost']"
+        "const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', "
+        "'getPost', 'sharePost']"
     )
     assert busy_list in today_js
     assert "$('discoverTargets').setAttribute('aria-busy','true')" in research_js
