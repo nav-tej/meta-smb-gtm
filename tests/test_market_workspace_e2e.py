@@ -58,8 +58,8 @@ def test_part1_static_asset_version_and_safety_contracts() -> None:
     assert "\u2014" not in cw_js, "No em dashes in seller-facing copy"
     assert "prefers-reduced-motion" in cw_css
     assert "outline: none" not in cw_css
-    assert "campaign-workspace.css?v=20261210-cw1" in profile_html
-    assert "campaign-workspace.js?v=20261222-cp1" in profile_html
+    assert "campaign-workspace.css?v=20261222-de1" in profile_html
+    assert "campaign-workspace.js?v=20261222-de1" in profile_html
     assert "profile.js?v=20261222-r2r1" in profile_html
 
 

@@ -326,6 +326,7 @@
   border-radius: var(--gs-rounded-card);
   padding: var(--gs-space-4);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--gs-space-4);
   min-width: 0;
 }
@@ -359,6 +360,57 @@
   gap: var(--gs-space-3);
   padding-top: var(--gs-space-2);
   border-top: 1px solid var(--gs-color-line);
+}
+
+/* Last-result evidence line under the card's next action (Dec 22) */
+.cw-last-result {
+  padding: var(--gs-space-2) var(--gs-space-3);
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-stone);
+  border: 1px solid var(--gs-color-line);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-ink);
+  min-width: 0;
+}
+
+.cw-last-result-line {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--gs-color-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cw-last-result-line.is-empty {
+  color: var(--gs-color-muted);
+}
+
+.cw-last-result-title {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-weight: 600;
+}
+
+.cw-last-result-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+}
+
+.cw-evidence-log-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--gs-target);
+  padding: 4px 2px;
 }
 
 .cw-drafts-list,
