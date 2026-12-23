@@ -10,12 +10,14 @@ from __future__ import annotations
 
 import copy
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from src.api import outcomes as outcomes_api
 from src.api.main import app
 from src.clients.supabase import SupabaseError
 from src.models.outcome import Outcome, goal_count, primary_count, result_goal_count
@@ -178,13 +180,27 @@ def test_the_same_key_with_other_content_is_refused(server, client, change) -> N
     assert (server["saves"], len(stored(server))) == (1, 1)
 
 
-def test_a_retry_across_midnight_without_a_date_is_the_same_request(server, client) -> None:
+class Clock:
+    """Stands in for `datetime` in src/models/outcome.py, where a result's date is defaulted."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def now(self, tz: Any = None) -> datetime:
+        return self.at
+
+
+def test_a_retry_across_midnight_without_a_date_is_the_same_request(
+    server, client, monkeypatch
+) -> None:
+    clock = Clock(datetime(2026, 12, 22, 23, 59, 30, tzinfo=UTC))
+    monkeypatch.setattr("src.models.outcome.datetime", clock)
     saved = post(client, SIGNUP).json()["outcome"]
-    stored(server)[0]["date"] = "2026-12-21"  # the first attempt was saved the day before
+    assert saved["date"] == "2026-12-22"
+    clock.at = datetime(2026, 12, 23, 0, 0, 30, tzinfo=UTC)  # the retry arrives after midnight
     again = post(client, SIGNUP)
     assert again.status_code == 200 and again.json()["already_saved"] is True
-    assert again.json()["outcome"]["date"] == "2026-12-21"
-    assert again.json()["outcome"]["id"] == saved["id"] and server["saves"] == 1
+    assert again.json()["outcome"] == saved and server["saves"] == 1
 
 
 def test_an_explicit_date_is_part_of_the_request(server, client) -> None:
@@ -265,31 +281,40 @@ def test_a_legacy_request_with_a_key_keeps_its_old_shape(server, client) -> None
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("body", "field"),
     [
-        {"measured": [], "orders": None},
-        {"status": "reported", "measured": None, "orders": None},
-        {"measured": ["bookings"], "bookings": True},
-        {"measured": ["reach"], "reach": 1.5},
-        {"measured": ["reach"], "reach": 2.0},
-        {"measured": ["inquiries"], "inquiries": ""},
-        {"measured": ["inquiries"], "inquiries": "3"},
-        {"measured": ["signups"], "signups": -1},
-        {"measured": ["revenue"], "revenue": -1},
-        {"measured": ["revenue"], "revenue": "Infinity"},
-        {"measured": ["revenue"], "revenue": True},
-        {"measured": ["revenue"], "revenue": "48"},
-        {"measured": None, "status": None, "clicks": True},
-        {"measured": None, "status": None, "revenue": "Infinity"},
+        (typed(bookings=True), "bookings"),
+        (typed(reach=1.5), "reach"),
+        (typed(reach=2.0), "reach"),
+        (typed(inquiries=""), "inquiries"),
+        (typed(inquiries="3"), "inquiries"),
+        (typed(signups=-1), "signups"),
+        (typed(revenue=-1), "revenue"),
+        (typed(revenue="Infinity"), "revenue"),
+        (typed(revenue=True), "revenue"),
+        (typed(revenue="48"), "revenue"),
+        # A legacy request (no `measured`) gets the same number rules.
+        ({"clicks": True}, "clicks"),
+        ({"orders": "2"}, "orders"),
+        ({"revenue": "Infinity"}, "revenue"),
     ],
 )
-def test_an_invalid_or_empty_report_never_counts(server, client, change: dict[str, Any]) -> None:
-    """A count is a whole JSON number and revenue a finite one; a typed report names a number.
-    Refused before the workspace is read, so nothing is saved or counted."""
-    body = {key: value for key, value in {**typed(orders=1), **change}.items() if value is not None}
+def test_an_invalid_number_never_counts(server, client, body: dict[str, Any], field: str) -> None:
+    """A count is a whole JSON number and revenue a finite one. Each body is otherwise valid, so
+    the refusal names exactly that field, before the workspace is read."""
     refused = post(client, body)
     assert refused.status_code == 422, refused.text
+    assert refused.json()["fields"] == [field]
     assert (server["loads"], server["saves"], server[OWNER]["version"]) == (0, 0, 4)
+
+
+@pytest.mark.parametrize("body", [{"measured": []}, {"status": "reported"}, typed()])
+def test_an_empty_report_never_counts(server, client, body: dict[str, Any]) -> None:
+    """Minutes alone, or a typed report without a number, is not a result."""
+    refused = post(client, {**body, "minutes": 20})
+    assert refused.status_code == 422
+    assert refused.json()["detail"] == outcomes_api.NOTHING_COUNTED
+    assert (server["loads"], server["saves"]) == (0, 0)
 
 
 @pytest.mark.parametrize("literal", ["Infinity", "-Infinity", "NaN", "1e999"])
