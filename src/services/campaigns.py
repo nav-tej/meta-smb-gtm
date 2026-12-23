@@ -799,6 +799,56 @@ def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str 
     return campaign_id if any(c.id == campaign_id for c in campaigns(document)) else None
 
 
+def _angle(cell_id: Any, structure_id: Any) -> str:
+    """A draft's angle: its playbook cell and structure, or "none" without a cell."""
+    if isinstance(cell_id, str) and cell_id and isinstance(structure_id, str) and structure_id:
+        return f"{cell_id}/{structure_id}"
+    return "none"
+
+
+def _opening(post: dict[str, Any]) -> str:
+    """The saved fact an earlier campaign post opened with: recorded when it was made, else its
+    hook (posts made before Dec 23). A seller's edit never frees a fact for another angle."""
+    opened = post["opened_with"] if "opened_with" in post else post.get("hook")
+    return opened if isinstance(opened, str) else ""
+
+
+def _draft_words(
+    facts: list[str],
+    earlier: list[dict[str, Any]],
+    angle: str,
+    structure: playbooks.PlaybookStructure | None,
+) -> tuple[str, str, str]:
+    """(hook, caption, opened_with) for a new draft, from saved facts only, with no model call.
+
+    The hook is a fact no earlier post for this audience and offer opened with, else (a revisit)
+    the one this angle opened with longest ago. A fact another angle opened with is never
+    reused, so two drafts with another structure or cell never open alike (Dec 23: the rotation
+    by post count alone repeated draft 1's words on draft 4, on draft 2 with one saved fact, and
+    across two cells). With no fact left for its angle, a draft asks for its structure's first
+    step in brackets, for the seller to fill in; without a cell it opens with nothing. The
+    caption holds up to two more facts, in order after the hook.
+    """
+    hooks = [_text(fact, 180) for fact in facts]
+    owner: dict[str, str] = {}
+    last: dict[str, int] = {}
+    for index, post in enumerate(earlier):
+        opened = _opening(post)
+        if opened in hooks:
+            owner.setdefault(opened, _angle(post.get("cell_id"), post.get("structure_id")))
+            last[opened] = index
+    lead = next((i for i, hook in enumerate(hooks) if hook not in owner), None)
+    if lead is None:
+        mine = [i for i, hook in enumerate(hooks) if owner.get(hook) == angle]
+        if mine:
+            lead = min(mine, key=lambda i: last[hooks[i]])
+    if lead is None:
+        ask = playbooks.opening_ask(structure) if structure else ""
+        return _text(ask, 180), _text("\n\n".join(facts[:2]), 1200), ""
+    rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
+    return hooks[lead], _text("\n\n".join(rest), 1200), hooks[lead]
+
+
 def create_post(
     document: dict[str, Any], campaign_id: str, request_id: str, *, now: datetime | None = None
 ) -> tuple[dict[str, Any], dict[str, Any], bool]:
@@ -834,11 +884,10 @@ def create_post(
     offer = campaign.offer_ref
     saved_offer = _dict(research(document).get("offer"))
     same_offer = _text(saved_offer.get("title"), 200) == offer
-    # Each new draft leads with a different saved fact: the audience's content idea, the
-    # buyer's reason, then the offer page's own bullets (only for that same offer). Nothing
-    # else is written for the seller, so the next draft's words change with it (Dec 22, Nav's
-    # growth review: two drafts had identical words despite a structure change).
-    position = len(campaign_posts(document, campaign_id))
+    # The words are only saved facts: the audience's content idea, the buyer's reason, then the
+    # offer page's own bullets (only for that same offer). Nothing else is written for the
+    # seller (Dec 22, Nav's growth review: two drafts had identical words despite a structure
+    # change). Which fact opens the draft follows its angle (`_draft_words`).
     facts: list[str] = []
     bullets = saved_offer.get("bullets") if same_offer else None
     # A bullet is stored as {text, source_url}; older research may hold a plain string.
@@ -850,14 +899,19 @@ def create_post(
         fact = _text(raw_fact, 1200)
         if fact and fact not in facts:
             facts.append(fact)
-    hook = caption = ""
-    if facts:
-        lead = position % len(facts)
-        hook = _text(facts[lead], 180)
-        rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
-        caption = _text("\n\n".join(rest), 1200)
-    ctas = cell.cta if cell else []
-    cta = ctas[position % len(ctas)].text if ctas else ""
+    # Every campaign post for this audience and offer, in the order they were made: a second
+    # campaign on another channel (another cell) shares the same saved facts.
+    earlier = [
+        p
+        for p in campaign_posts(document)
+        if p.get("audience_id") == campaign.audience_id and p.get("offer_ref") == offer
+    ]
+    angle = _angle(cell.id if cell else None, structure.id if structure else None)
+    hook, caption, opened_with = _draft_words(facts, earlier, angle, structure)
+    # The cell's default call to action only: the others hold only when a fact we may not have
+    # is true ("DM me to order or ask about commissions", "Call now"), and one is advice to the
+    # seller rather than words to post (Dec 23).
+    cta = playbooks.default_cta(cell).text if cell else ""
     # The reviewed cells name the offer as [item] (a pin) or [book] (an author's cells).
     for placeholder in ("item", "book", "product", "service", "offer", "title"):
         cta = cta.replace(f"[{placeholder}]", offer)
@@ -927,6 +981,9 @@ def create_post(
         "hook": hook,
         "caption": caption,
         "cta": cta[:220],
+        # The saved fact the draft opened with ("" when it asked for its first step). Not
+        # editable, so a seller's edit never frees the fact for another angle.
+        "opened_with": opened_with,
         "destination_url": destination,
         "destination_source": destination_source,
         "photo_url": photo,
