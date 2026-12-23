@@ -37,6 +37,12 @@ calculating a loss and reports partial revenue coverage.
 exists for `gemini/goal-results-dec22`, is open and targets the same integration branch. It
 pairs with PR #68. No duplicate PR was created.
 
+**Metrics decision · Dec 22, 2026.** No Vercel Custom Metrics call was added to this Python
+FastAPI route. The documented `metric()` entry point is `@vercel/functions` for Node.js. The
+per-campaign/channel history stays in each owner's workspace response and does not emit raw
+result fields or identifiers to analytics. Revisit only if Vercel documents a supported Python
+emitter. See the [Vercel Functions API](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package).
+
 Claude's separate `claude/typed-results-dec22` branch implements a different server contract.
 It uses `measured`, `status`, and `inquiries`. Agy uses `metrics_version`,
 `primary_metric`, `qualified_inquiries`, and `request_id`. These branches need one contract
