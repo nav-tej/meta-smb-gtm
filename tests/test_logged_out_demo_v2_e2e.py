@@ -179,8 +179,8 @@ def test_logged_out_demo_v2_static_and_copy_contracts() -> None:
 
     # Versioned assets loaded
     assert "/static/pricing-modal.css?v=20261207-sl1" in index_html
-    assert "/static/demo-run.css?v=20261222-fv1" in index_html
-    assert "/static/demo-run.js?v=20261222-fv1" in index_html
+    assert "/static/demo-run.css?v=20261223-wl1" in index_html
+    assert "/static/demo-run.js?v=20261223-wl1" in index_html
 
     # Zero em dashes in new demo files and hero entry box
     assert "\u2014" not in demo_js, "Em dash found in demo-run.js"

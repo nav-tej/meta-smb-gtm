@@ -727,6 +727,7 @@
       if (currentUser && state.completed_at) state = withSavedContext(state, server.doc);
       writeLocalOnboarding(state, currentUser);
     }
+    if (state.goal) selectedGoal = state.goal;
 
     // A starter post from the signed-out home. The owner it names adopts it at once; a note with
     // no owner waits for this account's yes (a shared browser never attaches it on its own); a
@@ -745,7 +746,13 @@
         state.creator_kind = starter.kind;
         state.business_type = KIND_TO_TYPE[starter.kind];
       }
+      if (state.creator_kind && KIND_LABELS[state.creator_kind]) {
+        setSelectedKind(state.creator_kind);
+        kindChosenByUser = true;
+        kindSource = 'saved';
+      }
       if (STARTER_GOALS.includes(handoff.goal) && !state.goal) state.goal = handoff.goal;
+      if (state.goal && !selectedGoal) selectedGoal = state.goal;
       writeOwnStarter(currentUser.id, { ...starter, restored_at: Date.now() });
       writeLocalOnboarding(state, currentUser);
       trackEvent('signup_handoff_adopted', { from: 'home_starter' });
@@ -788,6 +795,7 @@
           state.business_type = KIND_TO_TYPE[handoff.creator_kind] || 'products';
         }
         if (handoff.goal && !state.goal) state.goal = handoff.goal;
+        if (state.goal && !selectedGoal) selectedGoal = state.goal;
         if (
           handoff.from === 'home_demo' &&
           handoff.want_research === true &&
@@ -1134,6 +1142,10 @@
       Object.entries(screens).forEach(([k, el]) => {
         if (el) el.hidden = k !== name;
       });
+      const starterPanel = document.getElementById('wkStarterPanel');
+      if (starterPanel) {
+        starterPanel.hidden = ['market', 'audiences', 'posts', 'recs'].includes(name);
+      }
       updateRail(name);
       const target = screens[name];
       if (focus && target) {
@@ -2800,7 +2812,7 @@
       instagram: 'Instagram',
       linkedin: 'LinkedIn',
       pinterest: 'Pinterest',
-      email: 'Email newsletter',
+      email: 'Newsletter',
       google_business: 'Google Business',
       youtube: 'YouTube',
       website: 'Your website',
@@ -3837,7 +3849,7 @@
         workspaceVersion = Number(data.version || workspaceVersion);
         if (!state.completed_at && isVerifiedUser(currentUser)) {
           const kind = selectedKind();
-          const bizType = state.business_type || businessTypeFor(kind);
+          const bizType = state.business_type || KIND_TO_TYPE[kind] || 'products';
           const bizName =
             state.business_name ||
             profileData?.business_name ||
@@ -3882,6 +3894,7 @@
           }
           if (!state.completed_at) state.completed_at = postsData.posts_completed_at;
           writeLocalOnboarding(state, currentUser);
+          renderStarterPanel();
         }
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
@@ -4884,14 +4897,31 @@
       return node;
     };
     const own = (path) => (window.museModes?.ownHref ? window.museModes.ownHref(path) : path);
-    const shortDate = (value) => {
-      const d = new Date(value || '');
-      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const formatDateWithOptions = (value, opts) => {
+      if (typeof value !== 'string') return '';
+      const trimmed = value.trim();
+      if (!trimmed) return '';
+      const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+      if (dateOnly) {
+        const y = Number(dateOnly[1]);
+        const m = Number(dateOnly[2]);
+        const day = Number(dateOnly[3]);
+        const d = new Date(Date.UTC(y, m - 1, day));
+        if (
+          Number.isNaN(d.getTime()) ||
+          d.getUTCFullYear() !== y ||
+          d.getUTCMonth() !== m - 1 ||
+          d.getUTCDate() !== day
+        ) {
+          return '';
+        }
+        return d.toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
+      }
+      const d = new Date(trimmed);
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', opts);
     };
-    const fullDate = (value) => {
-      const d = new Date(value || '');
-      return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-    };
+    const shortDate = (value) => formatDateWithOptions(value, { month: 'short', day: 'numeric' });
+    const fullDate = (value) => formatDateWithOptions(value, { month: 'short', day: 'numeric', year: 'numeric' });
     const watched = (Array.isArray(onboarding?.competitors) ? onboarding.competitors : []).filter((c) => c && c.url && c.selected !== false);
     const first = watched[0] || null;
     const firstUrl = first ? competitorUrl(first.url) : '';

@@ -1038,6 +1038,20 @@ dialog::backdrop {
 .today-move-banner.is-over-budget p {
   color: #5c3a08;
 }
+/* One filled button per view: #getPost is the primary on Create; the daily-brief jump and
+   setup-pending banner stay outlined. */
+.ms-brief .ms-primary,
+#museSetupNotice .muse-mode-btn.primary {
+  background: var(--white);
+  color: var(--green);
+  border: 1.5px solid rgba(15, 77, 46, 0.45);
+  box-shadow: none;
+}
+.ms-brief .ms-primary:hover:not(:disabled),
+#museSetupNotice .muse-mode-btn.primary:hover:not(:disabled) {
+  background: var(--soft);
+  border-color: var(--green);
+}
 .today-item-bar {
   grid-column: 1 / -1;
   padding: 12px 24px;

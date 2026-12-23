@@ -260,6 +260,7 @@
   const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
   const CPOST_ID_RE = /^cpost_[0-9a-f]{12}$/;
   let campaignPostState = null;
+  let linkedCampaignEvidence = null;
 
   const EVIDENCE_CHANNEL_LABELS = {
     ...names,
@@ -315,17 +316,32 @@
 
   function formatEvidenceMetrics(result) {
     if (!result || typeof result !== 'object') return [];
+    const typed = Array.isArray(result.measured) || result.status === 'unknown';
+    if (typed && result.status === 'unknown') return [];
+    const allowed = typed ? new Set(result.measured || []) : null;
+    const has = (key) => (!allowed || allowed.has(key)) && isReportedNumber(result[key]);
     const parts = [];
-    if (isReportedNumber(result.orders)) {
+    if (has('signups')) {
+      parts.push(
+        `${result.signups} ${result.signups === 1 ? 'new subscriber' : 'new subscribers'}`
+      );
+    }
+    if (has('inquiries')) {
+      parts.push(`${result.inquiries} ${result.inquiries === 1 ? 'inquiry' : 'inquiries'}`);
+    }
+    if (has('bookings')) {
+      parts.push(`${result.bookings} ${result.bookings === 1 ? 'booking' : 'bookings'}`);
+    }
+    if (has('orders')) {
       parts.push(`${result.orders} ${result.orders === 1 ? 'order' : 'orders'}`);
     }
-    if (isReportedNumber(result.clicks)) {
+    if (has('clicks')) {
       parts.push(`${result.clicks} ${result.clicks === 1 ? 'click' : 'clicks'}`);
     }
-    if (isReportedNumber(result.reach)) {
+    if (has('reach')) {
       parts.push(`${result.reach} reached`);
     }
-    if (isReportedNumber(result.revenue)) {
+    if (has('revenue')) {
       parts.push(`${formatRevenueValue(result.revenue)} revenue`);
     }
     return parts;
@@ -349,7 +365,10 @@
     let contextSuffix = '';
     if (chLabel) contextSuffix += ` on ${chLabel}`;
     if (dateLabel) contextSuffix += `, ${dateLabel}`;
-    const tail = metrics.length
+    const isUnknown = result?.status === 'unknown';
+    const tail = isUnknown
+      ? `${contextSuffix}, numbers not known yet`
+      : metrics.length
       ? `${contextSuffix}: ${metrics.join(', ')}`
       : `${contextSuffix}, numbers not reported`;
     return { title, tail };
@@ -393,6 +412,13 @@
             title: typeof rawResult.title === 'string' ? rawResult.title : null,
             channel: typeof rawResult.channel === 'string' ? rawResult.channel : null,
             date: typeof rawResult.date === 'string' ? rawResult.date : null,
+            status: typeof rawResult.status === 'string' ? rawResult.status : null,
+            measured: Array.isArray(rawResult.measured)
+              ? rawResult.measured.filter((k) => typeof k === 'string')
+              : null,
+            signups: isReportedNumber(rawResult.signups) ? rawResult.signups : null,
+            inquiries: isReportedNumber(rawResult.inquiries) ? rawResult.inquiries : null,
+            bookings: isReportedNumber(rawResult.bookings) ? rawResult.bookings : null,
             orders: isReportedNumber(rawResult.orders) ? rawResult.orders : null,
             clicks: isReportedNumber(rawResult.clicks) ? rawResult.clicks : null,
             reach: isReportedNumber(rawResult.reach) ? rawResult.reach : null,
@@ -791,9 +817,13 @@
         guide.replaceChildren?.();
       }
       if (evidenceBox) {
-        evidenceBox.hidden = true;
-        if (evidenceBox.dataset) delete evidenceBox.dataset.evidenceKey;
-        evidenceBox.replaceChildren?.();
+        if (linkedCampaignEvidence && state.campaignId) {
+          renderCampaignPostEvidence(evidenceBox, linkedCampaignEvidence);
+        } else {
+          evidenceBox.hidden = true;
+          if (evidenceBox.dataset) delete evidenceBox.dataset.evidenceKey;
+          evidenceBox.replaceChildren?.();
+        }
       }
       if (skipBtn) skipBtn.hidden = true;
       if (bringBackBtn) bringBackBtn.hidden = true;
@@ -1438,7 +1468,7 @@
       logLink.href = logHref;
       logLink.hidden = false;
     }
-    notice('Post exported. Paste it into your channel.', false, false, { href: logHref, text: 'Log result →' });
+    notice('Post exported. Paste it into your channel.', false, false, { href: logHref, text: 'Log how it did' });
   }
 
   function currentPostState() {
@@ -1778,6 +1808,7 @@
     const { hook, rest } = splitStarterOpening(starter.opening, starter.title);
     const caption = rest ? `${rest}\n\n${actionLine}` : actionLine;
     campaignPostState = null;
+    linkedCampaignEvidence = null;
     applyingDraft = true;
     try {
       if (Object.hasOwn(names, starter.channel)) {
@@ -2120,8 +2151,16 @@
     if (!btn) return;
     btn.hidden = !canShareCurrentFormat();
   }
-  function reviewed() {
-    if (state.format !== 'text' && !state.image) { notice(isBooks() ? 'Add a cover or photo first.' : 'Add the matching product photo first.', true, false, { text: 'Add photo', onClick: promptPhotoUpload }); return false; }
+  function reviewed({ needPhoto = true } = {}) {
+    if (needPhoto && state.format !== 'text' && !state.image) {
+      const msg = isBooks()
+        ? 'Add a cover or photo first.'
+        : offersServices()
+        ? 'Add a photo first.'
+        : 'Add the matching product photo first.';
+      notice(msg, true, false, { text: 'Add photo', onClick: promptPhotoUpload });
+      return false;
+    }
     if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
     if (state.channel === 'x' && captionText().length > 280) { notice('Shorten your X post to 280 characters including the link.', true); return false; }
@@ -2987,7 +3026,7 @@
   $('getPost').addEventListener('click', getPost);
   if ($('sharePost')) $('sharePost').addEventListener('click', sharePost);
   $('copyOnly').addEventListener('click', async () => {
-    if (state.busy || !reviewed()) return;
+    if (state.busy || !reviewed({ needPhoto: false })) return;
     if (campaignPostState && !isCampaignPostReadOnly()) {
       const dirty = campaignPostDirtyChanges();
       if (Object.keys(dirty).length) {
@@ -3007,21 +3046,31 @@
     trackActivation(copied ? 'post_copied' : 'post_downloaded');
     notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.');
   });
+  // "I posted this" waits for this call with the page locked, so a request that never answers
+  // gives up here and Create keeps the device's posted state ("on this device").
+  const MARK_POSTED_TIMEOUT_MS = 8000;
   async function markSetupPostPostedOnServer(postId) {
-    if (!postId || !draftOwner || isEffectiveSample()) return;
+    if (!postId || !draftOwner || isEffectiveSample()) return false;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), MARK_POSTED_TIMEOUT_MS) : null;
     try {
-      await fetch(`/api/v1/setup/posts/${encodeURIComponent(postId)}/posted`, {
+      const resp = await fetch(`/api/v1/setup/posts/${encodeURIComponent(postId)}/posted`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': draftOwner },
         body: JSON.stringify({ expected_owner: draftOwner }),
+        ...(ctrl ? { signal: ctrl.signal } : {}),
       });
+      return Boolean(resp.ok);
     } catch (_) {
-      /* non-blocking: device posted state is already saved */
+      /* the device posted state is already saved */
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   $('markPosted').addEventListener('click', async () => {
-    if (state.busy || !reviewed()) return;
+    if (state.busy || !reviewed({ needPhoto: false })) return;
     if (campaignPostState) {
       if (isCampaignPostReadOnly()) return;
       const alreadyPosted = Boolean(state.posted[postIdentity()]);
@@ -3049,7 +3098,7 @@
             : 'Marked posted. Log how it did when results come in.',
           false,
           false,
-          { href: progressHref, text: 'Log result →' }
+          { href: progressHref, text: 'Log how it did' }
         );
       } finally {
         lock(false);
@@ -3069,9 +3118,24 @@
     const finalCopy = `${$('postHook')?.value || ''}\n${$('postCaption')?.value || ''}`;
     if (!alreadyPosted) trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
     markIdeaExported();
-    if (state.setupPostId) markSetupPostPostedOnServer(state.setupPostId);
+    let savedToServer = false;
+    if (state.setupPostId) {
+      lock(true);
+      try {
+        savedToServer = await markSetupPostPostedOnServer(state.setupPostId);
+      } finally {
+        lock(false);
+      }
+    }
     const progressHref = buildLogResultHref();
-    notice('Marked posted on this device. You’re done for today. Add results when you have them.', false, false, { href: progressHref, text: 'Log result →' });
+    notice(
+      savedToServer
+        ? 'Marked posted. Log how it did when results come in.'
+        : 'Marked posted on this device. You’re done for today. Add results when you have them.',
+      false,
+      false,
+      { href: progressHref, text: 'Log how it did' }
+    );
   });
   if ($('skipCampaignPost')) {
     $('skipCampaignPost').addEventListener('click', async () => {
@@ -3336,6 +3400,7 @@
     ownSavedChannels = [];
     setupPostChannel = '';
     moreChannelsOpen = false;
+    linkedCampaignEvidence = null;
     setImportFailLine(false);
     if (s.isSample) {
       // Signed in but setup not finished: say this is demo data and point to the wizard.
@@ -3499,6 +3564,7 @@
 
         let openedCampaignPost = false;
         let campaignPostRefusal = '';
+        let matchedCampaignView = null;
         if (isRequestedCpost || (requestedFrom === 'campaign' && requestedCampaignId)) {
           const cmpList = await fetchCampaignsList(s.ownerId);
           if (seq !== todayModeSeq || !guard.isCurrent()) return;
@@ -3519,6 +3585,7 @@
             }
             if (foundView && foundPost) {
               matchedCampaign = foundView.campaign;
+              matchedCampaignView = foundView;
               if (
                 campaignPostState &&
                 campaignPostState.postId === foundPost.id &&
@@ -3541,6 +3608,7 @@
             const targetView = views.find(v => v?.campaign?.id === requestedCampaignId) || null;
             if (targetView) {
               matchedCampaign = targetView.campaign;
+              matchedCampaignView = targetView;
               const na = targetView.next_action || {};
               const ownPosts = Array.isArray(targetView.posts) ? targetView.posts : [];
               if (na.post_id && CPOST_ID_RE.test(na.post_id)) {
@@ -3596,6 +3664,15 @@
           campaignPostState = null;
           state.campaignPostId = null;
         }
+        if (!openedCampaignPost && matchedSetupPost && matchedCampaign && !matchedCampaignView) {
+          const cmpList = await fetchCampaignsList(s.ownerId);
+          if (seq !== todayModeSeq || !guard.isCurrent()) return;
+          const views = cmpList.ok && Array.isArray(cmpList.data?.campaigns) ? cmpList.data.campaigns : [];
+          matchedCampaignView = views.find(v => v?.campaign?.id === matchedCampaign.id) || null;
+        }
+        linkedCampaignEvidence = (!openedCampaignPost && matchedCampaignView)
+          ? extractCampaignEvidence(matchedCampaignView)
+          : null;
         const offerEntries = activeEntries.filter(e => /^(offer\.item\.|books\.|services\.)/.test(String(e.key || '')));
         let chosenProfileItem = null;
         if (requestedProfileItemId) {
