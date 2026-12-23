@@ -2,13 +2,13 @@
 
 ## Resume here
 
-**New coordination state · Dec 22, 2026 · 22:35 PT.** Antigravity started round 10 in
+**New coordination state · Dec 22, 2026 · 22:38 PT.** Antigravity started round 10 in
 `gemini/typed-results-ui-dec22` at `31940b3`, based on the evening RC with Claude PR #64
-locally included. Its worktree currently has 28 modified files. The brief adapts Results,
+locally included. Its worktree has 27 tracked modifications plus one new focused UI test. The brief adapts Results,
 Home and campaign surfaces to Claude's `measured/status/inquiries` schema and `next_change`.
 It is uncommitted and has no PR yet. I inspected the branch read-only. PR #63 plus PR #68 is
 the earlier `metrics_version/primary_metric/qualified_inquiries` path. Keep these as separate
-integration options until round 10 passes its tests. Do not combine both server schemas.
+integration options until round 10 finishes related-flow validation and writes its required report. Its new focused UI test passed 4/4, and `git diff --check` is clean. Do not combine both server schemas.
 
 **Channel-learning boundary.** PR #68 exposes the latest two distinct linked posts for each
 individual campaign, channel and goal. It does not compare separate campaigns across channels,
