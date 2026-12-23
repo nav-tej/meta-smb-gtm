@@ -344,8 +344,9 @@ def test_clicks_without_the_goal_check_the_path(goal: str, count: str, nobody: s
         ("sales", {"orders": 3}, "repeat_with_one_change", "It brought in 3 orders."),
         ("subscribers", {"signups": 1}, "repeat_with_one_change", "1 person signed up."),
         ("leads", {"inquiries": 2}, "repeat_with_one_change", "It brought in 2 inquiries."),
-        # Bookings stay separate from inquiries, and another goal's count is not this one's.
-        ("leads", {"bookings": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
+        # Bookings are leads' separate next step (Dec 23, tests/test_next_change_rules.py), and
+        # another goal's count is not this one's.
+        ("leads", {"bookings": 2}, "repeat_with_one_change", "It brought in 2 bookings."),
         ("leads", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
         ("subscribers", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
         ("readers", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
@@ -377,7 +378,7 @@ def test_the_goal_comes_from_onboarding_not_the_campaign() -> None:
         ),
         ({"orders": 0}, "Nobody ordered, but we don't know how many clicked."),
         ({"clicks": 0}, "Nobody clicked, but we don't know how many people saw it."),
-        ({"reach": 0, "clicks": 0, "orders": 0}, service.UNSEEN_WHY),
+        # Reach measured 0 is "nobody saw it" since Dec 23 (tests/test_next_change_rules.py).
         ({"revenue": 48.0}, service.NO_NUMBERS_WHY),
     ],
 )
@@ -385,7 +386,11 @@ def test_why_states_only_measured_numbers(counts: dict[str, Any], why: str) -> N
     result = change(art(typed(**counts)))
     assert result.kind == "measure_next_time"
     assert result.why == why
-    assert result.change == "Count orders on your next post"
+    # Clicks counted as 0 leave reach as the missing number (Dec 23).
+    missing_reach = counts.get("clicks") == 0
+    assert result.change == (
+        service.COUNT_REACH if missing_reach else "Count orders on your next post"
+    )
     numbers = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", result.why)}
     assert numbers <= {int(v) for v in counts.values()}
 
