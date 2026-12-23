@@ -104,6 +104,127 @@
       return null;
     }
   }
+  // The visitor's starter post (Dec 22). Setup keeps it under muse.starter.v1:<owner> once that
+  // owner adopts it (welcome.js), and /today?from=starter opens it here once per device. It comes
+  // only from this owner's key: never from the URL, the server or the guest's sign-up note,
+  // which setup asks about first.
+  const STARTER_KEY_PREFIX = 'muse.starter.v1:';
+  const STARTER_OPENED_PREFIX = 'muse.starter.opened.v1:';
+  const STARTER_CHANNELS = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', pinterest: 'Pinterest', email: 'Newsletter' };
+  // A place to share is where the seller posts, never where buyers act (VENUE_HOSTS in demo-run.js).
+  const VENUE_HOSTS = [
+    'instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'x.com', 'twitter.com',
+    'tiktok.com', 'threads.net', 'pinterest.com', 'youtube.com', 'youtu.be', 'reddit.com',
+    'meetup.com', 'eventbrite.com', 'discord.com', 'discord.gg', 'goodreads.com',
+    'nextdoor.com', 'quora.com', 't.me', 'whatsapp.com', 'slack.com',
+  ];
+  const STARTER_LINES = {
+    missing: 'We could not find a starter post for this account in this browser.',
+    opened: 'We opened your starter post here before, so we kept your latest draft.',
+    kept: 'Your draft here has your edits, so we kept it and did not open your starter post.',
+    refused: 'Your starter post linked to a place to share, not where buyers act, so we left that link out. Add the link buyers should use in Edit details.',
+  };
+  function starterText(value, max) {
+    return String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  }
+  function starterLink(value) {
+    try {
+      const url = new URL(String(value || ''));
+      return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+  // The same checks as validStarter in welcome.js. The owner's own key has no age limit there
+  // (readOwnStarter passes ignoreAge), so none here.
+  function validStarter(raw) {
+    if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
+    const savedAt = Number(raw.saved_at);
+    if (!(savedAt > 0)) return null;
+    const title = starterText(raw.offer?.title, 120);
+    const opening = String(raw.opening ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, '').trim().slice(0, 600);
+    if (!title || !opening) return null;
+    let action = null;
+    if (raw.action?.kind === 'link' && starterLink(raw.action.url)) {
+      action = { kind: 'link', label: starterText(raw.action.label, 120), url: starterLink(raw.action.url) };
+    } else if (raw.action?.kind === 'reply') {
+      action = { kind: 'reply', label: starterText(raw.action.label, 200) };
+    }
+    if (!action || !action.label) return null;
+    return {
+      saved_at: savedAt,
+      flow_id: starterText(raw.flow_id, 40),
+      title,
+      goal: starterText(raw.goal, 20),
+      channel: STARTER_CHANNELS[raw.channel] ? raw.channel : '',
+      action,
+      opening,
+      reason: starterText(raw.reason, 300),
+    };
+  }
+  function readOwnStarter(ownerId) {
+    if (!ownerId) return null;
+    try {
+      return validStarter(JSON.parse(localStorage.getItem(STARTER_KEY_PREFIX + ownerId) || 'null'));
+    } catch (_) {
+      return null;
+    }
+  }
+  // Once per device: Create remembers the starter's flow when it opens it.
+  const starterFlow = starter => starter.flow_id || `saved-${starter.saved_at}`;
+  function starterOpenedHere(ownerId, starter) {
+    try {
+      return localStorage.getItem(STARTER_OPENED_PREFIX + ownerId) === starterFlow(starter);
+    } catch (_) {
+      return false;
+    }
+  }
+  function rememberStarterOpened(ownerId, starter) {
+    try {
+      localStorage.setItem(STARTER_OPENED_PREFIX + ownerId, starterFlow(starter));
+    } catch (_) { /* Not remembered: the seller's edits still win on the next open. */ }
+  }
+  function isVenueHost(host) {
+    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    return VENUE_HOSTS.some(v => h === v || h.endsWith(`.${v}`));
+  }
+  // The buyer's link: a public http(s) page, never a place to share (buyerLink in demo-run.js).
+  function starterBuyerLink(raw) {
+    const href = safeURL(raw);
+    if (!href) return '';
+    const host = new URL(href).hostname.toLowerCase();
+    if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return '';
+    if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
+    return isVenueHost(host) ? '' : href;
+  }
+  // Create's opening line is one line of up to 180 characters: the offer title, or the first
+  // sentence of the visitor's opening. The rest of their words lead the caption, in order.
+  function splitStarterOpening(opening, title) {
+    const text = opening.replace(/\r\n?/g, '\n').trim();
+    const breakAt = text.indexOf('\n');
+    const line = (breakAt >= 0 ? text.slice(0, breakAt) : text).trim();
+    const after = breakAt >= 0 ? text.slice(breakAt) : '';
+    const max = 180;
+    const titled = line.slice(0, title.length).toLowerCase() === title.toLowerCase()
+      ? /^(?:[.!?]+(?=\s|$)|$)/.exec(line.slice(title.length))
+      : null;
+    const sentence = /^.*?[.!?](?=\s|$)/.exec(line);
+    let end = line.length;
+    if (titled && title.length + titled[0].length <= max) end = title.length + titled[0].length;
+    else if (sentence && sentence[0].length <= max) end = sentence[0].length;
+    else if (line.length > max) end = line.lastIndexOf(' ', max) > 0 ? line.lastIndexOf(' ', max) : max;
+    return { hook: line.slice(0, end).trim(), rest: `${line.slice(end)}${after}`.trim() };
+  }
+  // The starter link has done its job once Create has handled it, so a reload or the stage bar
+  // reopens the draft, not the link.
+  function dropStarterParam() {
+    try {
+      const u = new URL(location.href);
+      if (u.searchParams.get('from') !== 'starter') return;
+      u.searchParams.delete('from');
+      history.replaceState(history.state, '', `${u.pathname}${u.search}${u.hash}`);
+    } catch (_) {}
+  }
   const bootAsSample = standaloneVm || isSampleMode();
   const state = {
     product: bootAsSample ? sampleProduct() : neutralProduct(),
@@ -1632,6 +1753,85 @@
     populateSetup();
     render();
     persist();
+  }
+  // Words the seller typed: the draft differs from every text the page put there itself (a
+  // handoff's words, the plan's post or the item).
+  function draftWordsEdited() {
+    const norm = value => String(value || '').replace(/\s+/g, ' ').trim();
+    const copy = currentCopy();
+    const words = norm(`${copy.hook} ${copy.caption}`);
+    if (!words) return false;
+    const post = currentPost();
+    return ![
+      state.draftBaselineText,
+      post ? `${post.hook || ''} ${post.caption || ''}` : '',
+      `${state.product?.title || ''} ${state.product?.description || ''}`,
+    ].some(text => norm(text) === words);
+  }
+  // A new draft from the starter: its offer as the item, the visitor's opening and customer
+  // action line as the words, its channel when Create offers it, and its link as the destination
+  // only when buyers act there. Returns true when that link was left out.
+  function openStarter(starter, shopName, savedChannel) {
+    const link = starter.action.kind === 'link' ? starterBuyerLink(starter.action.url) : '';
+    const refused = starter.action.kind === 'link' && !link;
+    const actionLine = link ? `${starter.action.label}: ${link}` : starter.action.label;
+    const { hook, rest } = splitStarterOpening(starter.opening, starter.title);
+    const caption = rest ? `${rest}\n\n${actionLine}` : actionLine;
+    campaignPostState = null;
+    applyingDraft = true;
+    try {
+      if (Object.hasOwn(names, starter.channel)) {
+        state.channel = starter.channel;
+        setupPostChannel = starter.channel;
+      } else if (savedChannel) {
+        state.channel = savedChannel;
+      }
+      state.format = defaultFormat(state.channel);
+      state.selected = 0;
+      state.product = {
+        title: starter.title,
+        description: '',
+        seller: shopName || state.product.seller || '',
+        collection: '',
+        price: '',
+        destination_url: link,
+        destination: link && starter.goal === 'call' ? 'booking' : 'website',
+        placeholder: false,
+      };
+      state.original = '';
+      state.image = '';
+      state.imageMode = 'original';
+      state.imageMeta = null;
+      state.imageFrame = { fit: 'contain', x: 0, y: 0 };
+      state.source = 'From your starter post';
+      state.why_this = refused
+        ? 'From your starter post. Add the link buyers should use before you post.'
+        : starter.reason || 'From your starter post. Edit the words, then copy them when they are ready.';
+      state.cta = starter.action.label;
+      state.idea_id = null;
+      state.handoffId = null;
+      state.handoff = null;
+      state.setupPostId = null;
+      state.setupPostTitle = starter.title;
+      state.campaignId = null;
+      state.campaignName = '';
+      state.campaignOfferRef = '';
+      state.campaignPostId = null;
+      state.draftBaselineText = `${hook}\n${caption}`;
+      state.offers = {};
+      state.edits = {};
+      ['image', 'video', 'text'].forEach(fmt => { state.edits[`${state.channel}:0:${fmt}`] = { hook, caption }; });
+      // The week's other posts come from the local starter plan: opening the starter sends nothing.
+      state.plans = { [state.channel]: starterPlanForToday(state.product) };
+      invalidate();
+      setImportFailLine(false);
+      populateSetup();
+      render();
+    } finally {
+      applyingDraft = false;
+    }
+    persist();
+    return refused;
   }
   const BUSY_BUTTONS = ['musePlan', 'museImage', 'findItems', 'readListing', 'getPost', 'sharePost'];
   let lockedFocus = null;
@@ -3207,6 +3407,13 @@
           text: 'Sign in',
           onClick: () => window.museAccount?.open?.('signin', 'Sign in to open your post.'),
         });
+      } else if (linked?.get('from') === 'starter') {
+        // The starter lives under the owner's key. Signing in reloads this page, which then
+        // opens it as it would for an owner who arrived signed in.
+        notice('Sign in to open your starter post.', false, false, {
+          text: 'Sign in',
+          onClick: () => window.museAccount?.open?.('signin', 'Sign in to open your starter post.'),
+        });
       }
     }
 
@@ -3412,6 +3619,17 @@
         }
         if ($('quickShopUrl') && !$('quickShopUrl').value && state.shopWebsiteUrl) $('quickShopUrl').value = state.shopWebsiteUrl;
         if ($('shopUrl') && !$('shopUrl').value && state.shopWebsiteUrl) $('shopUrl').value = state.shopWebsiteUrl;
+        // /today?from=starter, from setup's starter panel: this owner's starter, once per device.
+        // A draft opened after it on this device, or words the seller typed, are never replaced.
+        let starterToOpen = null;
+        let starterLine = '';
+        if (requestedFrom === 'starter') {
+          const starter = readOwnStarter(s.ownerId);
+          if (!starter) starterLine = STARTER_LINES.missing;
+          else if (recovered && starterOpenedHere(s.ownerId, starter)) starterLine = STARTER_LINES.opened;
+          else if (recovered && draftWordsEdited()) starterLine = STARTER_LINES.kept;
+          else starterToOpen = starter;
+        }
         if (openedCampaignPost) {
           /* already populated and rendered via openCampaignPost */
         } else if (matchedSetupPost) {
@@ -3573,6 +3791,9 @@
           }
           persist();
           if (campaignPostRefusal) notice(campaignPostRefusal, true);
+        } else if (starterToOpen) {
+          if (openStarter(starterToOpen, shopName, savedChannel)) starterLine = STARTER_LINES.refused;
+          rememberStarterOpened(s.ownerId, starterToOpen);
         } else if (chosenProfileItem && (requestedProfileItemId || !recovered || placeholderDraft(shopName))) {
           const itemTitle = String(chosenProfileItem.title || chosenProfileItem.value || '').trim();
           if (itemTitle) {
@@ -3615,6 +3836,10 @@
         }
         if (campaignPostRefusal && !openedCampaignPost && !(requestedFrom === 'campaign' && matchedCampaign)) {
           notice(campaignPostRefusal, true);
+        }
+        if (requestedFrom === 'starter') {
+          if (starterLine) notice(starterLine);
+          dropStarterParam();
         }
         const stageCmp = matchedCampaign || workspaceCampaigns.find(c => c && c.status === 'active') || workspaceCampaigns[0] || null;
         window.museShell?.setStageContext?.({
