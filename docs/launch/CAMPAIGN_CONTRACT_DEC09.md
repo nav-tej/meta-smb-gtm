@@ -282,7 +282,7 @@ read. None of them is stored.
   ids.
 - `next_change` is the campaign's one next change; see below.
 
-## Next change (Dec 22; derived on every read, never stored)
+## Next change (Dec 22, rules added Dec 23; derived on every read, never stored)
 
 `CampaignView.next_change` is `{kind, why, keep, change, check_after}`, computed on every
 `GET /api/v1/campaigns` read from saved data, with no model call.
@@ -292,9 +292,13 @@ read. None of them is stored.
 - **The goal** comes from `document.onboarding.goal`, not the campaign's own `goal`:
   - `sales` reads `orders`;
   - `subscribers` reads `signups`;
-  - `leads` reads `inquiries`;
-  - bookings stay separate. Other goals have no single count yet.
-- **Legacy results:** only their numbers above 0 decide.
+  - `leads` reads `inquiries`, then `bookings` as the separate step after an inquiry (Dec 23).
+    Setup has no bookings goal: the guest starter's "A booked call" and "A qualified reply"
+    both save `leads`;
+  - other goals have no single count yet, and bookings decide nothing for them.
+- **Only measured counts decide** (`decided_counts`): an unmeasured count or "I don't know"
+  never triggers a row.
+- **Legacy results:** only their numbers above 0 decide, and they never carry bookings.
 
 The first row that applies wins:
 
@@ -304,16 +308,30 @@ The first row that applies wins:
 | No posted post | `finish_post` |
 | Posted, no result or `status: unknown`, inside the review window (3 days; 7 when the post's channel is `email`) | `wait`, with `check_after` = `posted_at` + window (ISO 8601 UTC) |
 | Same, after the window or without a `posted_at` | `measure_next_time` |
+| Nobody saw it: reach measured 0 and no measured count above 0 (Dec 23) | `repeat_with_one_change`: keep the opening line and offer, change where or when it's posted |
+| Leads: bookings measured above 0 (Dec 23) | `repeat_with_one_change` |
+| Leads: bookings measured 0, inquiries measured above 0 (Dec 23) | `check_path`: the reply |
+| Leads: bookings measured 0, clicks measured above 0 (Dec 23) | `check_path`: the booking page |
 | Reach measured above 0, clicks measured 0, goal count not above 0 | `change_opening` |
 | Clicks measured above 0, goal count measured 0 | `check_path` |
 | Goal count above 0 | `repeat_with_one_change` |
 | Anything the measured fields cannot decide | `measure_next_time` |
 
+**Reach (Dec 23):**
+- An unmeasured reach is never "nobody saw it". Zero clicks and a zero goal count without a
+  reach could mean nobody saw the post or nobody clicked, which need opposite changes. They read
+  `measure_next_time`, and `change` asks to count how many people see the next post.
+- A reach of 0 beside a measured count above 0 can't be right, since someone saw the post. It
+  decides nothing, and `why` leaves it out.
+
+**Review windows:** 3 days, 7 for `email`, from the Dec 22 brief. No other channel gets its own
+window, because the repo has no sourced one (`CLAUDE_NEXT_CHANGE_RULES_DEC23.md`).
+
 **The words:**
 - `why` is one plain sentence using only measured numbers, for example "40 people saw it and
   nobody clicked." or "12 people clicked, but we don't know how many ordered."
-- `keep` and `change` are fixed phrases (`change` names the goal's count for
-  `measure_next_time`).
+- `keep` and `change` are fixed phrases. For `measure_next_time`, `change` names the goal's
+  count, or reach when clicks were counted as 0 and reach was not.
 - Copy says "we", never "Muse", with no em dashes and no invented numbers.
 - `check_after` is null except for `wait`.
 
