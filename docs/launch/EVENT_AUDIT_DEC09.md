@@ -107,7 +107,8 @@ changed in this branch.
 |---|---|---|---|---|
 | `setup_completed` *(fixed)* | Step 4 delivered the first posts, not on "Run again". Steps 2 to 4 exist only with `RESEARCH_RUN_LIVE` on, which is off in production (Dec 8 notes), so it does not fire there today. | `minutes: under_5 \| under_10 \| under_20 \| over_20 \| unknown`, from the first start on this device or the start saved with the research | First posts were delivered, and roughly how long setup took. | Completion of the step-1-only flow (no event; use `onboarding.completed_at`), or that the posts are any good (`setup_feedback`). |
 | `setup_feedback` | The server saved an answer to "Is your profile right?" or "Would you post this as is?". | `profile_right`, `post_as_is` (fixed choices) | The seller's answers. | Publication. |
-| `signup_handoff_adopted` | A signed-in seller without finished setup picked up a guest's note from this device (2-hour window). | `from: wizard \| home_demo \| unknown` | The guest's link or answers carried into an account on this device. | A new account (an existing one without setup also adopts). |
+| `signup_handoff_adopted` | A signed-in seller without finished setup picked up a guest's note from this device (2-hour window). | `from: wizard \| home_demo \| home_starter \| unknown` | The guest's link or answers carried into an account on this device. | A new account (an existing one without setup also adopts). |
+| `guest_preview_restored` *(Dec 22)* | Setup adopted a starter saved on the signed-out home: at once for the owner the note names, or after the seller's "Yes, it's mine". Once per starter: the note is removed when adopted. | `page: welcome`, `kind`, `bound: owner \| confirmed` | One verified, resumed starter for this owner on this device. | Anything on another device; visitors who turned analytics off are not counted, so totals are a floor. |
 
 ### Home demo, signed out (`demo-run.js`)
 
@@ -118,7 +119,8 @@ All carry only `page: home`, `step`, `kind`.
 | `demo_started` | A valid link was submitted, or the sample was opened. | `scan` / `auto`; `sample`, `sample_dossier` / `sample` | Interest in a reading. | That it finished. |
 | `demo_completed` | The free scan answered, or the sample opened (sent with `demo_started`, so the sample's pair is instant). | `scan` / scanned kind; `sample` / `sample` | A reading was shown. | That it was right or read. |
 | `first_post_copied` *(fixed)* | The clipboard took the sample caption. Every copy, not only the first. | `sample_post` / the format id (`feed_4x5`, ...) | A sample caption was copied. | Anything about the visitor's own business. |
-| `demo_signup_clicked` *(renamed)* | "Create free account to continue", "Continue to setup" or the sample's "Create free account". | `step2_gate`, `sample_signup` / chosen or scanned kind, else `auto` | The visitor clicked toward sign-up. | An account (`signup_submitted`, `email_confirmed`). |
+| `demo_signup_clicked` *(renamed)* | "Save my starter" on the visitor's own preview (Dec 22; before, "Create free account to continue" or "Continue to setup") or the sample's "Create free account". | `preview_save` (was `step2_gate`), `sample_signup` / chosen or scanned kind, else `auto` | The visitor clicked toward sign-up. | An account (`signup_submitted`, `email_confirmed`). |
+| `guest_preview_shown` *(Dec 22)* | The visitor's own preview first has an offer, once per scan or typed offer. Never for the sample. | Only `page: home`, `kind` (a business kind or `auto`), `research: on \| off \| unknown`, `source: scan \| typed`. Values outside these lists are dropped. | A real own preview was shown. | That it was read, edited or liked. |
 
 ### Sample Home: ranked ideas and the preview dialog (`reco-actions.js`)
 

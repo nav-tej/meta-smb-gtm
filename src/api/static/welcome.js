@@ -204,6 +204,95 @@
       return null;
     }
   }
+
+  // A starter post saved on the signed-out home (demo-run.js, Dec 22). It is read without being
+  // taken, so a wrong account never consumes it; once adopted it lives under the owner's own key.
+  const STARTER_KEY_PREFIX = 'muse.starter.v1:';
+  const STARTER_CHANNELS = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', pinterest: 'Pinterest', email: 'Newsletter' };
+  const STARTER_GOALS = ['sales', 'leads', 'subscribers', 'readers', 'audience', 'sponsors', 'local'];
+  function peekSignupHandoff() {
+    try {
+      const handoff = JSON.parse(localStorage.getItem(SIGNUP_HANDOFF_KEY) || 'null');
+      return handoff && typeof handoff === 'object' ? handoff : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  function dropSignupHandoff() {
+    try {
+      localStorage.removeItem(SIGNUP_HANDOFF_KEY);
+    } catch (_) {}
+  }
+  function starterText(value, max) {
+    return String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  }
+  function starterLink(value) {
+    try {
+      const url = new URL(String(value || ''));
+      return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password ? url.href : '';
+    } catch (_) {
+      return '';
+    }
+  }
+  // The smallest validated note: known fields, bounded text, http(s) links, at most 2 hours old.
+  function validStarter(raw, { ignoreAge = false } = {}) {
+    if (!raw || typeof raw !== 'object' || raw.v !== 1) return null;
+    const savedAt = Number(raw.saved_at);
+    if (!(savedAt > 0)) return null;
+    if (!ignoreAge && !(Date.now() - savedAt < SIGNUP_HANDOFF_MAX_AGE_MS)) return null;
+    const title = starterText(raw.offer?.title, 120);
+    const opening = String(raw.opening ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]+/g, '').trim().slice(0, 600);
+    if (!title || !opening) return null;
+    let action = null;
+    if (raw.action?.kind === 'link' && starterLink(raw.action.url)) {
+      action = { kind: 'link', label: starterText(raw.action.label, 120), url: starterLink(raw.action.url), from: raw.action.from === 'you' ? 'you' : 'site' };
+    } else if (raw.action?.kind === 'reply') {
+      action = { kind: 'reply', label: starterText(raw.action.label, 200) };
+    }
+    if (!action || !action.label) return null;
+    return {
+      v: 1,
+      saved_at: savedAt,
+      flow_id: starterText(raw.flow_id, 40),
+      kind: KIND_TO_TYPE[raw.kind] ? raw.kind : null,
+      research: raw.research === 'on' || raw.research === 'off' ? raw.research : 'unknown',
+      offer: {
+        title,
+        source_url: starterLink(raw.offer?.source_url),
+        edited: raw.offer?.edited === true,
+        from: raw.offer?.from === 'you' ? 'you' : 'site',
+      },
+      goal: starterText(raw.goal, 20),
+      goal_label: starterText(raw.goal_label, 60),
+      channel: STARTER_CHANNELS[raw.channel] ? raw.channel : '',
+      buyer: { text: starterText(raw.buyer?.text, 120), from: ['site', 'guess', 'you'].includes(raw.buyer?.from) ? raw.buyer.from : '' },
+      action,
+      opening,
+      reason: starterText(raw.reason, 300),
+      restored_at: Number(raw.restored_at) > 0 ? Number(raw.restored_at) : null,
+    };
+  }
+  function readOwnStarter(ownerId) {
+    if (!ownerId) return null;
+    try {
+      return validStarter(JSON.parse(localStorage.getItem(STARTER_KEY_PREFIX + ownerId) || 'null'), { ignoreAge: true });
+    } catch (_) {
+      return null;
+    }
+  }
+  function writeOwnStarter(ownerId, starter) {
+    try {
+      localStorage.setItem(STARTER_KEY_PREFIX + ownerId, JSON.stringify(starter));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+  function removeOwnStarter(ownerId) {
+    try {
+      localStorage.removeItem(STARTER_KEY_PREFIX + ownerId);
+    } catch (_) {}
+  }
   const LOCAL_WORKSPACE_MODE_KEY = 'muse.workspace_mode.v1'; // 'own' | 'sample'
   let homeSyncEpoch = 0;
   // True once this page has shown a signed-out visitor: a sign-in after that is a fresh one.
@@ -639,9 +728,49 @@
       writeLocalOnboarding(state, currentUser);
     }
 
+    // A starter post from the signed-out home. The owner it names adopts it at once; a note with
+    // no owner waits for this account's yes (a shared browser never attaches it on its own); a
+    // note naming another account stays private and untouched.
+    let pendingStarter = null;
+    let starterNotice = '';
+    function adoptStarter(handoff, starter, bound) {
+      dropSignupHandoff();
+      const existing = readOwnStarter(currentUser.id);
+      if (existing && (existing.flow_id === starter.flow_id || existing.saved_at >= starter.saved_at)) {
+        return false; // restored before, or a newer starter is kept
+      }
+      const url = handoff.website_url ? normalizeShopUrl(handoff.website_url) : '';
+      if (url && (!state.shop_urls || !state.shop_urls.length)) state.shop_urls = [url];
+      if (starter.kind && !state.creator_kind && KIND_TO_TYPE[starter.kind]) {
+        state.creator_kind = starter.kind;
+        state.business_type = KIND_TO_TYPE[starter.kind];
+      }
+      if (STARTER_GOALS.includes(handoff.goal) && !state.goal) state.goal = handoff.goal;
+      writeOwnStarter(currentUser.id, { ...starter, restored_at: Date.now() });
+      writeLocalOnboarding(state, currentUser);
+      trackEvent('signup_handoff_adopted', { from: 'home_starter' });
+      trackEvent('guest_preview_restored', { page: 'welcome', kind: starter.kind || 'auto', bound });
+      return true;
+    }
+
     // Adopt guest sign-up note on this device after creating a free account.
     let adoptedDemoHandoff = null;
-    if (currentUser && !state.completed_at) {
+    const peekedHandoff = currentUser && !state.completed_at ? peekSignupHandoff() : null;
+    if (peekedHandoff && peekedHandoff.from === 'home_starter') {
+      const starter = validStarter(peekedHandoff.starter);
+      const owner = typeof peekedHandoff.owner_id === 'string' ? peekedHandoff.owner_id : '';
+      if (owner && owner !== currentUser.id) {
+        // Another account made it in this browser: leave it alone.
+      } else if (!starter) {
+        dropSignupHandoff();
+        starterNotice =
+          'The starter post made in this browser was more than 2 hours old, so we did not keep it. Add your link below to start again.';
+      } else if (owner === currentUser.id) {
+        adoptStarter(peekedHandoff, starter, 'owner');
+      } else {
+        pendingStarter = { handoff: peekedHandoff, starter };
+      }
+    } else if (currentUser && !state.completed_at) {
       const handoff = takeSignupHandoff();
       if (handoff) {
         if (handoff.from === 'wizard' && !(server.doc && server.doc.onboarding)) {
@@ -684,6 +813,131 @@
         trackEvent('signup_handoff_adopted', { from: handoff.from || 'unknown' });
       }
     }
+
+    function starterNode(tag, className, text) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    }
+    function starterPostText(starter) {
+      const action = starter.action.kind === 'link' ? `${starter.action.label}: ${starter.action.url}` : starter.action.label;
+      return `${starter.opening}\n\n${action}`;
+    }
+    // One panel above setup: the yes-or-no question, or the starter to review.
+    function renderStarterPanel() {
+      let panel = document.getElementById('wkStarterPanel');
+      const own = currentUser && !state.completed_at ? readOwnStarter(currentUser.id) : null;
+      if (!pendingStarter && !own && !starterNotice) {
+        panel?.remove();
+        return;
+      }
+      if (!panel) {
+        panel = starterNode('section', 'wk-starter');
+        panel.id = 'wkStarterPanel';
+        panel.setAttribute('aria-live', 'polite');
+        mainEl.prepend(panel);
+      }
+      panel.textContent = '';
+      if (pendingStarter) {
+        panel.dataset.state = 'confirm';
+        const { handoff, starter } = pendingStarter;
+        let host = '';
+        try {
+          host = handoff.website_url ? new URL(handoff.website_url).hostname.replace(/^www\./, '') : '';
+        } catch (_) {}
+        const minutes = Math.max(1, Math.round((Date.now() - starter.saved_at) / 60000));
+        panel.append(
+          starterNode('h2', 'wk-starter-title', 'Did you make a starter post in this browser?'),
+          starterNode(
+            'p',
+            'wk-starter-sub',
+            `Someone made one ${minutes === 1 ? '1 minute' : `${minutes} minutes`} ago${host ? ` for ${host}` : ''}. We show it only after you say it is yours.`
+          )
+        );
+        const row = starterNode('div', 'wk-starter-actions');
+        const yes = starterNode('button', 'wk-starter-btn', "Yes, it's mine");
+        yes.type = 'button';
+        yes.id = 'wkStarterYes';
+        yes.addEventListener('click', () => {
+          pendingStarter = null;
+          adoptStarter(handoff, starter, 'confirmed');
+          const linkInput = document.getElementById('wkWorkLink');
+          if (linkInput && !linkInput.value && state.shop_urls?.[0]) linkInput.value = state.shop_urls[0];
+          renderStarterPanel();
+        });
+        const no = starterNode('button', 'wk-starter-text-btn', 'No, discard it');
+        no.type = 'button';
+        no.id = 'wkStarterNo';
+        no.addEventListener('click', () => {
+          pendingStarter = null;
+          dropSignupHandoff();
+          renderStarterPanel();
+        });
+        row.append(yes, no);
+        panel.appendChild(row);
+        return;
+      }
+      if (!own) {
+        panel.dataset.state = 'notice';
+        panel.appendChild(starterNode('p', 'wk-starter-sub', starterNotice));
+        return;
+      }
+      panel.dataset.state = 'review';
+      panel.append(
+        starterNode('h2', 'wk-starter-title', 'Your starter post'),
+        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Review it here, then finish setup below. It stays in this browser.')
+      );
+      const post = starterNode('div', 'wk-starter-post', starterPostText(own));
+      post.id = 'wkStarterPost';
+      panel.appendChild(post);
+      const facts = starterNode('dl', 'wk-starter-facts');
+      const addFact = (label, value) => {
+        if (!value) return;
+        facts.append(starterNode('dt', '', label), value instanceof Node ? value : starterNode('dd', '', value));
+      };
+      addFact('Offer', own.offer.title);
+      if (own.offer.source_url) {
+        const dd = starterNode('dd');
+        const a = starterNode('a', '', own.offer.source_url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''));
+        a.href = own.offer.source_url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        dd.appendChild(a);
+        addFact('Read from', dd);
+      }
+      addFact('Goal', own.goal_label);
+      addFact('Channel', STARTER_CHANNELS[own.channel] || 'Not picked yet');
+      addFact("Who it's for", own.buyer.text || 'Not set yet');
+      addFact('Why this post', own.reason);
+      panel.appendChild(facts);
+      const row = starterNode('div', 'wk-starter-actions');
+      const copy = starterNode('button', 'wk-starter-btn', 'Copy post');
+      copy.type = 'button';
+      copy.id = 'wkStarterCopy';
+      const status = starterNode('p', 'wk-starter-status');
+      status.id = 'wkStarterCopyStatus';
+      status.hidden = true;
+      copy.addEventListener('click', async () => {
+        let copied = false;
+        try {
+          await navigator.clipboard.writeText(starterPostText(own));
+          copied = true;
+        } catch (_) {}
+        status.hidden = false;
+        status.textContent = copied ? 'Copied. Paste it where you post.' : 'We could not copy it. Select the text above and copy it.';
+      });
+      const remove = starterNode('button', 'wk-starter-text-btn', 'Remove');
+      remove.type = 'button';
+      remove.id = 'wkStarterRemove';
+      remove.addEventListener('click', () => {
+        removeOwnStarter(currentUser.id);
+        renderStarterPanel();
+      });
+      row.append(copy, remove);
+      panel.append(row, status);
+    }
+    renderStarterPanel();
 
     const query = new URLSearchParams(window.location.search || '');
     const editParam =

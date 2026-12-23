@@ -1278,3 +1278,57 @@ body.wk-body {
     width: 100%;
   }
 }
+
+/* Dec 22: the starter post made on the signed-out home, reopened in setup (welcome.js). */
+.wk-starter {
+  margin: 0 0 20px;
+  padding: 18px;
+  border: 1px solid var(--clear-border-strong);
+  border-radius: var(--clear-radius-card);
+  background: var(--clear-soft);
+  color: var(--clear-ink);
+  font-family: var(--clear-font);
+}
+.wk-starter-title { margin: 0 0 6px; font-size: 18px; }
+.wk-starter-sub { margin: 0 0 10px; font-size: 15px; color: var(--clear-ink-soft); }
+.wk-starter-post {
+  margin: 0 0 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--clear-surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.wk-starter-facts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0 0 12px; }
+.wk-starter-facts dt { margin-top: 6px; font-size: 14px; font-weight: 700; }
+.wk-starter-facts dd { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.wk-starter-facts a { color: var(--clear-primary); }
+.wk-starter-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.wk-starter-btn {
+  min-height: 44px;
+  padding: 8px 18px;
+  border: 1px solid var(--clear-primary);
+  border-radius: var(--clear-radius-pill);
+  background: var(--clear-surface);
+  color: var(--clear-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wk-starter-text-btn {
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--clear-primary);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.wk-starter-status { margin: 8px 0 0; font-size: 14px; }
+@media (min-width: 900px) {
+  .wk-starter-facts { grid-template-columns: 140px minmax(0, 1fr); column-gap: 16px; }
+  .wk-starter-facts dt { margin-top: 0; }
+}
