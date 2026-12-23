@@ -3046,19 +3046,27 @@
     trackActivation(copied ? 'post_copied' : 'post_downloaded');
     notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.');
   });
+  // "I posted this" waits for this call with the page locked, so a request that never answers
+  // gives up here and Create keeps the device's posted state ("on this device").
+  const MARK_POSTED_TIMEOUT_MS = 8000;
   async function markSetupPostPostedOnServer(postId) {
     if (!postId || !draftOwner || isEffectiveSample()) return false;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), MARK_POSTED_TIMEOUT_MS) : null;
     try {
       const resp = await fetch(`/api/v1/setup/posts/${encodeURIComponent(postId)}/posted`, {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': draftOwner },
         body: JSON.stringify({ expected_owner: draftOwner }),
+        ...(ctrl ? { signal: ctrl.signal } : {}),
       });
       return Boolean(resp.ok);
     } catch (_) {
-      /* non-blocking: device posted state is already saved */
+      /* the device posted state is already saved */
       return false;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
   $('markPosted').addEventListener('click', async () => {
