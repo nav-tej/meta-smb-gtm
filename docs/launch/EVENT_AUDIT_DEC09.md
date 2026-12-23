@@ -77,6 +77,12 @@ changed in this branch.
 |---|---|---|---|---|
 | `result_logged` *(fixed)* | A logged result was saved: to the account (signed in, server said OK) or to this device (guest or sample). | `page: progress`, `workspace: own \| sample`, `channel` (form id, 40 chars), `has_orders`, `saved_to: account \| device` | The seller reported a result, and where it is kept. | That the numbers are true, that the result belongs to a post (ids are kept by the server only for the owner's own posts), or that a device result ever reaches an account. |
 
+**Typed results (Dec 22, server only; `CLAUDE_TYPED_RESULTS_DEC22.md`):** no event changed.
+- `has_orders` comes from today's form, which saves a blank as 0, so it can't tell "0 orders"
+  from "orders not counted".
+- When the typed result form lands, send `status: reported | unknown` and the `measured` names
+  in place of `has_orders`, never the numbers, and update this row.
+
 ### Create (`/today`) and Custom post (`/create`)
 
 | Event | Fires when | Properties | Proves | Does not prove |

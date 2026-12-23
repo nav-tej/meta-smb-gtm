@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from src.config import get_settings
 from src.models.campaigns import CampaignView
+from src.models.outcome import read_result
 from src.services import campaigns, digest_email, seller_memory
 
 # How the Post row names a campaign's channel (Create's channel ids).
@@ -24,6 +25,31 @@ CHANNEL_NAMES = {
     "google_business": "your Google Business Profile",
 }
 POST_ACTIONS = {"log_result": "Log how it did", "review": "Review your research"}
+# The counts the Result row names, in order, with their singular and plural words.
+RESULT_WORDS = (
+    ("orders", "order", "orders"),
+    ("signups", "signup", "signups"),
+    ("inquiries", "inquiry", "inquiries"),
+    ("bookings", "booking", "bookings"),
+    ("clicks", "click", "clicks"),
+)
+
+
+def _result_numbers(outcome: dict[str, Any]) -> str:
+    """The Result row's numbers. A typed result names every count the seller reported, 0
+    included, and nothing they didn't count. A legacy result names only numbers above 0, as
+    before, because the old form saved a blank as 0."""
+    reading = read_result(outcome)
+    if reading["status"] == "unknown":
+        return " · numbers not known yet"
+    text = ""
+    for key, one, many in RESULT_WORDS:
+        value = reading[key]
+        if value is None or (reading["legacy"] and not value):
+            continue
+        whole = int(value) if float(value).is_integer() else value
+        text += f" · {whole} {one if whole == 1 else many}"
+    return text
 
 
 def own_document(document: dict[str, Any]) -> bool:
@@ -190,10 +216,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         result = "Last logged: " + str(newest["title"])
         if newest.get("date"):
             result += " · " + str(newest["date"])
-        for key in ("orders", "clicks"):
-            value = newest.get(key)
-            if type(value) in {int, float} and value > 0:
-                result += f" · {value} {key[:-1] if value == 1 else key}"
+        result += _result_numbers(newest)
     return [
         ("Changed", change_text, "Review sites", app + "/profile#competitors"),
         ("Move", move_text, "Review profile", app + "/profile"),

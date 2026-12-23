@@ -413,3 +413,25 @@ def test_campaign_post_words_and_link_in_pack_and_monday_email(free_account: boo
     assert "Log how post 2 did\n\nA <new> hook" in text and "Edited caption" not in text
     link = log_link(1).replace("setup-post-founders-v1", pid)
     assert text.count(link) == 2 and body.count(html.escape(link)) == 2
+
+
+def test_result_row_keeps_a_measured_zero_apart_from_an_unmeasured_count() -> None:
+    """Typed results name every count the seller reported, 0 included, and nothing else."""
+    doc = document()
+    newest = {"title": "Mug post", "date": "2026-12-05", "created_at": "2026-12-05T10:00:00Z"}
+    head = "Last logged: Mug post · 2026-12-05"
+
+    def row(result: dict[str, Any]) -> str:
+        doc["outcomes"] = [{**newest, **result}]
+        return plan.plan_rows(doc)[3][1]
+
+    assert row({"measured": ["orders"], "orders": 0, "status": "reported"}) == head + " · 0 orders"
+    # An unmeasured count is left out, even with a stray stored 0.
+    stray = {"measured": ["clicks"], "clicks": 3, "orders": 0, "status": "reported"}
+    assert row(stray) == head + " · 3 clicks"
+    goals = {"measured": ["signups", "inquiries", "bookings"], "signups": 1, "inquiries": 2}
+    assert row({**goals, "bookings": 0}) == head + " · 1 signup · 2 inquiries · 0 bookings"
+    assert row({"measured": [], "status": "unknown"}) == head + " · numbers not known yet"
+    # A legacy result shows only numbers above 0, as before: the old form saved a blank as 0.
+    assert row({"orders": 0, "clicks": 2, "reach": 0, "revenue": 0.0}) == head + " · 2 clicks"
+    assert row({"orders": 1, "clicks": 1}) == head + " · 1 order · 1 click"

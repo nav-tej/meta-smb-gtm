@@ -444,3 +444,27 @@ def test_a_campaign_post_linking_a_place_to_share_fails() -> None:
     doc["campaign_posts"][-1].update(destination_url="https://place.test/group")
     flags = [f for f in hard(doc) if f.field == "campaign_posts[1].destination_url"]
     assert [f.reason for f in flags] == ["A place to share, not a buyer link"]
+
+
+def test_results_a_measured_zero_is_checked_and_an_unmeasured_count_is_invented() -> None:
+    doc = fixture("art")
+    typed = {"title": "Mug", "created_at": "2026-12-05T10:00:00Z", "status": "reported"}
+    doc["outcomes"] = [
+        {**typed, "measured": ["orders"], "orders": 0},
+        {**typed, "measured": ["clicks"], "clicks": 3, "orders": 0},
+        {**typed, "measured": ["clicks", "signups"], "clicks": 3},
+        {**typed, "status": "unknown", "measured": []},
+        {"title": "Mug", "reach": 140, "clicks": 0, "orders": 1, "revenue": 48.0},
+    ]
+    flags = {
+        (f.field, f.text, f.reason, f.severity)
+        for f in quality.check_document("C1", doc)
+        if f.field.startswith("outcomes")
+    }
+    assert flags == {
+        ("outcomes[1]", "orders", "Checked result", "info"),
+        ("outcomes[2].orders", "orders", "Not a number the seller counted", "hard"),
+        ("outcomes[3].signups", "signups", "Counted, but no number was saved", "unknown"),
+        ("outcomes[4]", "I don't know", "Checked result", "info"),
+        ("outcomes[5].clicks", "0", "Older result: this 0 may be a blank", "unknown"),
+    }
