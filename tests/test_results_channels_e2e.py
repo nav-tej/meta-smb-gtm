@@ -143,6 +143,8 @@ with sync_playwright() as p:
                 "() => Boolean(window.museAccount?.getSnapshot?.()?.user)", timeout=10000
             )
             before = len(sent)
+            if page.locator("#pgGoalCount").is_visible():
+                page.fill("#pgGoalCount", "0")
             page.locator("#pgLogForm button[type='submit']").click()
             page.wait_for_timeout(500)
             assert len(sent) == before + 1, sent

@@ -189,17 +189,32 @@
 
   function formatEvidenceMetrics(result) {
     if (!result || typeof result !== 'object') return [];
+    const typed = Array.isArray(result.measured) || result.status === 'unknown';
+    if (typed && result.status === 'unknown') return [];
+    const allowed = typed ? new Set(result.measured || []) : null;
+    const has = (key) => (!allowed || allowed.has(key)) && isReportedNumber(result[key]);
     const parts = [];
-    if (isReportedNumber(result.orders)) {
+    if (has('signups')) {
+      parts.push(
+        `${result.signups} ${result.signups === 1 ? 'new subscriber' : 'new subscribers'}`
+      );
+    }
+    if (has('inquiries')) {
+      parts.push(`${result.inquiries} ${result.inquiries === 1 ? 'inquiry' : 'inquiries'}`);
+    }
+    if (has('bookings')) {
+      parts.push(`${result.bookings} ${result.bookings === 1 ? 'booking' : 'bookings'}`);
+    }
+    if (has('orders')) {
       parts.push(`${result.orders} ${result.orders === 1 ? 'order' : 'orders'}`);
     }
-    if (isReportedNumber(result.clicks)) {
+    if (has('clicks')) {
       parts.push(`${result.clicks} ${result.clicks === 1 ? 'click' : 'clicks'}`);
     }
-    if (isReportedNumber(result.reach)) {
+    if (has('reach')) {
       parts.push(`${result.reach} reached`);
     }
-    if (isReportedNumber(result.revenue)) {
+    if (has('revenue')) {
       parts.push(`${formatRevenueValue(result.revenue)} revenue`);
     }
     return parts;
@@ -225,7 +240,10 @@
     let contextSuffix = '';
     if (chLabel) contextSuffix += ` on ${chLabel}`;
     if (dateLabel) contextSuffix += `, ${dateLabel}`;
-    const tail = metrics.length
+    const isUnknown = result?.status === 'unknown';
+    const tail = isUnknown
+      ? `${contextSuffix}, numbers not known yet`
+      : metrics.length
       ? `${contextSuffix}: ${metrics.join(', ')}`
       : `${contextSuffix}, numbers not reported`;
     return { title, tail };
@@ -310,6 +328,100 @@
         );
       }
       box.appendChild(row);
+    }
+    return box;
+  }
+
+  const NEXT_CHANGE_KINDS = new Set([
+    'finish_post',
+    'wait',
+    'measure_next_time',
+    'change_opening',
+    'check_path',
+    'repeat_with_one_change',
+  ]);
+
+  function latestPostedForCampaign(view) {
+    const campaign = view?.campaign;
+    if (!campaign) return null;
+    const setupDrafts = draftsForCampaign(campaign, workspaceDoc).filter((p) =>
+      Boolean(p && (p.posted || p.posted_at))
+    );
+    const cposts = (Array.isArray(view?.posts) ? view.posts : []).filter(
+      (p) => p && typeof p === 'object' && String(p.status || '').toLowerCase() === 'posted'
+    );
+    const all = [...setupDrafts, ...cposts];
+    if (!all.length) return null;
+    all.sort((a, b) => String(a.posted_at || '').localeCompare(String(b.posted_at || '')));
+    return all[all.length - 1];
+  }
+
+  function resolveMeasureLogHref(view) {
+    if (typeof view?.log_href === 'string' && view.log_href.trim()) {
+      return safeLogHref(view.log_href);
+    }
+    const campaign = view?.campaign;
+    if (!campaign?.id || !CMP_ID_RE.test(campaign.id)) return '';
+    const latest = latestPostedForCampaign(view);
+    const fallback = latest
+      ? buildLogResultHref(latest, campaign)
+      : `/progress?campaign=${encodeURIComponent(campaign.id)}`;
+    return safeLogHref(fallback);
+  }
+
+  function renderCampaignNextChange(view) {
+    const nc = view?.next_change;
+    if (!nc || typeof nc !== 'object' || !NEXT_CHANGE_KINDS.has(nc.kind)) return null;
+    const campaignId = String(view?.campaign?.id || '');
+    const box = el('div', {
+      class: 'cw-next-change',
+      'data-campaign-next-change': campaignId,
+      'data-next-change-kind': nc.kind,
+    });
+    box.appendChild(el('p', { class: 'cw-next-change-label' }, 'Next change'));
+    if (typeof nc.why === 'string' && nc.why.trim()) {
+      box.appendChild(
+        el('p', { class: 'cw-next-change-why', 'data-next-change-why': '' }, nc.why.trim())
+      );
+    }
+    const facts = el('div', { class: 'cw-next-change-facts' });
+    if (typeof nc.keep === 'string' && nc.keep.trim()) {
+      const keepP = el('p', { class: 'cw-kv', 'data-next-change-keep': '' });
+      keepP.appendChild(el('strong', {}, 'Keep: '));
+      keepP.appendChild(document.createTextNode(nc.keep.trim()));
+      facts.appendChild(keepP);
+    }
+    if (typeof nc.change === 'string' && nc.change.trim()) {
+      const changeP = el('p', { class: 'cw-kv', 'data-next-change-change': '' });
+      changeP.appendChild(el('strong', {}, 'Change: '));
+      changeP.appendChild(document.createTextNode(nc.change.trim()));
+      facts.appendChild(changeP);
+    }
+    // Only `wait` has a review date; never show `check_after` on any other kind.
+    const checkDate = nc.kind === 'wait' ? shortDate(nc.check_after) : '';
+    if (checkDate) {
+      const checkP = el('p', { class: 'cw-kv', 'data-next-change-check-after': '' });
+      checkP.appendChild(el('strong', {}, 'Check again: '));
+      checkP.appendChild(document.createTextNode(checkDate));
+      facts.appendChild(checkP);
+    }
+    if (facts.children.length) box.appendChild(facts);
+
+    if (nc.kind === 'measure_next_time') {
+      const logHref = resolveMeasureLogHref(view);
+      if (logHref) {
+        box.appendChild(
+          el(
+            'a',
+            {
+              class: 'cw-link cw-next-change-log-link',
+              href: logHref,
+              'data-next-change-log-link': '',
+            },
+            'Log how it did'
+          )
+        );
+      }
     }
     return box;
   }
@@ -1730,6 +1842,8 @@
     primaryRow.append(leftActs, rightActs);
     card.appendChild(primaryRow);
     card.appendChild(renderCampaignLastResult(view));
+    const nextChangeBox = renderCampaignNextChange(view);
+    if (nextChangeBox) card.appendChild(nextChangeBox);
 
     // Inline Settings editor (channel, goal, weekly_minutes)
     if (openSettingsFor === campaign.id) {

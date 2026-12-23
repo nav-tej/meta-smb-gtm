@@ -628,7 +628,7 @@ with sync_playwright() as p:
                 # 7. Log the result via log link -> return to campaign card -> offers "Write the next post" again
                 page.locator("#logResultLink").click()
                 page.wait_for_function("() => document.getElementById('pgLogModal')?.open === true", timeout=15000)
-                page.fill("#pgFormOrders", spec["log_orders"])
+                page.fill("#pgGoalCount", spec["log_orders"])
                 page.fill("#pgFormRevenue", spec["log_revenue"])
                 with page.expect_response(
                     lambda r: r.url.endswith("/api/v1/outcomes") and r.request.method == "POST",

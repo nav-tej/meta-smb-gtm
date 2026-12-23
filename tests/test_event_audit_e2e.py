@@ -92,7 +92,10 @@ def log_result(page, title):
     if not page.locator("#pgLogModal").evaluate("d => d.open"):
         page.click("#pgOpenLogBtn")
     page.fill("#pgFormTitle", title)
-    page.fill("#pgFormOrders", "1")
+    if page.locator("#pgGoalCount").is_visible():
+        page.fill("#pgGoalCount", "1")
+    else:
+        page.fill("#pgFormOrders", "1")
     page.click("#pgSubmitBtn")
 
 
@@ -119,7 +122,7 @@ with sync_playwright() as p:
         assert "post_id" not in saved[1] and "campaign_id" not in saved[1], saved[1]
         for _, props in tracked(page, "result_logged"):
             assert props == {"page": "progress", "workspace": "own", "channel": "instagram_feed",
-                             "has_orders": True, "saved_to": "device"}, props
+                             "has_orders": True, "counted": "yes", "saved_to": "device"}, props
         assert errors == [], errors
         ctx.close()
 

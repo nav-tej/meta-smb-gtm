@@ -21,6 +21,7 @@
     .pg-kpi-card { padding: 1.1rem 1.25rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.35rem; }
     .pg-kpi-label { font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #534f46; }
     .pg-kpi-val { font-size: 1.75rem; font-weight: 800; color: #1e3a29; font-variant-numeric: tabular-nums; }
+    .pg-kpi-val.is-uncounted { font-size: 1.05rem; font-weight: 700; color: #5d584e; line-height: 1.3; }
     .pg-kpi-sub { font-size: 14px; color: #5d584e; }
     .pg-roi-banner { padding: 0.9rem 1.2rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.2); font-size: 14px; color: #1e3a29; margin-bottom: 2rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
     .pg-roi-banner .jr-btn-primary, .pg-actions .jr-btn-primary, .pg-actions .jr-btn-secondary { min-height: 44px; padding: 10px 18px; display: inline-flex; align-items: center; justify-content: center; }
@@ -37,8 +38,22 @@
     .pg-campaign-back { margin-bottom: 1.25rem; padding: 0.75rem 1rem; border-radius: 12px; background: #eef7ea; border: 1px solid rgba(15, 77, 46, 0.22); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; font-size: 14px; color: #0f2a1d; }
     .pg-campaign-back[hidden] { display: none !important; }
     .pg-campaign-back a { color: #0f4d2e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
+    .pg-check-later-banner { margin-bottom: 1.25rem; padding: 0.75rem 1rem; border-radius: 12px; background: #fbf5e6; border: 1px solid #e7c98f; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; font-size: 14px; color: #2e2a23; }
+    .pg-check-later-banner[hidden] { display: none !important; }
+    .pg-check-later-banner a { color: #1e3a29; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
     .pg-modal-campaign { margin: 0 0 0.4rem; padding: 0.45rem 0.75rem; border-radius: 10px; background: #eef7ea; color: #0f4d2e; font-size: 13.5px; font-weight: 600; }
     .pg-modal-campaign[hidden] { display: none !important; }
+    .pg-goal-box { padding: 0.9rem 1rem; border-radius: 12px; background: #fff; border: 1.5px solid #2f6f4f; display: grid; gap: 0.65rem; }
+    .pg-goal-box[hidden], .pg-typed-extras[hidden], .pg-typed-extras-label[hidden], .pg-unknown-note[hidden], #pgGoalNumberWrap[hidden], #pgLegacyOrdersWrap[hidden], #pgCheckLaterBtn[hidden], #pgCancelBtn[hidden] { display: none !important; }
+    .pg-goal-question { margin: 0; font-size: 1rem; font-weight: 700; color: #1e3a29; line-height: 1.35; }
+    .pg-answer-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .pg-choice-pill { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.45rem 0.85rem; border-radius: 10px; border: 1.5px solid #cfcabf; background: #faf8f5; font-size: 14px; font-weight: 600; color: #1e3a29; cursor: pointer; }
+    .pg-choice-pill:has(input:checked) { border-color: #1e3a29; background: #eef7f2; }
+    .pg-choice-pill input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: #1e3a29; }
+    .pg-goal-hint { margin: 0; font-size: 13px; color: #534f46; line-height: 1.4; }
+    .pg-unknown-note { margin: 0; padding: 0.55rem 0.75rem; border-radius: 8px; background: #f6f4ee; font-size: 13.5px; color: #49453e; line-height: 1.45; }
+    .pg-typed-extras { display: grid; gap: 0.65rem; }
+    .pg-typed-extras-label { margin: 0.15rem 0 0; font-size: 13px; font-weight: 700; color: #534f46; text-transform: uppercase; letter-spacing: 0.04em; }
     .pg-item-metrics { display: flex; gap: 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
     .pg-empty { padding: 2.5rem 1.5rem; text-align: center; border-radius: 16px; background: #fff; border: 1px dashed #cfcabf; color: #534f46; }
     .pg-empty strong { display: block; font-size: 1.05rem; margin-bottom: 0.4rem; color: #1e3a29; }
@@ -87,7 +102,7 @@
   <script src="/static/analytics.js?v=20261209-ea1" defer></script>
   <script src="/static/account.js?v=20261207-cp2" defer></script>
   <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
-  <script src="/static/muse-shell.js?v=20261210-cw1" defer></script>
+  <script src="/static/muse-shell.js?v=20261222-tr1" defer></script>
 </head>
 <body>
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="progress"></header>
@@ -100,6 +115,7 @@
     </div>
 
     <div class="pg-campaign-back" id="pgCampaignBack" hidden></div>
+    <div class="pg-check-later-banner" id="pgCheckLaterBanner" hidden></div>
 
     <div class="pg-roi-banner">
       <div>
@@ -116,7 +132,7 @@
       </div>
       <div class="pg-kpi-card">
         <span class="pg-kpi-label">Logged Revenue</span>
-        <span class="pg-kpi-val" id="pgRevenue">$0</span>
+        <span class="pg-kpi-val is-uncounted" id="pgRevenue">Not counted yet</span>
         <span class="pg-kpi-sub" id="pgRevenueSub">Logged on this device</span>
       </div>
       <div class="pg-kpi-card">
@@ -251,31 +267,54 @@
           </label>
         </div>
 
-        <div class="pg-form-row">
-          <label>
-            Reach / Views
-            <input type="number" name="reach" id="pgFormReach" min="0" placeholder="0">
-          </label>
-          <label>
-            Clicks / Inquiries
-            <input type="number" name="clicks" id="pgFormClicks" min="0" placeholder="0">
-          </label>
+        <div class="pg-goal-box" id="pgTypedGoalBox" hidden>
+          <label for="pgGoalCount" id="pgGoalQuestion" class="pg-goal-question">How many orders?</label>
+          <div class="pg-answer-choices" role="radiogroup" aria-labelledby="pgGoalQuestion">
+            <label class="pg-choice-pill">
+              <input type="radio" name="pgAnswerMode" id="pgChoiceNumber" value="number" checked>
+              <span>Enter a number</span>
+            </label>
+            <label class="pg-choice-pill">
+              <input type="radio" name="pgAnswerMode" id="pgChoiceUnknown" value="unknown">
+              <span>I don't know</span>
+            </label>
+          </div>
+          <div id="pgGoalNumberWrap">
+            <input type="number" name="goal_count" id="pgGoalCount" min="0" step="1" inputmode="numeric" placeholder="e.g. 0">
+            <p class="pg-goal-hint">0 is a real answer. Leave blank if you only counted one of the extras below.</p>
+          </div>
+          <p id="pgUnknownNote" class="pg-unknown-note" hidden>We'll save this post as numbers not known yet, with no numbers filled in.</p>
         </div>
 
-        <div class="pg-form-row">
-          <label>
-            <span id="pgFormOrdersLabel">Orders / bookings</span>
-            <input type="number" name="orders" id="pgFormOrders" min="0" placeholder="0">
-          </label>
-          <label>
-            Revenue ($)
-            <input type="number" step="0.01" name="revenue" id="pgFormRevenue" min="0" placeholder="0.00">
-          </label>
+        <div id="pgExtrasWrap" class="pg-typed-extras">
+          <p id="pgExtrasHeading" class="pg-typed-extras-label" hidden>Optional extras (leave blank if you didn't count them)</p>
+          <div class="pg-form-row">
+            <label>
+              <span id="pgFormReachLabel">Reach / Views</span>
+              <input type="number" name="reach" id="pgFormReach" min="0" placeholder="0">
+            </label>
+            <label>
+              <span id="pgFormClicksLabel">Clicks / Inquiries</span>
+              <input type="number" name="clicks" id="pgFormClicks" min="0" placeholder="0">
+            </label>
+          </div>
+
+          <div class="pg-form-row">
+            <label id="pgLegacyOrdersWrap">
+              <span id="pgFormOrdersLabel">Orders / bookings</span>
+              <input type="number" name="orders" id="pgFormOrders" min="0" placeholder="0">
+            </label>
+            <label>
+              <span>Revenue ($)</span>
+              <input type="number" step="0.01" name="revenue" id="pgFormRevenue" min="0" placeholder="0.00">
+            </label>
+          </div>
         </div>
 
         <p id="pgFormError" class="pg-form-error" role="alert" hidden></p>
 
         <div class="pg-actions">
+          <button type="button" class="jr-btn-secondary" id="pgCheckLaterBtn" hidden>Check later</button>
           <button type="button" class="jr-btn-secondary" id="pgCancelBtn">Cancel</button>
           <button type="submit" class="jr-btn-primary" id="pgSubmitBtn">Save Result</button>
         </div>
@@ -289,11 +328,154 @@
       const $ = (id) => document.getElementById(id);
       let currentUser = null;
       let ownCreatorKind = null;
+      let ownGoal = null;
       let ownBusinessName = '';
       let ownCampaigns = [];
       let ownResearchPosts = [];
+      let checkLaterActive = false;
       const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
+      const POST_ID_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
+      const COUNT_FIELDS = ['reach', 'clicks', 'orders', 'revenue', 'signups', 'inquiries', 'bookings'];
+      const GOAL_QUESTIONS = {
+        subscribers: { field: 'signups', question: 'How many new subscribers?' },
+        sales: { field: 'orders', question: 'How many orders?' },
+        leads: { field: 'inquiries', question: 'How many people asked about working with you?' },
+      };
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
+
+      function requestedPostId() {
+        try {
+          const raw = new URLSearchParams(location.search).get('post') || '';
+          return POST_ID_RE.test(raw) ? raw : '';
+        } catch (_) { return ''; }
+      }
+
+      function isTypedPostMode() {
+        return Boolean(requestedPostId()) && !window.museModes?.isSampleMode?.();
+      }
+
+      function currentGoalSpec() {
+        if (ownGoal && Object.prototype.hasOwnProperty.call(GOAL_QUESTIONS, ownGoal)) {
+          return GOAL_QUESTIONS[ownGoal];
+        }
+        if (isBooks()) {
+          return { field: 'orders', question: 'How many copies sold?' };
+        }
+        return { field: 'orders', question: 'How many orders or bookings?' };
+      }
+
+      function buildKeptLogHref() {
+        try {
+          const q = new URLSearchParams(location.search);
+          const pid = requestedPostId();
+          if (!pid) return '';
+          const params = new URLSearchParams();
+          const title = String(q.get('title') || $('pgFormTitle')?.value || '').trim().slice(0, 120);
+          if (title) params.set('title', title);
+          const ch = String(q.get('channel') || '').trim().toLowerCase();
+          if (ch) params.set('channel', ch);
+          params.set('post', pid);
+          const cid = requestedCampaignId();
+          if (cid) params.set('campaign', cid);
+          return `/progress?${params.toString()}`;
+        } catch (_) {
+          return '';
+        }
+      }
+
+      function syncCheckLaterBanner() {
+        const banner = $('pgCheckLaterBanner');
+        if (!banner) return;
+        const href = isTypedPostMode() ? buildKeptLogHref() : '';
+        if (!checkLaterActive || !href) {
+          banner.textContent = '';
+          banner.hidden = true;
+          return;
+        }
+        const q = new URLSearchParams(location.search);
+        const title = String(q.get('title') || $('pgFormTitle')?.value || 'your post').trim().slice(0, 80);
+        banner.textContent = '';
+        const span = document.createElement('span');
+        span.textContent = `Check later: we didn't save a result yet for "${title}".`;
+        const link = document.createElement('a');
+        link.id = 'pgCheckLaterLink';
+        link.href = href;
+        link.textContent = 'Log how it did';
+        link.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          openLogModal();
+        });
+        banner.append(span, link);
+        banner.hidden = false;
+      }
+
+      function syncLogFormMode() {
+        const typed = isTypedPostMode();
+        const formEl = $('pgLogForm');
+        const goalBox = $('pgTypedGoalBox');
+        const questionEl = $('pgGoalQuestion');
+        const goalInput = $('pgGoalCount');
+        const unknownChoice = $('pgChoiceUnknown');
+        const numberWrap = $('pgGoalNumberWrap');
+        const unknownNote = $('pgUnknownNote');
+        const extrasWrap = $('pgExtrasWrap');
+        const extrasHeading = $('pgExtrasHeading');
+        const legacyOrdersWrap = $('pgLegacyOrdersWrap');
+        const clicksLabel = $('pgFormClicksLabel');
+        const reachInput = $('pgFormReach');
+        const clicksInput = $('pgFormClicks');
+        const revenueInput = $('pgFormRevenue');
+        const checkLaterBtn = $('pgCheckLaterBtn');
+        const cancelBtn = $('pgCancelBtn');
+        const spec = currentGoalSpec();
+        const isUnknown = typed && Boolean(unknownChoice?.checked);
+
+        if (formEl) {
+          formEl.dataset.formMode = typed ? 'typed' : 'legacy';
+          formEl.dataset.goalField = spec.field;
+          if (ownGoal) formEl.dataset.goal = ownGoal;
+          else delete formEl.dataset.goal;
+        }
+        if (goalBox) goalBox.hidden = !typed;
+        if (questionEl) questionEl.textContent = spec.question;
+        if (goalInput) goalInput.dataset.goalField = spec.field;
+        if (numberWrap) numberWrap.hidden = isUnknown;
+        if (unknownNote) unknownNote.hidden = !isUnknown;
+        if (extrasWrap) extrasWrap.hidden = isUnknown;
+        if (extrasHeading) extrasHeading.hidden = !typed;
+        if (legacyOrdersWrap) legacyOrdersWrap.hidden = typed;
+        if (clicksLabel) clicksLabel.textContent = typed ? 'Clicks' : 'Clicks / Inquiries';
+        if (reachInput) reachInput.placeholder = typed ? 'Not counted' : '0';
+        if (clicksInput) clicksInput.placeholder = typed ? 'Not counted' : '0';
+        if (revenueInput) revenueInput.placeholder = typed ? 'Not counted' : '0.00';
+        if (checkLaterBtn) checkLaterBtn.hidden = !typed;
+        if (cancelBtn) cancelBtn.hidden = typed;
+      }
+
+      function isTypedOutcome(item) {
+        return Boolean(item && typeof item === 'object' && (Array.isArray(item.measured) || item.status === 'unknown'));
+      }
+
+      function hasCountedField(item, field) {
+        if (!item || typeof item !== 'object') return false;
+        const val = item[field];
+        if (typeof val !== 'number' || !Number.isFinite(val)) return false;
+        if (isTypedOutcome(item)) {
+          if (item.status === 'unknown') return false;
+          return Array.isArray(item.measured) && item.measured.includes(field);
+        }
+        return true;
+      }
+
+      function formatSignedDollars(amount) {
+        const abs = Math.abs(amount);
+        const body = Number.isInteger(abs) ? abs.toFixed(0) : abs.toFixed(2);
+        return `${amount >= 0 ? '+$' : '-$'}${body}`;
+      }
+
+      function formatDollars(amount) {
+        return Number.isInteger(amount) ? `$${amount.toFixed(0)}` : `$${amount.toFixed(2)}`;
+      }
 
       function requestedCampaignId() {
         try {
@@ -581,6 +763,7 @@
           if (modeState && modeState.isSample) {
             currentUser = null;
             ownCreatorKind = null;
+            ownGoal = null;
             ownBusinessName = '';
             ownCampaigns = [];
             ownResearchPosts = [];
@@ -607,6 +790,8 @@
             if (seq !== syncSeq || !guard.isCurrent()) return;
             if (!currentUser || currentUser.id !== ownerAtStart) return;
             ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
+            const rawGoal = String(ws?.document?.onboarding?.goal || '').trim().toLowerCase();
+            ownGoal = rawGoal || null;
             ownBusinessName = String(ws?.document?.onboarding?.business_name || '').trim();
             ownCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
             const resMeta = ws?.document?.preferences?.profile_meta?.research || {};
@@ -633,21 +818,31 @@
             }
           } else {
             ownCreatorKind = null;
+            ownGoal = null;
             ownBusinessName = '';
             ownCampaigns = [];
             ownResearchPosts = [];
           }
         } catch (_) {}
-        if (seq === syncSeq) render();
+        if (seq === syncSeq) {
+          render();
+          const formEl = $('pgLogForm');
+          const authSettled = Boolean(window.museModes || window.museAccount)
+            && window.museAccount?.getSnapshot?.()?.auth_status !== 'loading';
+          if (formEl && authSettled) formEl.dataset.workspaceLoaded = '1';
+        }
       }
 
       window.addEventListener('muse:account-change', (ev) => {
         syncSeq += 1;
         serverSummary = null;
         ownCreatorKind = null;
+        ownGoal = null;
         ownBusinessName = '';
         ownCampaigns = [];
         ownResearchPosts = [];
+        const formEl = $('pgLogForm');
+        if (formEl) delete formEl.dataset.workspaceLoaded;
         currentUser = ev?.detail?.user || null;
         clearAdResults();
         render();
@@ -681,7 +876,9 @@
           pageTitle.textContent = document.documentElement.dataset.museMode === 'account_own' ? 'Results' : 'Progress';
         }
         syncBooksCopy();
+        syncLogFormMode();
         syncCampaignBackBar();
+        syncCheckLaterBanner();
         syncModalCampaignNote();
         const books = isBooks();
         const outcomes = getOutcomes();
@@ -693,16 +890,33 @@
         const hoursEl = $('pgHoursSaved');
 
         let totalRev = 0;
+        let revenueCounted = 0;
         let totalMinutes = 0;
 
         outcomes.forEach((o) => {
-          totalRev += Number(o.revenue) || 0;
+          if (hasCountedField(o, 'revenue')) {
+            totalRev += Number(o.revenue);
+            revenueCounted += 1;
+          }
           totalMinutes += Number(o.minutes) || 0;
         });
 
+        if (serverSummary && serverSummary.counted && typeof serverSummary.counted.revenue === 'number') {
+          revenueCounted = serverSummary.counted.revenue;
+          if (typeof serverSummary.total_revenue_usd === 'number') {
+            totalRev = serverSummary.total_revenue_usd;
+          }
+        }
+
         const count = outcomes.length;
         movesEl.textContent = count;
-        revEl.textContent = `$${totalRev.toFixed(0)}`;
+        if (revenueCounted > 0) {
+          revEl.textContent = formatDollars(totalRev);
+          revEl.classList.remove('is-uncounted');
+        } else {
+          revEl.textContent = 'Not counted yet';
+          revEl.classList.add('is-uncounted');
+        }
         const revSub = $('pgRevenueSub');
         if (revSub) {
           revSub.textContent = (currentUser && currentUser.id && serverSummary)
@@ -725,6 +939,7 @@
 
         if (count === 0) {
           netEl.textContent = '-';
+          netEl.classList.remove('is-uncounted');
           netEl.style.color = '#888277';
           const netSub = $('pgNetReturnSub');
           if (netSub) netSub.textContent = 'Requires 1 logged result';
@@ -736,12 +951,25 @@
           emptyEl.hidden = true;
           listEl.hidden = false;
           listEl.textContent = '';
-          const net = (serverSummary && typeof serverSummary.net_roi_usd === 'number') ? serverSummary.net_roi_usd : (totalRev - planCost);
-          netEl.textContent = `${net >= 0 ? '+' : ''}$${net.toFixed(0)}`;
-          netEl.style.color = net >= 0 ? '#2f6f4f' : '#8a5a12';
+          const serverExplicitNullRoi = Boolean(
+            serverSummary && Object.prototype.hasOwnProperty.call(serverSummary, 'net_roi_usd') && serverSummary.net_roi_usd === null
+          );
           const netSub = $('pgNetReturnSub');
-          if (netSub) {
-            netSub.textContent = planCost > 0 ? `Revenue minus $${planCost.toFixed(0)} plan cost` : 'Revenue (free account · $0 plan)';
+          if (serverExplicitNullRoi || revenueCounted === 0) {
+            netEl.textContent = 'Not counted yet';
+            netEl.classList.add('is-uncounted');
+            netEl.style.color = '#5d584e';
+            if (netSub) netSub.textContent = 'Log revenue on a result to see net return';
+          } else {
+            const net = (serverSummary && typeof serverSummary.net_roi_usd === 'number')
+              ? serverSummary.net_roi_usd
+              : (totalRev - planCost);
+            netEl.textContent = formatSignedDollars(net);
+            netEl.classList.remove('is-uncounted');
+            netEl.style.color = net >= 0 ? '#2f6f4f' : '#8a5a12';
+            if (netSub) {
+              netSub.textContent = planCost > 0 ? `Revenue minus $${planCost.toFixed(0)} plan cost` : 'Revenue (free account · $0 plan)';
+            }
           }
 
           const hoursLogged = (totalMinutes / 60).toFixed(1);
@@ -780,22 +1008,62 @@
             };
 
             addMetric('Channel', CHANNEL_LABELS[item.channel] || item.channel || 'Website or direct');
-            if (item.reach) addMetric('Reach', item.reach);
-            if (item.clicks) addMetric('Clicks / inquiries', item.clicks);
-            if (item.orders) {
-              if (books) {
-                const n = Number(item.orders);
+            if (isTypedOutcome(item)) {
+              if (item.status === 'unknown') {
                 const span = document.createElement('span');
-                const strong = document.createElement('strong');
-                strong.textContent = `${n} ${n === 1 ? 'copy sold' : 'copies sold'}`;
-                span.appendChild(strong);
+                span.textContent = 'Numbers not known yet';
                 metrics.appendChild(span);
               } else {
-                addMetric('Orders / bookings', item.orders);
+                const measuredList = Array.isArray(item.measured) ? item.measured : [];
+                if (measuredList.includes('signups') && typeof item.signups === 'number') {
+                  addMetric('New subscribers', item.signups);
+                }
+                if (measuredList.includes('inquiries') && typeof item.inquiries === 'number') {
+                  addMetric('Inquiries', item.inquiries);
+                }
+                if (measuredList.includes('bookings') && typeof item.bookings === 'number') {
+                  addMetric('Bookings', item.bookings);
+                }
+                if (measuredList.includes('orders') && typeof item.orders === 'number') {
+                  if (books) {
+                    const n = Number(item.orders);
+                    const span = document.createElement('span');
+                    const strong = document.createElement('strong');
+                    strong.textContent = `${n} ${n === 1 ? 'copy sold' : 'copies sold'}`;
+                    span.appendChild(strong);
+                    metrics.appendChild(span);
+                  } else {
+                    addMetric('Orders', item.orders);
+                  }
+                }
+                if (measuredList.includes('reach') && typeof item.reach === 'number') {
+                  addMetric('Reach', item.reach);
+                }
+                if (measuredList.includes('clicks') && typeof item.clicks === 'number') {
+                  addMetric('Clicks', item.clicks);
+                }
+                if (measuredList.includes('revenue') && typeof item.revenue === 'number') {
+                  addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
+                }
               }
+            } else {
+              if (item.reach) addMetric('Reach', item.reach);
+              if (item.clicks) addMetric('Clicks / inquiries', item.clicks);
+              if (item.orders) {
+                if (books) {
+                  const n = Number(item.orders);
+                  const span = document.createElement('span');
+                  const strong = document.createElement('strong');
+                  strong.textContent = `${n} ${n === 1 ? 'copy sold' : 'copies sold'}`;
+                  span.appendChild(strong);
+                  metrics.appendChild(span);
+                } else {
+                  addMetric('Orders / bookings', item.orders);
+                }
+              }
+              if (item.revenue) addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
             }
-            if (item.revenue) addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
-            addMetric('Time', (item.minutes || 15) + 'm');
+            addMetric('Time', (item.minutes ?? 15) + 'm');
 
             li.appendChild(top);
             const matchedCmp = !window.museModes?.isSampleMode?.() ? findCampaignForOutcome(item) : null;
@@ -847,18 +1115,71 @@
           history.replaceState(history.state, '', `${location.pathname}${rest ? `?${rest}` : ''}${location.hash}`);
         } catch (_) {}
       }
-      $('pgOpenLogBtn')?.addEventListener('click', () => {
+      function openLogModal() {
         syncSignInNote();
         syncModalCampaignNote();
+        syncLogFormMode();
         setLogError('');
-        if (typeof modal.showModal === 'function') modal.showModal();
-        else modal.hidden = false;
+        if (typeof modal.showModal === 'function') {
+          if (!modal.open) modal.showModal();
+        } else {
+          modal.hidden = false;
+        }
+      }
+
+      function dismissForLater() {
+        setLogError('');
+        checkLaterActive = true;
+        if (typeof modal.close === 'function') {
+          if (modal.open) modal.close();
+        } else {
+          modal.hidden = true;
+        }
+        syncCheckLaterBanner();
+      }
+
+      $('pgOpenLogBtn')?.addEventListener('click', () => {
+        openLogModal();
       });
       $('pgCancelBtn')?.addEventListener('click', () => {
         setLogError('');
         if (typeof modal.close === 'function') modal.close();
         else modal.hidden = true;
       });
+      $('pgCheckLaterBtn')?.addEventListener('click', () => {
+        dismissForLater();
+      });
+      modal?.addEventListener('cancel', () => {
+        if (isTypedPostMode()) {
+          checkLaterActive = true;
+          syncCheckLaterBanner();
+        }
+      });
+      $('pgChoiceNumber')?.addEventListener('change', () => {
+        setLogError('');
+        syncLogFormMode();
+      });
+      $('pgChoiceUnknown')?.addEventListener('change', () => {
+        setLogError('');
+        syncLogFormMode();
+      });
+
+      function parseOptionalInt(raw) {
+        const text = String(raw ?? '').trim();
+        if (!text) return { present: false, value: null, valid: true };
+        if (!/^\d+$/.test(text)) return { present: true, value: null, valid: false };
+        const n = Number(text);
+        if (!Number.isSafeInteger(n) || n < 0) return { present: true, value: null, valid: false };
+        return { present: true, value: n, valid: true };
+      }
+
+      function parseOptionalMoney(raw) {
+        const text = String(raw ?? '').trim();
+        if (!text) return { present: false, value: null, valid: true };
+        const n = Number(text);
+        if (!Number.isFinite(n) || n < 0) return { present: true, value: null, valid: false };
+        return { present: true, value: n, valid: true };
+      }
 
       let logBusy = false;
       form?.addEventListener('submit', async (e) => {
@@ -867,11 +1188,9 @@
         setLogError('');
         const title = $('pgFormTitle').value.trim();
         const channel = $('pgFormChannel').value;
-        const minutes = parseInt($('pgFormMinutes').value || '15', 10);
-        const reach = parseInt($('pgFormReach').value || '0', 10);
-        const clicks = parseInt($('pgFormClicks').value || '0', 10);
-        const orders = parseInt($('pgFormOrders').value || '0', 10);
-        const revenue = parseFloat($('pgFormRevenue').value || '0');
+        const minutesRaw = parseInt($('pgFormMinutes').value || '15', 10);
+        const minutes = Number.isFinite(minutesRaw) && minutesRaw >= 0 ? minutesRaw : 15;
+        const typedMode = isTypedPostMode();
 
         // A link from Create, Home or a campaign names the post (and campaign) this result is
         // for; the server keeps them only when they are the seller's own (Dec 9).
@@ -880,20 +1199,118 @@
             const q = new URLSearchParams(location.search);
             const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
             return {
-              post_id: ok(q.get('post'), /^[A-Za-z0-9_.:-]{1,120}$/),
-              campaign_id: ok(q.get('campaign'), /^cmp_[0-9a-f]{12}$/),
+              post_id: ok(q.get('post'), POST_ID_RE),
+              campaign_id: ok(q.get('campaign'), CMP_ID_RE),
             };
           } catch (_) {
             return { post_id: null, campaign_id: null };
           }
         })();
-        const outcome = {
-          id: 'out_' + Date.now(),
-          title, channel, minutes, reach, clicks, orders, revenue,
-          ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-          ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-          at: new Date().toISOString()
-        };
+
+        let requestPayload;
+        let outcome;
+        let hasOrdersProp = false;
+        let countedProp = 'no';
+
+        if (typedMode) {
+          const isUnknown = Boolean($('pgChoiceUnknown')?.checked);
+          const spec = currentGoalSpec();
+          if (isUnknown) {
+            requestPayload = {
+              title,
+              channel,
+              minutes,
+              status: 'unknown',
+              measured: [],
+              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+            };
+            outcome = {
+              id: 'out_' + Date.now(),
+              title,
+              channel,
+              minutes,
+              status: 'unknown',
+              measured: [],
+              legacy: false,
+              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+              at: new Date().toISOString(),
+            };
+            hasOrdersProp = false;
+            countedProp = 'unknown';
+          } else {
+            const parsedGoal = parseOptionalInt($('pgGoalCount')?.value);
+            const parsedReach = parseOptionalInt($('pgFormReach')?.value);
+            const parsedClicks = parseOptionalInt($('pgFormClicks')?.value);
+            const parsedRevenue = parseOptionalMoney($('pgFormRevenue')?.value);
+            if (!parsedGoal.valid || !parsedReach.valid || !parsedClicks.valid || !parsedRevenue.valid) {
+              setLogError('Use whole numbers 0 or higher for counts, and 0 or higher for revenue.');
+              return;
+            }
+            const counts = {};
+            if (parsedGoal.present) counts[spec.field] = parsedGoal.value;
+            if (parsedReach.present) counts.reach = parsedReach.value;
+            if (parsedClicks.present) counts.clicks = parsedClicks.value;
+            if (parsedRevenue.present) counts.revenue = parsedRevenue.value;
+            const measured = COUNT_FIELDS.filter((k) => Object.prototype.hasOwnProperty.call(counts, k));
+            if (!measured.length) {
+              setLogError("Add a number you counted, or choose I don't know.");
+              return;
+            }
+            requestPayload = {
+              title,
+              channel,
+              minutes,
+              status: 'reported',
+              measured,
+              ...counts,
+              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+            };
+            outcome = {
+              id: 'out_' + Date.now(),
+              title,
+              channel,
+              minutes,
+              status: 'reported',
+              measured,
+              legacy: false,
+              ...counts,
+              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+              at: new Date().toISOString(),
+            };
+            hasOrdersProp = typeof counts.orders === 'number' && counts.orders > 0;
+            countedProp = Object.prototype.hasOwnProperty.call(counts, spec.field) ? 'yes' : 'no';
+          }
+        } else {
+          const rawOrders = String($('pgFormOrders').value ?? '').trim();
+          const reach = parseInt($('pgFormReach').value || '0', 10) || 0;
+          const clicks = parseInt($('pgFormClicks').value || '0', 10) || 0;
+          const orders = parseInt(rawOrders || '0', 10) || 0;
+          const revenue = parseFloat($('pgFormRevenue').value || '0') || 0;
+          requestPayload = {
+            title,
+            channel,
+            minutes,
+            reach,
+            clicks,
+            orders,
+            revenue,
+            ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+            ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+          };
+          outcome = {
+            id: 'out_' + Date.now(),
+            title, channel, minutes, reach, clicks, orders, revenue,
+            ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+            ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+            at: new Date().toISOString(),
+          };
+          hasOrdersProp = orders > 0;
+          countedProp = rawOrders !== '' ? 'yes' : 'no';
+        }
 
         // Signed in, the result belongs to the account: it is kept and counted only once the
         // server has saved it, and a refusal shows the server's plain reason with the form still
@@ -914,17 +1331,7 @@
                   'Content-Type': 'application/json',
                   'x-muse-owner': currentUser.id,
                 },
-                body: JSON.stringify({
-                  title,
-                  channel,
-                  minutes,
-                  reach,
-                  clicks,
-                  orders,
-                  revenue,
-                  ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-                  ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-                }),
+                body: JSON.stringify(requestPayload),
               });
             } catch (_) {
               setLogError('We could not reach the server, so this result is not saved yet. Check your connection and try again.');
@@ -946,12 +1353,15 @@
             }
             const savedBody = await saved.json().catch(() => null);
             if (savedBody && savedBody.summary) serverSummary = savedBody.summary;
-            if (savedBody && savedBody.outcome) {
-              if (savedBody.outcome.id) outcome.id = savedBody.outcome.id;
-              if (savedBody.outcome.post_id) outcome.post_id = savedBody.outcome.post_id;
-              else delete outcome.post_id;
-              if (savedBody.outcome.campaign_id) outcome.campaign_id = savedBody.outcome.campaign_id;
-              else delete outcome.campaign_id;
+            if (savedBody && savedBody.outcome && typeof savedBody.outcome === 'object') {
+              if (savedBody.outcome.id) {
+                outcome = { ...outcome, ...savedBody.outcome };
+              } else {
+                if (savedBody.outcome.post_id) outcome.post_id = savedBody.outcome.post_id;
+                else delete outcome.post_id;
+                if (savedBody.outcome.campaign_id) outcome.campaign_id = savedBody.outcome.campaign_id;
+                else delete outcome.campaign_id;
+              }
             }
             savedTo = 'account';
           } finally {
@@ -963,19 +1373,22 @@
         const list = getOutcomes();
         list.push(outcome);
         saveOutcomes(list);
+        checkLaterActive = false;
         clearLogLink();
 
         window.museTrack?.('result_logged', {
           page: 'progress',
           workspace: window.museModes?.isSampleMode?.() ? 'sample' : 'own',
           channel: String(channel || 'other').slice(0, 40),
-          has_orders: orders > 0,
+          has_orders: hasOrdersProp,
+          counted: countedProp,
           saved_to: savedTo,
         });
 
         if (typeof modal.close === 'function') modal.close();
         else modal.hidden = true;
         form.reset();
+        if ($('pgChoiceNumber')) $('pgChoiceNumber').checked = true;
         render();
       });
 
@@ -1058,8 +1471,10 @@
         const prefill = new URLSearchParams(location.search);
         const prefillTitle = prefill.get('title');
         const titleInput = $('pgFormTitle');
-        if (prefillTitle && titleInput && !titleInput.value.trim()) {
-          titleInput.value = prefillTitle.trim().slice(0, 120);
+        if ((prefillTitle || requestedPostId()) && titleInput) {
+          if (prefillTitle && !titleInput.value.trim()) {
+            titleInput.value = prefillTitle.trim().slice(0, 120);
+          }
           // Create's channel ids (from "I posted this" and Home's "Log how it did") name the
           // form's choices; Instagram and Facebook posts are feed posts.
           const FROM_CREATE = { instagram: 'instagram_feed', facebook: 'facebook_feed' };
@@ -1069,11 +1484,7 @@
           if (channelValue && channelSelect && [...channelSelect.options].some((o) => o.value === channelValue)) {
             channelSelect.value = channelValue;
           }
-          syncSignInNote();
-          if (modal && !modal.open) {
-            if (typeof modal.showModal === 'function') modal.showModal();
-            else modal.hidden = false;
-          }
+          openLogModal();
         }
       } catch (_) {}
 

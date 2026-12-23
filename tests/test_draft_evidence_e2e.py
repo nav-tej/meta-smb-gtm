@@ -99,8 +99,8 @@ def test_draft_evidence_static_asset_versions_and_safety_contracts() -> None:
     assert "today.css?v=20261222-de1" in today_html
     assert "today.js?v=20261222-de1" in today_html
     assert 'id="campaignPostEvidence"' in today_html
-    assert "campaign-workspace.css?v=20261222-de1" in profile_html
-    assert "campaign-workspace.js?v=20261222-de1" in profile_html
+    assert "campaign-workspace.css?v=20261222-tr1" in profile_html
+    assert "campaign-workspace.js?v=20261222-tr1" in profile_html
 
     assert "innerHTML" not in cw_js
     assert "outerHTML" not in cw_js
