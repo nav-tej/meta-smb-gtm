@@ -668,3 +668,89 @@
     transition: none;
   }
 }
+
+/* Dec 22: the visitor's own first post before sign-up (demo-run.js buildPreviewCard). */
+.demo-card.is-preview { gap: 14px; }
+.demo-pv-step { border: 0; margin: 0; padding: 12px 0 0; border-top: 1px solid var(--demo-line); min-width: 0; }
+.demo-pv-label { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: var(--demo-ink); }
+.demo-pv-goals legend { padding: 0; }
+.demo-pv-note { margin: 0 0 8px; font-size: 14px; color: var(--demo-muted); }
+.demo-pv-tag { margin: 6px 0 0; font-size: 14px; color: var(--demo-muted); overflow-wrap: anywhere; }
+.demo-pv-mini { display: block; margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--demo-ink); }
+.demo-pv-input,
+.demo-pv-select,
+.demo-pv-textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--demo-line);
+  border-radius: 10px;
+  background: var(--demo-surface);
+  color: var(--demo-ink);
+  font: inherit;
+  font-size: 16px;
+}
+.demo-pv-select + .demo-pv-input { margin-top: 8px; }
+.demo-pv-textarea { min-height: 112px; resize: vertical; line-height: 1.45; }
+.demo-pv-input:focus-visible,
+.demo-pv-select:focus-visible,
+.demo-pv-textarea:focus-visible { outline: 3px solid var(--demo-selected); outline-offset: 1px; }
+.demo-goal-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo-goal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--demo-line);
+  border-radius: 999px;
+  background: var(--demo-surface);
+  color: var(--demo-ink);
+  font-size: 15px;
+  cursor: pointer;
+}
+.demo-goal-chip:has(input:checked) { border-color: var(--demo-primary); background: var(--demo-mint); font-weight: 600; }
+.demo-goal-input { width: 18px; height: 18px; margin: 0; accent-color: var(--demo-primary); }
+.demo-channel-row { display: grid; gap: 4px; margin-bottom: 4px; }
+.demo-post-body { display: grid; gap: 8px; }
+.demo-post-action {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--demo-stone);
+  color: var(--demo-ink);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.demo-post-action[data-kind="missing"] { background: var(--demo-mint); }
+.demo-link-box { display: grid; gap: 6px; }
+.demo-link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo-btn-text {
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  background: none;
+  color: var(--demo-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  justify-self: start;
+}
+.demo-btn-text:focus-visible { outline: 3px solid var(--demo-selected); outline-offset: 2px; }
+.demo-pv-details { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 4px 0 0; }
+.demo-pv-details dt { margin-top: 8px; font-size: 14px; font-weight: 700; color: var(--demo-ink); }
+.demo-pv-details dd { margin: 0; font-size: 15px; color: var(--demo-ink); overflow-wrap: anywhere; }
+.demo-pv-error { margin: 0; font-size: 14px; color: #8f1d1d; }
+.demo-pv-promise { margin-top: 4px; }
+.demo-read-details { margin-top: 8px; }
+.demo-read-details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--demo-primary); }
+@media (min-width: 900px) {
+  .demo-pv-details { grid-template-columns: 160px minmax(0, 1fr); column-gap: 16px; }
+  .demo-pv-details dt { margin-top: 0; }
+}
+/* A class that sets display must not beat the hidden attribute in the preview. */
+#demoStage [hidden] { display: none !important; }

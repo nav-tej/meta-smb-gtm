@@ -1,37 +1,93 @@
 'use strict';
 /**
- * Logged-out inline Step 1 demo + labelled Sample Shop dossier (Dec 6 v2).
+ * Signed-out home: a free scan, then the visitor's own first post before any account (Dec 22).
  *
- * Rebuilt cleanly on what is merged:
  * - Step 1 calls the existing guarded POST /api/v1/profile/scan (reserve_scan_crawls + SSRF
- *   checks); zero new endpoints, zero in-memory run store, 429 detail shown verbatim.
- * - Sign-in card sits between Step 1 and Steps 2-4 (research run requires a verified account
- *   and RESEARCH_RUN_LIVE).
- * - Guest sample dossier is strictly labelled "Sample shop · Nov 3" on every section, uses
- *   only real Art of Sarabjit Singh numbers, and NEVER places a visitor's business name on
- *   sample results or invents canned audiences/scores/captions for a custom link.
- * - Every number carries a Sample, Estimate, or Live pill directly on the number.
- * - Carry-over through sign-up uses muse.signup_handoff.v1 (link + creator_kind + want_research).
- * - Activation events send ONLY safe fields ({ page, step, kind }); never URLs or typed text.
- * - Copy uses "we" (never "Muse") and zero em dashes.
+ *   checks). No new endpoint, model, crawl or publishing call. A 429 detail shows verbatim.
+ * - The preview uses only what the scan returned (an offer's title, its page's description,
+ *   the site's own buttons and links) or the visitor's own words, and labels every guess.
+ *   A place to share (a social profile, community or event page) is never the buyer's link.
+ * - "Save my starter" keeps the preview in muse.signup_handoff.v1: this browser, 2 hours,
+ *   bound to the signed-in owner when there is one. Setup reopens it for review and asks
+ *   first when the note has no owner. Nothing runs research before the seller says so.
+ * - The sample dossier stays separate and labelled "Sample shop · Nov 3".
+ * - Events carry only fixed values (page, step, kind, research, source), never URLs or text.
+ * - Copy says "we" (never "Muse"), with no em dashes.
  */
 (() => {
   const SIGNUP_HANDOFF_KEY = 'muse.signup_handoff.v1';
+  const STARTER_VERSION = 1;
+  const OPENING_MAX = 600;
 
-  const SHOP_TYPE_MAP = {
-    fine_artist: { creator_kind: 'art', business_type: 'products', label: 'Fine artist' },
-    handmade_maker: { creator_kind: 'handmade', business_type: 'products', label: 'Handmade maker' },
-    etsy_seller: { creator_kind: 'handmade', business_type: 'products', label: 'Etsy seller' },
-    services: { creator_kind: 'services', business_type: 'services', label: 'Services' },
+  // Business kinds setup understands (KIND_TO_TYPE in welcome.js). The visitor's pick wins.
+  const KIND_CHIPS = {
+    art: 'Art or handmade',
+    books: 'Books or writing',
+    services: 'Services or consulting',
+    mix: 'Products and services',
   };
 
   const KIND_LABELS = {
-    art: 'art or visual work',
+    art: 'art or handmade work',
     handmade: 'handmade goods or products',
+    books: 'books or writing',
     author: 'books or writing',
     services: 'services or consulting',
     mix: 'products and services',
     creator: 'creator content or products',
+  };
+
+  // The one question whose answer changes the post's customer action.
+  const GOALS = {
+    books: [
+      { id: 'subscribers', label: 'New subscribers', goal: 'subscribers' },
+      { id: 'book_sales', label: 'Book sales', goal: 'sales' },
+    ],
+    services: [
+      { id: 'reply', label: 'A qualified reply', goal: 'leads' },
+      { id: 'call', label: 'A booked call', goal: 'leads' },
+    ],
+    other: [
+      { id: 'sale', label: 'A sale', goal: 'sales' },
+      { id: 'message', label: 'A message from a buyer', goal: 'leads' },
+    ],
+  };
+
+  const CHANNEL_NAMES = {
+    instagram: 'Instagram',
+    facebook: 'Facebook',
+    linkedin: 'LinkedIn',
+    pinterest: 'Pinterest',
+    email: 'Newsletter',
+  };
+  const SCAN_CHANNEL_IDS = {
+    instagram: 'instagram',
+    facebook: 'facebook',
+    linkedin: 'linkedin',
+    pinterest: 'pinterest',
+    newsletter: 'email',
+    substack: 'email',
+    email: 'email',
+    mailchimp: 'email',
+    beehiiv: 'email',
+    convertkit: 'email',
+    buttondown: 'email',
+  };
+  const SIGNUP_CHANNELS = new Set(['newsletter', 'substack', 'email', 'mailchimp', 'beehiiv', 'convertkit', 'buttondown']);
+
+  // A place to share is where the seller posts, never where buyers act (Dec 22 growth review).
+  const VENUE_HOSTS = [
+    'instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'x.com', 'twitter.com',
+    'tiktok.com', 'threads.net', 'pinterest.com', 'youtube.com', 'youtu.be', 'reddit.com',
+    'meetup.com', 'eventbrite.com', 'discord.com', 'discord.gg', 'goodreads.com',
+    'nextdoor.com', 'quora.com', 't.me', 'whatsapp.com', 'slack.com',
+  ];
+
+  const PREVIEW_EVENT_VALUES = {
+    page: ['home', 'welcome'],
+    kind: [...Object.keys(KIND_LABELS), 'auto'],
+    research: ['on', 'off', 'unknown'],
+    source: ['scan', 'typed'],
   };
 
   const SAMPLE_FORMATS = [
@@ -82,11 +138,15 @@
     },
   };
 
-  let selectedShopType = '';
+  let selectedKind = '';
   let selectedFormatId = 'feed_4x5';
   let scanBusy = false;
-  let lastScan = null;
+  let lastScan = null; // the scan's answer, or { manual: true } when the visitor names an offer
   let showSampleDossier = false;
+  let facts = null; // what the preview may use, read once per scan
+  let preview = null; // the visitor's choices and edits
+  let flowId = '';
+  let previewShownFor = '';
 
   function el(tag, attrs = {}, ...children) {
     const node = document.createElement(tag);
@@ -120,6 +180,17 @@
     } catch (_) {}
   }
 
+  // Preview events keep only listed values: nothing the visitor typed or a link can get through.
+  function trackPreview(eventName, props) {
+    const safe = {};
+    Object.entries(PREVIEW_EVENT_VALUES).forEach(([key, allowed]) => {
+      if (allowed.includes(props[key])) safe[key] = props[key];
+    });
+    try {
+      if (typeof window.museTrack === 'function') window.museTrack(eventName, safe);
+    } catch (_) {}
+  }
+
   function normalizeWebsiteInput(raw) {
     const trimmed = String(raw || '').trim();
     if (!trimmed) return '';
@@ -143,6 +214,83 @@
     return '';
   }
 
+  function isVenueHost(host) {
+    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    return VENUE_HOSTS.some((v) => h === v || h.endsWith(`.${v}`));
+  }
+
+  function linkProblem(url) {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'bad';
+    if (url.username || url.password) return 'bad';
+    const host = url.hostname.toLowerCase();
+    if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return 'bad';
+    if (/^[\d.]+$/.test(host) || host.startsWith('[')) return 'bad';
+    if (isVenueHost(host)) return 'venue';
+    return '';
+  }
+
+  // A link the post may send buyers to: http(s), a public name, and never a place to share.
+  function buyerLink(raw) {
+    const href = safeHttpHref(raw);
+    if (!href) return '';
+    try {
+      const url = new URL(href);
+      return linkProblem(url) ? '' : url.href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function checkPastedLink(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return { error: 'Paste the page buyers should use.' };
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    let url;
+    try {
+      url = new URL(candidate);
+    } catch (_) {
+      return { error: 'That link does not look right. Paste a full web address.' };
+    }
+    const problem = linkProblem(url);
+    if (problem === 'venue') {
+      return {
+        error:
+          'That looks like a place to share, not where buyers act. Paste your own shop, booking or signup page, or ask for a reply instead.',
+      };
+    }
+    if (problem) return { error: 'That link does not look right. Paste a full web address.' };
+    return { url: url.href };
+  }
+
+  function displayLink(href) {
+    try {
+      const url = new URL(href);
+      const path = url.pathname === '/' ? '' : url.pathname.replace(/\/$/, '');
+      const shown = `${url.hostname.replace(/^www\./, '')}${path}`;
+      return shown.length > 60 ? `${shown.slice(0, 57)}...` : shown;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function cleanText(raw, max) {
+    return String(raw ?? '')
+      .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, max);
+  }
+
+  function randomId() {
+    try {
+      const bytes = new Uint8Array(8);
+      window.crypto.getRandomValues(bytes);
+      return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) {
+      return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+    }
+  }
+
   function currentUser() {
     return window.museAccount?.getSnapshot?.()?.user || null;
   }
@@ -151,21 +299,55 @@
     return Boolean(user && user.id && user.email_verified !== false);
   }
 
-  function saveHandoff({ websiteUrl, creatorKind, wantResearch }) {
+  function researchState(scan) {
+    if (scan && scan.research_run === true) return 'on';
+    if (scan && scan.research_run === false) return 'off';
+    return 'unknown';
+  }
+
+  function activeKind() {
+    if (selectedKind) return selectedKind;
+    const scanned = lastScan && !lastScan.manual ? String(lastScan.creator_kind || '') : '';
+    return KIND_LABELS[scanned] ? scanned : '';
+  }
+
+  function goalsFor(kind) {
+    if (kind === 'books' || kind === 'author') return GOALS.books;
+    if (kind === 'services') return GOALS.services;
+    return GOALS.other;
+  }
+
+  function readHandoff() {
+    try {
+      const value = JSON.parse(localStorage.getItem(SIGNUP_HANDOFF_KEY) || 'null');
+      return value && typeof value === 'object' ? value : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // Shops added on home (index.html) ride along; an older starter never does.
+  function writeHandoff(next) {
+    const prev = readHandoff() || {};
+    const competitors = Array.isArray(prev.competitors) ? prev.competitors.slice(-6) : [];
+    try {
+      localStorage.setItem(SIGNUP_HANDOFF_KEY, JSON.stringify({ ...next, competitors, at: Date.now() }));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // The scanned link and business kind carry over. Research never starts on its own.
+  function saveScanHandoff({ websiteUrl, creatorKind }) {
     const cleanUrl = normalizeWebsiteInput(websiteUrl);
     if (!cleanUrl && !creatorKind) return;
-    try {
-      localStorage.setItem(
-        SIGNUP_HANDOFF_KEY,
-        JSON.stringify({
-          at: Date.now(),
-          from: 'home_demo',
-          website_url: cleanUrl || '',
-          creator_kind: creatorKind || null,
-          want_research: Boolean(wantResearch),
-        })
-      );
-    } catch (_) {}
+    writeHandoff({
+      from: 'home_demo',
+      website_url: cleanUrl || '',
+      creator_kind: creatorKind || null,
+      want_research: false,
+    });
   }
 
   function truthPill(label, kind) {
@@ -182,35 +364,329 @@
     );
   }
 
-  function openSignupForStep2(sourceStep) {
-    const chipMeta = SHOP_TYPE_MAP[selectedShopType] || null;
-    const websiteUrl =
-      lastScan?.website_url ||
-      normalizeWebsiteInput(document.getElementById('demoShopUrlInput')?.value || '');
-    const creatorKind = chipMeta?.creator_kind || lastScan?.creator_kind || null;
+  function signupMessage(research, withStarter) {
+    if (withStarter) {
+      return research === 'on'
+        ? 'Create your free account to keep your starter post. Confirm your email in this browser and setup reopens it. You choose whether to run the free research step.'
+        : 'Create your free account to keep your starter post. Confirm your email in this browser and setup reopens it for review.';
+    }
+    return research === 'on'
+      ? 'Create your free account to set up your own business. Setup asks before it checks similar businesses for you.'
+      : 'Create your free account to set up your own business. No card. Nothing is posted for you.';
+  }
 
-    saveHandoff({
-      websiteUrl,
-      creatorKind,
-      wantResearch: true,
-    });
-    // A click on the gate, not an account: sign-up is `signup_submitted`, and this demo's link
-    // reaching a signed-in seller's setup is `signup_handoff_adopted` {from: 'home_demo'}. Until
-    // Dec 9 this click was named `demo_account_created`.
-    trackSafe('demo_signup_clicked', sourceStep || 'step2_gate', creatorKind || 'auto');
-
+  // A click toward sign-up, not an account: sign-up is `signup_submitted`.
+  function openSignup(sourceStep, kind, withStarter) {
+    trackSafe('demo_signup_clicked', sourceStep, kind || 'auto');
     if (isVerified(currentUser())) {
       window.location.assign('/welcome');
       return;
     }
     if (typeof window.museAccount?.open === 'function') {
-      window.museAccount.open(
-        'signup',
-        'Create your free account to find similar businesses, who buys from you, and your first 3 posts. Your link carries over.'
-      );
+      window.museAccount.open('signup', signupMessage(researchState(lastScan), withStarter));
     } else {
       window.location.assign('/welcome');
     }
+  }
+
+  // The sample dossier's "Create free account". A starter saved in this flow stays as it is.
+  function openSignupForStep2(sourceStep) {
+    const saved = readHandoff();
+    if (!(saved?.from === 'home_starter' && saved?.starter?.flow_id && saved.starter.flow_id === flowId)) {
+      const websiteUrl =
+        lastScan && !lastScan.manual
+          ? lastScan.website_url
+          : normalizeWebsiteInput(document.getElementById('demoShopUrlInput')?.value || '');
+      saveScanHandoff({ websiteUrl, creatorKind: activeKind() || null });
+    }
+    openSignup(sourceStep || 'sample_signup', activeKind() || 'auto', false);
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // What the preview may use: only fields the scan returned.
+  // ---------------------------------------------------------------------------------------
+  function cardById(scan, id) {
+    return (Array.isArray(scan?.cards) ? scan.cards : []).find((c) => c && c.id === id) || null;
+  }
+
+  function activeEntries(card) {
+    return (Array.isArray(card?.entries) ? card.entries : []).filter((e) => e && e.status !== 'dismissed');
+  }
+
+  function stripArrow(text) {
+    return text.replace(/\s*[→>]+\s*$/, '').trim();
+  }
+
+  function emptyFacts() {
+    return { offers: [], cta: null, free: null, contacts: {}, channels: [], signup: null, buyer: null };
+  }
+
+  function readFacts(scan) {
+    const sell = cardById(scan, 'what_you_sell');
+    const offers = activeEntries(sell)
+      .map((e) => {
+        const title = cleanText(e.title || String(e.value || '').replace(/\s*\([^)]*\)\s*$/, ''), 120);
+        return {
+          key: String(e.key || ''),
+          title,
+          description: cleanText(e.data?.description, 240),
+          url: buyerLink(e.url),
+          sourceUrl: safeHttpHref(e.source_url || e.url || ''),
+        };
+      })
+      .filter((o) => o.title)
+      .slice(0, 6);
+
+    let cta = null;
+    const main = sell?.main_offer;
+    if (main && main.status !== 'dismissed') {
+      const label = stripArrow(cleanText(main.data?.cta || main.title || main.value, 80));
+      const url = buyerLink(main.url || main.source_url);
+      if (label && url) cta = { label, url };
+    }
+
+    let free = null;
+    const freeEntry = (Array.isArray(sell?.free_resources) ? sell.free_resources : []).find(
+      (e) => e && e.status !== 'dismissed'
+    );
+    if (freeEntry) {
+      const label = cleanText(freeEntry.title || freeEntry.value, 80);
+      const url = buyerLink(freeEntry.url || freeEntry.source_url);
+      if (label && url) free = { label, url };
+    }
+
+    const contacts = {};
+    const channels = [];
+    let signup = null;
+    activeEntries(cardById(scan, 'where_you_sell')).forEach((e) => {
+      const key = String(e.key || '');
+      if (key.startsWith('contact.')) {
+        const kind = key.slice('contact.'.length);
+        const url = buyerLink(e.url || e.source_url);
+        if (url && !contacts[kind]) contacts[kind] = { label: stripArrow(cleanText(e.title, 80)), url };
+      } else if (key.startsWith('channels.')) {
+        const raw = key.slice('channels.'.length).toLowerCase();
+        const id = SCAN_CHANNEL_IDS[raw];
+        if (id && !channels.some((c) => c.id === id)) channels.push({ id, text: cleanText(e.value, 80) });
+        if (!signup && SIGNUP_CHANNELS.has(raw)) {
+          const url = buyerLink(e.url);
+          if (url) signup = { label: 'Join my newsletter', url };
+        }
+      }
+    });
+
+    let buyer = null;
+    const who = activeEntries(cardById(scan, 'who_its_for')).find((e) => {
+      const key = String(e.key || '');
+      return key === 'audience.hint' || (key.startsWith('audience.') && key !== 'audience_hypothesis');
+    });
+    if (who) {
+      const text = cleanText(who.value, 120);
+      if (text) {
+        buyer = { text, from: who.confidence === 'inferred' || who.kind === 'interpretation' ? 'guess' : 'site' };
+      }
+    }
+    return { offers, cta, free, contacts, channels, signup, buyer };
+  }
+
+  function guessGoal(kind) {
+    const inferred = lastScan && !lastScan.manual ? lastScan.goal_inference?.goals?.[0] : null;
+    const evidence = cleanText(inferred?.evidence?.[0]?.label, 140);
+    if (kind === 'services') {
+      if (facts.cta) return { id: 'call', why: `your site's main button, "${facts.cta.label}"` };
+      if (facts.contacts.booking) return { id: 'call', why: 'a booking link on your site' };
+      return { id: 'reply', why: '' };
+    }
+    if (kind === 'books' || kind === 'author') {
+      if (inferred?.goal === 'subscribers') return { id: 'subscribers', why: evidence };
+      if (inferred?.goal === 'sales' || inferred?.goal === 'readers') return { id: 'book_sales', why: evidence };
+      return { id: 'book_sales', why: '' };
+    }
+    if (inferred?.goal === 'leads') return { id: 'message', why: evidence };
+    if (inferred?.goal === 'sales') return { id: 'sale', why: evidence };
+    return { id: 'sale', why: '' };
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // The visitor's preview: choices, edits and what follows from them.
+  // ---------------------------------------------------------------------------------------
+  function initPreview(scan) {
+    flowId = randomId();
+    previewShownFor = '';
+    facts = scan && !scan.manual && !scan.blocked ? readFacts(scan) : emptyFacts();
+    const first = facts.offers[0] || null;
+    preview = {
+      offerIndex: first ? 0 : -1,
+      offerTitle: first ? first.title : '',
+      offerEdited: false,
+      goalId: '',
+      goalWhy: '',
+      goalFrom: 'guess',
+      channel: '',
+      channelFrom: '',
+      channelText: '',
+      buyer: facts.buyer ? facts.buyer.text : '',
+      buyerFrom: facts.buyer ? facts.buyer.from : '',
+      linkUrl: '',
+      linkGoal: '',
+      linkError: '',
+      useReply: false,
+      showLinkInput: false,
+      opening: '',
+      openingEdited: false,
+    };
+    applyGoalGuess();
+    pickDefaultChannel();
+    preview.opening = openingFor(currentOffer());
+  }
+
+  function applyGoalGuess() {
+    const options = goalsFor(activeKind());
+    const guess = guessGoal(activeKind());
+    preview.goalId = options.some((o) => o.id === guess.id) ? guess.id : options[0].id;
+    preview.goalWhy = guess.why;
+    preview.goalFrom = 'guess';
+    preview.useReply = false;
+  }
+
+  function currentGoal() {
+    const options = goalsFor(activeKind());
+    return options.find((o) => o.id === preview.goalId) || options[0];
+  }
+
+  function pickDefaultChannel() {
+    if (preview.channelFrom === 'you') return;
+    const goalId = currentGoal().id;
+    // A post for new subscribers goes where people are not subscribed yet.
+    const found = facts.channels.filter((c) => !(goalId === 'subscribers' && c.id === 'email'));
+    preview.channel = found[0] ? found[0].id : '';
+    preview.channelFrom = found[0] ? 'site' : '';
+    preview.channelText = found[0] ? found[0].text : '';
+  }
+
+  function currentOffer() {
+    const base = preview.offerIndex >= 0 ? facts.offers[preview.offerIndex] : null;
+    const title = cleanText(preview.offerTitle, 120);
+    if (!title) return null;
+    return {
+      key: base ? base.key : '',
+      title,
+      // A renamed offer keeps its page and link, but not words written about something else.
+      description: base && !preview.offerEdited ? base.description : '',
+      url: base ? base.url : '',
+      sourceUrl: base ? base.sourceUrl : '',
+      fromScan: Boolean(base),
+      edited: Boolean(base && preview.offerEdited),
+    };
+  }
+
+  function openingFor(offer) {
+    if (!offer) return '';
+    const end = /[.!?]$/.test(offer.title) ? '' : '.';
+    if (!offer.description) return `${offer.title}${end}`;
+    if (offer.description.toLowerCase().startsWith(offer.title.toLowerCase())) return offer.description;
+    return `${offer.title}${end} ${offer.description}`;
+  }
+
+  function replyAction(offer) {
+    const about = offer ? ` about ${offer.title}` : '';
+    return preview.channel === 'email'
+      ? { kind: 'reply', label: `Reply to this email if you'd like to hear more${about}.` }
+      : { kind: 'reply', label: `Reply or send me a message if you'd like to hear more${about}.` };
+  }
+
+  const PASTED_LINK_LABELS = {
+    call: 'Book a call',
+    subscribers: 'Join my list',
+    book_sales: 'Get the book',
+    sale: 'See it here',
+    message: 'Send me a message',
+  };
+
+  function currentAction() {
+    const offer = currentOffer();
+    const goalId = currentGoal().id;
+    if (preview.useReply) return replyAction(offer);
+    if (preview.linkUrl && preview.linkGoal === goalId) {
+      return { kind: 'link', label: PASTED_LINK_LABELS[goalId] || 'See it here', url: preview.linkUrl, from: 'you' };
+    }
+    if (goalId === 'reply' || goalId === 'message') return replyAction(offer);
+    if (goalId === 'call') {
+      if (facts.cta) return { kind: 'link', label: facts.cta.label, url: facts.cta.url, from: 'site' };
+      const booking = facts.contacts.booking;
+      if (booking) return { kind: 'link', label: booking.label || 'Book a call', url: booking.url, from: 'site' };
+      if (facts.contacts.contact) {
+        return { kind: 'link', label: 'Get in touch', url: facts.contacts.contact.url, from: 'site' };
+      }
+      return { kind: 'missing' };
+    }
+    if (goalId === 'subscribers') {
+      if (facts.free) return { kind: 'link', label: `Get the ${facts.free.label}`, url: facts.free.url, from: 'site' };
+      if (facts.signup) return { kind: 'link', label: facts.signup.label, url: facts.signup.url, from: 'site' };
+      return { kind: 'missing' };
+    }
+    if (offer?.url) return { kind: 'link', label: `See ${offer.title}`, url: offer.url, from: 'site' };
+    return { kind: 'missing' };
+  }
+
+  function pageWord(key) {
+    if (key.startsWith('books.')) return 'books page';
+    if (key.startsWith('services.')) return 'services page';
+    if (key.startsWith('offer.')) return 'shop';
+    return 'site';
+  }
+
+  function reasonFor(offer, goal, action) {
+    if (!offer) return '';
+    const where = offer.fromScan ? `${offer.title} is on your ${pageWord(offer.key)}` : `You named ${offer.title}`;
+    let tail = 'so it needs the link buyers should use. Add it, or ask for a reply.';
+    if (action.kind === 'link') {
+      tail = action.from === 'site' ? 'so the post ends with the link from your own site.' : 'so the post ends with the link you added.';
+    } else if (action.kind === 'reply') {
+      tail = 'so the post asks for a reply instead of sending people away.';
+    }
+    return `${where}, and you want ${goal.label.toLowerCase()}, ${tail}`;
+  }
+
+  function actionLine(action) {
+    if (action.kind === 'link') return `${action.label}: ${action.url}`;
+    if (action.kind === 'reply') return action.label;
+    return '';
+  }
+
+  // ---------------------------------------------------------------------------------------
+  // Step 1 card: what the free scan read.
+  // ---------------------------------------------------------------------------------------
+  function buildKindChips() {
+    const row = el(
+      'div',
+      { class: 'demo-chips-row', role: 'group', 'aria-label': 'Pick business type if our guess is off' },
+      el('span', { class: 'demo-chips-label' }, 'Not right? Pick one:')
+    );
+    Object.entries(KIND_CHIPS).forEach(([kind, label]) => {
+      const btn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'demo-type-chip',
+          'data-shop-type': kind,
+          'aria-pressed': selectedKind === kind ? 'true' : 'false',
+        },
+        label
+      );
+      btn.addEventListener('click', () => {
+        selectedKind = selectedKind === kind ? '' : kind;
+        if (lastScan && !lastScan.manual) {
+          saveScanHandoff({ websiteUrl: lastScan.website_url || '', creatorKind: activeKind() || null });
+        }
+        applyGoalGuess();
+        preview.linkUrl = '';
+        pickDefaultChannel();
+        renderStage();
+      });
+      row.appendChild(btn);
+    });
+    return row;
   }
 
   function buildStep1Card(data) {
@@ -221,13 +697,14 @@
     );
     const totalEntries = visibleCards.reduce((sum, c) => sum + c.entries.length, 0);
 
-    const head = el(
-      'div',
-      { class: 'demo-card-head' },
-      el('h2', { class: 'demo-card-title' }, `Step 1: What we read on ${data.business_name || 'your website'}`),
-      el('div', { class: 'demo-badge-row' }, truthPill('Live', 'live'))
+    card.appendChild(
+      el(
+        'div',
+        { class: 'demo-card-head' },
+        el('h2', { class: 'demo-card-title' }, `Step 1: What we read on ${data.business_name || 'your website'}`),
+        el('div', { class: 'demo-badge-row' }, truthPill('Live', 'live'))
+      )
     );
-    card.appendChild(head);
 
     const siteHref = safeHttpHref(data.website_url);
     if (siteHref) {
@@ -236,11 +713,7 @@
           'p',
           { class: 'demo-card-sub' },
           'Website read: ',
-          el(
-            'a',
-            { class: 'demo-source-link', href: siteHref, target: '_blank', rel: 'noopener noreferrer' },
-            siteHref
-          )
+          el('a', { class: 'demo-source-link', href: siteHref, target: '_blank', rel: 'noopener noreferrer' }, siteHref)
         )
       );
     }
@@ -249,9 +722,8 @@
       card.appendChild(
         el(
           'p',
-          { class: 'demo-card-sub' },
-          data.blocked_reason ||
-            'We could not read that website automatically. You can still finish setup in 2 minutes.'
+          { class: 'demo-card-sub', id: 'demoBlockedNote' },
+          data.blocked_reason || 'We could not read that website automatically. You can still tell us about one offer below.'
         )
       );
       return card;
@@ -259,71 +731,37 @@
 
     const stats = el('div', { class: 'demo-stats-row' });
     if (pagesRead > 0) {
-      stats.appendChild(
-        statPill(String(pagesRead), pagesRead === 1 ? 'page read' : 'pages read', 'Live', 'live')
-      );
+      stats.appendChild(statPill(String(pagesRead), pagesRead === 1 ? 'page read' : 'pages read', 'Live', 'live'));
     }
     stats.appendChild(
-      statPill(
-        String(totalEntries),
-        totalEntries === 1 ? 'detail found' : 'details found',
-        'Live',
-        'live'
-      )
+      statPill(String(totalEntries), totalEntries === 1 ? 'detail found' : 'details found', 'Live', 'live')
     );
     card.appendChild(stats);
 
-    const chosenChip = SHOP_TYPE_MAP[selectedShopType] || null;
-    const activeKind = chosenChip?.creator_kind || data.creator_kind || null;
-    if (activeKind && KIND_LABELS[activeKind]) {
-      const reasonText = chosenChip
-        ? ' Updated to your pick.'
-        : data.kind_reason && typeof data.kind_reason.text === 'string' && data.kind_reason.text.trim()
-        ? ` ${data.kind_reason.text.trim()}`
-        : '';
+    const kind = activeKind();
+    if (kind && KIND_LABELS[kind]) {
+      const reason =
+        !selectedKind && data.kind_reason && typeof data.kind_reason.text === 'string' && data.kind_reason.text.trim()
+          ? ` ${data.kind_reason.text.trim()}`
+          : '';
       card.appendChild(
         el(
           'p',
           { class: 'demo-kind-note', id: 'demoKindGuess' },
-          chosenChip
-            ? `Got it, we will treat this as ${KIND_LABELS[activeKind]}.${reasonText}`
-            : `We think you offer ${KIND_LABELS[activeKind]}.${reasonText}`
+          selectedKind
+            ? `Got it, we will treat this as ${KIND_LABELS[kind]}. Updated to your pick.`
+            : `We think you offer ${KIND_LABELS[kind]}.${reason}`
         )
       );
     }
-
-    const chipsRow = el(
-      'div',
-      { class: 'demo-chips-row', role: 'group', 'aria-label': 'Pick business type if our guess is off' },
-      el('span', { class: 'demo-chips-label' }, 'Not right? Pick one:')
-    );
-    Object.entries(SHOP_TYPE_MAP).forEach(([shopKey, meta]) => {
-      const btn = el(
-        'button',
-        {
-          type: 'button',
-          class: 'demo-type-chip',
-          'data-shop-type': shopKey,
-          'aria-pressed': selectedShopType === shopKey ? 'true' : 'false',
-        },
-        meta.label
-      );
-      btn.addEventListener('click', () => {
-        selectedShopType = selectedShopType === shopKey ? '' : shopKey;
-        const picked = SHOP_TYPE_MAP[selectedShopType] || null;
-        saveHandoff({
-          websiteUrl: data.website_url || '',
-          creatorKind: picked?.creator_kind || data.creator_kind || null,
-          wantResearch: false,
-        });
-        renderStage();
-      });
-      chipsRow.appendChild(btn);
-    });
-    card.appendChild(chipsRow);
+    card.appendChild(buildKindChips());
 
     if (visibleCards.length) {
-      const factsGrid = el('div', { class: 'demo-facts-grid', id: 'demoStep1Cards' });
+      const details = el('details', { class: 'demo-read-details', id: 'demoStep1Cards' });
+      details.appendChild(
+        el('summary', {}, `Everything we read (${totalEntries} ${totalEntries === 1 ? 'detail' : 'details'})`)
+      );
+      const grid = el('div', { class: 'demo-facts-grid' });
       visibleCards.slice(0, 4).forEach((sec) => {
         const box = el('section', { class: 'demo-fact-card' });
         box.appendChild(el('h4', {}, sec.title || 'Found on your site'));
@@ -334,79 +772,467 @@
         });
         if (ul.children.length) {
           box.appendChild(ul);
-          factsGrid.appendChild(box);
+          grid.appendChild(box);
         }
       });
-      if (factsGrid.children.length) card.appendChild(factsGrid);
-    } else {
-      card.appendChild(
-        el(
-          'p',
-          { class: 'demo-card-sub' },
-          'We reached your site, though it had few public details to read. You can add a few quick details in setup.'
-        )
-      );
+      if (grid.children.length) {
+        details.appendChild(grid);
+        card.appendChild(details);
+      }
     }
-
     return card;
   }
 
-  function buildStep2GateCard(data) {
-    const card = el('article', { class: 'demo-card is-gate', id: 'demoStep2Gate' });
-    const verified = isVerified(currentUser());
-    const researchLive = Boolean(data?.research_run);
+  // ---------------------------------------------------------------------------------------
+  // The preview card: one offer, one question, one post, one button.
+  // ---------------------------------------------------------------------------------------
+  function promiseText(research) {
+    if (isVerified(currentUser())) {
+      return research === 'on'
+        ? 'Setup opens this starter for review next. Checking similar businesses is optional, free the first time, and we ask before running it.'
+        : 'Setup opens this starter for review next. Nothing is posted for you.';
+    }
+    const keep =
+      'Free account, no card. Confirm your email in this browser and setup reopens this starter for review. We keep it in this browser for 2 hours. Nothing is posted for you.';
+    return research === 'on'
+      ? `${keep} After that, setup can check similar businesses and who buys from you. That step is optional and free the first time, and we ask before running it.`
+      : keep;
+  }
 
+  function buildPreviewCard() {
+    const research = researchState(lastScan);
+    const card = el('article', { class: 'demo-card is-preview', id: 'demoPreviewCard', 'data-research': research });
     card.appendChild(
       el(
         'div',
         { class: 'demo-card-head' },
-        el(
-          'h2',
-          { class: 'demo-card-title' },
-          'Steps 2 to 4: Similar businesses, who buys from you, and your first 3 posts'
-        ),
-        el('div', { class: 'demo-badge-row' }, truthPill('Live account step', 'live'))
+        el('h2', { class: 'demo-card-title' }, 'Your first post'),
+        el('div', { class: 'demo-badge-row' }, truthPill(facts.offers.length ? 'From your pages' : 'Your words', 'live'))
       )
     );
-
     card.appendChild(
       el(
         'p',
         { class: 'demo-card-sub' },
-        verified
-          ? researchLive
-            ? 'Your account is verified. Continue in setup to check real similar websites, see who buys from you, and draft your first 3 posts.'
-            : 'Your account is ready. Continue in setup to review your profile and start drafting posts.'
-          : 'We never guess your competitors or write generic captions from a sample shop. Create a free account so we can check real similar websites for your business and write 3 first posts from your own pages. Your link and business type carry over. No card. Nothing is posted for you.'
+        'Built only from what we read and what you tell us. Edit anything. Nothing is posted for you.'
       )
     );
 
-    const actions = el('div', { class: 'demo-actions-row' });
-    const primaryBtn = el(
-      'button',
-      { type: 'button', class: 'demo-btn-primary', id: 'demoContinueSignupBtn' },
-      verified ? 'Continue to setup' : 'Create free account to continue'
-    );
-    primaryBtn.addEventListener('click', () => openSignupForStep2('step2_gate'));
-    actions.appendChild(primaryBtn);
+    // 1. The offer
+    const offerStep = el('section', { class: 'demo-pv-step', id: 'demoOfferStep' });
+    offerStep.appendChild(el('h3', { class: 'demo-pv-label' }, '1. The offer'));
+    if (lastScan?.manual) offerStep.appendChild(buildKindChips());
+    if (!facts.offers.length) {
+      offerStep.appendChild(
+        el(
+          'p',
+          { class: 'demo-pv-note', id: 'demoNoOfferNote' },
+          lastScan?.blocked || lastScan?.manual
+            ? 'Tell us one thing you sell or offer, in your words.'
+            : 'We did not find a clear offer on your pages. Name one thing you sell or offer.'
+        )
+      );
+    }
+    if (facts.offers.length > 1) {
+      const select = el('select', { id: 'demoOfferSelect', class: 'demo-pv-select', 'aria-label': 'Pick an offer we found' });
+      facts.offers.forEach((offer, index) => {
+        const option = el('option', { value: String(index) }, offer.title);
+        if (index === preview.offerIndex) option.selected = true;
+        select.appendChild(option);
+      });
+      select.addEventListener('change', () => {
+        preview.offerIndex = Number(select.value);
+        preview.offerTitle = facts.offers[preview.offerIndex].title;
+        preview.offerEdited = false;
+        const input = document.getElementById('demoOfferTitle');
+        if (input) input.value = preview.offerTitle;
+        refreshPreview({ offerChanged: true });
+      });
+      offerStep.appendChild(select);
+    }
+    const titleInput = el('input', {
+      id: 'demoOfferTitle',
+      class: 'demo-pv-input',
+      type: 'text',
+      maxlength: '120',
+      autocomplete: 'off',
+      'aria-label': 'Offer name',
+      placeholder: 'For example: Two-week operations audit',
+    });
+    titleInput.value = preview.offerTitle;
+    titleInput.addEventListener('input', () => {
+      preview.offerTitle = titleInput.value;
+      const base = preview.offerIndex >= 0 ? facts.offers[preview.offerIndex] : null;
+      preview.offerEdited = Boolean(base && cleanText(titleInput.value, 120) !== base.title);
+      refreshPreview({ offerChanged: true });
+    });
+    offerStep.appendChild(titleInput);
+    offerStep.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoOfferSource' }));
+    card.appendChild(offerStep);
 
-    if (!verified && !showSampleDossier) {
-      const sampleBtn = el(
+    // 2. The one question
+    const goalStep = el('fieldset', { class: 'demo-pv-step demo-pv-goals', id: 'demoGoalStep' });
+    goalStep.appendChild(el('legend', { class: 'demo-pv-label' }, '2. What should this post get you?'));
+    const goalRow = el('div', { class: 'demo-goal-row' });
+    goalsFor(activeKind()).forEach((option) => {
+      const id = `demoGoal_${option.id}`;
+      const input = el('input', { type: 'radio', name: 'demoGoal', id, value: option.id, class: 'demo-goal-input' });
+      input.checked = preview.goalId === option.id;
+      input.addEventListener('change', () => {
+        if (!input.checked) return;
+        preview.goalId = option.id;
+        preview.goalFrom = 'you';
+        preview.useReply = false;
+        preview.showLinkInput = false;
+        preview.linkError = '';
+        pickDefaultChannel();
+        const select = document.getElementById('demoChannelSelect');
+        if (select) select.value = preview.channel;
+        refreshPreview();
+      });
+      goalRow.appendChild(el('label', { class: 'demo-goal-chip', for: id }, input, el('span', {}, option.label)));
+    });
+    goalStep.appendChild(goalRow);
+    goalStep.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoGoalNote' }));
+    card.appendChild(goalStep);
+
+    // 3. The post
+    const postStep = el('section', { class: 'demo-pv-step', id: 'demoPostStep' });
+    postStep.appendChild(el('h3', { class: 'demo-pv-label' }, '3. Your post'));
+    postStep.appendChild(
+      el('p', { class: 'demo-pv-note', id: 'demoPostEmpty', hidden: true }, 'Name your offer above to see your post.')
+    );
+    const body = el('div', { class: 'demo-post-body', id: 'demoPostBody' });
+
+    const channelRow = el('div', { class: 'demo-channel-row' });
+    channelRow.appendChild(el('label', { class: 'demo-pv-mini', for: 'demoChannelSelect' }, 'Channel'));
+    const channelSelect = el('select', { id: 'demoChannelSelect', class: 'demo-pv-select' });
+    channelSelect.appendChild(el('option', { value: '' }, 'Pick where you will post'));
+    const foundIds = facts.channels.map((c) => c.id);
+    [...foundIds, ...Object.keys(CHANNEL_NAMES).filter((id) => !foundIds.includes(id))].forEach((id) => {
+      channelSelect.appendChild(
+        el('option', { value: id }, `${CHANNEL_NAMES[id]}${foundIds.includes(id) ? ' (on your site)' : ''}`)
+      );
+    });
+    channelSelect.value = preview.channel;
+    channelSelect.addEventListener('change', () => {
+      preview.channel = channelSelect.value;
+      preview.channelFrom = channelSelect.value ? 'you' : '';
+      refreshPreview();
+    });
+    channelRow.appendChild(channelSelect);
+    body.appendChild(channelRow);
+    body.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoChannelNote' }));
+
+    const opening = el('textarea', {
+      id: 'demoPreviewOpening',
+      class: 'demo-pv-textarea',
+      rows: '4',
+      maxlength: String(OPENING_MAX),
+      'aria-label': 'Post opening',
+    });
+    opening.value = preview.opening;
+    opening.addEventListener('input', () => {
+      preview.opening = opening.value;
+      preview.openingEdited = true;
+      refreshPreview();
+    });
+    body.appendChild(opening);
+    body.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoOpeningHint', hidden: true }));
+    body.appendChild(el('p', { class: 'demo-post-action', id: 'demoPreviewAction' }));
+
+    const linkBox = el('div', { class: 'demo-link-box', id: 'demoLinkBox', hidden: true });
+    linkBox.appendChild(el('label', { class: 'demo-pv-mini', for: 'demoPreviewLinkInput' }, 'The link buyers should use'));
+    const linkInput = el('input', {
+      id: 'demoPreviewLinkInput',
+      class: 'demo-pv-input',
+      type: 'url',
+      inputmode: 'url',
+      maxlength: '500',
+      autocomplete: 'off',
+      placeholder: 'https://your-site.com/page',
+    });
+    linkInput.value = preview.linkUrl;
+    const acceptLink = () => {
+      const result = checkPastedLink(linkInput.value);
+      if (result.error) {
+        preview.linkError = result.error;
+      } else {
+        preview.linkUrl = result.url;
+        preview.linkGoal = currentGoal().id;
+        preview.linkError = '';
+        preview.useReply = false;
+        preview.showLinkInput = false;
+      }
+      refreshPreview();
+    };
+    linkInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        acceptLink();
+      }
+    });
+    linkBox.appendChild(linkInput);
+    linkBox.appendChild(el('p', { class: 'demo-pv-error', id: 'demoLinkError', role: 'alert', hidden: true }));
+    const linkActions = el('div', { class: 'demo-link-actions' });
+    const useLink = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoUseLinkBtn' }, 'Use this link');
+    useLink.addEventListener('click', acceptLink);
+    const useReply = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoUseReplyBtn' }, 'Ask for a reply instead');
+    useReply.addEventListener('click', () => {
+      preview.useReply = true;
+      preview.showLinkInput = false;
+      preview.linkError = '';
+      refreshPreview();
+    });
+    linkActions.append(useLink, useReply);
+    linkBox.appendChild(linkActions);
+    body.appendChild(linkBox);
+    const changeLink = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoChangeLinkBtn', hidden: true }, 'Use a different link');
+    changeLink.addEventListener('click', () => {
+      preview.showLinkInput = true;
+      refreshPreview();
+      document.getElementById('demoPreviewLinkInput')?.focus();
+    });
+    body.appendChild(changeLink);
+
+    const buyerInput = el('input', {
+      id: 'demoBuyerInput',
+      class: 'demo-pv-input',
+      type: 'text',
+      maxlength: '120',
+      autocomplete: 'off',
+      'aria-label': "Who it's for",
+      placeholder: 'Who is this post for?',
+    });
+    buyerInput.value = preview.buyer;
+    buyerInput.addEventListener('input', () => {
+      preview.buyer = buyerInput.value;
+      preview.buyerFrom = cleanText(buyerInput.value, 120) ? 'you' : '';
+      refreshPreview();
+    });
+    body.appendChild(
+      el(
+        'dl',
+        { class: 'demo-pv-details' },
+        el('dt', {}, "Who it's for"),
+        el('dd', {}, buyerInput, el('span', { class: 'demo-pv-tag', id: 'demoBuyerNote' })),
+        el('dt', {}, 'Why this post'),
+        el('dd', { id: 'demoPreviewWhy' }),
+        el('dt', {}, 'Source'),
+        el('dd', { id: 'demoPreviewSource' })
+      )
+    );
+    postStep.appendChild(body);
+    card.appendChild(postStep);
+
+    const actions = el('div', { class: 'demo-actions-row' });
+    const save = el('button', { type: 'button', class: 'demo-btn-primary', id: 'demoSaveStarterBtn' }, 'Save my starter');
+    save.addEventListener('click', saveStarter);
+    actions.appendChild(save);
+    if (!showSampleDossier) {
+      const sample = el(
         'button',
         { type: 'button', class: 'demo-btn-outline', id: 'demoViewSampleDossierBtn' },
-        'See the sample shop dossier instead'
+        'See the sample shop instead'
       );
-      sampleBtn.addEventListener('click', () => {
+      sample.addEventListener('click', () => {
         showSampleDossier = true;
         trackSafe('demo_started', 'sample_dossier', 'sample');
         renderStage();
         document.getElementById('demoSampleDossier')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
-      actions.appendChild(sampleBtn);
+      actions.appendChild(sample);
+    }
+    card.appendChild(actions);
+    card.appendChild(el('p', { class: 'demo-pv-error', id: 'demoSaveError', role: 'alert', hidden: true }));
+    card.appendChild(el('p', { class: 'demo-card-sub demo-pv-promise', id: 'demoStarterPromise' }, promiseText(research)));
+    return card;
+  }
+
+  function setText(id, text) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = text;
+    return node;
+  }
+
+  function sourceLink(href, text) {
+    return el('a', { class: 'demo-source-link', href, target: '_blank', rel: 'noopener noreferrer' }, text);
+  }
+
+  // Updates everything that follows from the visitor's choices without rebuilding the inputs.
+  function refreshPreview({ offerChanged = false } = {}) {
+    if (!preview || !document.getElementById('demoPreviewCard')) return;
+    const offer = currentOffer();
+    const goal = currentGoal();
+
+    if (offerChanged && !preview.openingEdited) {
+      preview.opening = openingFor(offer);
+      const box = document.getElementById('demoPreviewOpening');
+      if (box) box.value = preview.opening;
     }
 
-    card.appendChild(actions);
-    return card;
+    const offerSource = setText('demoOfferSource', '');
+    if (offerSource && offer) {
+      if (offer.fromScan && offer.sourceUrl) {
+        offerSource.append(offer.edited ? 'Your name for the offer on ' : 'From ', sourceLink(offer.sourceUrl, displayLink(offer.sourceUrl)));
+      } else {
+        offerSource.textContent = 'Your words.';
+      }
+    }
+
+    setText(
+      'demoGoalNote',
+      preview.goalFrom === 'you'
+        ? 'Your pick.'
+        : preview.goalWhy
+          ? `Our guess from your site: ${preview.goalWhy}. Change it if it's wrong.`
+          : 'Our starting pick. Change it if it is wrong.'
+    );
+
+    const empty = document.getElementById('demoPostEmpty');
+    const body = document.getElementById('demoPostBody');
+    if (empty) empty.hidden = Boolean(offer);
+    if (body) body.hidden = !offer;
+    if (!offer) return;
+
+    setText(
+      'demoChannelNote',
+      !preview.channel
+        ? 'Pick where you will post this.'
+        : preview.channelFrom === 'site'
+          ? `Found on your site${preview.channelText ? `: ${preview.channelText}` : ''}.`
+          : 'Your pick.'
+    );
+
+    const hint = document.getElementById('demoOpeningHint');
+    if (hint) {
+      hint.hidden = Boolean(offer.description) || preview.openingEdited;
+      hint.textContent = `Add one line in your own words about ${offer.title}.`;
+    }
+
+    const action = currentAction();
+    const actionNode = setText('demoPreviewAction', '');
+    if (actionNode) {
+      actionNode.dataset.kind = action.kind;
+      if (action.kind === 'link') {
+        actionNode.append(`${action.label}: `, sourceLink(action.url, displayLink(action.url)));
+      } else if (action.kind === 'reply') {
+        actionNode.textContent = action.label;
+      } else {
+        actionNode.textContent =
+          goal.id === 'subscribers'
+            ? 'Add the page where people sign up, or ask for a reply.'
+            : 'Add the link buyers should use, or ask for a reply.';
+      }
+    }
+    const linkBox = document.getElementById('demoLinkBox');
+    if (linkBox) linkBox.hidden = !(action.kind === 'missing' || preview.showLinkInput);
+    const linkError = document.getElementById('demoLinkError');
+    if (linkError) {
+      linkError.hidden = !preview.linkError;
+      linkError.textContent = preview.linkError;
+    }
+    const changeLink = document.getElementById('demoChangeLinkBtn');
+    if (changeLink) changeLink.hidden = action.kind === 'missing' || preview.showLinkInput;
+
+    setText(
+      'demoBuyerNote',
+      preview.buyerFrom === 'guess'
+        ? 'Our guess from your site. Change it if it is wrong.'
+        : preview.buyerFrom === 'site'
+          ? 'From your site.'
+          : preview.buyerFrom === 'you'
+            ? 'Your words.'
+            : 'Not set yet. We do not guess this.'
+    );
+    setText('demoPreviewWhy', reasonFor(offer, goal, action));
+    const source = setText('demoPreviewSource', '');
+    if (source) {
+      if (offer.fromScan && offer.sourceUrl) source.append('Read from ', sourceLink(offer.sourceUrl, displayLink(offer.sourceUrl)));
+      else source.textContent = 'Your words. We did not read this from a page.';
+    }
+
+    const key = `${flowId}`;
+    if (previewShownFor !== key) {
+      previewShownFor = key;
+      trackPreview('guest_preview_shown', {
+        page: 'home',
+        kind: activeKind() || 'auto',
+        research: researchState(lastScan),
+        source: offer.fromScan ? 'scan' : 'typed',
+      });
+    }
+  }
+
+  function showSaveError(message, focusId) {
+    const node = document.getElementById('demoSaveError');
+    if (node) {
+      node.textContent = message;
+      node.hidden = !message;
+    }
+    if (focusId) document.getElementById(focusId)?.focus();
+  }
+
+  function saveStarter() {
+    const offer = currentOffer();
+    if (!offer) {
+      showSaveError('Name one thing you sell or offer first.', 'demoOfferTitle');
+      return;
+    }
+    const openingText = String(preview.opening || '').trim().slice(0, OPENING_MAX);
+    if (!openingText) {
+      showSaveError('Write the opening of your post first.', 'demoPreviewOpening');
+      return;
+    }
+    const action = currentAction();
+    if (action.kind === 'missing') {
+      preview.showLinkInput = true;
+      refreshPreview();
+      showSaveError('Add the link buyers should use, or ask for a reply instead.', 'demoPreviewLinkInput');
+      return;
+    }
+    showSaveError('');
+    const goal = currentGoal();
+    const kind = activeKind() || null;
+    const user = currentUser();
+    const starter = {
+      v: STARTER_VERSION,
+      saved_at: Date.now(),
+      flow_id: flowId,
+      kind,
+      research: researchState(lastScan),
+      offer: {
+        title: offer.title,
+        source_url: offer.fromScan ? offer.sourceUrl : '',
+        edited: offer.edited,
+        from: offer.fromScan ? 'site' : 'you',
+      },
+      goal: goal.id,
+      goal_label: goal.label,
+      channel: preview.channel || '',
+      buyer: { text: cleanText(preview.buyer, 120), from: preview.buyerFrom || '' },
+      action:
+        action.kind === 'link'
+          ? { kind: 'link', label: action.label, url: action.url, from: action.from }
+          : { kind: 'reply', label: action.label },
+      opening: openingText,
+      reason: reasonFor(offer, goal, action).slice(0, 300),
+    };
+    const stored = writeHandoff({
+      from: 'home_starter',
+      website_url: lastScan && !lastScan.manual ? normalizeWebsiteInput(lastScan.website_url) : '',
+      creator_kind: kind,
+      goal: goal.goal,
+      want_research: false,
+      owner_id: user?.id ? String(user.id) : null,
+      starter,
+    });
+    if (!stored) {
+      showSaveError(
+        'This browser would not keep your starter. You can still create your account, then add your link again in setup.'
+      );
+    }
+    openSignup('preview_save', kind || 'auto', stored);
   }
 
   function buildSampleDossier() {
@@ -692,21 +1518,48 @@
 
     stage.hidden = false;
     if (lastScan) {
-      inner.appendChild(buildStep1Card(lastScan));
-      inner.appendChild(buildStep2GateCard(lastScan));
+      if (!lastScan.manual) inner.appendChild(buildStep1Card(lastScan));
+      inner.appendChild(buildPreviewCard());
+      refreshPreview();
     }
     if (showSampleDossier) {
       inner.appendChild(buildSampleDossier());
     }
   }
 
+  // After a refused or failed scan the visitor can still name one offer in their own words.
+  function describeButton() {
+    let btn = document.getElementById('demoDescribeOfferBtn');
+    if (btn) return btn;
+    const errEl = document.getElementById('demoEntryError');
+    if (!errEl || !errEl.parentNode) return null;
+    btn = el(
+      'button',
+      { type: 'button', class: 'demo-btn-text', id: 'demoDescribeOfferBtn', hidden: true },
+      'Describe one offer instead'
+    );
+    btn.addEventListener('click', () => {
+      btn.hidden = true;
+      lastScan = { manual: true };
+      selectedKind = '';
+      initPreview(lastScan);
+      renderStage();
+      document.getElementById('demoPreviewCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById('demoOfferTitle')?.focus();
+    });
+    errEl.parentNode.insertBefore(btn, errEl.nextSibling);
+    return btn;
+  }
+
   async function runStep1Scan(rawUrl) {
     const errEl = document.getElementById('demoEntryError');
     const submitBtn = document.getElementById('demoRunBtn');
+    const describe = describeButton();
     if (errEl) {
       errEl.textContent = '';
       errEl.hidden = true;
     }
+    if (describe) describe.hidden = true;
 
     const url = normalizeWebsiteInput(rawUrl);
     if (!url) {
@@ -718,7 +1571,7 @@
     }
 
     if (scanBusy) return;
-    selectedShopType = '';
+    selectedKind = '';
     scanBusy = true;
     if (submitBtn) submitBtn.disabled = true;
     trackSafe('demo_started', 'scan', 'auto');
@@ -748,14 +1601,15 @@
               : 'We could not read that website right now. Please try again shortly.';
           errEl.hidden = false;
         }
+        if (describe) describe.hidden = false;
         return;
       }
 
       lastScan = data;
-      saveHandoff({
+      initPreview(data);
+      saveScanHandoff({
         websiteUrl: data.website_url || url,
-        creatorKind: data.creator_kind || null,
-        wantResearch: false,
+        creatorKind: activeKind() || null,
       });
       trackSafe('demo_completed', 'scan', data.creator_kind || 'auto');
     } catch (_) {
@@ -764,6 +1618,7 @@
         errEl.textContent = 'We could not reach the server to read your pages right now. Please try again.';
         errEl.hidden = false;
       }
+      if (describe) describe.hidden = false;
     } finally {
       scanBusy = false;
       if (submitBtn) submitBtn.disabled = false;

@@ -179,8 +179,8 @@ def test_logged_out_demo_v2_static_and_copy_contracts() -> None:
 
     # Versioned assets loaded
     assert "/static/pricing-modal.css?v=20261207-sl1" in index_html
-    assert "/static/demo-run.css?v=20261207-sl1" in index_html
-    assert "/static/demo-run.js?v=20261209-ea1" in index_html
+    assert "/static/demo-run.css?v=20261222-fv1" in index_html
+    assert "/static/demo-run.js?v=20261222-fv1" in index_html
 
     # Zero em dashes in new demo files and hero entry box
     assert "\u2014" not in demo_js, "Em dash found in demo-run.js"
@@ -496,7 +496,7 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
                 page.click("#demoRunBtn")
 
                 page.wait_for_selector("#demoStep1Result", timeout=15000)
-                page.wait_for_selector("#demoStep2Gate", timeout=15000)
+                page.wait_for_selector("#demoPreviewCard", timeout=15000)
 
                 # Part 1 (Dec 7): business-type chips appear AFTER scan under "Not right? Pick one:"
                 assert "Not right? Pick one:" in page.locator("#demoStep1Result .demo-chips-row").inner_text()
@@ -505,7 +505,7 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
                 assert page.get_attribute('#demoStep1Result .demo-type-chip[data-shop-type="services"]', "aria-pressed") == "true"
 
                 step1_text = page.locator("#demoStep1Result").inner_text()
-                gate_text = page.locator("#demoStep2Gate").inner_text()
+                gate_text = page.locator("#demoPreviewCard").inner_text()
                 assert "Live" in step1_text
                 assert "services or consulting" in step1_text
 
@@ -550,13 +550,14 @@ def test_logged_out_demo_v2_step1_gate_sample_dossier_and_handoff_e2e(
                 page.locator("#demoSampleDossier").scroll_into_view_if_needed()
                 page.screenshot(path=f"{shot_dir}/sample-dossier-{width}.png")
 
-                # 3. Click "Create free account to continue" -> writes muse.signup_handoff.v1 with want_research=True
-                page.click("#demoContinueSignupBtn")
+                # 3. "Save my starter" keeps the preview in muse.signup_handoff.v1; research never starts on its own (Dec 22)
+                page.click("#demoSaveStarterBtn")
                 handoff = page.evaluate("() => JSON.parse(localStorage.getItem('muse.signup_handoff.v1') || 'null')")
-                assert handoff and handoff.get("from") == "home_demo", f"Bad handoff: {handoff}"
+                assert handoff and handoff.get("from") == "home_starter", f"Bad handoff: {handoff}"
                 assert "nplusalpha.com" in str(handoff.get("website_url") or "")
                 assert handoff.get("creator_kind") == "services"
-                assert handoff.get("want_research") is True
+                assert handoff.get("want_research") is False
+                assert (handoff.get("starter") or {}).get("offer", {}).get("title"), f"No starter offer: {handoff}"
 
                 # 4. Activation events guard: ONLY safe fields {page, step, kind}
                 events = page.evaluate("() => window.__capturedEvents")
