@@ -361,7 +361,9 @@ def _last_result(
 
 # ---------- the next change (derived on every read, never saved; no model call) ----------
 
-# How long a post gets before its result is judged. A newsletter is read more slowly.
+# How long a post gets before its result is judged: 3 days, 7 for a newsletter (the contract's
+# Next change table, from the Dec 22 brief). The repo has no sourced window for any other
+# channel, so none gets its own (Dec 23).
 REVIEW_DAYS = 3
 EMAIL_REVIEW_DAYS = 7
 FINISH_WHY = "Nothing from this campaign is posted yet."
@@ -369,8 +371,18 @@ WAIT_WHY = "Your post is still new, so it's too early to judge it."
 NO_RESULT_WHY = "We don't have a result for your last post."
 UNKNOWN_WHY = "You didn't have numbers for your last post."
 NO_NUMBERS_WHY = "We don't have the numbers to judge your last post."
-UNSEEN_WHY = "Nobody saw your last post, so we can't judge it yet."
+# Nobody saw it (Dec 23): nobody read the words, so keep them and move the post.
+UNSEEN_WHY = "Nobody saw your last post, so the words weren't the problem."
+UNSEEN_KEEP = "Your opening line and offer"
+UNSEEN_CHANGE = "Where or when you post it"
 KEEP_OFFER = "Your offer and channel"
+KEEP_WORKED = "What worked in this post"
+REPEAT_CHANGE = "One thing, like the opening line or the photo"
+# Clicks counted as 0 with reach unknown: only reach tells "nobody saw it" from "nobody clicked".
+COUNT_REACH = "Count how many people see your next post"
+# Leads (setup saves "a booked call" as leads): the step where people stopped before booking.
+BOOKING_PAGE_STEP = "Check your booking page on a phone"
+REPLY_STEP = "Check your reply to people who ask"
 _GOAL_NOBODY = {
     "orders": "nobody ordered",
     "signups": "nobody signed up",
@@ -399,13 +411,19 @@ def _measure_change(goal: str | None) -> str:
     return "Choose one number to count on your next post"
 
 
+def _booked_why(inquiries: int | float | None, booked: int | float) -> str:
+    bookings = _amount(booked, "booking", "bookings")
+    if inquiries:
+        return f"It brought in {_amount(inquiries, 'inquiry', 'inquiries')} and {bookings}."
+    return f"It brought in {bookings}."
+
+
 def _undecided_why(known: dict[str, int | float], goal: str | None) -> str:
     """One sentence for a result the measured numbers can't decide. It states only measured
-    numbers, then names the missing one a rule would need."""
+    numbers, then names the missing one a rule would need. A reach of 0 never gets here: it is
+    "nobody saw it", or it sits beside a count above 0 and was left out."""
     reach, clicks = known.get("reach"), known.get("clicks")
     done = known.get(goal) if goal else None
-    if reach == 0:
-        return UNSEEN_WHY
     facts = []
     if reach is not None:
         facts.append(f"{_people(reach)} saw it")
@@ -419,6 +437,8 @@ def _undecided_why(known: dict[str, int | float], goal: str | None) -> str:
         else:
             one, many = ("order", "orders") if goal == "orders" else ("inquiry", "inquiries")
             facts.append(f"{_amount(done, one, many)} came in")
+    if goal == "inquiries" and known.get("bookings") == 0:
+        facts.append("nobody booked")
     if not facts:
         return NO_NUMBERS_WHY
     if clicks is None:
@@ -441,7 +461,9 @@ def next_change(
 ) -> NextChange:
     """One explainable change for an active campaign, from its latest posted post and the result
     matched to that post (the contract's table, first row that applies). The goal comes from
-    `onboarding.goal`: sales counts orders, subscribers signups, leads inquiries."""
+    `onboarding.goal`: sales counts orders, subscribers signups, leads inquiries. For leads,
+    bookings are the separate step after an inquiry (setup saves "a booked call" as leads). Only
+    measured counts decide (`decided_counts`): an unmeasured count, or a legacy 0, never does."""
     goal = goal_count(_dict(document.get("onboarding")).get("goal"))
     posted = [(index, post) for index, post in enumerate(drafts) if _is_posted(post)]
     if not posted:
@@ -474,8 +496,41 @@ def next_change(
             change=_measure_change(goal),
         )
     known = decided_counts(result)
+    if known.get("reach") == 0:
+        # Nobody saw it, so the words weren't tested. An unmeasured reach never gets here.
+        if not any(known.values()):
+            return NextChange(
+                kind="repeat_with_one_change",
+                why=UNSEEN_WHY,
+                keep=UNSEEN_KEEP,
+                change=UNSEEN_CHANGE,
+            )
+        # A count above 0 means someone saw it, so this reach can't be right: it decides
+        # nothing, and the why leaves it out.
+        known = {key: value for key, value in known.items() if key != "reach"}
     reach, clicks = known.get("reach"), known.get("clicks")
     done = known.get(goal) if goal else None
+    booked = known.get("bookings") if goal == "inquiries" else None
+    if booked:
+        return NextChange(
+            kind="repeat_with_one_change",
+            why=_booked_why(done, booked),
+            keep=KEEP_WORKED,
+            change=REPEAT_CHANGE,
+        )
+    if booked == 0 and (done or clicks):
+        # People asked and nobody booked: the reply. People clicked and nobody booked: the page.
+        step = REPLY_STEP if done else BOOKING_PAGE_STEP
+        return NextChange(
+            kind="check_path",
+            why=(
+                f"{_amount(done, 'inquiry', 'inquiries')} came in and nobody booked."
+                if done
+                else f"{_people(clicks)} clicked and nobody booked."
+            ),
+            keep="Your post",
+            change=step,
+        )
     if reach and clicks == 0 and not done:
         return NextChange(
             kind="change_opening",
@@ -500,14 +555,15 @@ def next_change(
         return NextChange(
             kind="repeat_with_one_change",
             why=why,
-            keep="What worked in this post",
-            change="One thing, like the opening line or the photo",
+            keep=KEEP_WORKED,
+            change=REPEAT_CHANGE,
         )
     return NextChange(
         kind="measure_next_time",
         why=_undecided_why(known, goal),
         keep=KEEP_OFFER,
-        change=_measure_change(goal),
+        # Clicks counted as 0 end up here only when reach is unknown, so ask for reach.
+        change=COUNT_REACH if clicks == 0 else _measure_change(goal),
     )
 
 
