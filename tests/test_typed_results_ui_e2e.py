@@ -70,7 +70,7 @@ def test_typed_results_ui_static_versions_and_safety_contracts() -> None:
 
     for page in ("index.html", "welcome.html"):
         html = (REPO_ROOT / "src/api/static" / page).read_text(encoding="utf-8")
-        assert "welcome.js?v=20261222-tr1" in html, page
+        assert "welcome.js?v=20261222-oc1" in html, page
 
     for asset in ("progress.html", "campaign-workspace.js"):
         src = (REPO_ROOT / "src/api/static" / asset).read_text(encoding="utf-8")

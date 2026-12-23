@@ -886,7 +886,7 @@
       panel.dataset.state = 'review';
       panel.append(
         starterNode('h2', 'wk-starter-title', 'Your starter post'),
-        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Review it here, then finish setup below. It stays in this browser.')
+        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Finish setup below, or open it in Create to post it now. It stays in this browser.')
       );
       const post = starterNode('div', 'wk-starter-post', starterPostText(own));
       post.id = 'wkStarterPost';
@@ -927,6 +927,10 @@
         status.hidden = false;
         status.textContent = copied ? 'Copied. Paste it where you post.' : 'We could not copy it. Select the text above and copy it.';
       });
+      // Create reads the same per-owner starter (today.js, `from=starter`); no copy in the link.
+      const openInCreate = starterNode('a', 'wk-starter-btn', 'Open in Create');
+      openInCreate.id = 'wkStarterOpenCreate';
+      openInCreate.href = '/today?from=starter';
       const remove = starterNode('button', 'wk-starter-text-btn', 'Remove');
       remove.type = 'button';
       remove.id = 'wkStarterRemove';
@@ -934,7 +938,7 @@
         removeOwnStarter(currentUser.id);
         renderStarterPanel();
       });
-      row.append(copy, remove);
+      row.append(openInCreate, copy, remove);
       panel.append(row, status);
     }
     renderStarterPanel();

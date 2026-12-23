@@ -1317,6 +1317,7 @@ body.wk-body {
   font-weight: 600;
   cursor: pointer;
 }
+a.wk-starter-btn { display: inline-flex; align-items: center; box-sizing: border-box; text-decoration: none; }
 .wk-starter-text-btn {
   min-height: 44px;
   padding: 8px 4px;

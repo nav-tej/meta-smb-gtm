@@ -165,8 +165,10 @@ def fv_server() -> Any:
             "save_workspace": fake_save,
             "snapshot": fake_snapshot,
         }
+        # Create's own brief reads the workspace through the service (the starter's "Open in Create").
         names = {name for name in sys.modules if name.startswith("src.api.")} | {
-            "src.services.accounts"
+            "src.services.accounts",
+            "src.services.daily_brief",
         }
         for name in sorted(names):
             module = importlib.import_module(name)
@@ -524,6 +526,18 @@ def test_edits_survive_verification_once_and_stay_private(fv_server: dict[str, A
                 assert "Ask me anything about handoffs." in page.inner_text("#wkStarterPost")
                 assert events(page, "guest_preview_restored") == []
             assert not setup_calls, setup_calls
+
+            # "Open in Create" opens this owner's starter in the editor, and Create drops the link.
+            link = page.locator("#wkStarterOpenCreate")
+            assert link.get_attribute("href") == "/today?from=starter"
+            link.click()
+            page.wait_for_url("**/today**", timeout=15000)
+            page.wait_for_function("() => window.museDailySnapshot && window.museDailySnapshot().source === 'From your starter post'", timeout=15000)
+            words = page.input_value("#postHook") + " " + page.input_value("#postCaption")
+            for expected in ("Two-Week Ops Audit, remote.", "Ask me anything about handoffs.", "Reply or send me a message"):
+                assert expected in words, (expected, words)
+            assert page.evaluate("() => location.search") == ""
+            assert no_overflow(page)
 
             # Another account in this browser sees nothing of it.
             ctx.clear_cookies()
