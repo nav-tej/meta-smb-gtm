@@ -206,12 +206,42 @@
       - The save answers 503 and saves nothing when its preliminary read fails. Before, a failed
         read stood in an empty document, and a save with the right version erased them.
       - A new top-level key with its own routes joins that list.
-    - **Release candidate:** `claude/rc-campaign-posts-dec22` (local) merges campaign posts,
-      Home and metrics. 1,785 non-browser tests pass. It waits for round 8, then the full gate.
-    - **Codex, now** (`codex-draft-evidence-dec22.md`, branch `codex/draft-evidence-dec22`):
-      - `CampaignView.research_checked_at` and `last_result`, the evidence beside a draft (step 2
-        of Nav's Monya comparison, draft PR #61);
-      - ships in the release after this one.
+    - **Release candidate `6430c11`** (`claude/rc-campaign-posts-dec22`): campaign posts, Home,
+      reports and round 8, now on the integration branch.
+      - **Checks:**
+        - gate 1,938 passed, audits 27/27 and 20/20, 8/8 contracts;
+        - preview 26/26 (`meta-smb-rbofyu3bu`). Previews run with cron off: `CRON_SECRET` is
+          set in production only.
+      - **Fixes found while checking:**
+        - Create's fallback link used a campaign's place to share (`8b2c5c7`);
+        - round 8's share button needed the busy-buttons test pin updated.
+      - **Release PR #65** waits for Nav's "release": the auto-mode classifier blocks Claude's
+        push to `main`.
+    - **Codex's draft evidence** (`codex-draft-evidence-dec22.md`): committed by Claude
+      (`84b4281`, `a8a5788`), 4/4 mutations caught. It ships in the next release.
+      - **Lesson:** a mutation restored with `git checkout --` wiped Codex's uncommitted service
+        file, and the first commit went out without it. Restore mutations from a copy, never
+        with checkout.
+- **Dec 22 evening (Nav: "codex is out of usage so you can also assign some subagents or agy
+  some additional work").** Each runs in its own worktree from `a48c886` / `2b9211d` (the
+  candidate plus Codex's evidence).
+  - **Antigravity, round 9** (`antigravity-draft-evidence-ui-dec22.md`, branch
+    `gemini/draft-evidence-ui-dec22`, `1cedafd`): the evidence beside the next draft in Create
+    and on the campaign cards. A null metric is never shown as 0. Claude is reviewing it.
+  - **Claude subagent** (`claude-typed-results-dec22.md`, PR #64):
+    - **Typed, nullable results:** `measured`, `status: reported | unknown`, and new
+      `signups`, `inquiries` and `bookings` counts.
+    - `CampaignView.next_change`.
+    - Reports never read an unmeasured count as 0.
+    - Full check 1,991 passed; 18/18 mutations caught.
+  - **Claude, first visit** (Nav's assignment `claude-muse-first-visit-dec22.md`, PR #66):
+    - **Before sign-up:** a scanned visitor sees one grounded, editable post.
+    - **"Save my starter":** keeps it in this browser for 2 hours.
+    - **After verification:** setup reopens it for the owner the note names, and asks first
+      when the note names nobody.
+    - 6 new browser tests; 6/6 mutations caught.
+  - **Next for Antigravity, round 10:** the goal-specific result form and the return card, on
+    top of PR #64.
     - **Nav's own sessions,** left alone: an interactive Codex strategy pass (monya.io and Explee
       compared, what to assign next) and an `agy` session in Nav's terminal.
 - Production (`meta-smb-gtm.vercel.app`) runs `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
