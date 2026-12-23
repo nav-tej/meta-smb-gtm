@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Header, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from src.models.outcome import Outcome, OutcomeSummary
+from src.models.outcome import Outcome, OutcomeFields, OutcomeSummary
 from src.services.accounts import AccountSession, resolve_account, verify_workspace_owner
 from src.services.outcomes import (
     load_account_outcomes,
@@ -18,18 +16,8 @@ from src.services.outcomes import (
 router = APIRouter(prefix="/outcomes", tags=["outcomes"])
 
 
-class OutcomeCreateRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=150)
+class OutcomeCreateRequest(OutcomeFields):
     date: str | None = None
-    channel: str = Field(default="site", max_length=50)
-    minutes: int = Field(default=15, ge=0)
-    reach: int = Field(default=0, ge=0)
-    clicks: int = Field(default=0, ge=0)
-    orders: int = Field(default=0, ge=0)
-    revenue: float = Field(default=0.0, ge=0.0)
-    notes: str | None = Field(default=None, max_length=500)
-    post_id: str | None = Field(default=None, max_length=120)
-    campaign_id: str | None = Field(default=None, max_length=20)
 
 
 class OutcomesListResponse(BaseModel):
@@ -92,23 +80,8 @@ async def create_outcome(
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, require_binding=True)
 
-    kwargs: dict[str, Any] = {
-        "title": body.title,
-        "channel": body.channel,
-        "minutes": body.minutes,
-        "reach": body.reach,
-        "clicks": body.clicks,
-        "orders": body.orders,
-        "revenue": body.revenue,
-        "notes": body.notes,
-        "post_id": body.post_id,
-        "campaign_id": body.campaign_id,
-    }
-    if body.date:
-        kwargs["date"] = body.date
-    outcome = Outcome(**kwargs)
-    saved = await save_account_outcome(account, outcome)
-    all_outcomes = await load_account_outcomes(account)
+    outcome = Outcome(**body.model_dump(exclude={"date"} if not body.date else set()))
+    saved, all_outcomes = await save_account_outcome(account, outcome)
     plan_cost = await _get_account_plan_cost(account)
     summary = summarize_outcomes(all_outcomes, plan_cost_usd=plan_cost)
     return OutcomeResponse(outcome=saved, summary=summary)
