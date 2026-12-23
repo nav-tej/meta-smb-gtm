@@ -27,10 +27,15 @@ contact is fabricated and no credentials or personal data were pushed.
 GitHub now reports the PR mergeable. No merge or deployment.
 
 **Dec 22, 2026 · 22:12 PT · Codex.** Agy completed on `gemini/goal-results-dec22` and published
-commit `56f422b`. Its Results page, 1,217-line browser test and screenshots follow this API
-contract. The worktree checkpoint reports the full gate at **1,873 passed, zero failed, zero
-skipped**, plus 41 and then 25 passing combined API/browser checks against this branch. Verified
-that Agy handles null ROI without calculating a loss and reports partial revenue coverage.
+commit `56f422b` in [PR #63](https://github.com/nav-tej/meta-smb-gtm/pull/63). Its Results page,
+1,217-line browser test and screenshots follow this API contract. The worktree checkpoint
+reports the full gate at **1,873 passed, zero failed, zero skipped**, plus 41 and then 25 passing
+combined API/browser checks against this branch. Verified that Agy handles null ROI without
+calculating a loss and reports partial revenue coverage.
+
+**Antigravity handoff verified · Dec 22, 2026 · 22:30 PT.** GitHub confirms PR #63 already
+exists for `gemini/goal-results-dec22`, is open and targets the same integration branch. It
+pairs with PR #68. No duplicate PR was created.
 
 Claude's separate `claude/typed-results-dec22` branch implements a different server contract.
 It uses `measured`, `status`, and `inquiries`. Agy uses `metrics_version`,
