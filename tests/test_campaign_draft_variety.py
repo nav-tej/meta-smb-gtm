@@ -12,6 +12,7 @@ Synthetic fixtures only: no network, no model call, no account.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 from copy import deepcopy
@@ -20,14 +21,17 @@ from pathlib import Path
 
 import pytest
 
+from src.config import Settings
 from src.models.campaigns import CampaignPostUpdateRequest
-from src.services import campaigns, playbooks
+from src.services import campaigns, digest_email, playbooks
+from src.services import weekly_plan_email as plan
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "tests" / "fixtures" / "campaigns"
 STATIC = ROOT / "src" / "api" / "static"
 CAMPAIGN = {"art": "cmp_a1b2c3d4e5f6", "services": "cmp_b1c2d3e4f5a6", "author": "cmp_d1e2f3a4b5c6"}
 WORDS = ("hook", "caption", "cta")
+FORUM = "https://forum.test/rules"
 
 
 def fixture(name: str) -> dict:
@@ -254,3 +258,191 @@ def test_no_draft_takes_a_call_to_action_that_needs_a_fact_we_lack(
         assert draft["cta"].startswith(expected), draft["cta"]
         assert "commission" not in draft["cta"] and "Call now" not in draft["cta"]
         assert not draft["cta"].startswith(("End with", "If you've read it"))
+
+
+# ---------- (b) a place to share is never the buyer's link ----------
+
+
+def place(doc: dict, url: str = FORUM, eligibility: str = "not_allowed", kind: str = "community"):
+    doc["campaigns"][0]["destinations"] = [
+        {
+            "id": "dst_abcdef123456",
+            "kind": kind,
+            "url": url,
+            "eligibility": eligibility,
+            "added_at": "2026-12-22",
+        }
+    ]
+
+
+def unposted_setup(doc: dict) -> dict:
+    for post in campaigns.research(doc)["first_posts"]:
+        post.pop("posted", None)
+        post.pop("posted_at", None)
+    return doc
+
+
+def is_buyer_link(url: str, doc: dict) -> bool:
+    host = (re.match(r"https?://([^/:]+)", url) or [None, ""])[1]
+    places = {d["url"] for c in doc["campaigns"] for d in c.get("destinations") or []}
+    return bool(url) and not campaigns.is_venue_host(host) and url not in places
+
+
+@pytest.mark.parametrize("eligibility", ["not_allowed", "unknown", "allowed"])
+def test_the_handoffs_blocked_venue_is_never_the_buyer_link(eligibility: str) -> None:
+    """MUSE_GROWTH_HANDOFF.md "Reproduce the proposed post behavior", second half."""
+    for name, cid in CAMPAIGN.items():
+        doc = fixture(name)
+        target = next(c for c in doc["campaigns"] if c["id"] == cid)
+        target["destinations"] = [
+            {
+                "id": "dst_abcdef123456",
+                "kind": "community",
+                "url": FORUM,
+                "eligibility": eligibility,
+                "added_at": "2026-12-22",
+            }
+        ]
+        _, draft, _ = campaigns.create_post(doc, cid, "request003")
+        assert draft["destination_url"] != FORUM
+
+
+def _seller_link_on_last_post(link: str):
+    def setup(doc: dict) -> dict:
+        doc, (first,) = drafts(doc, CAMPAIGN["art"], 1, post=False)
+        doc, _, _ = campaigns.update_post(
+            doc, CAMPAIGN["art"], first["id"], {"destination_url": link, "status": "posted"}
+        )
+        return doc
+
+    return setup
+
+
+def _setup_post_offer_page(link: str):
+    def setup(doc: dict) -> dict:
+        for post in campaigns.research(doc)["first_posts"]:
+            post.update(offer_source_url=link, posted=True, posted_at="2026-12-05T10:00:00+00:00")
+        return doc
+
+    return setup
+
+
+def _offer_page(link: str):
+    def setup(doc: dict) -> dict:
+        campaigns.research(unposted_setup(doc))["offer"]["source_url"] = link
+        return doc
+
+    return setup
+
+
+@pytest.mark.parametrize(
+    "how,expected_source",
+    [
+        # The seller put the place they share in as an earlier post's link.
+        (_seller_link_on_last_post(FORUM), "offer"),
+        (_seller_link_on_last_post("http://www.forum.test/rules/"), "offer"),
+        (_seller_link_on_last_post("https://www.instagram.com/p/abc123/"), "offer"),
+        # A setup post's offer page (page-written research) is a venue or the place.
+        (_setup_post_offer_page("https://m.facebook.com/saffronclay"), "offer"),
+        (_setup_post_offer_page(FORUM), "offer"),
+        # The saved offer page itself is a venue or one of the places.
+        (_offer_page("https://www.meetup.com/saffron-clay-club/"), "shop"),
+        (_offer_page("https://forum.test/rules"), "shop"),
+    ],
+)
+def test_a_place_to_share_never_arrives_through_another_source(how, expected_source: str) -> None:
+    """On 9382e5a each of these became the next draft's buyer link."""
+    doc = fixture("art")
+    place(doc, eligibility="unknown")
+    doc = how(doc)
+    _, draft, _ = campaigns.create_post(doc, CAMPAIGN["art"], "request-next")
+    assert is_buyer_link(draft["destination_url"], doc), draft["destination_url"]
+    assert draft["destination_source"] == expected_source
+    assert "forum.test" not in draft["destination_url"]
+
+
+def test_a_venue_shop_link_gives_way_to_the_next_shop_link_or_none() -> None:
+    doc = unposted_setup(fixture("art"))
+    campaigns.research(doc)["offer"].pop("source_url")
+    doc["onboarding"]["shop_urls"] = ["https://instagram.com/saffronclay"]
+    _, draft, _ = campaigns.create_post(deepcopy(doc), CAMPAIGN["art"], "request001")
+    assert (draft["destination_url"], draft["destination_source"]) == ("", "none")
+    doc["onboarding"]["shop_urls"].append("https://saffronclay.test/shop")
+    _, draft, _ = campaigns.create_post(doc, CAMPAIGN["art"], "request001")
+    assert (draft["destination_url"], draft["destination_source"]) == (
+        "https://saffronclay.test/shop",
+        "shop",
+    )
+
+
+def test_a_place_saved_on_another_campaign_is_never_a_buyer_link_either() -> None:
+    doc = unposted_setup(fixture("services"))
+    campaigns.research(doc)["offer"]["source_url"] = "https://events.test/gtm-night"
+    paused = next(c for c in doc["campaigns"] if c["status"] == "paused")
+    paused["destinations"] = [
+        {
+            "id": "dst_0123456789ab",
+            "kind": "event",
+            "url": "https://events.test/gtm-night/",
+            "eligibility": "allowed",
+            "added_at": "2026-12-22",
+        }
+    ]
+    _, draft, _ = campaigns.create_post(doc, CAMPAIGN["services"], "request001")
+    assert draft["destination_url"] == "https://northside.test"
+    assert draft["destination_source"] == "shop"
+
+
+@pytest.mark.parametrize(
+    "host,venue",
+    [
+        ("instagram.com", True),
+        ("www.instagram.com", True),
+        ("m.facebook.com", True),
+        ("WWW.Meetup.com.", True),
+        ("old.reddit.com", True),
+        ("t.me", True),
+        ("saffronclay.test", False),
+        ("notinstagram.com", False),
+        ("instagram.com.shop.test", False),
+        ("etsy.com", False),
+    ],
+)
+def test_venue_hosts_match_whole_names_and_subdomains(host: str, venue: bool) -> None:
+    assert campaigns.is_venue_host(host) is venue
+
+
+def test_a_lookalike_spelling_of_a_venue_is_still_a_venue() -> None:
+    doc = unposted_setup(fixture("art"))
+    campaigns.research(doc)["offer"]["source_url"] = "https://ｉｎｓｔａｇｒａｍ.com/saffronclay"
+    _, draft, _ = campaigns.create_post(doc, CAMPAIGN["art"], "request001")
+    assert draft["destination_source"] == "shop"
+
+
+@pytest.mark.parametrize("page", ["demo-run.js", "today.js"])
+def test_venue_hosts_match_the_pages_list(page: str) -> None:
+    js = (STATIC / page).read_text(encoding="utf-8")
+    block = re.search(r"const VENUE_HOSTS = \[(.*?)\];", js, re.S)
+    assert block, page
+    assert set(re.findall(r"'([^']+)'", block.group(1))) == campaigns.VENUE_HOSTS
+
+
+def test_homes_data_and_the_weekly_email_carry_no_place_to_share(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = Settings(app_url="https://app.invalid", email_postal_address="123 Example Street")
+    monkeypatch.setattr(plan, "get_settings", lambda: cfg)
+    monkeypatch.setattr(digest_email, "get_settings", lambda: cfg)
+    doc = fixture("art")
+    place(doc, eligibility="not_allowed")
+    doc["onboarding"]["shop_urls"] = ["https://www.instagram.com/saffronclay"]
+    doc = _seller_link_on_last_post("https://www.facebook.com/saffronclay")(doc)
+    doc, draft, _ = campaigns.create_post(doc, CAMPAIGN["art"], "request-next")
+    view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=False)
+    links = [p["destination_url"] for p in view.posts]
+    assert links[-1] == "https://saffronclay.test/shop"
+    _, body, text = plan.render_weekly_plan(doc, "https://app.invalid/leave")
+    for venue in (FORUM, "instagram.com", "facebook.com"):
+        assert venue not in text and html.escape(venue) not in body
+    web = [html.unescape(h) for h in re.findall(r'href="(https?://[^"]+)"', body)]
+    assert web and all(href.startswith("https://app.invalid/") for href in web), web

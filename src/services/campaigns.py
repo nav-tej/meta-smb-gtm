@@ -62,6 +62,36 @@ CAMPAIGNS_BYTE_BUDGET = 1_000_000
 POSTS_BYTE_BUDGET = 300_000
 # Where a campaign post's buyer link may come from (a place to share never is one).
 BUYER_LINK_SOURCES = frozenset({"seller", "previous_post", "offer", "shop"})
+# Where sellers share posts, never where buyers act: the same list as VENUE_HOSTS in
+# src/api/static/demo-run.js and today.js (tests/test_campaign_draft_variety.py keeps them equal).
+VENUE_HOSTS = frozenset(
+    {
+        "instagram.com",
+        "facebook.com",
+        "fb.com",
+        "linkedin.com",
+        "x.com",
+        "twitter.com",
+        "tiktok.com",
+        "threads.net",
+        "pinterest.com",
+        "youtube.com",
+        "youtu.be",
+        "reddit.com",
+        "meetup.com",
+        "eventbrite.com",
+        "discord.com",
+        "discord.gg",
+        "goodreads.com",
+        "nextdoor.com",
+        "quora.com",
+        "t.me",
+        "whatsapp.com",
+        "slack.com",
+    }
+)
+# The saved shop links a draft tries for its buyer link, in order.
+MAX_SHOP_LINKS = 10
 MAX_POSTS_PER_CAMPAIGN = 24
 MAX_CAMPAIGN_POSTS = 120
 FULL = "Your campaigns are full. Remove a few saved places first."
@@ -799,6 +829,50 @@ def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str 
     return campaign_id if any(c.id == campaign_id for c in campaigns(document)) else None
 
 
+def is_venue_host(host: str) -> bool:
+    """A host where sellers share posts (a social network, forum, event or chat site), with its
+    subdomains: never where buyers act."""
+    name = host.strip().lower().rstrip(".")
+    name = name[4:] if name.startswith("www.") else name
+    return any(name == venue or name.endswith("." + venue) for venue in VENUE_HOSTS)
+
+
+def _page(url: str) -> tuple[str, str, str]:
+    """A clean address as a page: its host (and port) without "www.", its path without a
+    trailing slash, and its query. The scheme doesn't make another page."""
+    parts = urlsplit(url)
+    netloc = parts.netloc.lower()
+    netloc = netloc[4:] if netloc.startswith("www.") else netloc
+    return netloc, parts.path.rstrip("/"), parts.query
+
+
+def _places_to_share(document: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """Every place the seller saved on any campaign (a community, event or submission page),
+    whatever its eligibility, as pages."""
+    found: set[tuple[str, str, str]] = set()
+    for campaign in campaigns(document):
+        for place in campaign.destinations:
+            try:
+                found.add(_page(clean_destination_url(place.url)))
+            except CampaignError:
+                continue
+    return found
+
+
+def _buyer_url(raw: Any, places: set[tuple[str, str, str]]) -> str | None:
+    """A clean public address buyers can act on, or None. An address that doesn't clean, a saved
+    place to share or an address on a venue host is never one."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        url = clean_destination_url(raw)
+    except CampaignError:
+        return None
+    if is_venue_host(urlsplit(url).hostname or "") or _page(url) in places:
+        return None
+    return url
+
+
 def _angle(cell_id: Any, structure_id: Any) -> str:
     """A draft's angle: its playbook cell and structure, or "none" without a cell."""
     if isinstance(cell_id, str) and cell_id and isinstance(structure_id, str) and structure_id:
@@ -930,9 +1004,11 @@ def create_post(
         else None
     )
 
-    # The buyer's link: where the last post sent buyers, the offer's own page, or the shop. A
-    # place to share (a community, event or submission page) or the page where an audience was
-    # seen is never the buyer's link, whatever its eligibility (Dec 22 growth review).
+    # The buyer's link: where the last post sent buyers, the offer's own page, else a saved shop
+    # link; the page where an audience was seen is never a candidate. A place to share is never
+    # the buyer's link (Dec 22 growth review), whichever of these it comes through (Dec 23): a
+    # place the seller saved on any campaign (a community, event or submission page, whatever
+    # its eligibility) or an address on a venue host such as instagram.com or meetup.com.
     def buyer_link(post: dict[str, Any]) -> str | None:
         if post.get("campaign_id"):
             if post.get("destination_source") in BUYER_LINK_SOURCES:
@@ -940,20 +1016,20 @@ def create_post(
             return None
         return post.get("offer_source_url")
 
+    places = _places_to_share(document)
+    shops = _dict(document.get("onboarding")).get("shop_urls")
+    shops = shops[:MAX_SHOP_LINKS] if isinstance(shops, list) else []
     destination = ""
     destination_source = "none"
     for candidate, source in (
         (buyer_link(latest) if latest else None, "previous_post"),
         (saved_offer.get("source_url") if same_offer else None, "offer"),
-        (next(iter(_dict(document.get("onboarding")).get("shop_urls") or []), None), "shop"),
+        *((shop, "shop") for shop in shops),
     ):
-        if isinstance(candidate, str):
-            try:
-                destination = clean_destination_url(candidate)
-                destination_source = source
-                break
-            except CampaignError:
-                continue
+        link = _buyer_url(candidate, places)
+        if link:
+            destination, destination_source = link, source
+            break
     photo = next(
         (
             p.get("photo_url")
