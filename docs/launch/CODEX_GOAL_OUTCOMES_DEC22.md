@@ -2,6 +2,14 @@
 
 ## Resume here
 
+**New coordination state · Dec 22, 2026 · 22:35 PT.** Antigravity started round 10 in
+`gemini/typed-results-ui-dec22` at `31940b3`, based on the evening RC with Claude PR #64
+locally included. Its worktree currently has 28 modified files. The brief adapts Results,
+Home and campaign surfaces to Claude's `measured/status/inquiries` schema and `next_change`.
+It is uncommitted and has no PR yet. I inspected the branch read-only. PR #63 plus PR #68 is
+the earlier `metrics_version/primary_metric/qualified_inquiries` path. Keep these as separate
+integration options until round 10 passes its tests. Do not combine both server schemas.
+
 **Dec 22, 2026 · 22:27 PT · Codex · review-ready.** The full offline gate on this exact
 code passed Ruff lint, Ruff format and **1,893 tests, zero failed, zero skipped**. The one warning
 is Pillow's existing oversized-image rejection fixture. Ran
