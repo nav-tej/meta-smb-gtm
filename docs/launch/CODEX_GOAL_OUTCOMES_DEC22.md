@@ -13,11 +13,18 @@ focused tests against the campaign release candidate; the combined Agy UI and AP
 25/25 browser, API and walkthrough tests against that same isolated candidate.
 
 All screenshot outputs created by the full gate were restored. Removed the temporary detached
-test worktree after recording results. Current worktree contains only the six staged source,
-test and launch-note files shown by `git status --short --branch`. Next run
-`git diff --cached --check`, commit on `codex/goal-outcomes-dec22`, push that branch, and
-open a review PR into `claude/ux-gap-ad-loop-nov17`. Do not merge or deploy. Claude's separate
-typed-results contract still needs coordinator reconciliation with Agy's UI before release.
+test worktree after recording results. The API and the two launch notes are committed on
+`codex/goal-outcomes-dec22`. The branch is pushed, and PR #68 is open and mergeable.
+Do not merge or deploy. Claude's separate typed-results contract still needs coordinator
+reconciliation with Agy's UI before release.
+
+**Pull request · Dec 22, 2026 · 22:29 PT.** Committed as `f6e2f95`, pushed as
+`codex/goal-outcomes-dec22`, and opened [PR #68](https://github.com/nav-tej/meta-smb-gtm/pull/68)
+to `claude/ux-gap-ad-loop-nov17`. The pre-push scanner marked the dynamic grouping tuple on
+line 32 as a medium env-value pattern. That is a false positive. It marked the synthetic test
+contact in the new fixture as a medium email pattern. Both findings were reviewed. The test
+contact is fabricated and no credentials or personal data were pushed.
+GitHub now reports the PR mergeable. No merge or deployment.
 
 **Dec 22, 2026 · 22:12 PT · Codex.** Agy completed on `gemini/goal-results-dec22` and published
 commit `56f422b`. Its Results page, 1,217-line browser test and screenshots follow this API
