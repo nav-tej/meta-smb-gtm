@@ -956,6 +956,21 @@ with sync_playwright() as p:
         assert page.locator("#pgReportedNote").inner_text().strip() == "0 means you counted none. A blank isn't counted."
         assert page.locator("#pgRevenue").inner_text().strip() == "Not counted yet"
         assert page.locator("#pgNetReturn").inner_text().strip() == "Not counted yet"
+        # On this device the page decides alone (no server summary): revenue on 1 of 2 results
+        # is a subtotal that says so, and no net return, so no $12 plan read as a loss.
+        page.click("#pgOpenLogBtn")
+        page.wait_for_function(OPEN, timeout=5000)
+        page.fill("#pgFormTitle", "Device revenue post")
+        page.fill("#pgGoalCount", "1")
+        page.fill("#pgFormRevenue", "5")
+        page.click("#pgSubmitBtn")
+        page.wait_for_function(CLOSED, timeout=5000)
+        assert posts == []
+        assert page.locator("#pgRevenue").inner_text().strip() == "$5"
+        assert page.locator("#pgRevenueSub").inner_text().strip() == "Counted on 1 of 2 results · Logged on this device"
+        assert page.locator("#pgNetReturn").inner_text().strip() == "Not counted yet"
+        assert page.locator("#pgNetReturnSub").inner_text().strip() == "Needs revenue on all 2 results (1 counted)"
+        assert "-$" not in page.locator(".pg-kpi-grid").inner_text()
         assert errors == [], errors
         ctx.close()
 
