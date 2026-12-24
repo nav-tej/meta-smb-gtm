@@ -40,7 +40,14 @@ from src.models.campaigns import (
     Observed,
 )
 from src.models.content_plan import Channel
-from src.models.outcome import COUNT_FIELDS, decided_counts, goal_count, read_result
+from src.models.outcome import (
+    COUNT_FIELDS,
+    OutcomeCount,
+    decided_counts,
+    primary_count,
+    read_result,
+    result_goal_count,
+)
 from src.services import playbooks
 from src.services.competitor_checks import normalize_competitor_url
 
@@ -413,17 +420,26 @@ COUNT_REACH = "Count how many people see your next post"
 # Leads (setup saves "a booked call" as leads): the step where people stopped before booking.
 BOOKING_PAGE_STEP = "Check your booking page on a phone"
 REPLY_STEP = "Check your reply to people who ask"
+# Each count in the Results page's words (Dec 24). An author is asked "How many copies sold?",
+# which the page saves as orders, so an author's orders read as copies sold ("copies").
 _GOAL_NOBODY = {
     "orders": "nobody ordered",
+    "copies": "no copies sold",
     "signups": "nobody signed up",
     "inquiries": "nobody sent an inquiry",
 }
 _GOAL_ASK = {
     "orders": "we don't know how many ordered",
+    "copies": "we don't know how many copies sold",
     "signups": "we don't know how many signed up",
     "inquiries": "we don't know how many sent an inquiry",
 }
-_GOAL_TO_COUNT = {"orders": "orders", "signups": "new signups", "inquiries": "inquiries"}
+_GOAL_TO_COUNT = {
+    "orders": "orders",
+    "copies": "copies sold",
+    "signups": "new signups",
+    "inquiries": "inquiries",
+}
 
 
 def _amount(value: int | float, one: str, many: str) -> str:
@@ -435,10 +451,36 @@ def _people(value: int | float) -> str:
     return _amount(value, "person", "people")
 
 
-def _measure_change(goal: str | None) -> str:
-    if goal:
-        return f"Count {_GOAL_TO_COUNT[goal]} on your next post"
-    return "Choose one number to count on your next post"
+def _words(count: OutcomeCount, onboarding: dict[str, Any]) -> str:
+    """The words for `count`: an author's orders are the copies sold the Results page asks for
+    (`creator_kind` exactly "books", as `primary_count` and the page read it)."""
+    return "copies" if count == "orders" and onboarding.get("creator_kind") == "books" else count
+
+
+def _measure_change(words: str) -> str:
+    return f"Count {_GOAL_TO_COUNT[words]} on your next post"
+
+
+def _count_fact(words: str, done: int | float) -> str:
+    """The goal's measured count as a clause: "nobody ordered", "3 copies sold"."""
+    if not done:
+        return _GOAL_NOBODY[words]
+    if words == "signups":
+        return f"{_people(done)} signed up"
+    if words == "copies":
+        return f"{_amount(done, 'copy', 'copies')} sold"
+    one, many = ("order", "orders") if words == "orders" else ("inquiry", "inquiries")
+    return f"{_amount(done, one, many)} came in"
+
+
+def _done_why(words: str, done: int | float) -> str:
+    """Why to repeat a post whose goal count was above 0."""
+    if words == "signups":
+        return f"{_people(done)} signed up."
+    if words == "copies":
+        return f"It sold {_amount(done, 'copy', 'copies')}."
+    one, many = ("order", "orders") if words == "orders" else ("inquiry", "inquiries")
+    return f"It brought in {_amount(done, one, many)}."
 
 
 def _booked_why(inquiries: int | float | None, booked: int | float) -> str:
@@ -448,25 +490,19 @@ def _booked_why(inquiries: int | float | None, booked: int | float) -> str:
     return f"It brought in {bookings}."
 
 
-def _undecided_why(known: dict[str, int | float], goal: str | None) -> str:
+def _undecided_why(known: dict[str, int | float], goal: OutcomeCount, words: str) -> str:
     """One sentence for a result the measured numbers can't decide. It states only measured
     numbers, then names the missing one a rule would need. A reach of 0 never gets here: it is
     "nobody saw it", or it sits beside a count above 0 and was left out."""
     reach, clicks = known.get("reach"), known.get("clicks")
-    done = known.get(goal) if goal else None
+    done = known.get(goal)
     facts = []
     if reach is not None:
         facts.append(f"{_people(reach)} saw it")
     if clicks is not None:
         facts.append(f"{_people(clicks)} clicked" if clicks else "nobody clicked")
-    if goal and done is not None:
-        if not done:
-            facts.append(_GOAL_NOBODY[goal])
-        elif goal == "signups":
-            facts.append(f"{_people(done)} signed up")
-        else:
-            one, many = ("order", "orders") if goal == "orders" else ("inquiry", "inquiries")
-            facts.append(f"{_amount(done, one, many)} came in")
+    if done is not None:
+        facts.append(_count_fact(words, done))
     if goal == "inquiries" and known.get("bookings") == 0:
         facts.append("nobody booked")
     if not facts:
@@ -476,7 +512,7 @@ def _undecided_why(known: dict[str, int | float], goal: str | None) -> str:
     elif not clicks:
         ask = "we don't know how many people saw it"
     else:
-        ask = _GOAL_ASK[goal] if goal else "we don't have a number for your goal yet"
+        ask = _GOAL_ASK[words]
     text = facts[0] if len(facts) == 1 else ", ".join(facts[:-1]) + " and " + facts[-1]
     return f"{text[0].upper()}{text[1:]}, but {ask}."
 
@@ -490,11 +526,18 @@ def next_change(
     now: datetime,
 ) -> NextChange:
     """One explainable change for an active campaign, from its latest posted post and the result
-    matched to that post (the contract's table, first row that applies). The goal comes from
-    `onboarding.goal`: sales counts orders, subscribers signups, leads inquiries. For leads,
-    bookings are the separate step after an inquiry (setup saves "a booked call" as leads). Only
-    measured counts decide (`decided_counts`): an unmeasured count, or a legacy 0, never does."""
-    goal = goal_count(_dict(document.get("onboarding")).get("goal"))
+    matched to that post (the contract's table, first row that applies).
+
+    The result is judged by the count the Results page asked for when it was logged
+    (`primary_metric`), else by the one it asks for now (`primary_count` of the onboarding), so
+    the advice names the question the seller answered (Dec 24): orders for sales (copies sold for
+    an author, whatever the goal), signups for subscribers, inquiries for leads and for a
+    services business. Advice about the next post ("Count ... on your next post") names the
+    count the page asks for now, with or without a result. For inquiries, bookings are the
+    separate step after an inquiry (setup saves "a booked call" as leads). Only measured counts
+    decide (`decided_counts`): an unmeasured count, or a legacy 0, never does."""
+    onboarding = _dict(document.get("onboarding"))
+    asked = primary_count(onboarding)
     posted = [(index, post) for index, post in enumerate(drafts) if _is_posted(post)]
     if not posted:
         return NextChange(
@@ -519,12 +562,16 @@ def next_change(
                 change="Nothing yet",
                 check_after=due.astimezone(UTC).isoformat(),
             )
+        # No numbers to judge: ask for the count the page asks for now.
         return NextChange(
             kind="measure_next_time",
             why=UNKNOWN_WHY if result is not None else NO_RESULT_WHY,
             keep=KEEP_OFFER,
-            change=_measure_change(goal),
+            change=_measure_change(_words(asked, onboarding)),
         )
+    # The count the seller answered when logging it; the stored one wins over today's question.
+    goal = result_goal_count(result, asked) or asked
+    words = _words(goal, onboarding)
     known = decided_counts(result)
     if known.get("reach") == 0:
         # Nobody saw it, so the words weren't tested. An unmeasured reach never gets here.
@@ -539,7 +586,7 @@ def next_change(
         # nothing, and the why leaves it out.
         known = {key: value for key, value in known.items() if key != "reach"}
     reach, clicks = known.get("reach"), known.get("clicks")
-    done = known.get(goal) if goal else None
+    done = known.get(goal)
     booked = known.get("bookings") if goal == "inquiries" else None
     if booked:
         return NextChange(
@@ -568,32 +615,27 @@ def next_change(
             keep="Your offer and where you posted it",
             change="The opening line",
         )
-    if goal and clicks and done == 0:
+    if clicks and done == 0:
         return NextChange(
             kind="check_path",
-            why=f"{_people(clicks)} clicked and {_GOAL_NOBODY[goal]}.",
+            why=f"{_people(clicks)} clicked and {_GOAL_NOBODY[words]}.",
             keep="Your post",
             change="Check the link, form or checkout on a phone",
         )
-    if goal and done:
-        if goal == "signups":
-            why = f"{_people(done)} signed up."
-        elif goal == "orders":
-            why = f"It brought in {_amount(done, 'order', 'orders')}."
-        else:
-            why = f"It brought in {_amount(done, 'inquiry', 'inquiries')}."
+    if done:
         return NextChange(
             kind="repeat_with_one_change",
-            why=why,
+            why=_done_why(words, done),
             keep=KEEP_WORKED,
             change=REPEAT_CHANGE,
         )
     return NextChange(
         kind="measure_next_time",
-        why=_undecided_why(known, goal),
+        why=_undecided_why(known, goal, words),
         keep=KEEP_OFFER,
-        # Clicks counted as 0 end up here only when reach is unknown, so ask for reach.
-        change=COUNT_REACH if clicks == 0 else _measure_change(goal),
+        # Clicks counted as 0 end up here only when reach is unknown, so ask for reach. Otherwise
+        # ask for the count the page asks for now: the next post is logged against that question.
+        change=COUNT_REACH if clicks == 0 else _measure_change(_words(asked, onboarding)),
     )
 
 
