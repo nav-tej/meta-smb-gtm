@@ -62,6 +62,36 @@ CAMPAIGNS_BYTE_BUDGET = 1_000_000
 POSTS_BYTE_BUDGET = 300_000
 # Where a campaign post's buyer link may come from (a place to share never is one).
 BUYER_LINK_SOURCES = frozenset({"seller", "previous_post", "offer", "shop"})
+# Where sellers share posts, never where buyers act: the same list as VENUE_HOSTS in
+# src/api/static/demo-run.js and today.js (tests/test_campaign_draft_variety.py keeps them equal).
+VENUE_HOSTS = frozenset(
+    {
+        "instagram.com",
+        "facebook.com",
+        "fb.com",
+        "linkedin.com",
+        "x.com",
+        "twitter.com",
+        "tiktok.com",
+        "threads.net",
+        "pinterest.com",
+        "youtube.com",
+        "youtu.be",
+        "reddit.com",
+        "meetup.com",
+        "eventbrite.com",
+        "discord.com",
+        "discord.gg",
+        "goodreads.com",
+        "nextdoor.com",
+        "quora.com",
+        "t.me",
+        "whatsapp.com",
+        "slack.com",
+    }
+)
+# The saved shop links a draft tries for its buyer link, in order.
+MAX_SHOP_LINKS = 10
 MAX_POSTS_PER_CAMPAIGN = 24
 MAX_CAMPAIGN_POSTS = 120
 FULL = "Your campaigns are full. Remove a few saved places first."
@@ -855,6 +885,100 @@ def known_campaign_id(document: dict[str, Any], campaign_id: str | None) -> str 
     return campaign_id if any(c.id == campaign_id for c in campaigns(document)) else None
 
 
+def is_venue_host(host: str) -> bool:
+    """A host where sellers share posts (a social network, forum, event or chat site), with its
+    subdomains: never where buyers act."""
+    name = host.strip().lower().rstrip(".")
+    name = name[4:] if name.startswith("www.") else name
+    return any(name == venue or name.endswith("." + venue) for venue in VENUE_HOSTS)
+
+
+def _page(url: str) -> tuple[str, str, str]:
+    """A clean address as a page: its host (and port) without "www.", its path without a
+    trailing slash, and its query. The scheme doesn't make another page."""
+    parts = urlsplit(url)
+    netloc = parts.netloc.lower()
+    netloc = netloc[4:] if netloc.startswith("www.") else netloc
+    return netloc, parts.path.rstrip("/"), parts.query
+
+
+def _places_to_share(document: dict[str, Any]) -> set[tuple[str, str, str]]:
+    """Every place the seller saved on any campaign (a community, event or submission page),
+    whatever its eligibility, as pages."""
+    found: set[tuple[str, str, str]] = set()
+    for campaign in campaigns(document):
+        for place in campaign.destinations:
+            try:
+                found.add(_page(clean_destination_url(place.url)))
+            except CampaignError:
+                continue
+    return found
+
+
+def _buyer_url(raw: Any, places: set[tuple[str, str, str]]) -> str | None:
+    """A clean public address buyers can act on, or None. An address that doesn't clean, a saved
+    place to share or an address on a venue host is never one."""
+    if not isinstance(raw, str):
+        return None
+    try:
+        url = clean_destination_url(raw)
+    except CampaignError:
+        return None
+    if is_venue_host(urlsplit(url).hostname or "") or _page(url) in places:
+        return None
+    return url
+
+
+def _angle(cell_id: Any, structure_id: Any) -> str:
+    """A draft's angle: its playbook cell and structure, or "none" without a cell."""
+    if isinstance(cell_id, str) and cell_id and isinstance(structure_id, str) and structure_id:
+        return f"{cell_id}/{structure_id}"
+    return "none"
+
+
+def _opening(post: dict[str, Any]) -> str:
+    """The saved fact an earlier campaign post opened with: recorded when it was made, else its
+    hook (posts made before Dec 23). A seller's edit never frees a fact for another angle."""
+    opened = post["opened_with"] if "opened_with" in post else post.get("hook")
+    return opened if isinstance(opened, str) else ""
+
+
+def _draft_words(
+    facts: list[str],
+    earlier: list[dict[str, Any]],
+    angle: str,
+    structure: playbooks.PlaybookStructure | None,
+) -> tuple[str, str, str]:
+    """(hook, caption, opened_with) for a new draft, from saved facts only, with no model call.
+
+    The hook is a fact no earlier post for this audience and offer opened with, else (a revisit)
+    the one this angle opened with longest ago. A fact another angle opened with is never
+    reused, so two drafts with another structure or cell never open alike (Dec 23: the rotation
+    by post count alone repeated draft 1's words on draft 4, on draft 2 with one saved fact, and
+    across two cells). With no fact left for its angle, a draft asks for its structure's first
+    step in brackets, for the seller to fill in; without a cell it opens with nothing. The
+    caption holds up to two more facts, in order after the hook.
+    """
+    hooks = [_text(fact, 180) for fact in facts]
+    owner: dict[str, str] = {}
+    last: dict[str, int] = {}
+    for index, post in enumerate(earlier):
+        opened = _opening(post)
+        if opened in hooks:
+            owner.setdefault(opened, _angle(post.get("cell_id"), post.get("structure_id")))
+            last[opened] = index
+    lead = next((i for i, hook in enumerate(hooks) if hook not in owner), None)
+    if lead is None:
+        mine = [i for i, hook in enumerate(hooks) if owner.get(hook) == angle]
+        if mine:
+            lead = min(mine, key=lambda i: last[hooks[i]])
+    if lead is None:
+        ask = playbooks.opening_ask(structure) if structure else ""
+        return _text(ask, 180), _text("\n\n".join(facts[:2]), 1200), ""
+    rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
+    return hooks[lead], _text("\n\n".join(rest), 1200), hooks[lead]
+
+
 def create_post(
     document: dict[str, Any], campaign_id: str, request_id: str, *, now: datetime | None = None
 ) -> tuple[dict[str, Any], dict[str, Any], bool]:
@@ -890,11 +1014,10 @@ def create_post(
     offer = campaign.offer_ref
     saved_offer = _dict(research(document).get("offer"))
     same_offer = _text(saved_offer.get("title"), 200) == offer
-    # Each new draft leads with a different saved fact: the audience's content idea, the
-    # buyer's reason, then the offer page's own bullets (only for that same offer). Nothing
-    # else is written for the seller, so the next draft's words change with it (Dec 22, Nav's
-    # growth review: two drafts had identical words despite a structure change).
-    position = len(campaign_posts(document, campaign_id))
+    # The words are only saved facts: the audience's content idea, the buyer's reason, then the
+    # offer page's own bullets (only for that same offer). Nothing else is written for the
+    # seller (Dec 22, Nav's growth review: two drafts had identical words despite a structure
+    # change). Which fact opens the draft follows its angle (`_draft_words`).
     facts: list[str] = []
     bullets = saved_offer.get("bullets") if same_offer else None
     # A bullet is stored as {text, source_url}; older research may hold a plain string.
@@ -906,14 +1029,19 @@ def create_post(
         fact = _text(raw_fact, 1200)
         if fact and fact not in facts:
             facts.append(fact)
-    hook = caption = ""
-    if facts:
-        lead = position % len(facts)
-        hook = _text(facts[lead], 180)
-        rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
-        caption = _text("\n\n".join(rest), 1200)
-    ctas = cell.cta if cell else []
-    cta = ctas[position % len(ctas)].text if ctas else ""
+    # Every campaign post for this audience and offer, in the order they were made: a second
+    # campaign on another channel (another cell) shares the same saved facts.
+    earlier = [
+        p
+        for p in campaign_posts(document)
+        if p.get("audience_id") == campaign.audience_id and p.get("offer_ref") == offer
+    ]
+    angle = _angle(cell.id if cell else None, structure.id if structure else None)
+    hook, caption, opened_with = _draft_words(facts, earlier, angle, structure)
+    # The cell's default call to action only: the others hold only when a fact we may not have
+    # is true ("DM me to order or ask about commissions", "Call now"), and one is advice to the
+    # seller rather than words to post (Dec 23).
+    cta = playbooks.default_cta(cell).text if cell else ""
     # The reviewed cells name the offer as [item] (a pin) or [book] (an author's cells).
     for placeholder in ("item", "book", "product", "service", "offer", "title"):
         cta = cta.replace(f"[{placeholder}]", offer)
@@ -932,9 +1060,11 @@ def create_post(
         else None
     )
 
-    # The buyer's link: where the last post sent buyers, the offer's own page, or the shop. A
-    # place to share (a community, event or submission page) or the page where an audience was
-    # seen is never the buyer's link, whatever its eligibility (Dec 22 growth review).
+    # The buyer's link: where the last post sent buyers, the offer's own page, else a saved shop
+    # link; the page where an audience was seen is never a candidate. A place to share is never
+    # the buyer's link (Dec 22 growth review), whichever of these it comes through (Dec 23): a
+    # place the seller saved on any campaign (a community, event or submission page, whatever
+    # its eligibility) or an address on a venue host such as instagram.com or meetup.com.
     def buyer_link(post: dict[str, Any]) -> str | None:
         if post.get("campaign_id"):
             if post.get("destination_source") in BUYER_LINK_SOURCES:
@@ -942,20 +1072,20 @@ def create_post(
             return None
         return post.get("offer_source_url")
 
+    places = _places_to_share(document)
+    shops = _dict(document.get("onboarding")).get("shop_urls")
+    shops = shops[:MAX_SHOP_LINKS] if isinstance(shops, list) else []
     destination = ""
     destination_source = "none"
     for candidate, source in (
         (buyer_link(latest) if latest else None, "previous_post"),
         (saved_offer.get("source_url") if same_offer else None, "offer"),
-        (next(iter(_dict(document.get("onboarding")).get("shop_urls") or []), None), "shop"),
+        *((shop, "shop") for shop in shops),
     ):
-        if isinstance(candidate, str):
-            try:
-                destination = clean_destination_url(candidate)
-                destination_source = source
-                break
-            except CampaignError:
-                continue
+        link = _buyer_url(candidate, places)
+        if link:
+            destination, destination_source = link, source
+            break
     photo = next(
         (
             p.get("photo_url")
@@ -983,6 +1113,9 @@ def create_post(
         "hook": hook,
         "caption": caption,
         "cta": cta[:220],
+        # The saved fact the draft opened with ("" when it asked for its first step). Not
+        # editable, so a seller's edit never frees the fact for another angle.
+        "opened_with": opened_with,
         "destination_url": destination,
         "destination_source": destination_source,
         "photo_url": photo,
