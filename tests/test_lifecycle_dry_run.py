@@ -29,7 +29,7 @@ def test_offline_previews(tmp_path: Path) -> None:
     assert "Starter is $12 a month" not in (tmp_path / "consultant-week2.html").read_text()
     assert "4 clicks" in (tmp_path / "artist-week2.txt").read_text()
     assert (
-        "Log a result: https://lifecycle-preview.invalid/progress"
+        "Log how it did: https://lifecycle-preview.invalid/progress"
         in (tmp_path / "artist-week2.txt").read_text()
     )
     # The three campaign fixtures: the Post row follows each one's campaign, and every Day-3

@@ -5068,7 +5068,8 @@
       latestSetupPosted && (!newest || String(latestSetupPosted.posted_at || '') > newestOutcomeTs)
     );
     let resultText;
-    let resultLinkLabel = 'Log a result';
+    // The same words as the campaign cards and Create (Dec 24).
+    const resultLinkLabel = 'Log how it did';
     let resultHref = own('/progress');
     // A campaign's posted post still waiting for its result: the link carries its post and
     // campaign ids, so the result moves that campaign on (as in the Monday email).
@@ -5082,12 +5083,10 @@
         ? `Check again ${waitDate}, or log how it did once you have numbers.`
         : 'Logging how it did takes 30 seconds.';
       resultText = [`You posted "${loggedTitle}". Log how it did`, logNote];
-      resultLinkLabel = 'Log how it did';
       resultHref = own(logHref);
     } else if (setupPostedNewer) {
       const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
       resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
-      resultLinkLabel = 'Log how it did';
       // The channel picks the right row in Results' log form (a pin is not an Instagram post).
       const postedChannel = String(latestSetupPosted.channel || '').trim().toLowerCase();
       const logParams = new URLSearchParams({ title: postedTitle });

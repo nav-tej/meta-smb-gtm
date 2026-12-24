@@ -211,7 +211,8 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                     " window.museTrack = (n, p) => window.__events.push([n, p]);"
                     " document.addEventListener('click', (e) => e.preventDefault(), true);")
                 page.click("#thisWeekPostBtn")
-                page.get_by_role("link", name="Log a result").click()
+                page.locator("#firstMoveCard [data-row=result]").get_by_role(
+                    "link", name="Log how it did", exact=True).click()
                 page.get_by_role("link", name="Check for changes").click()
                 # The Move row's link (since Dec 4) went out as an event named "undefined".
                 page.locator("#firstMoveCard [data-row=move] a").click()
@@ -303,7 +304,8 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
                 " window.museTrack = (n, p) => window.__events.push([n, p]);"
                 " document.addEventListener('click', (e) => e.preventDefault(), true);")
             page.click("#thisWeekPostBtn")
-            page.get_by_role("link", name="Log a result").click()
+            page.locator("#firstMoveCard [data-row=result]").get_by_role(
+                "link", name="Log how it did", exact=True).click()
             events = page.evaluate("window.__events")
             assert events == [
                 ["this_week_post_opened", {{"from_move": False, "from_campaign": False}}],

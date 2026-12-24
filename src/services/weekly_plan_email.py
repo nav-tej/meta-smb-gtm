@@ -211,7 +211,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
             if post_id := campaigns._safe_id(latest.get("id")):
                 params["post"] = post_id
             result_link += "?" + urlencode(params)
-    result = "No results logged yet. Log a result after you post."
+    result = "No results logged yet. Log how it did after you post."
     if newest:
         result = "Last logged: " + str(newest["title"])
         if newest.get("date"):
@@ -221,7 +221,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         ("Changed", change_text, "Review sites", app + "/profile#competitors"),
         ("Move", move_text, "Review profile", app + "/profile"),
         post_row,
-        ("Result", result, "Log a result", result_link),
+        ("Result", result, "Log how it did", result_link),
     ]
 
 
