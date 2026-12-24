@@ -59,6 +59,7 @@
     .pg-extras-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem 0.75rem; }
     .pg-item-metrics { display: flex; gap: 0.35rem 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
     .pg-item-legacy { justify-self: start; display: inline-flex; align-items: center; font-size: 13.5px; color: #4a463e; background: #f2efe8; padding: 3px 10px; border-radius: 999px; font-weight: 600; }
+    .pg-item-unasked { color: #5d584e; font-style: italic; }
     .pg-item-notes { margin: 0; font-size: 14px; color: #49453e; line-height: 1.45; overflow-wrap: anywhere; }
     .pg-timeline-item.is-legacy { border-left-color: #8c8577; }
     .pg-saved-note { margin: 0 0 1.25rem; padding: 0.7rem 1rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.25); font-size: 14px; line-height: 1.45; color: #1e3a29; display: grid; gap: 0.2rem; }
@@ -1307,6 +1308,16 @@
                 }
                 if (measuredList.includes('revenue') && typeof item.revenue === 'number') {
                   addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
+                }
+                // The count the question asked (PR #74 stamps it when the result is logged), left
+                // blank: it reads "not counted", never 0.
+                const asked = typeof item.primary_metric === 'string' ? item.primary_metric : '';
+                if (asked && Object.prototype.hasOwnProperty.call(SUMMARY_LABELS, asked) && !measuredList.includes(asked)) {
+                  const span = document.createElement('span');
+                  span.className = 'pg-item-unasked';
+                  span.dataset.notCounted = asked;
+                  span.textContent = `${asked === 'orders' && books ? 'Copies sold' : SUMMARY_LABELS[asked]}: not counted`;
+                  metrics.appendChild(span);
                 }
               }
             } else {

@@ -98,9 +98,10 @@ LOADED = '#pgLogForm[data-workspace-loaded="1"]'
 
 
 def shot(page, name):
+    # The dialog as the viewport shows it; a saved page whole.
     if SHOTS:
         Path(SHOTS).mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=str(Path(SHOTS) / name))
+        page.screenshot(path=str(Path(SHOTS) / name), full_page="-saved-" in name)
 
 
 def no_overflow(page, label):
@@ -1118,6 +1119,23 @@ with sync_playwright() as p:
         assert page.input_value("#pgFormTitle") == "Gallery night" and page.input_value("#pgGoalCount") == "3"
         assert len(events(page)) == 2
 
+        # E2. The question's count left blank, reach counted: the row says the asked count
+        #     (PR #74's stamped primary_metric) is not counted, never 0.
+        page.click("#pgCancelBtn")
+        page.wait_for_function(CLOSED, timeout=5000)
+        page.click("#pgOpenLogBtn")
+        page.wait_for_function(OPEN, timeout=5000)
+        page.fill("#pgFormTitle", "Window poster")
+        page.fill("#pgGoalCount", "")
+        page.fill("#pgFormReach", "30")
+        poster = save(page)
+        assert poster.status == 200 and poster.json()["outcome"].get("primary_metric") == "orders", poster.json()
+        page.wait_for_function(CLOSED, timeout=5000)
+        row = page.locator("#pgTimelineList li", has_text="Window poster").inner_text()
+        assert "Reach: 30" in row and "Orders: not counted" in row, row
+        assert "Orders: 0" not in row, row
+        assert len(events(page)) == 3
+
         # F. Reload: the account holds what was really saved, once each.
         page.reload(wait_until="networkidle", timeout=20000)
         page.wait_for_selector(LOADED, state="attached", timeout=15000)
@@ -1136,7 +1154,12 @@ print("PR74_PARITY_OK")
         assert live_calls == []
         rows = stores["u-art74"]["document"]["outcomes"]
         titles = [o["title"] for o in rows]
-        assert titles == ["Speckled stoneware mug", "Stale pin", "Holiday market"], titles
+        assert titles == [
+            "Speckled stoneware mug",
+            "Stale pin",
+            "Holiday market",
+            "Window poster",
+        ], titles
         stale = rows[1]
         assert "post_id" not in stale and stale["measured"] == ["orders"], stale
     finally:
