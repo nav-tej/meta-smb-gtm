@@ -6,9 +6,14 @@ contract.
 
 **Status:**
 - **Live (PR #39):** campaigns, their next action and result links (A1).
-- **Merged for the next release:** Market and destinations (A2).
-- **Built, not merged (Dec 22, `claude/typed-results-dec22`):** typed results and the
-  campaign's next change. Report: `CLAUDE_TYPED_RESULTS_DEC22.md`.
+- **Live (PR #41):** Market and destinations (A2).
+- **In release PR #65 (`9382e5a`), not released yet:** typed results and the campaign's next
+  change (Dec 22). Report: `CLAUDE_TYPED_RESULTS_DEC22.md`.
+- **On the night candidate (`claude/rc-night-dec22`), not released yet:** the next change's
+  Dec 23 rules (PR #71), draft variety (PR #73) and result guarantees (PR #74).
+- **Dec 24 (`claude/server-followups-dec24`):** the next change judges a result by the count its
+  seller was asked for, title matching needs a known posting time, and a caption never repeats
+  the previous draft. Report: `CLAUDE_SERVER_FOLLOWUPS_DEC24.md`.
 
 ## What a campaign is
 
@@ -121,14 +126,74 @@ today. Publication is never inferred from opening a platform or from copying a d
   - `counted` says how many results reported each count, so 0 orders from three results that
     counted orders differs from nobody counting orders;
   - `unknown_results` and `legacy_results` count those rows;
-  - `net_roi_usd` stays null until a result reported revenue.
+  - `net_roi_usd` is null unless every result reported revenue (Dec 23; an "I don't know"
+    result's revenue is unknown too). `counted["revenue"]` of `moves_count`, with
+    `total_revenue_usd`, keeps the coverage visible. Legacy rows report their four numbers, so an
+    all-legacy history keeps its net.
+
+**Result guarantees (Dec 23, PR #74; `CLAUDE_RESULT_GUARANTEES_DEC23.md`):**
+
+| Field | Where | Rule |
+|---|---|---|
+| `request_id` | POST request; stored; returned by GET | The page's optional retry key: 8 to 64 of `[A-Za-z0-9_-]` (the campaign routes' `REQUEST_ID_PATTERN`), else 422 with `fields: ["request_id"]`. The same key with the same content returns the saved result with `already_saved: true` and writes nothing (no version bump, no second count). The same key with other content gets 409 "This form already saved a different result. Reload the page to log another one." Keys are looked up only in the verified owner's workspace, and a key is never the result's `id`. Without a key, two posts are two results. "Same content" is `request_hash`, a SHA-256 of what the page sent (the links as sent, the date only when the page sent one), stored beside the key and returned by no route. A stored key that isn't valid reads as none. |
+| `primary_metric` | stored; returned by GET and POST | The count the Results page asked for when the result was logged: `primary_count(onboarding)` from the same read the save writes into, one of `orders`, `signups` or `inquiries` (the mapping below). The server stamps every new result, typed, "I don't know" or legacy-shaped; a client's value is ignored like any field the request doesn't define, never refused. Changing the goal later never re-judges a result. Readers use `result_goal_count(result, primary_count(onboarding))`: the stored count, else the one the page asks for now (results logged before Dec 23). A stored value outside the three counts reads as none. |
+| `link_note` | POST answer only | Why part of a link was left off, in plain words, or null. Notes never ask the seller to log again (a second log would count twice). The cases are below. |
+| `already_saved` | POST answer only | True when the POST was a retry of a result already saved: nothing new was written or counted. |
+| `summary.channel_history` | `GET /summary`, and the summary in GET and POST answers | A list of `{campaign_id, channel, primary_metric, results_logged, results_reported, latest}`, one row per campaign, channel and count, never across campaigns. Only results with both a post and a campaign id count. `results_logged` counts them; `results_reported` counts those that reported the row's count, a measured 0 included ("I don't know", an unmeasured count and a legacy 0 report nothing). `latest` holds up to two `{post_id, date, value}`, newest first: stored order is logging order, and a post's later report replaces its earlier one unless it didn't count the number. Read-only context for later channel advice. |
+
+The count the Results page asks for (`primary_count`, mirroring `currentGoalSpec` in
+`progress.html` as rewritten on `claude/results-ui-parity-dec23`). `goal` and `business_type` are
+read trimmed and lowercased; the books check is exact; a value that isn't text counts as unset.
+
+| Saved onboarding | The page asks | Count |
+|---|---|---|
+| goal `sales` | "How many orders?" ("How many copies sold?" for an author) | `orders` |
+| goal `subscribers` | "How many new subscribers?" | `signups` |
+| goal `leads` | "How many people asked about working with you?" | `inquiries` |
+| any other goal or none, `creator_kind` `books` | "How many copies sold?" | `orders` |
+| same, `business_type` `services` (or no known type and `creator_kind` `services`) | the leads question | `inquiries` |
+| same, anything else | "How many orders?" | `orders` |
+
+Links on a POST (the Dec 9 and Dec 22 rules, unchanged: a post or campaign id is kept only when
+it names the owner's records, a post must be one of the named campaign's, a campaign post needs
+its own campaign, and a mismatched pair drops both):
+
+| Case | Saved as | `link_note` |
+|---|---|---|
+| Stale post | without the post; a known campaign stays | "Saved, but not linked to that post: we couldn't find it in your setup." |
+| Unknown campaign | without the campaign; a known setup post stays | "Saved, but not linked to that campaign: we couldn't find it." |
+| Both unknown | without both | "Saved, but not linked: we couldn't find that post or campaign in this account." |
+| Mismatched pair (setup post) | without both | "Saved, but not linked: that post isn't part of that campaign." |
+| Campaign post with another, no or an unknown campaign | without both | "Saved, but not linked: that post is part of another campaign." |
+| A dropped post that its title would credit to another post | nothing: 409 "We couldn't tell which post this result is for, so we didn't save it. Open the post from Home or its campaign, then log it." | none |
+
+The retry check runs before the link checks, so a retry of a saved result is answered (with the
+same note) even if a new save would now be refused.
+
+Other POST and GET rules (Dec 23):
+- **Counts are whole JSON numbers:** `true`, `false`, text and fractions (`2.0` included) are
+  422. Revenue may be whole or decimal; text, `true` and non-finite values are 422. Legacy-shaped
+  requests too.
+- **A failed workspace read** answers the account service's 503 on GET, GET summary and POST,
+  never an empty history.
+- **An unreadable history** (results that aren't a list, or a document that isn't an object) is
+  never replaced: the POST answers 409 and saves nothing; GET stays 200 with an empty list.
+- **One malformed stored result** is skipped on read and kept as it was on save.
 
 **How a result meets its post** (matched once per workspace, one result per post):
-- by `post_id`;
+- by `post_id`, the seller's own link, checked when it was saved. A post marked posted without a
+  readable `posted_at` is still credited this way;
 - otherwise by the whole title (or the 80 characters a log link carries), on the same
-  platform (`instagram` meets `instagram_feed`), posted before the result was logged;
+  platform (`instagram` meets `instagram_feed`), posted before the result was logged. Since
+  Dec 24 both times must be readable: a post marked posted without a readable `posted_at` may
+  have gone out after the result, and a result without a readable `created_at` can't show it
+  came after the post, so neither is credited by title. A campaign post matches by id only;
 - never a result logged before the posts were written (`research.posts_completed_at`): "Run
   again" gives new posts the ids of the old ones.
+
+The POST's title refusal (above) uses this same match. A post marked posted after a result was
+saved gets a later `posted_at` from its route, so the title never credits that result to it
+later either.
 
 ### Opportunity (read-only, never stored)
 
@@ -197,7 +262,7 @@ own document.
 | `POST /api/v1/campaigns/{id}/destinations` | Add a seller destination | 20 at most. |
 | `DELETE /api/v1/campaigns/{id}/destinations/{dst}` | Remove one | Send a JSON body with `expected_owner` and `expected_version` (without one: 422). |
 | `GET /api/v1/market` | The Market projection | No model calls, no runs. Signed out, it answers 401. |
-| `POST /api/v1/outcomes` (existing) | Accepts `post_id` and `campaign_id`, and since Dec 22 typed counts (`measured`, `status`) | Ids are checked against the owner's document; unknown ids are dropped, not stored. A typed request names exactly its numbers (see Outcome). |
+| `POST /api/v1/outcomes` (existing) | Accepts `post_id` and `campaign_id`, since Dec 22 typed counts (`measured`, `status`), and since Dec 23 a retry key (`request_id`) | Ids are checked against the owner's document; unknown ids are dropped, not stored, with a `link_note`. A typed request names exactly its numbers. The server stamps `primary_metric`; the answer carries `link_note` and `already_saved` (see Outcome). |
 
 **Release order:**
 - **PR A1:** contract, fixtures, campaign create/update/list, the next action and outcome links
@@ -251,7 +316,11 @@ no structure or CTA guidance. The seller reviews all words before posting.
 | `audience_id`, `offer_ref`, `channel`, `format` | strings | Saved campaign and research references; format comes from the cell when available. |
 | `source`, `cell_match`, `cell_id`, `cell_version` | strings / integer / null | `playbook`; match is `exact`, `other_kind` or `none`. Cell id and version are absent for `none`. |
 | `structure_id`, `structure_name`, `structure_steps`, `revisit` | strings / list / boolean | Guidance beside the words. Use an unused structure first, then least recently used. |
-| `hook`, `caption`, `cta`, `opened_with` | strings | Seller editable (not `opened_with`), at most 180, 1,200 and 220 characters. The words are only saved facts, in this order: the audience's `what_to_make`, its `why_they_buy`, then the offer page's bullets (only when the campaign's offer is that offer). A draft's angle is its cell and structure (`none` without a cell). The hook is the first fact no earlier campaign post for this audience and offer opened with, across campaigns; else, on a revisit, the fact this angle opened with longest ago. A fact another angle opened with is never reused, so another structure or cell never opens alike (Dec 23). With no fact left for its angle, the hook asks for the structure's first step in brackets for the seller to fill in ("[A belief in the field]"; reviewed cell wording, never a claim); without a cell it is empty. The caption holds up to two more facts in order after the hook (the first two when the hook asks). `opened_with` keeps the fact the draft opened with (`""` when it asked), so an edit never frees it; older posts count by their hook. The CTA is the cell's default one (its `when` starts with "default"), with known offer placeholders filled: the others hold only when a fact we may not have is true (commissions, a phone number, a booking link, readers who have the book). |
+| `hook`, `caption`, `cta` | strings | Seller editable, at most 180, 1,200 and 220 characters. The words are only saved facts, in this order: the audience's `what_to_make`, its `why_they_buy`, then the offer page's bullets (only when the campaign's offer is that offer), or a structure's own reviewed step in brackets. A draft's angle is its cell and structure (`none` without a cell). |
+| `hook` | string | The first fact no earlier campaign post for this audience and offer opened with, across campaigns; else, on a revisit, the fact this angle opened with longest ago. A fact another angle opened with is never reused, so another structure or cell never opens alike (Dec 23). With no fact left for its angle, the hook asks for the structure's first step in brackets for the seller to fill in ("[A belief in the field]"; reviewed cell wording, never a claim); without a cell it is empty. |
+| `caption` | string | Never repeats the previous draft's words (Dec 24; the previous draft is the latest campaign post for this audience and offer, across campaigns). Up to two saved facts, in order after the hook (from the first when the hook asks), that the previous draft didn't say word for word: not its `opened_with`, nor any sentence in its `hook` or `caption` as saved, the seller's edits included (spacing and case aside; a fact inside a longer sentence counts, part of a word doesn't). With no such fact, the caption asks for the structure's next step in brackets (`playbooks.next_step_asks`: the steps after the opening, without the last one, which is the call to action, button or link), for example "[Description: why this piece fits it]". A step the previous caption already asked for is passed over for the following one. Without a cell it is empty, since there is no reviewed step to ask for. |
+| `cta` | string | The cell's default one (its `when` starts with "default"), with known offer placeholders filled: the others hold only when a fact we may not have is true (commissions, a phone number, a booking link, readers who have the book). |
+| `opened_with` | string, not editable | The saved fact the draft opened with (Dec 23), `""` when its hook asked for the first step. The PATCH model has no such field, so a seller's edit never frees the fact for another angle, and the next caption never repeats it. Older posts without it count by their hook. |
 | `destination_url`, `destination_source` | string | The buyer's link, a clean public URL. In order: the link the last posted post sent buyers to (`previous_post`; a campaign post's only when its own source was a buyer link), the offer's page (`offer`), the first usable saved shop link of the first 10 (`shop`), else blank (`none`). A seller can replace it (`seller`). A place to share is never the buyer's link, whichever source it comes through (Dec 23): a place saved on any campaign (a community, event or submission page, matched as a page: scheme, `www.` and a trailing slash don't count), whatever its eligibility, or an address on a venue host (`campaigns.VENUE_HOSTS`, the same list as `VENUE_HOSTS` in `demo-run.js` and `today.js`, subdomains included). The page an audience was seen on is never a candidate. |
 | `photo_url`, `photo_source` | string or null, string | Only a photo from the seller's own records: a non-dismissed profile entry's image (the photos setup offers) or a photo already on one of their posts. A pasted address gets 422. Carried from the latest post for the same offer, or chosen by the seller. No image bytes. |
 | `status`, `created_at`, `posted_at` | enum, timestamps | `draft`, `posted`, `skipped`; creation is server time. Posting sets `posted_at` once. A posted post is immutable; skipped can return to draft. |
@@ -282,20 +351,30 @@ read. None of them is stored.
   ids.
 - `next_change` is the campaign's one next change; see below.
 
-## Next change (Dec 22, rules added Dec 23; derived on every read, never stored)
+## Next change (Dec 22, rules added Dec 23, counts Dec 24; derived on every read, never stored)
 
 `CampaignView.next_change` is `{kind, why, keep, change, check_after}`, computed on every
 `GET /api/v1/campaigns` read from saved data, with no model call.
 
 - **What decides:** the campaign's posted post that went out last (by `posted_at`; stored order
   breaks ties) and the result matched to that post (`logged_for`).
-- **The goal** comes from `document.onboarding.goal`, not the campaign's own `goal`:
+- **The goal count (Dec 24)** is the count the seller was asked for, never the campaign's own
+  `goal`: `result_goal_count(result, primary_count(onboarding))`. That is the result's stored
+  `primary_metric` (the question it answered), else the count the Results page asks for now (the
+  `primary_count` table in Outcome):
   - `sales` reads `orders`;
   - `subscribers` reads `signups`;
   - `leads` reads `inquiries`, then `bookings` as the separate step after an inquiry (Dec 23).
     Setup has no bookings goal: the guest starter's "A booked call" and "A qualified reply"
     both save `leads`;
-  - other goals have no single count yet, and bookings decide nothing for them.
+  - any other goal (`readers`, `audience`, `sponsors`, `local`) or none reads the page's
+    question: `orders` ("How many copies sold?") for an author, `inquiries` for a services
+    business, else `orders`. Before Dec 24 these had no count, and an author who answered
+    "copies sold" was told we had no numbers to judge;
+  - bookings decide only when the count is `inquiries`.
+- **Without numbers** (no result, or "I don't know") and **for the next post** (`change` in
+  `measure_next_time`), the count named is the one the page asks for now: the next post is
+  logged against that question, whatever an older result answered.
 - **Only measured counts decide** (`decided_counts`): an unmeasured count or "I don't know"
   never triggers a row.
 - **Legacy results:** only their numbers above 0 decide, and they never carry bookings.
@@ -309,9 +388,9 @@ The first row that applies wins:
 | Posted, no result or `status: unknown`, inside the review window (3 days; 7 when the post's channel is `email`) | `wait`, with `check_after` = `posted_at` + window (ISO 8601 UTC) |
 | Same, after the window or without a `posted_at` | `measure_next_time` |
 | Nobody saw it: reach measured 0 and no measured count above 0 (Dec 23) | `repeat_with_one_change`: keep the opening line and offer, change where or when it's posted |
-| Leads: bookings measured above 0 (Dec 23) | `repeat_with_one_change` |
-| Leads: bookings measured 0, inquiries measured above 0 (Dec 23) | `check_path`: the reply |
-| Leads: bookings measured 0, clicks measured above 0 (Dec 23) | `check_path`: the booking page |
+| Inquiries: bookings measured above 0 (Dec 23) | `repeat_with_one_change` |
+| Inquiries: bookings measured 0, inquiries measured above 0 (Dec 23) | `check_path`: the reply |
+| Inquiries: bookings measured 0, clicks measured above 0 (Dec 23) | `check_path`: the booking page |
 | Reach measured above 0, clicks measured 0, goal count not above 0 | `change_opening` |
 | Clicks measured above 0, goal count measured 0 | `check_path` |
 | Goal count above 0 | `repeat_with_one_change` |
@@ -330,8 +409,10 @@ window, because the repo has no sourced one (`CLAUDE_NEXT_CHANGE_RULES_DEC23.md`
 **The words:**
 - `why` is one plain sentence using only measured numbers, for example "40 people saw it and
   nobody clicked." or "12 people clicked, but we don't know how many ordered."
-- `keep` and `change` are fixed phrases. For `measure_next_time`, `change` names the goal's
-  count, or reach when clicks were counted as 0 and reach was not.
+- Counts use the Results page's words (Dec 24). An author's orders are copies sold: "It sold 3
+  copies.", "12 people clicked and no copies sold.", "Count copies sold on your next post".
+- `keep` and `change` are fixed phrases. For `measure_next_time`, `change` names the count the
+  page asks for now, or reach when clicks were counted as 0 and reach was not.
 - Copy says "we", never "Muse", with no em dashes and no invented numbers.
 - `check_after` is null except for `wait`.
 
