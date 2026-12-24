@@ -53,6 +53,7 @@ from src.services.seller_memory import (
     respond_to_suggestion,
     suggest_memory_updates,
 )
+from src.services.seller_profile import VALID_GOALS
 from src.services.social_extract import extract_social_handles
 from src.services.youtube_videos import (
     ERR_TOO_MANY,
@@ -136,6 +137,12 @@ def _business_type(onboarding: object) -> BusinessType | None:
 def _creator_kind(onboarding: object) -> CreatorKind | None:
     value = onboarding.get("creator_kind") if isinstance(onboarding, dict) else None
     return _CREATOR_KINDS.get(value) if isinstance(value, str) else None
+
+
+def _setup_goal(onboarding: object) -> str | None:
+    """The goal the seller picked in setup (`onboarding.goal`), for Create's context bar."""
+    value = onboarding.get("goal") if isinstance(onboarding, dict) else None
+    return value if isinstance(value, str) and value in VALID_GOALS else None
 
 
 class SuggestionRespondRequest(BaseModel):
@@ -238,6 +245,7 @@ async def get_seller_memory(
             "business_name": "",
             "business_type": None,
             "creator_kind": None,
+            "setup_goal": None,
             "preferences": SellerPreferences().model_dump(mode="json"),
             "voice_profile": VoiceProfile().model_dump(mode="json"),
             "memory_entries": [],
@@ -275,6 +283,7 @@ async def get_seller_memory(
         "business_name": biz_name,
         "business_type": biz_type,
         "creator_kind": creator_kind,
+        "setup_goal": _setup_goal(onb),
         "preferences": pref.model_dump(mode="json"),
         "voice_profile": voice.model_dump(mode="json"),
         "memory_entries": [e.model_dump(mode="json") for e in pref.memory_entries],

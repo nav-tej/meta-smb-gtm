@@ -7,6 +7,9 @@ consultant on LinkedIn, an author on a newsletter); no network, no model calls, 
 - /profile keeps one filled button: "Edit setup" and the context panel's "Save as shop default"
   (or "Set your goal" while the panel is folded) are outlined; the campaign's next step stays
   the filled one.
+- Create's context bar shows the seller's own goal in the words setup showed them ("More email
+  subscribers", "More client inquiries", "More sales"), never the move's "Show it as a gift"
+  unless gifts are the seller's own goal.
 """
 
 from __future__ import annotations
@@ -18,7 +21,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
+from src.api.seller_memory import router as seller_memory_router
+from src.services.accounts import AccountSession
 from tests.test_api_calls_per_page_e2e import _find_playwright_python
 from tests.test_campaign_workspace_e2e import _start_campaign_server
 
@@ -186,6 +193,128 @@ print("PROFILE_ONE_FILLED_OK")
     )
     try:
         _run_browser(script, "PROFILE_ONE_FILLED_OK")
+        assert live_calls == []
+    finally:
+        server.should_exit = True
+        thread.join(timeout=3)
+
+
+def test_seller_memory_read_carries_the_setup_goal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GET /api/v1/seller-memory returns `setup_goal` from onboarding.goal, only a known goal."""
+    account = AccountSession(
+        user_id="u-goal",
+        email="u-goal@example.test",
+        email_verified=True,
+        access_token="tok",
+        session_id=None,
+    )
+    doc: dict[str, Any] = {"onboarding": {"business_name": "Cedar Lighthouse Books"}}
+
+    async def fake_resolve(request: Any, _response: Any = None, require_verified: bool = False):
+        if request.headers.get("x-test-auth") == "1":
+            return account
+        if require_verified:
+            raise HTTPException(401, "Sign in required")
+        return None
+
+    async def fake_load(_session: AccountSession) -> dict[str, Any]:
+        return {"document": deepcopy(doc), "version": 1, "owner_id": account.user_id}
+
+    monkeypatch.setattr("src.api.seller_memory.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.api.seller_memory.load_workspace", fake_load)
+    app = FastAPI()
+    app.include_router(seller_memory_router, prefix="/api/v1")
+    client = TestClient(app)
+
+    assert client.get("/api/v1/seller-memory").json()["setup_goal"] is None
+    for goal in ("subscribers", "leads", "sales", "readers"):
+        doc["onboarding"]["goal"] = goal
+        body = client.get("/api/v1/seller-memory", headers={"x-test-auth": "1"}).json()
+        assert body["setup_goal"] == goal
+    for odd in ("gift", "", None, 3, "Subscribers"):
+        doc["onboarding"]["goal"] = odd
+        body = client.get("/api/v1/seller-memory", headers={"x-test-auth": "1"}).json()
+        assert body["setup_goal"] is None, odd
+    doc.pop("onboarding")
+    assert (
+        client.get("/api/v1/seller-memory", headers={"x-test-auth": "1"}).json()["setup_goal"]
+        is None
+    )
+
+
+def test_create_context_bar_shows_the_sellers_own_goal_e2e(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The author (subscribers), consultant (leads) and art shop (sales) see their own goal in
+    Create's context bar at 375 and 1440 px; a seller whose own goal is gifts sees their words."""
+    author = _load_fixture("author")
+    author["onboarding"]["goal"] = "subscribers"
+    gifts = _load_fixture("art")
+    gifts["onboarding"].pop("goal")
+    gifts["preferences"]["goal"] = "More gift buyers before the holidays"
+    stores = _stores(
+        **{
+            "u-author": author,
+            "u-svc": _load_fixture("services"),
+            "u-art": _load_fixture("art"),
+            "u-gifts": gifts,
+        }
+    )
+    live_calls: list[str] = []
+    base, server, thread = _start_campaign_server(
+        monkeypatch, stores, live_calls=live_calls, research_live=True
+    )
+    script = (
+        PLAYWRIGHT_HELPERS
+        + f"""
+BASE = {base!r}
+EXPECTED = {{
+    "u-author": ("More email subscribers", 30),
+    "u-svc": ("More client inquiries", 60),
+    "u-art": ("More sales", 45),
+    "u-gifts": ("More gift buyers before the holidays", 45),
+}}
+
+def bar_texts(page):
+    page.wait_for_function(
+        "() => /^Using: ./.test(document.querySelector('#smStudioContextBar .ms-context-summary')?.textContent || '')",
+        timeout=20000,
+    )
+    summary = " ".join(page.locator("#smStudioContextBar .ms-context-summary").text_content().split())
+    page.click("#smStudioContextBar .ms-context-toggle")
+    goal = page.locator("#smStudioContextBar .sm-badge-goal").inner_text().strip()
+    bar = page.locator("#smStudioContextBar").inner_text()
+    return summary, goal, bar
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(headless=True)
+    try:
+        for width in (375, 1440):
+            for uid, (words, minutes) in EXPECTED.items():
+                ctx, page, errors = open_page(browser, BASE, uid, width)
+                page.goto(BASE + "/today", wait_until="networkidle", timeout=20000)
+                summary, goal, bar = bar_texts(page)
+                assert summary == f"Using: {{words}} · {{minutes}} min a week", (uid, width, summary)
+                assert goal == f"Goal: {{words}}", (uid, width, goal)
+                if uid != "u-gifts":
+                    assert "gift" not in bar.lower(), (uid, width, bar)
+                assert errors == [], (uid, width, errors)
+                ctx.close()
+        # The custom post page shows the same bar.
+        ctx, page, errors = open_page(browser, BASE, "u-author", 1440)
+        page.goto(BASE + "/create", wait_until="networkidle", timeout=20000)
+        summary, goal, bar = bar_texts(page)
+        assert summary == "Using: More email subscribers · 30 min a week", summary
+        assert "gift" not in bar.lower(), bar
+        assert errors == [], errors
+        ctx.close()
+    finally:
+        browser.close()
+print("CONTEXT_BAR_GOAL_OK")
+"""
+    )
+    try:
+        _run_browser(script, "CONTEXT_BAR_GOAL_OK")
         assert live_calls == []
     finally:
         server.should_exit = True

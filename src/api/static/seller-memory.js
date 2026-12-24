@@ -31,12 +31,25 @@
 
   const BANNED_SAMPLE_TERMS = ['sarabjit', 'sikhiart', 'sikh heroines', 'art of sarabjit'];
 
+  // The seller's setup goal in the words setup showed them (GOAL_LABELS in welcome.js).
+  const SETUP_GOAL_WORDS = {
+    sales: 'More sales',
+    leads: 'More client inquiries',
+    audience: 'A bigger audience',
+    readers: 'More readers',
+    subscribers: 'More email subscribers',
+    sponsors: 'Sponsors and brand partners',
+    local: 'More local visitors',
+  };
+
   const state = {
     ownerId: null,
     authenticated: false,
     version: 0,
     businessName: '',
     businessType: null,
+    // The goal the seller picked in setup (onboarding.goal), from GET /api/v1/seller-memory.
+    setupGoal: null,
     preferences: {},
     voiceProfile: {},
     memoryEntries: [],
@@ -223,6 +236,7 @@
     state.version = 0;
     state.businessName = '';
     state.businessType = null;
+    state.setupGoal = null;
     state.preferences = {};
     state.voiceProfile = {};
     state.memoryEntries = [];
@@ -423,6 +437,7 @@
         const sample = loadGuestSampleState();
         state.businessName = sample.businessName;
         state.businessType = null;
+        state.setupGoal = null;
         state.preferences = sample.preferences;
         state.memoryEntries = sample.memoryEntries;
         state.competitorEntries = sample.competitorEntries;
@@ -444,6 +459,7 @@
       if (serverVer > state.version || force) state.version = serverVer;
       state.businessName = res.data.business_name || '';
       state.businessType = ['products', 'services', 'both'].includes(res.data.business_type) ? res.data.business_type : null;
+      state.setupGoal = Object.hasOwn(SETUP_GOAL_WORDS, res.data.setup_goal || '') ? res.data.setup_goal : null;
       state.preferences = res.data.preferences || {};
       state.voiceProfile = res.data.voice_profile || {};
       state.memoryEntries = stripSampleContamination(res.data.memory_entries || []);
@@ -2945,17 +2961,15 @@
     return { handoff, selectedRec, def };
   }
 
-  // The ranker's editor defaults carry goal keys; the chip shows words a seller would use.
-  const GOAL_LABELS = {
-    story: ['Tell the story behind it', 'Share what you do'],
-    gift: ['Show it as a gift', 'Show a client result'],
-    visits: ['Bring people to your website', 'Bring people to your website'],
-    visit: ['Bring people to your website', 'Bring people to your website'],
-  };
-  function goalLabel(goal) {
-    const words = GOAL_LABELS[String(goal || '')];
-    if (!words) return String(goal || 'One good post');
-    return words[state.businessType === 'services' ? 1 : 0];
+  // The seller's own goal (Dec 24): their words for this draft, else the goal they picked in
+  // setup, else the goal they typed in their context. Never the move's angle (the editor
+  // defaults' "gift", "story" or "visit"): that is how a post is framed, not what the seller
+  // wants, and it showed "Show it as a gift" to authors and consultants.
+  function sellerGoalText() {
+    const draftGoal = state.draftOverride?.active ? String(state.draftOverride.goal || '').trim() : '';
+    if (draftGoal) return draftGoal;
+    if (Object.hasOwn(SETUP_GOAL_WORDS, state.setupGoal || '')) return SETUP_GOAL_WORDS[state.setupGoal];
+    return String(state.preferences?.goal || '').trim();
   }
 
   function renderStudioBar() {
@@ -2965,7 +2979,8 @@
     if (isSampleMode() && !state.draftOverride?.active) return;
 
     const { handoff, selectedRec, def } = resolveActiveStudioContext();
-    if (!handoff && !state.recommendResult && !state.preferences?.goal) return;
+    const goalText = sellerGoalText();
+    if (!handoff && !state.recommendResult && !goalText) return;
 
     const main = document.querySelector('main') || document.body;
     let bar = document.getElementById('smStudioContextBar');
@@ -2976,9 +2991,8 @@
     bar.hidden = false;
     bar.dataset.smSelectedRecoId = selectedRec?.recommendation_id || selectedRec?.id || '';
 
-    const badges = el('div', { class: 'sm-badge-row' },
-      el('span', { class: 'sm-badge sm-badge-goal' }, `Goal: ${goalLabel(state.draftOverride?.goal || def.goal || state.preferences?.goal)}`)
-    );
+    const badges = el('div', { class: 'sm-badge-row' });
+    if (goalText) badges.appendChild(el('span', { class: 'sm-badge sm-badge-goal' }, `Goal: ${goalText}`));
     if (selectedRec?.title) {
       badges.appendChild(el('span', { class: 'sm-badge sm-badge-preference' }, `Selected move: ${selectedRec.title}`));
     }
