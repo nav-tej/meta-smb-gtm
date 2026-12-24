@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
+from src.models.campaigns import REQUEST_ID_PATTERN
 from src.models.outcome import (
     CLASSIC_FIELDS,
     COUNT_FIELDS,
@@ -19,7 +20,8 @@ from src.models.outcome import (
 )
 from src.services.accounts import AccountSession, resolve_account, verify_workspace_owner
 from src.services.outcomes import (
-    load_account_outcomes,
+    OutcomeError,
+    load_account_results,
     save_account_outcome,
     summarize_outcomes,
 )
@@ -32,30 +34,41 @@ MEASURED_NEEDS_NUMBERS = "Add a number for each result you counted."
 ONLY_MEASURED = "Send only the numbers you counted."
 UNKNOWN_HAS_NO_NUMBERS = "A result you don't know yet has no numbers."
 
+# A count is a whole JSON number: never true or false, text or a fraction (Dec 23). Revenue may be
+# a whole or decimal number, never text or a non-finite value ("Infinity").
+Count = Annotated[int, Field(ge=0, strict=True)]
+Money = Annotated[float, Field(ge=0.0, strict=True, allow_inf_nan=False)]
+
 
 class OutcomeCreateRequest(BaseModel):
     """A result to log. With `measured` (or `status`) it is typed: exactly the counts named in
     `measured` are numbers, every other count is null, and `status: unknown` ("I don't know")
     has no numbers at all. Without them it is a legacy client (today's progress page): a missing
     classic count is stored as 0, as before. "Check later" never reaches the server; the page
-    keeps it as a reminder only."""
+    keeps it as a reminder only.
+
+    `request_id` (Dec 23) is the page's retry key: the same key and content return the saved
+    result without a second save; the same key with other content gets 409. There is no
+    `primary_metric` here: the server stamps the count the page asks for (`primary_count`), and
+    a client's value is ignored like any other field this request doesn't define."""
 
     title: str = Field(min_length=1, max_length=150)
     date: str | None = None
     channel: str = Field(default="site", max_length=50)
     minutes: int = Field(default=15, ge=0)
-    reach: int | None = Field(default=None, ge=0)
-    clicks: int | None = Field(default=None, ge=0)
-    orders: int | None = Field(default=None, ge=0)
-    revenue: float | None = Field(default=None, ge=0.0)
-    signups: int | None = Field(default=None, ge=0)
-    inquiries: int | None = Field(default=None, ge=0)
-    bookings: int | None = Field(default=None, ge=0)
+    reach: Count | None = None
+    clicks: Count | None = None
+    orders: Count | None = None
+    revenue: Money | None = None
+    signups: Count | None = None
+    inquiries: Count | None = None
+    bookings: Count | None = None
     measured: list[OutcomeCount] | None = Field(default=None, max_length=len(COUNT_FIELDS))
     status: OutcomeStatus | None = None
     notes: str | None = Field(default=None, max_length=500)
     post_id: str | None = Field(default=None, max_length=120)
     campaign_id: str | None = Field(default=None, max_length=20)
+    request_id: str | None = Field(default=None, pattern=REQUEST_ID_PATTERN)
 
 
 def _counts(body: OutcomeCreateRequest) -> dict[str, Any]:
@@ -97,6 +110,10 @@ class OutcomesListResponse(BaseModel):
 class OutcomeResponse(BaseModel):
     outcome: Outcome
     summary: OutcomeSummary
+    # Dec 23: why part of the link was left off ("Saved, but not linked..."), for the page.
+    link_note: str | None = None
+    # Dec 23: a retry of a result already saved. Nothing new was written or counted.
+    already_saved: bool = False
 
 
 async def _get_account_plan_cost(account: AccountSession | None) -> float:
@@ -131,10 +148,13 @@ async def list_outcomes(
         return OutcomesListResponse(outcomes=[], summary=summarize_outcomes([], plan_cost_usd=0.0))
 
     verify_workspace_owner(account, x_muse_owner)
-    outcomes = await load_account_outcomes(account)
+    # A failed read answers 503 (SupabaseError), never an empty history the page could believe.
+    results = await load_account_results(account)
     plan_cost = await _get_account_plan_cost(account)
-    summary = summarize_outcomes(outcomes, plan_cost_usd=plan_cost)
-    return OutcomesListResponse(outcomes=outcomes, summary=summary)
+    summary = summarize_outcomes(
+        results.outcomes, plan_cost_usd=plan_cost, current_count=results.current_count
+    )
+    return OutcomesListResponse(outcomes=results.outcomes, summary=summary)
 
 
 @router.post("", response_model=OutcomeResponse)
@@ -157,15 +177,27 @@ async def create_outcome(
         "notes": body.notes,
         "post_id": body.post_id,
         "campaign_id": body.campaign_id,
+        "request_id": body.request_id,
     }
     if body.date:
         kwargs["date"] = body.date
     outcome = Outcome(**kwargs)
-    saved = await save_account_outcome(account, outcome)
-    all_outcomes = await load_account_outcomes(account)
+    try:
+        saved = await save_account_outcome(account, outcome)
+    except OutcomeError as err:
+        raise HTTPException(status_code=err.status_code, detail=err.detail) from None
+    # The summary comes from the history the save wrote: no second read that could fail after
+    # the save and report an empty history.
     plan_cost = await _get_account_plan_cost(account)
-    summary = summarize_outcomes(all_outcomes, plan_cost_usd=plan_cost)
-    return OutcomeResponse(outcome=saved, summary=summary)
+    summary = summarize_outcomes(
+        saved.results.outcomes, plan_cost_usd=plan_cost, current_count=saved.results.current_count
+    )
+    return OutcomeResponse(
+        outcome=saved.outcome,
+        summary=summary,
+        link_note=saved.link_note,
+        already_saved=saved.already_saved,
+    )
 
 
 @router.get("/summary", response_model=OutcomeSummary)
@@ -180,6 +212,8 @@ async def get_summary(
         return summarize_outcomes([], plan_cost_usd=0.0)
 
     verify_workspace_owner(account, x_muse_owner)
-    outcomes = await load_account_outcomes(account)
+    results = await load_account_results(account)
     plan_cost = await _get_account_plan_cost(account)
-    return summarize_outcomes(outcomes, plan_cost_usd=plan_cost)
+    return summarize_outcomes(
+        results.outcomes, plan_cost_usd=plan_cost, current_count=results.current_count
+    )

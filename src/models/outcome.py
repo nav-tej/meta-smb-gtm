@@ -6,16 +6,25 @@ as a reminder only. A result without `measured` is legacy (logged before Dec 22)
 classic numbers keep their old meaning, where the form saved a blank as 0, and every view marks
 it `legacy`. Nothing reads an unmeasured count as 0, and a missing count is never backfilled with
 0. Contract: docs/launch/CAMPAIGN_CONTRACT_DEC09.md.
+
+Result guarantees (Dec 23): a result keeps the count the Results page asked for when it was logged
+(`primary_metric`, stamped by the server from `primary_count`), so changing the goal later never
+re-judges it, and the page's retry key
+(`request_id`, never the result's id). Both read leniently: a stored value that isn't valid reads
+as none instead of hiding the result. Report: docs/launch/CLAUDE_RESULT_GUARANTEES_DEC23.md.
 """
 
 from __future__ import annotations
 
 import math
+import re
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import uuid4
 
-from pydantic import BaseModel, Field, computed_field, model_validator
+from pydantic import BaseModel, Field, computed_field, field_validator, model_validator
+
+from src.models.campaigns import REQUEST_ID_PATTERN
 
 OutcomeCount = Literal["reach", "clicks", "orders", "revenue", "signups", "inquiries", "bookings"]
 OutcomeStatus = Literal["reported", "unknown"]
@@ -38,6 +47,10 @@ GOAL_COUNTS: dict[str, OutcomeCount] = {
     "subscribers": "signups",
     "leads": "inquiries",
 }
+# The counts a result can be judged by. A stored `primary_metric` outside these reads as none.
+PRIMARY_METRICS: frozenset[str] = frozenset(GOAL_COUNTS.values())
+BUSINESS_TYPES: frozenset[str] = frozenset({"products", "services", "both"})
+REQUEST_ID_RE = re.compile(REQUEST_ID_PATTERN)
 
 
 def count_value(value: Any) -> int | float | None:
@@ -66,6 +79,47 @@ def is_typed(raw: dict[str, Any]) -> bool:
 def goal_count(goal: Any) -> OutcomeCount | None:
     """The count a setup goal is judged by, or None for a goal without one."""
     return GOAL_COUNTS.get(goal) if isinstance(goal, str) else None
+
+
+def _setting(value: Any) -> str:
+    """A saved onboarding setting as the Results page reads it: trimmed, lowercased text."""
+    return value.strip().lower() if isinstance(value, str) else ""
+
+
+def primary_count(onboarding: Any) -> OutcomeCount:
+    """The count the Results page asks for first (`currentGoalSpec` in progress.html), from the
+    saved onboarding, so a result is judged by the question the seller answered (Dec 23):
+    - goal sales: orders ("How many copies sold?" for an author); subscribers: signups; leads:
+      inquiries (the `GOAL_COUNTS` goals);
+    - any other goal (readers, audience, sponsors, local) or none: orders for an author
+      (`creator_kind` exactly "books"), inquiries for a services business (`business_type`
+      services, or no known business type and `creator_kind` services), else orders.
+    Goal and business type are read trimmed and lowercased, as the page does; a value that isn't
+    text counts as unset. Keep this in step with the page. `goal_count` keeps its own meaning."""
+    saved = onboarding if isinstance(onboarding, dict) else {}
+    by_goal = GOAL_COUNTS.get(_setting(saved.get("goal")))
+    if by_goal:
+        return by_goal
+    if saved.get("creator_kind") == "books":
+        return "orders"
+    business = _setting(saved.get("business_type"))
+    if business not in BUSINESS_TYPES:
+        business = "services" if _setting(saved.get("creator_kind")) == "services" else ""
+    return "inquiries" if business == "services" else "orders"
+
+
+def result_goal_count(raw: Any, current: OutcomeCount | None = None) -> OutcomeCount | None:
+    """The count a result is judged by: the one stored when it was logged (`primary_metric`),
+    else `current`, the count the page asks for now (`primary_count`). The stored one wins, so
+    changing the goal never re-judges a result that has one. Takes a stored row or an
+    `Outcome`."""
+    if isinstance(raw, dict):
+        stored = raw.get("primary_metric")
+    else:
+        stored = getattr(raw, "primary_metric", None)
+    if isinstance(stored, str) and stored in PRIMARY_METRICS:
+        return cast(OutcomeCount, stored)
+    return current
 
 
 def read_result(raw: Any) -> dict[str, Any]:
@@ -123,7 +177,26 @@ class Outcome(BaseModel):
     # their links. Kept only when they name the owner's own records.
     post_id: str | None = Field(default=None, max_length=120)
     campaign_id: str | None = Field(default=None, max_length=20)
+    # Dec 23: the count the Results page asked for when the result was logged, stamped by the
+    # server (`primary_count` of the saved onboarding); a client never sets it. None: logged
+    # before Dec 23, so readers use the current one.
+    primary_metric: OutcomeCount | None = None
+    # Dec 23: the page's retry key for this submission. Never the result's id.
+    request_id: str | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+
+    @field_validator("primary_metric", mode="before")
+    @classmethod
+    def _a_goal_count_or_none(cls, value: Any) -> Any:
+        """A stored value that isn't a goal's count (a newer writer's, or a malformed one) reads
+        as none, so readers fall back to the current goal instead of losing the result."""
+        return value if isinstance(value, str) and value in PRIMARY_METRICS else None
+
+    @field_validator("request_id", mode="before")
+    @classmethod
+    def _a_retry_key_or_none(cls, value: Any) -> Any:
+        """A malformed stored key reads as none rather than hiding the result."""
+        return value if isinstance(value, str) and REQUEST_ID_RE.fullmatch(value) else None
 
     @model_validator(mode="before")
     @classmethod
@@ -132,7 +205,10 @@ class Outcome(BaseModel):
         if not isinstance(data, dict):
             return data
         data = dict(data)
-        if "status" in data and data["status"] not in STATUSES:
+        # A malformed stored status (a list, say) is dropped; `not in` on it would raise TypeError,
+        # which no reader catches (Dec 23).
+        status = data.get("status")
+        if "status" in data and not (isinstance(status, str) and status in STATUSES):
             data.pop("status")
         if is_typed(data):
             data["measured"] = measured_names(data.get("measured"))
@@ -163,12 +239,35 @@ class Outcome(BaseModel):
         return self.measured is None
 
 
+class ChannelPost(BaseModel):
+    """One linked post's latest reported value of its group's goal count."""
+
+    post_id: str
+    date: str
+    value: int | float
+
+
+class ChannelHistory(BaseModel):
+    """One campaign's linked results on one channel for one goal count: read-only context for
+    later channel advice. Never compared across campaigns."""
+
+    campaign_id: str
+    channel: str
+    primary_metric: OutcomeCount
+    # Linked results in this group, and how many of them reported the count (0 included).
+    results_logged: int
+    results_reported: int
+    # Up to two distinct posts that reported the count, newest first.
+    latest: list[ChannelPost] = Field(default_factory=list)
+
+
 class OutcomeSummary(BaseModel):
     """Aggregate business metrics computed from seller-logged outcomes only.
 
     Totals add only numbers a result reported. `counted` says how many results reported each
     count, so 0 orders from three results that counted them differs from nobody counting orders.
-    A legacy result counts its four classic numbers, as before.
+    A legacy result counts its four classic numbers, as before. `net_roi_usd` needs revenue from
+    every result (Dec 23): `counted["revenue"]` of `moves_count` shows the coverage.
     """
 
     moves_count: int = 0
@@ -186,3 +285,4 @@ class OutcomeSummary(BaseModel):
     plan_cost_usd: float = 12.0
     net_roi_usd: float | None = None
     has_logged_result: bool = False
+    channel_history: list[ChannelHistory] = Field(default_factory=list)

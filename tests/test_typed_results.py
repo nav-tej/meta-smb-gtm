@@ -138,6 +138,7 @@ def test_a_request_without_measured_is_stored_as_before(store: dict[str, Any]) -
     assert post_result({"revenue": 10.0}).status_code == 200
     page_row, short_row = store["doc"]["outcomes"][-2:]
     for row in (page_row, short_row):
+        # Dec 23: only the goal's count joins the old keys (the art fixture's goal is sales).
         assert set(row) == {
             "id",
             "title",
@@ -150,7 +151,9 @@ def test_a_request_without_measured_is_stored_as_before(store: dict[str, Any]) -
             "revenue",
             "notes",
             "created_at",
+            "primary_metric",
         }
+        assert row["primary_metric"] == "orders"
     assert (short_row["reach"], short_row["clicks"], short_row["orders"]) == (0, 0, 0)
     with TestClient(app) as client:
         listed = client.get("/api/v1/outcomes", headers=HEADERS).json()
@@ -212,7 +215,9 @@ def test_the_summary_sums_measured_values_only() -> None:
     assert (mixed.moves_count, mixed.unknown_results, mixed.legacy_results) == (4, 1, 1)
     assert (mixed.total_orders, mixed.counted["orders"]) == (1, 2)
     assert (mixed.total_clicks, mixed.counted["clicks"]) == (5, 2)
-    assert mixed.net_roi_usd == 18.0
+    # Dec 23: only one of four results reported revenue, so there is no net from part of it.
+    assert mixed.net_roi_usd is None
+    assert (mixed.total_revenue_usd, mixed.counted["revenue"]) == (30.0, 1)
 
 
 # ---------- the campaign's last result ----------
