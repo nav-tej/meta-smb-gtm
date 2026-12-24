@@ -1005,7 +1005,7 @@ def _draft_words(
     by post count alone repeated draft 1's words on draft 4, on draft 2 with one saved fact, and
     across two cells). With no fact left for its angle, a draft asks for its structure's first
     step in brackets, for the seller to fill in; without a cell it opens with nothing. The
-    caption holds up to two more facts, in order after the hook.
+    caption never repeats the previous draft's words (`_caption`).
     """
     hooks = [_text(fact, 180) for fact in facts]
     owner: dict[str, str] = {}
@@ -1022,9 +1022,56 @@ def _draft_words(
             lead = min(mine, key=lambda i: last[hooks[i]])
     if lead is None:
         ask = playbooks.opening_ask(structure) if structure else ""
-        return _text(ask, 180), _text("\n\n".join(facts[:2]), 1200), ""
-    rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
-    return hooks[lead], _text("\n\n".join(rest), 1200), hooks[lead]
+        hook, opened_with = _text(ask, 180), ""
+    else:
+        hook = opened_with = hooks[lead]
+    previous = earlier[-1] if earlier else None
+    return hook, _caption(facts, lead, previous, structure), opened_with
+
+
+def _said(post: dict[str, Any] | None) -> list[str]:
+    """A draft's words as saved, spacing and case aside: the fact it opened with, its opening line
+    and its caption, a seller's edits included."""
+    if post is None:
+        return []
+    texts = (post.get("opened_with"), post.get("hook"), post.get("caption"))
+    return [_norm(text) for text in texts if isinstance(text, str) and text.strip()]
+
+
+def _repeats(text: str, said: list[str]) -> bool:
+    """`text` appears word for word in words already said (spacing and case aside), alone or
+    inside a longer sentence, never inside another word. Its first 180 characters count too:
+    that much of a fact is what an opening line holds."""
+    for form in {_norm(text), _norm(_text(text, 180))}:
+        pattern = re.compile(r"(?<!\w)" + re.escape(form) + r"(?!\w)")
+        if form and any(pattern.search(words) for words in said):
+            return True
+    return False
+
+
+def _caption(
+    facts: list[str],
+    lead: int | None,
+    previous: dict[str, Any] | None,
+    structure: playbooks.PlaybookStructure | None,
+) -> str:
+    """A new draft's caption: up to two saved facts after its opening, in order, that the
+    previous draft for this audience and offer didn't say word for word (Dec 24: with two saved
+    facts, the second draft was the first one's two sentences swapped). With none left, it asks
+    for the structure's next step in brackets (`playbooks.next_step_asks`), passing over a step
+    the previous draft already asked for, so the caption never repeats; without a cell it stays
+    empty. Never a claim the saved facts don't hold."""
+    said = _said(previous)
+    order = (
+        range(len(facts))
+        if lead is None
+        else [(lead + i) % len(facts) for i in range(1, len(facts))]
+    )
+    kept = [facts[i] for i in order if not _repeats(facts[i], said)][:2]
+    if kept:
+        return _text("\n\n".join(kept), 1200)
+    asks = playbooks.next_step_asks(structure) if structure else []
+    return next((ask for ask in asks if not _repeats(ask, said)), "")
 
 
 def create_post(

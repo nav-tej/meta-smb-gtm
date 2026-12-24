@@ -71,6 +71,15 @@ def asks() -> dict[tuple[str, str], str]:
     }
 
 
+def next_asks() -> dict[tuple[str, str], list[str]]:
+    """Each structure's later steps in brackets, the next step first (Dec 24 captions)."""
+    return {
+        (cell.id, s.id): playbooks.next_step_asks(s)
+        for cell in playbooks.load_cells().values()
+        for s in cell.structures
+    }
+
+
 def only_facts(doc: dict, cid: str) -> dict:
     """The fixture with only the audience's content idea saved: no reason, no offer bullets."""
     audience = campaigns.research(doc)["audiences"][0]
@@ -122,7 +131,10 @@ def test_one_saved_fact_makes_the_next_structure_ask_for_its_first_step() -> Non
     assert (first["structure_id"], second["structure_id"]) == ("what-style-use", "room-idea")
     assert first["hook"] == "A pin of the mug in morning light"
     assert second["hook"] == "[Title: the idea (e.g. a reading nook print)]"
-    assert second["caption"] == "A pin of the mug in morning light"
+    # Dec 24: one fact can't fill a caption as well, so each caption asks for its structure's
+    # next step; the second draft no longer repeats the first one's sentence as its caption.
+    assert first["caption"] == "[Description: two natural keywords, the use case, size or material]"
+    assert second["caption"] == "[Description: why this piece fits it]"
     assert second["opened_with"] == ""
     assert words(first) != words(second)
 
@@ -131,11 +143,14 @@ def test_with_no_saved_facts_each_structure_asks_its_own_step() -> None:
     doc = only_facts(fixture("art"), CAMPAIGN["art"])
     campaigns.research(doc)["audiences"][0].pop("what_to_make")
     _, made = drafts(doc, CAMPAIGN["art"], 4)
-    expected = asks()
+    expected, later = asks(), next_asks()
     for draft in made:
-        assert draft["hook"] == expected[(draft["cell_id"], draft["structure_id"])]
-        assert draft["caption"] == ""
+        angle = (draft["cell_id"], draft["structure_id"])
+        assert draft["hook"] == expected[angle]
+        # Dec 24: the caption asks for the structure's next step instead of staying empty.
+        assert draft["caption"] == later[angle][0]
     assert made[0]["hook"] != made[1]["hook"]
+    assert made[0]["caption"] != made[1]["caption"]
     assert words(made[0]) == words(made[2])  # a revisit of the same structure may repeat
 
 
@@ -188,7 +203,14 @@ def test_a_post_made_before_opened_with_still_counts_by_its_hook() -> None:
 def test_a_revisit_comes_back_to_its_own_opening_only() -> None:
     _, made = drafts(fixture("services"), CAMPAIGN["services"], 4)
     assert [d["revisit"] for d in made] == [False, False, True, True]
-    assert words(made[2]) == words(made[0]) and words(made[3]) == words(made[1])
+    assert (made[2]["hook"], made[3]["hook"]) == (made[0]["hook"], made[1]["hook"])
+    # Dec 24: a caption never repeats the draft just before it. Post 2 opened with the fact
+    # post 1's caption held, so post 3 asks for its structure's next step instead.
+    assert made[0]["caption"] == made[1]["hook"]
+    assert made[2]["caption"] == (
+        "[What changed, with no invented numbers (only results the seller gave)]"
+    )
+    assert words(made[3]) == words(made[1])
 
 
 def test_without_a_cell_drafts_rotate_through_the_facts_and_never_ask() -> None:
@@ -202,13 +224,18 @@ def test_without_a_cell_drafts_rotate_through_the_facts_and_never_ask() -> None:
 
 
 @pytest.mark.parametrize("name", ["art", "services", "author"])
-def test_words_are_only_saved_facts_or_the_structures_own_first_step(name: str) -> None:
+def test_words_are_only_saved_facts_or_the_structures_own_steps(name: str) -> None:
     for doc in (fixture(name), only_facts(fixture(name), CAMPAIGN[name])):
         doc, made = drafts(doc, CAMPAIGN[name], 6)
         facts = saved_facts(doc, CAMPAIGN[name])
         for draft in made:
-            allowed = {f[:180] for f in facts} | {asks()[(draft["cell_id"], draft["structure_id"])]}
+            angle = (draft["cell_id"], draft["structure_id"])
+            allowed = {f[:180] for f in facts} | {asks()[angle]}
             assert draft["hook"] in allowed, draft["hook"]
+            # Dec 24: or, when no fact is left that the draft before didn't say, one of the
+            # structure's own later steps in brackets.
+            if draft["caption"] in next_asks()[angle]:
+                continue
             for part in filter(None, draft["caption"].split("\n\n")):
                 assert part in facts, part
 

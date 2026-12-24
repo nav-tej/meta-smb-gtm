@@ -30,6 +30,7 @@ from fastapi.testclient import TestClient
 from src.api.main import app
 from src.models.campaigns import NextChange
 from src.services import campaigns as service
+from src.services import playbooks
 from src.services.accounts import AccountSession
 
 FIXTURES = Path(__file__).parent / "fixtures" / "campaigns"
@@ -401,3 +402,163 @@ def test_a_link_to_a_post_without_a_posting_time_is_kept_and_credits_it(
     assert saved.status_code == 200 and saved.json()["link_note"] is None
     view = next(c for c in listed["campaigns"] if c["campaign"]["id"] == CAMPAIGN["art"])
     assert (view["results_logged"], view["log_href"]) == (2, None)
+
+
+# ---------- 3. a new caption never repeats the previous draft ----------
+
+
+def make_drafts(doc: dict[str, Any], cid: str, count: int) -> tuple[dict[str, Any], list[dict]]:
+    """`count` drafts in a row, each posted before the next is made."""
+    made = []
+    for _ in range(count):
+        request_id = f"request{len(doc.get('campaign_posts') or []):03}"
+        doc, draft, _ = service.create_post(doc, cid, request_id)
+        doc, _, _ = service.update_post(doc, cid, draft["id"], {"status": "posted"})
+        made.append(draft)
+    return doc, made
+
+
+def facts_of(doc: dict[str, Any], cid: str) -> list[str]:
+    """The saved facts a draft may use, in order (`create_post`)."""
+    campaign = next(c for c in service.campaigns(doc) if c.id == cid)
+    audience = service.audiences(doc)[campaign.audience_id]
+    offer = service.research(doc).get("offer") or {}
+    facts = [audience.get("what_to_make"), audience.get("why_they_buy")]
+    if offer.get("title") == campaign.offer_ref:
+        facts += [b["text"] if isinstance(b, dict) else b for b in offer.get("bullets") or []]
+    return [fact for fact in facts if fact]
+
+
+def saved(name: str, how_many: str) -> dict[str, Any]:
+    """The fixture with all its saved facts (the art shop has three, the others two), two, one
+    or none."""
+    doc = fixture(name)
+    audience = service.research(doc)["audiences"][0]
+    if how_many != "all":
+        service.research(doc)["offer"]["bullets"] = []
+    if how_many in ("one", "none"):
+        audience.pop("why_they_buy")
+    if how_many == "none":
+        audience.pop("what_to_make")
+    return doc
+
+
+def next_steps(post: dict[str, Any]) -> list[str]:
+    cell = playbooks.load_cells()[post["cell_id"]]
+    structure = next(s for s in cell.structures if s.id == post["structure_id"])
+    return playbooks.next_step_asks(structure)
+
+
+def parts(text: str) -> list[str]:
+    return [part for part in text.split("\n\n") if part]
+
+
+@pytest.mark.parametrize("how_many", ["all", "two", "one", "none"])
+@pytest.mark.parametrize("name", ["art", "services", "author"])
+def test_a_new_caption_never_repeats_the_previous_drafts_words(name: str, how_many: str) -> None:
+    """Eight drafts in a row: each caption differs from the one before, holds no sentence the
+    draft before said (its opening or its caption), and is only saved facts or its structure's
+    own next step in brackets, never empty and never a claim."""
+    cid = CAMPAIGN[name]
+    doc, made = make_drafts(saved(name, how_many), cid, 8)
+    facts = facts_of(doc, cid)
+    for before, draft in zip(made, made[1:], strict=False):
+        assert draft["caption"] != before["caption"], draft["caption"]
+        said = {before["hook"], before["opened_with"], *parts(before["caption"])}
+        assert said.isdisjoint(parts(draft["caption"])), (before, draft["caption"])
+    for draft in made:
+        if draft["caption"] not in next_steps(draft):
+            assert parts(draft["caption"]) and set(parts(draft["caption"])) <= set(facts), draft
+
+
+SECOND_ASKS = {
+    "art": "[Description: why this piece fits it]",
+    "services": "[What the seller sees instead, from their own work]",
+    "author": "[Preheader]",
+}
+
+
+@pytest.mark.parametrize("name", ["art", "services", "author"])
+def test_with_two_saved_facts_the_second_draft_asks_instead_of_swapping_them(name: str) -> None:
+    """PR #73's open item 4: with two saved facts the second draft was the first one's two
+    sentences in the other order. It still opens with the fact no other structure opened with,
+    and its caption asks for its structure's next step."""
+    doc, (first, second) = make_drafts(saved(name, "two"), CAMPAIGN[name], 2)
+    facts = facts_of(doc, CAMPAIGN[name])
+    assert len(facts) == 2
+    assert (first["hook"], first["caption"]) == (facts[0], facts[1])
+    assert (second["hook"], second["caption"]) == (facts[1], SECOND_ASKS[name])
+    assert second["caption"] == next_steps(second)[0]
+
+
+def test_the_previous_drafts_words_are_read_as_saved_edits_included() -> None:
+    """A fact the seller edited out of the previous caption may come back; the fact it opened
+    with never does (`opened_with`), and a fact the seller left inside a longer sentence counts."""
+    cid = CAMPAIGN["art"]
+    doc, first, _ = service.create_post(fixture("art"), cid, "request001")
+    opened, (held_1, held_2) = first["opened_with"], parts(first["caption"])
+    edits = {"hook": "My own opening", "caption": "Our own words about the mug"}
+    edited, _, _ = service.update_post(copy.deepcopy(doc), cid, first["id"], edits)
+    _, second, _ = service.create_post(edited, cid, "request002")
+    assert (second["hook"], second["caption"]) == (held_1, held_2)
+    assert opened not in second["caption"]
+    inside = {"caption": f"Every mug is {held_2.lower()} here."}
+    kept, _, _ = service.update_post(copy.deepcopy(doc), cid, first["id"], inside)
+    _, second, _ = service.create_post(kept, cid, "request002")
+    assert second["caption"] == next_steps(second)[0]
+
+
+def test_a_caption_ask_never_repeats_the_ask_just_before_it() -> None:
+    """Two campaigns for one audience on one channel (the first paused) can make the same
+    structure twice in a row: the second asks for the structure's step after that one."""
+    doc = saved("services", "none")
+    doc, first, _ = service.create_post(doc, CAMPAIGN["services"], "request001")
+    doc["campaigns"][0]["status"] = "paused"
+    again = copy.deepcopy(doc["campaigns"][0])
+    again.update(id="cmp_0f0e0d0c0b0a", status="active", request_id="fixture-svc-0002")
+    doc["campaigns"].append(again)
+    _, second, _ = service.create_post(doc, again["id"], "request001")
+    assert first["structure_id"] == second["structure_id"] == "problem-change-lesson"
+    assert first["caption"] == (
+        "[What changed, with no invented numbers (only results the seller gave)]"
+    )
+    assert second["caption"] == "[One lesson others can use]"
+
+
+def test_without_a_cell_a_caption_that_would_repeat_stays_empty() -> None:
+    """No reviewed structure, so no step to ask for, and we never write words for the seller."""
+    doc = fixture("art")
+    doc["campaigns"][0]["goal"] = "sponsors"
+    doc, made = make_drafts(doc, CAMPAIGN["art"], 4)
+    a, b, c = facts_of(doc, CAMPAIGN["art"])
+    assert [d["cell_match"] for d in made] == ["none"] * 4
+    assert [d["caption"] for d in made] == [f"{b}\n\n{c}", "", a, b]
+
+
+def test_each_structure_asks_its_own_next_steps() -> None:
+    """Captions ask with the cells' reviewed words. Two structures of one cell never ask alike,
+    so two drafts in a row never ask alike, and the last step (the call to action, button or
+    link the draft carries on its own) is never asked for."""
+    for cell in playbooks.load_cells().values():
+        nexts = [playbooks.next_step_asks(s)[0] for s in cell.structures]
+        assert len(set(nexts)) == len(nexts), cell.id
+        for structure in cell.structures:
+            assert re.search(r"call to action|button|link", structure.steps[-1]), structure.id
+            asks = playbooks.next_step_asks(structure)
+            assert asks and all(re.fullmatch(r"\[[^\[\]]{3,178}\]", a) for a in asks), asks
+            assert not any("call to action" in a.casefold() for a in asks), asks
+    linkedin = playbooks.load_cells()["linkedin.post.leads"].structures
+    assert playbooks.next_step_asks(linkedin[1]) == [
+        "[What the seller sees instead, from their own work]",
+        "[One practical step]",
+    ]
+
+
+def test_a_repeat_is_word_for_word_never_part_of_another_word() -> None:
+    said = [service._norm("Every mug is hand-thrown in small batches here.")]
+    assert service._repeats("Hand-thrown  in small batches", said)
+    assert not service._repeats("thrown in small batch", said)
+    assert not service._repeats("Thrown in big batches", said)
+    long_fact = "word " * 50
+    opening = service._norm(service._text(long_fact, 180))
+    assert service._repeats(long_fact, [opening])
