@@ -203,11 +203,9 @@ def test_without_numbers_we_ask_for_the_count_the_page_asks_for(
         assert (got.kind, got.why, got.change) == ("measure_next_time", service.UNKNOWN_WHY, advice)
 
 
-@pytest.fixture
-def author_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
-    """The author's workspace behind POST /api/v1/outcomes and GET /api/v1/campaigns, its first
-    newsletter posted and nothing logged yet."""
-    state: dict[str, Any] = {"doc": seller("author", "readers", None), "version": 7}
+def serve(monkeypatch: pytest.MonkeyPatch, doc: dict[str, Any]) -> dict[str, Any]:
+    """`doc` behind POST /api/v1/outcomes and GET /api/v1/campaigns, with version-checked saves."""
+    state: dict[str, Any] = {"doc": doc, "version": 7}
 
     async def resolve(*_args: Any, **_kwargs: Any) -> AccountSession:
         return AccountSession(OWNER, "author@example.test", True, "tok", None)
@@ -230,7 +228,13 @@ def author_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     monkeypatch.setattr("src.services.outcomes.load_workspace", load)
     monkeypatch.setattr("src.services.outcomes.save_workspace", save)
     monkeypatch.setattr("src.api.outcomes._get_account_plan_cost", free_plan)
-    yield state
+    return state
+
+
+@pytest.fixture
+def author_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
+    """The author's workspace, its first newsletter posted and nothing logged yet."""
+    yield serve(monkeypatch, seller("author", "readers", None))
 
 
 def test_an_author_who_logs_copies_sold_gets_a_next_change_about_them(author_store) -> None:
@@ -280,3 +284,120 @@ def test_every_new_sentence_follows_the_copy_rules() -> None:
         counts = {int(v) for v in (result or {}).values() if isinstance(v, int)}
         said = {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", got.why)}
         assert said <= counts, (name, got.why)
+
+
+# ---------- 2. a title credits only a post that went out before the result ----------
+
+TITLE = "Speckled stoneware mug"
+LOGGED_AT = "2026-12-06T10:00:00+00:00"
+
+
+def setup_post(**fields: Any) -> dict[str, Any]:
+    """A setup draft marked posted on Pinterest; its posting time comes from `fields`."""
+    return {"id": "p1", "offer_ref": TITLE, "channel": "pinterest", "posted": True, **fields}
+
+
+def title_only(**fields: Any) -> dict[str, Any]:
+    """A result saved without its link, logged at LOGGED_AT unless `fields` say otherwise."""
+    return {"title": TITLE, "channel": "pinterest", "created_at": LOGGED_AT, **fields}
+
+
+@pytest.mark.parametrize("posted_at", ["missing", None, "", "  ", "not a date", 20261205, ["x"]])
+def test_a_post_without_a_readable_posting_time_is_never_credited_by_title(posted_at: Any) -> None:
+    """Decision: a missing posting time means we don't know the post went out before the result
+    was logged, so the title can't credit it (before Dec 24 it skipped the time check)."""
+    post = setup_post() if posted_at == "missing" else setup_post(posted_at=posted_at)
+    assert service.logged_posts([post], [title_only()]) == {}
+
+
+def test_a_title_credits_only_a_post_that_went_out_before_the_result() -> None:
+    result = title_only()
+    before = setup_post(posted_at="2026-12-05T10:00:00+00:00")
+    assert service.logged_posts([before], [result]) == {"p1": result}
+    # The same instant counts; a minute after doesn't.
+    assert set(service.logged_posts([setup_post(posted_at=LOGGED_AT)], [result])) == {"p1"}
+    assert service.logged_posts([setup_post(posted_at="2026-12-06T10:01:00+00:00")], [result]) == {}
+    # A post without a time is passed over for the next one that went out before.
+    timeless = setup_post()
+    later = {**before, "id": "p2"}
+    assert service.logged_posts([timeless, later], [result]) == {"p2": result}
+
+
+@pytest.mark.parametrize("created_at", ["missing", None, "", "yesterday", 5])
+def test_a_result_without_a_readable_logging_time_is_never_credited_by_title(
+    created_at: Any,
+) -> None:
+    result = title_only()
+    if created_at == "missing":
+        result.pop("created_at")
+    else:
+        result["created_at"] = created_at
+    assert service.logged_posts([setup_post(posted_at="2026-12-05T10:00:00+00:00")], [result]) == {}
+
+
+def test_its_own_link_still_credits_a_post_without_a_posting_time() -> None:
+    """Decision: a link is the seller's own statement, checked against their records when it was
+    saved, so a post marked posted without a time keeps the result that names it."""
+    linked = title_only(post_id="p1")
+    assert service.logged_posts([setup_post()], [linked]) == {"p1": linked}
+    unstamped = title_only(post_id="p1", created_at=None)
+    assert service.logged_posts([setup_post()], [unstamped]) == {"p1": unstamped}
+
+
+def art_with_a_timeless_post() -> dict[str, Any]:
+    """The art fixture (post 1 posted with its own result) with post 2 marked posted and no
+    posting time saved, as page-written research can hold it."""
+    doc = fixture("art")
+    second = service.research(doc)["first_posts"][1]
+    second["posted"] = True
+    second.pop("posted_at", None)
+    return doc
+
+
+def test_a_result_saved_without_its_link_is_never_credited_later_by_title() -> None:
+    """PR #74's open item: a result saved without its link was credited by title to a post
+    marked posted afterwards without a time, hiding that post's own log prompt."""
+    doc = fixture("art")
+    doc["outcomes"].append({"id": "out-unlinked", **title_only(**typed(orders=1))})
+    second = service.research(doc)["first_posts"][1]
+    assert "art-post-2" not in service.logged_for(doc)
+    second["posted"] = True  # marked posted later, with no time saved
+    assert "art-post-2" not in service.logged_for(doc)
+    second["posted_at"] = "2026-12-07T10:00:00+00:00"  # went out after the result
+    assert "art-post-2" not in service.logged_for(doc)
+    second["posted_at"] = "2026-12-05T10:00:00+00:00"  # went out before it
+    assert service.logged_for(doc)["art-post-2"]["id"] == "out-unlinked"
+
+
+def test_a_dropped_link_is_saved_with_its_note_and_credits_no_post(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The save's title check and later reads agree: before Dec 24 this save was refused (409),
+    because the title would have credited post 2 despite its unknown posting time."""
+    from src.services import outcomes as results
+
+    state = serve(monkeypatch, art_with_a_timeless_post())
+    stale = {"title": TITLE, "channel": "pinterest", **typed(orders=1), "post_id": "art-post-gone"}
+    with TestClient(app) as client:
+        saved = client.post("/api/v1/outcomes", json=stale, headers=HEADERS)
+        listed = client.get("/api/v1/campaigns", headers={"X-Muse-Owner": OWNER}).json()
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["link_note"] == results.POST_NOT_FOUND
+    assert "post_id" not in state["doc"]["outcomes"][-1]
+    view = next(c for c in listed["campaigns"] if c["campaign"]["id"] == CAMPAIGN["art"])
+    assert view["results_logged"] == 1  # post 1's own result
+    assert "post=art-post-2" in view["log_href"]  # post 2 still waits for its own
+
+
+def test_a_link_to_a_post_without_a_posting_time_is_kept_and_credits_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    serve(monkeypatch, art_with_a_timeless_post())
+    link = {"post_id": "art-post-2", "campaign_id": CAMPAIGN["art"]}
+    body = {"title": TITLE, "channel": "pinterest", **typed(orders=2), **link}
+    with TestClient(app) as client:
+        saved = client.post("/api/v1/outcomes", json=body, headers=HEADERS)
+        listed = client.get("/api/v1/campaigns", headers={"X-Muse-Owner": OWNER}).json()
+    assert saved.status_code == 200 and saved.json()["link_note"] is None
+    view = next(c for c in listed["campaigns"] if c["campaign"]["id"] == CAMPAIGN["art"])
+    assert (view["results_logged"], view["log_href"]) == (2, None)

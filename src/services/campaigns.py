@@ -257,6 +257,10 @@ def logged_posts(
     `written_at` is the fallback for older drafts without their own timestamp. A campaign post
     matches by id only: its log links always carry the id, and a campaign's posts share the
     offer's title, so a title can't tell them apart (Codex review, Dec 22).
+
+    A title credits a post only when both times are known (Dec 24): a post marked posted without
+    a readable `posted_at` may have gone out after the result, and a result without a readable
+    `created_at` can't show it came after the post, so either matches by its id only.
     """
     posted = sorted(
         (p for p in posts if _safe_id(p.get("id")) and (p.get("posted") or p.get("posted_at"))),
@@ -280,9 +284,9 @@ def logged_posts(
             matched[post_id] = result
     for result in ordered:
         title = _norm(result.get("title"))
-        if result.get("post_id") or not title:
-            continue
         created = _when(result.get("created_at"))
+        if result.get("post_id") or not title or created is None:
+            continue
         platform = _platform(result.get("channel"))
         for post in posted:
             pid = _safe_id(post.get("id"))
@@ -293,8 +297,10 @@ def logged_posts(
                 continue
             if platform and platform != _platform(post.get("channel")):
                 continue
+            # Only a post that went out before the result was logged; without a posting time we
+            # can't tell, so its own link is the only way to credit it.
             posted_at = _when(post.get("posted_at"))
-            if posted_at and created and posted_at > created:
+            if posted_at is None or posted_at > created:
                 continue
             matched[pid] = result
             break
