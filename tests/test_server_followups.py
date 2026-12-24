@@ -491,6 +491,22 @@ def test_with_two_saved_facts_the_second_draft_asks_instead_of_swapping_them(nam
     assert second["caption"] == next_steps(second)[0]
 
 
+def test_a_caption_keeps_saved_facts_whenever_they_can_make_a_different_one() -> None:
+    """The art shop's three saved facts: a caption asks only when every fact left was said by
+    the draft before. Post 3 opens with the third fact, and the first one, which post 2 didn't
+    say, fills its caption."""
+    doc, made = make_drafts(fixture("art"), CAMPAIGN["art"], 5)
+    a, b, c = facts_of(doc, CAMPAIGN["art"])
+    room = "[Description: why this piece fits it]"
+    assert [(d["hook"], d["caption"]) for d in made] == [
+        (a, f"{b}\n\n{c}"),
+        (b, room),
+        (c, a),
+        (b, room),
+        (a, c),
+    ]
+
+
 def test_the_previous_drafts_words_are_read_as_saved_edits_included() -> None:
     """A fact the seller edited out of the previous caption may come back; the fact it opened
     with never does (`opened_with`), and a fact the seller left inside a longer sentence counts."""
