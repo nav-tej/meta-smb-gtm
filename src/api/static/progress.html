@@ -61,6 +61,14 @@
     .pg-item-legacy { justify-self: start; display: inline-flex; align-items: center; font-size: 13.5px; color: #4a463e; background: #f2efe8; padding: 3px 10px; border-radius: 999px; font-weight: 600; }
     .pg-item-notes { margin: 0; font-size: 14px; color: #49453e; line-height: 1.45; overflow-wrap: anywhere; }
     .pg-timeline-item.is-legacy { border-left-color: #8c8577; }
+    .pg-counted { margin: -0.5rem 0 1.5rem; padding: 0.9rem 1.1rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.6rem; }
+    .pg-counted[hidden] { display: none !important; }
+    .pg-counted-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.3rem 1rem; }
+    .pg-counted-title { margin: 0; font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #534f46; }
+    .pg-counted-note { font-size: 14px; color: #5d584e; }
+    .pg-counted-pills { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .pg-counted-pill { display: inline-block; padding: 0.4rem 0.75rem; border-radius: 10px; background: #f6f4ee; border: 1px solid #e5dfd3; font-size: 14px; color: #1e3a29; font-variant-numeric: tabular-nums; }
+    .pg-counted-pill small { font-size: 13px; color: #5d584e; }
     .pg-next-step { margin-bottom: 1.5rem; padding: 1rem 1.2rem; border-radius: 14px; background: #eef7f2; border: 1.5px solid rgba(47, 111, 79, 0.35); color: #1e3a29; display: grid; gap: 0.45rem; }
     .pg-next-step[hidden] { display: none !important; }
     .pg-next-step-label { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #1b5c3b; }
@@ -173,6 +181,14 @@
         <span class="pg-kpi-val" id="pgHoursSaved">0.0h</span>
         <span class="pg-kpi-sub">Actual time logged across moves</span>
       </div>
+    </section>
+
+    <section class="pg-counted" id="pgReportedSummary" aria-labelledby="pgReportedTitle" hidden>
+      <div class="pg-counted-head">
+        <h2 id="pgReportedTitle" class="pg-counted-title">Counted so far</h2>
+        <span class="pg-counted-note" id="pgReportedNote"></span>
+      </div>
+      <div class="pg-counted-pills" id="pgReportedPills"></div>
     </section>
 
     <section class="pg-timeline-sec" aria-labelledby="pgTimelineTitle">
@@ -1031,6 +1047,69 @@
         }
       }
 
+      // Each count added up across typed results, a 0 included when it was entered, and how many
+      // results counted it. Older results are left out: their clicks held inquiries too and their
+      // orders held bookings, and a blank there was saved as 0.
+      const SUMMARY_FIELDS = ['signups', 'inquiries', 'bookings', 'orders', 'clicks', 'reach'];
+      const SUMMARY_LABELS = {
+        signups: 'New subscribers',
+        inquiries: 'Inquiries',
+        bookings: 'Bookings',
+        orders: 'Orders',
+        clicks: 'Clicks',
+        reach: 'Reach',
+      };
+
+      function renderCountedSummary(outcomes, books) {
+        const box = $('pgReportedSummary');
+        const pills = $('pgReportedPills');
+        const note = $('pgReportedNote');
+        if (!box || !pills) return;
+        const totals = {};
+        const reports = {};
+        let older = 0;
+        outcomes.forEach((o) => {
+          if (!isTypedOutcome(o)) {
+            older += 1;
+            return;
+          }
+          if (o.status === 'unknown' || !Array.isArray(o.measured)) return;
+          SUMMARY_FIELDS.forEach((key) => {
+            const val = o[key];
+            if (!o.measured.includes(key) || typeof val !== 'number' || !Number.isFinite(val)) return;
+            totals[key] = (totals[key] || 0) + val;
+            reports[key] = (reports[key] || 0) + 1;
+          });
+        });
+        pills.textContent = '';
+        SUMMARY_FIELDS.forEach((key) => {
+          if (!reports[key]) return;
+          const pill = document.createElement('span');
+          pill.className = 'pg-counted-pill';
+          pill.dataset.count = key;
+          const strong = document.createElement('strong');
+          const total = totals[key];
+          if (key === 'orders' && books) {
+            strong.textContent = `${total} ${total === 1 ? 'copy sold' : 'copies sold'}`;
+            pill.appendChild(strong);
+          } else {
+            pill.appendChild(document.createTextNode(`${SUMMARY_LABELS[key]}: `));
+            strong.textContent = String(total);
+            pill.appendChild(strong);
+          }
+          const small = document.createElement('small');
+          small.textContent = ` · ${reports[key]} ${reports[key] === 1 ? 'result' : 'results'}`;
+          pill.appendChild(small);
+          pills.appendChild(pill);
+        });
+        if (note) {
+          note.textContent = older
+            ? 'Older results (combined counts) are not in these totals.'
+            : "0 means you counted none. A blank isn't counted.";
+        }
+        box.hidden = !pills.childNodes.length;
+      }
+
       function render() {
         const pageTitle = $('pgPageTitle');
         if (pageTitle) {
@@ -1086,6 +1165,7 @@
         }
         const countLabel = $('pgTimelineCount');
         if (countLabel) countLabel.textContent = count ? `${count} ${count === 1 ? 'result' : 'results'}` : '';
+        renderCountedSummary(outcomes, books);
         const planCost = (serverSummary && typeof serverSummary.plan_cost_usd === 'number')
           ? serverSummary.plan_cost_usd
           : 12;

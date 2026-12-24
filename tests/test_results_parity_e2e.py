@@ -257,6 +257,8 @@ def test_results_parity_static_contract() -> None:
         'id="pgFormBookings"',
         'id="pgOrdersWrap"',
         'id="pgNextStepCard"',
+        'id="pgReportedSummary"',
+        'id="pgReportedPills"',
     ):
         assert elem in html, elem
     # The one question comes before the post's details.
@@ -396,6 +398,11 @@ with sync_playwright() as p:
                 assert "Counted on 1 of 2 results" in page.locator("#pgRevenueSub").inner_text()
                 assert page.locator("#pgNetReturn").inner_text().strip() == "Not counted yet"
                 assert page.locator("#pgNetReturnSub").inner_text().strip() == "Needs revenue on all 2 results (1 counted)"
+                # Each count apart, a 0 included; the older row's combined counts stay out.
+                pills = page.locator("#pgReportedPills").inner_text()
+                assert "New subscribers: 0" in pills and "Clicks: 18" in pills, pills
+                assert "copies sold" not in pills.lower() and "inquiries" not in pills.lower(), pills
+                assert page.locator("#pgReportedNote").inner_text().strip() == "Older results (combined counts) are not in these totals."
                 assert "-$" not in page.locator(".pg-kpi-grid").inner_text()
 
                 check_next_step(page, bodies, "cmp_d1e2f3a4b5c6")
@@ -437,6 +444,7 @@ with sync_playwright() as p:
                 assert events(page) == [{"page": "progress", "workspace": "own", "channel": "email",
                                          "has_orders": False, "counted": "unknown", "saved_to": "account"}], events(page)
                 assert "Numbers not known yet" in page.locator("#pgTimelineList li").first.inner_text()
+                assert page.locator("#pgReportedSummary").is_hidden()
                 assert page.locator("#pgNetReturn").inner_text().strip() == "Not counted yet"
                 check_next_step(page, bodies, "cmp_d1e2f3a4b5c6")
                 no_overflow(page, "author saved 1440")
@@ -821,6 +829,9 @@ with sync_playwright() as p:
             assert "Orders / bookings" not in zero_row and "Revenue" not in zero_row, zero_row
 
             # The older row's revenue 0 may have been a blank: 1 of 3 results counted revenue.
+            pills = page.locator("#pgReportedPills").inner_text()
+            assert "Inquiries: 3" in pills and "Bookings: 1" in pills, pills
+            assert "Clicks" not in pills and "Orders" not in pills and "Reach" not in pills, pills
             assert page.locator("#pgRevenue").inner_text().strip() == "$1200"
             assert "Counted on 1 of 3 results" in page.locator("#pgRevenueSub").inner_text()
             assert page.locator("#pgNetReturn").inner_text().strip() == "Not counted yet"
@@ -934,6 +945,9 @@ with sync_playwright() as p:
                                  "has_orders": False, "counted": "yes", "saved_to": "device"}], events(page)
         timeline = page.locator("#pgTimelineList").inner_text()
         assert "Orders: 0" in timeline and "Clicks: 5" in timeline, timeline
+        pills = page.locator("#pgReportedPills").inner_text()
+        assert "Orders: 0" in pills and "Clicks: 5" in pills and "Reach" not in pills, pills
+        assert page.locator("#pgReportedNote").inner_text().strip() == "0 means you counted none. A blank isn't counted."
         assert page.locator("#pgRevenue").inner_text().strip() == "Not counted yet"
         assert page.locator("#pgNetReturn").inner_text().strip() == "Not counted yet"
         assert errors == [], errors
