@@ -76,8 +76,11 @@ def run(doc, cid, n, post=True):
 
 
 def same(posts):
-    return [(i + 1, j + 1) for (i, a), (j, b) in combinations(enumerate(posts), 2)
-            if a["structure_id"] != b["structure_id"] and all(a[k] == b[k] for k in W)]
+    return [
+        (i + 1, j + 1)
+        for (i, a), (j, b) in combinations(enumerate(posts), 2)
+        if a["structure_id"] != b["structure_id"] and all(a[k] == b[k] for k in W)
+    ]
 
 
 print("(a) identical hook, caption and CTA under another structure:")
@@ -94,11 +97,16 @@ two.update(id="cmp_0a0b0c0d0e0f", channel="instagram", request_id="fixture-art-0
 doc["campaigns"].append(two)
 doc, a, _ = campaigns.create_post(doc, IDS["art"], "r1")
 doc, b, _ = campaigns.create_post(doc, two["id"], "r1")
-print("  same audience, Pinterest and Instagram cells, same hook and caption:",
-      (a["hook"], a["caption"]) == (b["hook"], b["caption"]))
+print(
+    "  same audience, Pinterest and Instagram cells, same hook and caption:",
+    (a["hook"], a["caption"]) == (b["hook"], b["caption"]),
+)
 print("(a) call to action against the cell's own condition:")
-for name, channel, goal in (("art", "instagram", "sales"), ("services", "google_business", "local"),
-                            ("services", "linkedin", "leads")):
+for name, channel, goal in (
+    ("art", "instagram", "sales"),
+    ("services", "google_business", "local"),
+    ("services", "linkedin", "leads"),
+):
     doc = fixture(name)
     doc["campaigns"][0].update(channel=channel, goal=goal)
     _, p = run(doc, IDS[name], 2)
@@ -108,8 +116,15 @@ FORUM = "https://forum.test/rules"
 
 
 def placed(doc):
-    doc["campaigns"][0]["destinations"] = [{"id": "dst_abcdef123456", "kind": "community",
-        "url": FORUM, "eligibility": "not_allowed", "added_at": "2026-12-22"}]
+    doc["campaigns"][0]["destinations"] = [
+        {
+            "id": "dst_abcdef123456",
+            "kind": "community",
+            "url": FORUM,
+            "eligibility": "not_allowed",
+            "added_at": "2026-12-22",
+        }
+    ]
     return doc
 
 
@@ -124,13 +139,17 @@ cases = []
 for label, link in (("place", FORUM), ("instagram.com", "https://www.instagram.com/p/abc123/")):
     doc = placed(fixture("art"))
     doc, (first,) = run(doc, IDS["art"], 1, post=False)
-    doc, _, _ = campaigns.update_post(doc, IDS["art"], first["id"],
-                                      {"destination_url": link, "status": "posted"})
+    doc, _, _ = campaigns.update_post(
+        doc, IDS["art"], first["id"], {"destination_url": link, "status": "posted"}
+    )
     cases.append((f"earlier post's link is a {label}", doc))
 doc = placed(fixture("art"))
 for q in campaigns.research(doc)["first_posts"]:
-    q.update(offer_source_url="https://www.facebook.com/saffronclay", posted=True,
-             posted_at="2026-12-05T10:00:00+00:00")
+    q.update(
+        offer_source_url="https://www.facebook.com/saffronclay",
+        posted=True,
+        posted_at="2026-12-05T10:00:00+00:00",
+    )
 cases.append(("setup post's offer page on facebook.com", doc))
 doc = placed(unposted(fixture("art")))
 campaigns.research(doc)["offer"]["source_url"] = "https://www.meetup.com/saffron-clay-club/"
