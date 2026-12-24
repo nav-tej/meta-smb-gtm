@@ -56,6 +56,9 @@ MSG = {
     "checkNumbers": "Check the numbers: use whole numbers 0 or higher, and leave a box blank if you didn't count it.",
     "serverDown": "We could not save this result just now. Your numbers are still here, so try again in a moment.",
     "nothing": "Add a number you counted, or choose I don't know.",
+    "savedAccount": "Saved to your account.",
+    "savedDevice": "Saved on this device.",
+    "alreadySaved": "Already saved: this is the result you logged before, so we didn't add it again.",
 }
 
 # A result logged with the old form: one box for clicks and inquiries, one for orders and
@@ -382,6 +385,7 @@ with sync_playwright() as p:
                 assert REQ_ID.match(sent.get("request_id") or ""), sent
                 assert events(page) == [{"page": "progress", "workspace": "own", "channel": "email",
                                          "has_orders": False, "counted": "yes", "saved_to": "account"}], events(page)
+                assert page.locator("#pgSavedNote").inner_text().strip() == MSG["savedAccount"]
 
                 rows = page.locator("#pgTimelineList li")
                 assert rows.count() == 2
@@ -521,7 +525,7 @@ def test_artist_failed_saves_keep_the_form_and_reuse_request_id_e2e(
         monkeypatch, stores, live_calls=live_calls, research_live=True
     )
     body = r"""
-plan, held, lost = [], [], {}
+plan, held = [], []
 
 
 def outcomes_route(route):
@@ -530,7 +534,6 @@ def outcomes_route(route):
         return route.continue_()
     sent = json.loads(req.post_data or "{}")
     action = plan.pop(0) if plan else "pass"
-    rid = sent.get("request_id")
     if action == "offline":
         return route.abort("failed")
     if action == "hold":
@@ -538,11 +541,8 @@ def outcomes_route(route):
         return None
     if action == "lost":
         # The server saves it, then the reply never arrives.
-        lost[rid] = route.fetch().text()
+        route.fetch()
         return route.abort("failed")
-    if action == "replay":
-        # What a server that knows this request_id answers: the result it already kept.
-        return route.fulfill(status=200, content_type="application/json", body=lost[rid])
     if action == "409":
         return route.fulfill(status=409, content_type="application/json",
                              body=json.dumps({"detail": "Your workspace changed. Reload before saving."}))
@@ -633,7 +633,7 @@ with sync_playwright() as p:
         page.wait_for_function(OPEN, timeout=5000)
         page.fill("#pgGoalCount", "1")
         page.fill("#pgFormRevenue", "65")
-        plan[:] = ["lost", "replay"]
+        plan[:] = ["lost"]
         page.click("#pgSubmitBtn")
         wait_error(page, MSG["offline"])
         page.evaluate("() => window.dispatchEvent(new CustomEvent('muse:account-change',"
@@ -642,13 +642,17 @@ with sync_playwright() as p:
             "() => document.getElementById('pgTimelineList').innerText.includes('A gift that gets used')",
             timeout=10000)
         assert page.locator("#pgLogModal").evaluate("d => d.open")
-        assert save(page).status == 200
+        # The retry reaches the real server (PR #74), which answers with the result it kept.
+        reply = save(page)
+        assert reply.status == 200 and reply.json().get("already_saved") is True, reply.json()
         page.wait_for_function(CLOSED, timeout=5000)
         assert posts[-1]["request_id"] == posts[-2]["request_id"], posts[-2:]
         assert page.locator("#pgTimelineList li", has_text="A gift that gets used").count() == 1
         titles = [o["title"] for o in local_rows(page, "muse.outcomes.u-art")]
         assert titles.count("A gift that gets used") == 1, titles
-        # One event since this page loaded: the lost attempt counted nothing.
+        assert page.locator("#pgSavedNote [data-saved-status]").inner_text().strip() == MSG["alreadySaved"]
+        # One event since this page loaded: the lost attempt counted nothing, and this page had
+        # not counted the result yet.
         assert len(events(page)) == 1
 
         # 5. A refusal in the server's words keeps the form; an edited form gets a new key.
@@ -945,6 +949,7 @@ with sync_playwright() as p:
                                  "has_orders": False, "counted": "yes", "saved_to": "device"}], events(page)
         timeline = page.locator("#pgTimelineList").inner_text()
         assert "Orders: 0" in timeline and "Clicks: 5" in timeline, timeline
+        assert page.locator("#pgSavedNote").inner_text().strip() == MSG["savedDevice"]
         pills = page.locator("#pgReportedPills").inner_text()
         assert "Orders: 0" in pills and "Clicks: 5" in pills and "Reach" not in pills, pills
         assert page.locator("#pgReportedNote").inner_text().strip() == "0 means you counted none. A blank isn't counted."
@@ -982,6 +987,158 @@ print("STARTER_DEVICE_PARITY_OK")
         row = stores["u-starter"]["document"]["outcomes"][0]
         assert row["measured"] == ["clicks", "signups"] and row["signups"] == 0, row
         assert "post_id" not in row and "campaign_id" not in row, row
+    finally:
+        server.should_exit = True
+        thread.join(timeout=3)
+
+
+def test_pr74_link_note_already_saved_and_refusals_e2e(monkeypatch: pytest.MonkeyPatch) -> None:
+    """PR #74's server: `link_note` beside the saved confirmation, `already_saved` never adds a
+    row or a second event, and its 409s (a key reused for other numbers, a link that would count
+    one result twice) show the server's sentence and keep what was typed."""
+    _require_playwright()
+    doc = _load_fixture("art")
+    first = doc["preferences"]["profile_meta"]["research"]["first_posts"]
+    first[1]["posted"] = True
+    first[1]["posted_at"] = (datetime.now(UTC) - timedelta(days=5)).isoformat()
+    stores: dict[str, dict[str, Any]] = {
+        "u-art74": {"document": doc, "version": 3, "owner_id": "u-art74"}
+    }
+    live_calls: list[str] = []
+    base, server, thread = _start_campaign_server(
+        monkeypatch, stores, live_calls=live_calls, research_live=True
+    )
+    body = r"""
+plan, replies = [], []
+
+
+def outcomes_route(route):
+    req = route.request
+    if req.method != "POST":
+        return route.continue_()
+    sent = json.loads(req.post_data or "{}")
+    action = plan.pop(0) if plan else "pass"
+    if action == "lost":
+        route.fetch()
+        return route.abort("failed")
+    if action == "replay_last":
+        # The server's answer to an earlier retry of a result this page already counted.
+        return route.fulfill(status=200, content_type="application/json", body=replies[-1])
+    if action == "reuse_key":
+        # The same key as a saved result, with other numbers.
+        reused = {**sent, "request_id": replies_keys[-1]}
+        return route.continue_(post_data=json.dumps(reused))
+    resp = route.fetch()
+    if resp.status == 200:
+        replies.append(resp.text())
+        replies_keys.append(sent.get("request_id"))
+    return route.fulfill(response=resp)
+
+
+replies_keys = []
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    try:
+        ctx, page, errors, posts, api = new_ctx(browser, 375, 667, "u-art74")
+        page.route("**/api/v1/outcomes", outcomes_route)
+
+        # A. The link names a post we don't know, and its title would credit another post:
+        #    nothing is saved, the server says why, the form is kept.
+        page.goto(log_link(title="Speckled stoneware mug", channel="pinterest", post="stale-post-id",
+                           campaign="cmp_a1b2c3d4e5f6"), wait_until="networkidle", timeout=20000)
+        page.wait_for_selector(LOADED, state="attached", timeout=15000)
+        page.wait_for_function(OPEN, timeout=5000)
+        page.fill("#pgGoalCount", "1")
+        refused = save(page)
+        assert refused.status == 409, refused.text()
+        wait_error(page, refused.json()["detail"])
+        assert page.input_value("#pgGoalCount") == "1"
+        assert events(page) == [] and page.locator("#pgMovesCount").inner_text().strip() == "1"
+        assert page.locator("#pgSavedNote").is_hidden()
+
+        # B. A post we don't know with a title of its own: saved without that link, and the
+        #    server's note sits beside the confirmation.
+        page.goto(log_link(title="Stale pin", channel="pinterest", post="stale-post-id",
+                           campaign="cmp_a1b2c3d4e5f6"), wait_until="networkidle", timeout=20000)
+        page.wait_for_selector(LOADED, state="attached", timeout=15000)
+        page.wait_for_function(OPEN, timeout=5000)
+        page.fill("#pgGoalCount", "2")
+        saved = save(page)
+        assert saved.status == 200, saved.text()
+        note = saved.json().get("link_note")
+        assert isinstance(note, str) and note.strip(), saved.json()
+        page.wait_for_function(CLOSED, timeout=5000)
+        assert page.locator("#pgSavedNote [data-saved-status]").inner_text().strip() == MSG["savedAccount"]
+        assert page.locator("#pgSavedNote [data-link-note]").inner_text().strip() == note.strip()
+        assert len(events(page)) == 1
+
+        # C. The reply to a saved result is lost; the retry gets it back as already saved:
+        #    one row, and one event (this page hadn't counted it).
+        page.click("#pgOpenLogBtn")
+        page.wait_for_function(OPEN, timeout=5000)
+        assert page.locator("#pgSavedNote").is_hidden()
+        page.fill("#pgFormTitle", "Holiday market")
+        page.fill("#pgGoalCount", "2")
+        plan[:] = ["lost"]
+        page.click("#pgSubmitBtn")
+        wait_error(page, MSG["offline"])
+        again = save(page)
+        assert again.status == 200 and again.json().get("already_saved") is True, again.json()
+        page.wait_for_function(CLOSED, timeout=5000)
+        assert posts[-1]["request_id"] == posts[-2]["request_id"], posts[-2:]
+        assert page.locator("#pgSavedNote [data-saved-status]").inner_text().strip() == MSG["alreadySaved"]
+        assert page.locator("#pgTimelineList li", has_text="Holiday market").count() == 1
+        assert len(events(page)) == 2
+
+        # D. Already saved again for a result this page counted: no second event, no second row.
+        page.click("#pgOpenLogBtn")
+        page.wait_for_function(OPEN, timeout=5000)
+        page.fill("#pgFormTitle", "Holiday market encore")
+        page.fill("#pgGoalCount", "5")
+        plan[:] = ["replay_last"]
+        assert save(page).status == 200
+        page.wait_for_function(CLOSED, timeout=5000)
+        assert len(events(page)) == 2, events(page)
+        assert page.locator("#pgTimelineList li", has_text="Holiday market").count() == 1
+        assert "Holiday market encore" not in page.locator("#pgTimelineList").inner_text()
+        titles = [o["title"] for o in local_rows(page, "muse.outcomes.u-art74")]
+        assert titles.count("Holiday market") == 1, titles
+
+        # E. A key already used for a saved result, sent with other numbers: the server's 409
+        #    sentence, the form kept, nothing counted.
+        page.click("#pgOpenLogBtn")
+        page.wait_for_function(OPEN, timeout=5000)
+        page.fill("#pgFormTitle", "Gallery night")
+        page.fill("#pgGoalCount", "3")
+        plan[:] = ["reuse_key"]
+        reused = save(page)
+        assert reused.status == 409, reused.text()
+        wait_error(page, reused.json()["detail"])
+        assert page.input_value("#pgFormTitle") == "Gallery night" and page.input_value("#pgGoalCount") == "3"
+        assert len(events(page)) == 2
+
+        # F. Reload: the account holds what was really saved, once each.
+        page.reload(wait_until="networkidle", timeout=20000)
+        page.wait_for_selector(LOADED, state="attached", timeout=15000)
+        timeline = page.locator("#pgTimelineList").inner_text()
+        assert timeline.count("Holiday market") == 1 and "Stale pin" in timeline, timeline
+        assert "Gallery night" not in timeline, timeline
+        assert page.locator("#pgSavedNote").is_hidden()
+        assert errors == [], errors
+        ctx.close()
+    finally:
+        browser.close()
+print("PR74_PARITY_OK")
+"""
+    try:
+        _run(_script(body, base), "PR74_PARITY_OK")
+        assert live_calls == []
+        rows = stores["u-art74"]["document"]["outcomes"]
+        titles = [o["title"] for o in rows]
+        assert titles == ["Speckled stoneware mug", "Stale pin", "Holiday market"], titles
+        stale = rows[1]
+        assert "post_id" not in stale and stale["measured"] == ["orders"], stale
     finally:
         server.should_exit = True
         thread.join(timeout=3)

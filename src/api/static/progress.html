@@ -61,6 +61,8 @@
     .pg-item-legacy { justify-self: start; display: inline-flex; align-items: center; font-size: 13.5px; color: #4a463e; background: #f2efe8; padding: 3px 10px; border-radius: 999px; font-weight: 600; }
     .pg-item-notes { margin: 0; font-size: 14px; color: #49453e; line-height: 1.45; overflow-wrap: anywhere; }
     .pg-timeline-item.is-legacy { border-left-color: #8c8577; }
+    .pg-saved-note { margin: 0 0 1.25rem; padding: 0.7rem 1rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.25); font-size: 14px; line-height: 1.45; color: #1e3a29; display: grid; gap: 0.2rem; }
+    .pg-saved-note[hidden] { display: none !important; }
     .pg-counted { margin: -0.5rem 0 1.5rem; padding: 0.9rem 1.1rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.6rem; }
     .pg-counted[hidden] { display: none !important; }
     .pg-counted-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.3rem 1rem; }
@@ -152,6 +154,8 @@
       </div>
       <button type="button" class="jr-btn-primary" id="pgOpenLogBtn">+ Log a result (30s)</button>
     </div>
+
+    <p class="pg-saved-note" id="pgSavedNote" role="status" aria-live="polite" hidden></p>
 
     <section class="pg-next-step" id="pgNextStepCard" aria-live="polite" hidden></section>
 
@@ -396,6 +400,9 @@
       // same submission by the same owner reuses it; any change to the form makes a new one.
       let pendingSubmission = null;
       let nextChangeSeq = 0;
+      // Result ids this page has sent `result_logged` for: a reply that says the result was
+      // already saved never sends a second one (Dec 23, PR #74's `already_saved`).
+      const loggedResultIds = new Set();
       const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
       const POST_ID_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
       const COUNT_FIELDS = ['reach', 'clicks', 'orders', 'revenue', 'signups', 'inquiries', 'bookings'];
@@ -436,6 +443,9 @@
         minutes: 'Minutes spent must be a whole number from 0 to 600.',
         counts: 'Use whole numbers 0 or higher for counts, and 0 or higher for revenue.',
         nothing: "Add a number you counted, or choose I don't know.",
+        savedAccount: 'Saved to your account.',
+        savedDevice: 'Saved on this device.',
+        alreadySaved: "Already saved: this is the result you logged before, so we didn't add it again.",
       };
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
 
@@ -1022,6 +1032,7 @@
           formSpec = null;
           pendingSubmission = null;
           hideNextStep();
+          hideSavedNote();
         }
         clearAdResults();
         render();
@@ -1384,6 +1395,8 @@
       function openLogModal() {
         // A form with no numbers in it follows the workspace again (its goal may have loaded).
         if (!formHasNumbers()) formSpec = null;
+        // The last confirmation was for the last result, not this one.
+        hideSavedNote();
         syncSignInNote();
         syncModalCampaignNote();
         syncLogFormMode();
@@ -1396,6 +1409,40 @@
         // The one question takes the focus, so the keyboard starts where the answer goes.
         const first = $('pgChoiceUnknown')?.checked ? $('pgChoiceUnknown') : $('pgGoalCount');
         try { first?.focus(); } catch (_) {}
+      }
+
+      // The saved confirmation, with the server's `link_note` beside it when part of the link
+      // was left off ("Saved, but not linked to that post: ..."). Text only.
+      function plainSentence(value) {
+        const text = typeof value === 'string' ? value.trim() : '';
+        return text && text.length <= 300 && !/[<>{}]|traceback|exception|error:/i.test(text) ? text : '';
+      }
+
+      function hideSavedNote() {
+        const el = $('pgSavedNote');
+        if (!el) return;
+        el.textContent = '';
+        el.hidden = true;
+      }
+
+      function showSavedNote(savedTo, alreadySaved, linkNote) {
+        const el = $('pgSavedNote');
+        if (!el) return;
+        el.textContent = '';
+        const status = document.createElement('strong');
+        status.dataset.savedStatus = alreadySaved ? 'already' : savedTo;
+        status.textContent = alreadySaved
+          ? MSG.alreadySaved
+          : (savedTo === 'account' ? MSG.savedAccount : MSG.savedDevice);
+        el.appendChild(status);
+        const note = plainSentence(linkNote);
+        if (note) {
+          const span = document.createElement('span');
+          span.dataset.linkNote = '';
+          span.textContent = note;
+          el.appendChild(span);
+        }
+        el.hidden = false;
       }
 
       function hideNextStep() {
@@ -1663,6 +1710,8 @@
         // the event says so with saved_to (Dec 9 audit).
         let savedTo = 'device';
         let savedOwner = '';
+        let alreadySaved = false;
+        let linkNote = '';
         if (currentUser && currentUser.id) {
           const owner = currentUser.id;
           const requestId = requestIdFor(JSON.stringify(payload), owner);
@@ -1736,6 +1785,10 @@
                 else delete outcome.campaign_id;
               }
             }
+            // PR #74: a retry the server had already saved returns that result (nothing new was
+            // written or counted), and `link_note` says why part of a link was left off.
+            alreadySaved = savedBody?.already_saved === true;
+            linkNote = plainSentence(savedBody?.link_note);
             savedTo = 'account';
             savedOwner = owner;
           } finally {
@@ -1750,20 +1803,27 @@
         checkLaterActive = false;
         clearLogLink();
 
-        window.museTrack?.('result_logged', {
-          page: 'progress',
-          workspace: window.museModes?.isSampleMode?.() ? 'sample' : 'own',
-          channel: String(channel || 'other').slice(0, 40),
-          has_orders: hasOrdersProp,
-          counted: countedProp,
-          saved_to: savedTo,
-        });
+        // One event per result: an `already_saved` reply for a result this page has already
+        // counted sends nothing more.
+        const resultId = typeof outcome.id === 'string' ? outcome.id : '';
+        if (!(alreadySaved && resultId && loggedResultIds.has(resultId))) {
+          if (resultId) loggedResultIds.add(resultId);
+          window.museTrack?.('result_logged', {
+            page: 'progress',
+            workspace: window.museModes?.isSampleMode?.() ? 'sample' : 'own',
+            channel: String(channel || 'other').slice(0, 40),
+            has_orders: hasOrdersProp,
+            counted: countedProp,
+            saved_to: savedTo,
+          });
+        }
 
         if (typeof modal.close === 'function') modal.close();
         else modal.hidden = true;
         form.reset();
         if ($('pgChoiceNumber')) $('pgChoiceNumber').checked = true;
         render();
+        showSavedNote(savedTo, alreadySaved, linkNote);
         if (savedOwner && CMP_ID_RE.test(String(outcome.campaign_id || ''))) {
           showNextStep(outcome.campaign_id, savedOwner);
         } else {
