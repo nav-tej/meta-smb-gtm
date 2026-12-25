@@ -197,6 +197,28 @@
     if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
     return isVenueHost(host) ? '' : href;
   }
+  // An address as a page: "www.", a trailing slash and the scheme don't make another page
+  // (_page in campaigns.py).
+  function pageKey(href) {
+    const url = new URL(href);
+    return `${url.host.replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+  }
+  // The first link buyers can act on, or '' (the server's rule, _buyer_url in campaigns.py):
+  // never a venue host, nor a place to share the seller saved on any campaign.
+  function firstBuyerLink(candidates, saved) {
+    const places = new Set();
+    for (const campaign of Array.isArray(saved?.campaigns) ? saved.campaigns : []) {
+      for (const place of Array.isArray(campaign?.destinations) ? campaign.destinations : []) {
+        const href = safeURL(place?.url);
+        if (href) places.add(pageKey(href));
+      }
+    }
+    for (const candidate of candidates) {
+      const link = starterBuyerLink(candidate);
+      if (link && !places.has(pageKey(link))) return link;
+    }
+    return '';
+  }
   // Create's opening line is one line of up to 180 characters: the offer title, or the first
   // sentence of the visitor's opening. The rest of their words lead the caption, in order.
   function splitStarterOpening(opening, title) {
@@ -3752,12 +3774,9 @@
               state.setupPostId = String(matchedSetupPost.id);
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
-              // The buyer's link: the post's offer page, else the shop. A campaign's place to
-              // share (a community or event) is never the buyer's link (Dec 22 growth review).
-              const destUrl = safeURL(
-                matchedSetupPost.offer_source_url ||
-                state.shopWebsiteUrl
-              ) || '';
+              // The buyer's link: the post's offer page, else a shop link. A place to share is
+              // never the buyer's link, whichever of these it comes through.
+              const destUrl = firstBuyerLink([matchedSetupPost.offer_source_url, ...shopUrls], ws?.document);
               state.product = {
                 title: setupTitle,
                 description: setupCaption.slice(0, 1500),
@@ -3830,13 +3849,13 @@
                 audCard?.why_they_buy || `Share ${cmpTitle} with ${state.campaignName || 'your buyers'}.`
               ).trim();
               state.draftBaselineText = `${draftHook}\n${draftCaption}`.trim();
-              // The buyer's link: this offer's own page, else the shop. Never a campaign's place
-              // to share or the page an audience was seen on (Dec 22 growth review).
+              // The buyer's link: this offer's own page, else a shop link. Never a place to share
+              // or the page an audience was seen on (Dec 22 growth review).
               const savedOffer = researchMeta.offer && typeof researchMeta.offer === 'object' ? researchMeta.offer : {};
               const offerPage = String(savedOffer.title || '').trim() === String(matchedCampaign.offer_ref || '').trim()
                 ? savedOffer.source_url
                 : '';
-              const destUrl = safeURL(offerPage || state.shopWebsiteUrl) || '';
+              const destUrl = firstBuyerLink([offerPage, ...shopUrls], ws?.document);
               state.product = {
                 title: cmpTitle,
                 description: draftCaption.slice(0, 1500),
@@ -3884,7 +3903,7 @@
                 seller: shopName || state.product.seller || '',
                 collection: '',
                 price: String(chosenProfileItem.price || '').trim().slice(0, 40),
-                destination_url: safeURL(chosenProfileItem.url || chosenProfileItem.source_url || state.shopWebsiteUrl) || '',
+                destination_url: firstBuyerLink([chosenProfileItem.url, chosenProfileItem.source_url, ...shopUrls], ws?.document),
                 destination: 'website',
                 placeholder: false,
               };

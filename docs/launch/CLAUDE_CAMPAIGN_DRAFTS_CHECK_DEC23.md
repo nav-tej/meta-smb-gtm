@@ -331,6 +331,11 @@ passed 49/49.
 
 ## Open (for the coordinator and Nav)
 
+> **Item 1 is fixed (Dec 25, `claude/lucid-hypatia-g8xkb9`).** `firstBuyerLink` in `today.js`
+> applies the server's rule to all three paths: the offer page, then each saved shop link, never
+> a venue host or a place saved on any campaign, else no link. Nine browser cases in
+> `tests/test_create_buyer_link.py`; 7/7 mutations caught, the old code included.
+
 1. **Create's campaign fallbacks have no venue or place check (a page; not changed here, no
    static files in this scope).** In `src/api/static/today.js` at `9382e5a`:
    - the setup post path, line 3463: `matchedSetupPost.offer_source_url || state.shopWebsiteUrl`;
