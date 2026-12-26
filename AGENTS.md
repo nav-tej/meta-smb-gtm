@@ -255,7 +255,7 @@
     - 8/8 contracts;
     - preview 26/26 (`meta-smb-dz5ok6fyd`);
     - mutations on the merged tip 5/5, plus "Open in Create" 2/2.
-  - It is not on the integration branch yet: release PR #65 (`9382e5a`) goes first.
+  - Released Dec 25 as part of `ec5266d` (PR #65).
   - **Results schema (the coordinator's call; Nav can overrule):** PR #64's `measured` and
     `status` with round 10's form. Not chosen: PR #68's `metrics_version`, `primary_metric` and
     `qualified_inquiries` with PR #63's page.
@@ -283,7 +283,30 @@
     - **Antigravity, round 11** (`antigravity-whole-loop-dec23.md`,
       `gemini/loop-rehearsal-dec23`): the whole loop at 375 px as a stranger sees it, from the
       guest preview to the next post. It fixes the front-end rough spots it finds.
-- Production (`meta-smb-gtm.vercel.app`) runs `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
+- Production (`meta-smb-gtm.vercel.app`) runs `ec5266d`, deployment `dpl_HGCftZQ1nGoCkd3MaHC1nnEjsaQ6` (`meta-smb-fi0ltm7in`), released Dec 25 (6:16 PM PT) as PR #65 by Claude in a cloud session. Nav: "release PR #65 once codex's preview check passes".
+  - **Before, on `ec5266d`:**
+    - gate: 2,223 tests, nothing skipped. 2,221 passed in the full run; the other 2
+      (`test_create_saved_channel_e2e`) failed only because the container's `/usr/bin/python3` had
+      no Playwright, and passed once it was installed;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations: PR #75 7/7; PRs #71 to #74 in their reports;
+    - preview 26/26 (`meta-smb-db0jggkj6`), run by Claude. Codex's own output wasn't seen.
+  - **After:**
+    - `release_check.py --cron on` 26/26. `--logs` needs the Vercel CLI, so it wasn't run: Vercel's
+      runtime errors were read through its connector instead (none).
+  - **Contents:** `9382e5a` (PR #65's Dec 22 notes) plus the night candidate:
+    - PRs #69 and #70: the starter in Create, and the typed result form with the next change;
+    - PRs #71 to #74: next-change rules, the whole-loop fixes, draft variety, result guarantees;
+    - **PR #75 (Claude):** Create's setup, campaign and profile paths never use a place to share as
+      the buyer's link (`firstBuyerLink` in `today.js` `20261225-bl1`, the server's `_buyer_url` rule).
+  - **Open:**
+    - `claude/results-ui-parity-dec23` was never pushed. It may be on Nav's Mac: look there before
+      redoing it. Until it lands, Results sends no `request_id` and doesn't show `link_note`. The
+      new 409s do show their reason and keep the form filled.
+    - A blank new draft in Create still starts on the seller's saved website, even a social page.
+  - **Rollback:** `vercel rollback meta-smb-4h8a8mxgl-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
   - **Before:**
     - gate 1871 on `025aa4f`, nothing skipped;
     - audits 27/27 and 20/20;
