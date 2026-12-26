@@ -123,8 +123,10 @@ def _start_campaign_server(
         "src.api.profile",
         "src.api.campaigns",
         "src.api.setup_steps",
+        "src.api.starter_posts",
         "src.services.accounts",
         "src.services.outcomes",
+        "src.services.starter_posts",
     ):
         module = importlib.import_module(name)
         for attr, fake in fakes.items():

@@ -49,6 +49,8 @@ CHECKS = {
     "campaign_posts",
     "cross_site_campaign_posts",
     "cross_site_destinations",
+    "starter_posts",
+    "cross_site_starter_posts",
     "market",
 }
 SECRET_STATE = "fixture-private-oauth-state"
@@ -251,6 +253,13 @@ def release_server(
                     and request.headers.get("origin") == "https://release-check.example.invalid"
                 ):
                     return Response(status_code=int(mutation.removeprefix("cross_posts_")))
+            if path == "/api/v1/starter-posts":
+                assert request.method == "POST"
+                assert not request.headers.get("cookie")
+                cross = request.headers.get("origin") == "https://release-check.example.invalid"
+                prefix = "cross_starter_" if cross else "starter_posts_"
+                if mutation.startswith(prefix):
+                    return Response(status_code=int(mutation.removeprefix(prefix)))
             if mutation.startswith("checkin_") and path == "/api/v1/checkin":
                 return Response(status_code=int(mutation.removeprefix("checkin_")))
             if mutation.startswith("research_") and path == "/api/v1/setup/market":
@@ -442,6 +451,10 @@ def test_release_check_passes_real_app(release_server: Callable[..., Any]) -> No
         ("campaign_posts_500", "campaign_posts"),
         ("cross_posts_200", "cross_site_campaign_posts"),
         ("cross_posts_401", "cross_site_campaign_posts"),
+        ("starter_posts_200", "starter_posts"),
+        ("starter_posts_500", "starter_posts"),
+        ("cross_starter_200", "cross_site_starter_posts"),
+        ("cross_starter_401", "cross_site_starter_posts"),
         ("market_200", "market"),
         ("market_500", "market"),
     ],
@@ -610,9 +623,12 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
         ("POST", "/api/v1/campaigns/cmp_000000000000/destinations"): 403,
         ("POST", "/api/v1/campaigns/cmp_000000000000/posts"): 401,
         ("POST", "/api/v1/campaigns"): 403,
+        ("POST", "/api/v1/starter-posts"): 401,
         ("POST", "/api/v1/setup/market"): 404,
         ("POST", "/api/v1/competitors/saved/remove"): 401,
     }
+    # Also sent from another site, where the refusal is 403.
+    cross_site_too = {"/api/v1/campaigns/cmp_000000000000/posts", "/api/v1/starter-posts"}
     mutation_checks = {
         "ad_library",
         "saved_competitor",
@@ -623,6 +639,8 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
         "campaign_update",
         "campaign_posts",
         "cross_site_campaign_posts",
+        "starter_posts",
+        "cross_site_starter_posts",
         "cross_site_destinations",
         "cross_site_campaigns",
         "setup_research",
@@ -639,7 +657,7 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
             status = 200 if accepted else refusals[(method, path)]
             if path == "/api/v1/profile/confirm" and kwargs.get("origin") != base:
                 status = 200 if accepted else 403
-            if path == "/api/v1/campaigns/cmp_000000000000/posts" and kwargs.get("origin") != base:
+            if path in cross_site_too and kwargs.get("origin") != base:
                 status = 200 if accepted else 403
             body = (
                 json.dumps({"detail": checker["SOCIAL_REFUSAL"]}).encode()

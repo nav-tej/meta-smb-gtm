@@ -178,6 +178,12 @@ def campaign_posts(
     return [p for p in posts if p.get("campaign_id") == campaign_id] if campaign_id else posts
 
 
+def starter_posts(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """The visitor's own first posts, saved once marked posted (src/services/starter_posts.py).
+    They belong to no campaign."""
+    return [p for p in _records(document.get("starter_posts")) if _safe_id(p.get("id"))]
+
+
 def own_photos(document: dict[str, Any]) -> set[str]:
     """Photo addresses from the seller's own records: their pages' photos (the same non-dismissed
     profile entries setup offers) and photos already on their posts. Never a pasted address."""
@@ -534,9 +540,6 @@ def next_change(
     inquiries, bookings are the separate step after one (setup saves "a booked call" as leads).
     Only measured counts decide (`decided_counts`): an unmeasured count, or a legacy 0, never
     does."""
-    onboarding = _dict(document.get("onboarding"))
-    asked = primary_count(onboarding)
-    measure_next = _measure_change(_goal_words(asked, onboarding))
     posted = [(index, post) for index, post in enumerate(drafts) if _is_posted(post)]
     if not posted:
         return NextChange(
@@ -548,10 +551,26 @@ def next_change(
     # The post that went out last (stored order breaks ties), as the buyer link picks it.
     _, post = max(posted, key=lambda pair: (_when(pair[1].get("posted_at")) or _EARLIEST, pair[0]))
     result = logged.get(_safe_id(post.get("id")))
+    return posted_change(post, result, document, campaign.channel, now=now)
+
+
+def posted_change(
+    post: dict[str, Any],
+    result: dict[str, Any] | None,
+    document: dict[str, Any],
+    channel: str,
+    *,
+    now: datetime,
+) -> NextChange:
+    """What one posted post's result says to change next: the rule for a campaign's latest post
+    and for a starter post. `channel` is used when the post names none we know."""
+    onboarding = _dict(document.get("onboarding"))
+    asked = primary_count(onboarding)
+    measure_next = _measure_change(_goal_words(asked, onboarding))
     if result is None or read_result(result)["status"] == "unknown":
         posted_at = _when(post.get("posted_at"))
-        channel = _channel_id(post.get("channel"), campaign.channel)
-        days = EMAIL_REVIEW_DAYS if channel == "email" else REVIEW_DAYS
+        posted_on = _channel_id(post.get("channel"), channel)
+        days = EMAIL_REVIEW_DAYS if posted_on == "email" else REVIEW_DAYS
         due = posted_at + timedelta(days=days) if posted_at else None
         if due is not None and now < due:
             return NextChange(
@@ -894,14 +913,14 @@ def update(
 
 
 def known_post_id(document: dict[str, Any], post_id: str | None) -> str | None:
-    """A results link's `post` id, kept only when it names one of the owner's first posts."""
+    """A results link's `post` id, kept only when it names one of the owner's posts."""
     if not post_id:
         return None
     return (
         post_id
         if any(
             _safe_id(p.get("id")) == post_id
-            for p in first_posts(document) + campaign_posts(document)
+            for p in first_posts(document) + campaign_posts(document) + starter_posts(document)
         )
         else None
     )

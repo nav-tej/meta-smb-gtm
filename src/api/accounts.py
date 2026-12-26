@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.clients.supabase import SupabaseError, get_supabase_client
 from src.config import get_settings
+from src.services import starter_posts
 from src.services.accounts import (
     authorize_email_send,
     bind_signup,
@@ -394,7 +395,14 @@ async def workspace(request: Request, response: Response) -> dict[str, Any]:
     verify_workspace_owner(account, request.headers.get("x-muse-owner"))
     response.headers["Cache-Control"] = "no-store"
     saved = await load_workspace(account)
-    return {**saved, "listing_import": listing_import_hint(saved.get("document"))}
+    document = saved.get("document")
+    starter = starter_posts.safe_view(document)
+    return {
+        **saved,
+        "listing_import": listing_import_hint(document),
+        # The starter post's next step for Home, derived on every read and never stored.
+        "starter_next": starter.model_dump(mode="json") if starter else None,
+    }
 
 
 @router.put("/workspace")
@@ -424,10 +432,11 @@ async def update_workspace(
         ) from None
     existing_doc = existing.get("document") or {}
     next_doc = dict(body.document)
-    # Results, campaigns and campaign posts have their own routes, so this save never changes
-    # them. A page that sends none (setup's save after a failed reload, Dec 9) or an old copy
-    # (a page that took a newer version without reloading, Dec 22) leaves them as stored.
-    for key in ("outcomes", "campaigns", "campaign_posts"):
+    # Results, campaigns, campaign posts and starter posts have their own routes, so this save
+    # never changes them. A page that sends none (setup's save after a failed reload, Dec 9) or
+    # an old copy (a page that took a newer version without reloading, Dec 22) leaves them as
+    # stored.
+    for key in ("outcomes", "campaigns", "campaign_posts", "starter_posts"):
         if key in existing_doc:
             next_doc[key] = existing_doc[key]
         else:

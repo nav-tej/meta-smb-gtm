@@ -236,6 +236,15 @@ The paid rewrite in Option B of `CAMPAIGN_NEXT_POST_DEC22.md` is not built.
 - traffic or market-size numbers;
 - automatic destination discovery.
 
+## Starter posts (Dec 26)
+
+`document.starter_posts[]` holds the visitor's own first posts once marked posted: `id`
+(`starter_` plus 12 hex characters), `offer_ref`, `channel`, `posted` and `posted_at`, never the
+words. The newest 12 stay. They belong to no campaign, and no campaign counts their results. A
+result may name one (`known_post_id`), and its next change uses the campaigns' rule
+(`posted_change`). A workspace PUT never changes the list. Rules and route:
+`CLAUDE_STARTER_POSTS_DEC26.md`.
+
 ## Campaign posts (Dec 22)
 
 `document.campaign_posts[]` is a separate list in the owner's workspace. A workspace PUT

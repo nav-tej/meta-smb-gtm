@@ -199,8 +199,8 @@
         on metrics, each with a mutation check.
       - Two wait on round 8.
       - The triage table is in the review document.
-    - **Rule (Dec 22): `PUT /api/v1/account/workspace` never changes `outcomes`, `campaigns` or
-      `campaign_posts`.**
+    - **Rule (Dec 22): `PUT /api/v1/account/workspace` never changes `outcomes`, `campaigns`,
+      `campaign_posts` or (Dec 26) `starter_posts`.**
       - They keep their stored values, or stay absent. Only their own routes write them, and no
         page writes them through this save.
       - The save answers 503 and saves nothing when its preliminary read fails. Before, a failed
@@ -296,6 +296,16 @@
   - **Split with Codex:** Codex has `progress.html` and `claude/results-ui-parity-dec23` (not pushed
     as of Dec 26). Open there: a consultant without a sales, leads or subscribers goal is asked
     "How many orders or bookings?" while the server's `primary_count` says `inquiries`.
+- **Dec 26, starter posts (Claude, cloud session; `CLAUDE_STARTER_POSTS_DEC26.md`), not released:**
+  - **"I posted this" on a starter** saves its title, channel and date to the account
+    (`POST /api/v1/starter-posts`, `document.starter_posts`), so Results can link to it and Home says
+    what to change next.
+  - **Rule:** the post's words never leave the browser. Never add them to that route.
+  - **`starter_next`** on `GET /api/v1/account/workspace` is derived on every read. Don't store it, and
+    don't add a call for it on Home.
+  - **One rule for the next change:** `posted_change` in `src/services/campaigns.py` serves campaigns and
+    starters. Change it there only.
+  - **The checker** has two more checks: `starter_posts` (401) and `cross_site_starter_posts` (403).
 - Production (`meta-smb-gtm.vercel.app`) runs `15bda31`, deployment `dpl_2QKxkeuAu7dDcsYPpiSVA6PYz4HS` (`meta-smb-3ed0h3pi3`), released Dec 26 (10:05 AM PT) as PR #78 by Claude in a cloud session. Nav approved the exact release command.
   - **Before, on `15bda31`:**
     - gate 2,282 of 2,282, nothing skipped;

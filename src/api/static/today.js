@@ -259,6 +259,9 @@
     shopWebsiteUrl: '', cta: '', why_this: '', idea_id: null,
     handoffId: null, handoff: null,
     setupPostId: null, setupPostTitle: '', draftBaselineText: '',
+    // The starter this draft came from: {flow, title, channel, postId}. postId is set once the
+    // account has it posted.
+    starterPost: null,
     campaignId: null, campaignName: '', campaignOfferRef: '', campaignPostId: null,
     channel: 'instagram',
     format: 'image',
@@ -1034,16 +1037,17 @@
     persist();
   }
 
-  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef', 'campaignPostId'].map(key => [key, state[key]])) }; }
+  function editorDocument() { return { schema: 1, ...Object.fromEntries(['product', 'original', 'image', 'imageMode', 'imageMeta', 'imageFrame', 'source', 'channel', 'selected', 'format', 'goal', 'salesGoal', 'performance', 'plans', 'edits', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'starterPost', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef', 'campaignPostId'].map(key => [key, state[key]])) }; }
   const isDraftObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
   function applyDocument(data) {
     if (!data || (data.schema !== undefined && data.schema !== 1) || typeof data.product?.title !== 'string' || (data.original !== '' && !imageSource(data.original) && !safeURL(data.original))) throw new Error('Unsupported daily draft.');
     for (const key of ['plans', 'edits', 'posted', 'copied', 'offers']) if (data[key] !== undefined && !isDraftObject(data[key])) throw new Error('Invalid daily draft fields.');
-    state.plans = {}; state.edits = {}; state.posted = {}; state.copied = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.draftBaselineText = ''; state.campaignId = null; state.campaignName = ''; state.campaignOfferRef = ''; state.campaignPostId = null; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
-      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef', 'campaignPostId']) if (data[key] !== undefined) state[key] = data[key];
+    state.plans = {}; state.edits = {}; state.posted = {}; state.copied = {}; state.offers = {}; state.performance = null; state.salesGoal = null; state.cta = ''; state.why_this = ''; state.idea_id = null; state.handoffId = null; state.handoff = null; state.setupPostId = null; state.setupPostTitle = ''; state.starterPost = null; state.draftBaselineText = ''; state.campaignId = null; state.campaignName = ''; state.campaignOfferRef = ''; state.campaignPostId = null; state.imageMeta = null; state.imageFrame = { fit: 'contain', x: 0, y: 0 };
+      for (const key of ['product', 'original', 'imageMeta', 'imageFrame', 'source', 'salesGoal', 'performance', 'posted', 'copied', 'offers', 'cta', 'why_this', 'idea_id', 'handoffId', 'handoff', 'setupPostId', 'setupPostTitle', 'starterPost', 'draftBaselineText', 'campaignId', 'campaignName', 'campaignOfferRef', 'campaignPostId']) if (data[key] !== undefined) state[key] = data[key];
       if (state.campaignId && !CMP_ID_RE.test(String(state.campaignId))) state.campaignId = null;
       if (state.campaignPostId && !CPOST_ID_RE.test(String(state.campaignPostId))) state.campaignPostId = null;
       if (!isDraftObject(state.handoff)) state.handoff = null;
+      if (!isDraftObject(state.starterPost)) state.starterPost = null;
       if (!isDraftObject(state.imageFrame)) state.imageFrame = { fit: 'contain', x: 0, y: 0 };
       state.channel = Object.hasOwn(names, data.channel) ? data.channel : 'instagram';
       state.format = ['image', 'video', 'text'].includes(data.format) ? data.format : 'image';
@@ -1519,6 +1523,16 @@
     }
   }
 
+  // The words on screen are the starter's own post: not another post of the week's plan, another
+  // channel's draft or a new item, which this draft can also hold.
+  function isStarterPost() {
+    const from = state.starterPost;
+    return Boolean(
+      from && from.flow && !campaignPostState && !state.setupPostId && !state.campaignId &&
+      state.selected === 0 && state.channel === from.channel && state.product?.title === from.title
+    );
+  }
+
   function buildLogResultHref() {
     const titleHint = String(state.setupPostTitle || state.product?.title || '').trim().slice(0, 80);
     if (!titleHint) return state.campaignId ? `/progress?campaign=${encodeURIComponent(state.campaignId)}` : '/progress';
@@ -1526,7 +1540,7 @@
       `title=${encodeURIComponent(titleHint)}`,
       `channel=${encodeURIComponent(state.channel || '')}`,
     ];
-    const postId = state.campaignPostId || state.setupPostId;
+    const postId = state.campaignPostId || state.setupPostId || (isStarterPost() ? state.starterPost.postId : '');
     if (postId) parts.push(`post=${encodeURIComponent(postId)}`);
     if (state.campaignId && CMP_ID_RE.test(state.campaignId)) parts.push(`campaign=${encodeURIComponent(state.campaignId)}`);
     return `/progress?${parts.join('&')}`;
@@ -1866,6 +1880,7 @@
       state.handoff = null;
       state.setupPostId = null;
       state.setupPostTitle = starter.title;
+      state.starterPost = { flow: starterFlow(starter), title: starter.title, channel: state.channel, postId: '' };
       state.campaignId = null;
       state.campaignName = '';
       state.campaignOfferRef = '';
@@ -3091,6 +3106,36 @@
       if (timer) clearTimeout(timer);
     }
   }
+  // The starter post's words stay in this browser. Its title, channel and date go to the account,
+  // so a result can name the post and Home can say what to change next (Dec 26).
+  async function saveStarterPosted(from) {
+    if (!draftOwner || isEffectiveSample()) return false;
+    const owner = draftOwner;
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), MARK_POSTED_TIMEOUT_MS) : null;
+    try {
+      const resp = await fetch('/api/v1/starter-posts', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': owner },
+        body: JSON.stringify({ flow_id: from.flow, title: from.title, channel: from.channel, expected_owner: owner }),
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+      if (!resp.ok) return false;
+      const saved = await resp.json();
+      if (typeof saved?.post_id !== 'string' || !saved.post_id || draftOwner !== owner) return false;
+      if (state.starterPost?.flow === from.flow) state.starterPost = { ...state.starterPost, postId: saved.post_id };
+      persist();
+      if ($('logResultLink')) $('logResultLink').href = buildLogResultHref();
+      // Your context (seller-memory.js) saves at this version next, instead of a conflict.
+      window.dispatchEvent?.(new CustomEvent('muse:workspace-version', { detail: { owner, version: saved.version } }));
+      return true;
+    } catch (_) {
+      return false; // the posted state on this device is already saved
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   $('markPosted').addEventListener('click', async () => {
     if (state.busy || !reviewed({ needPhoto: false })) return;
     if (campaignPostState) {
@@ -3145,6 +3190,13 @@
       lock(true);
       try {
         savedToServer = await markSetupPostPostedOnServer(state.setupPostId);
+      } finally {
+        lock(false);
+      }
+    } else if (isStarterPost()) {
+      lock(true);
+      try {
+        savedToServer = await saveStarterPosted(state.starterPost);
       } finally {
         lock(false);
       }

@@ -350,11 +350,11 @@ def test_whole_loop_version_pins() -> None:
 
     assert "/static/demo-run.css?v=20261223-wl1" in index_html
     assert "/static/demo-run.js?v=20261223-wl1" in index_html
-    assert "/static/welcome.js?v=20261223-wl1" in index_html
+    assert "/static/welcome.js?v=20261226-st1" in index_html
     assert "/static/welcome.css?v=20261223-wl1" in welcome_html
-    assert "/static/welcome.js?v=20261223-wl1" in welcome_html
+    assert "/static/welcome.js?v=20261226-st1" in welcome_html
     assert "/static/today.css?v=20261223-wl1" in today_html
-    assert "/static/today.js?v=20261225-bl1" in today_html
+    assert "/static/today.js?v=20261226-st1" in today_html
     assert "/static/campaign-workspace.js?v=20261223-wl1" in profile_html
     assert ">Log how it did<" in today_html
 

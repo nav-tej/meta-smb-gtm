@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from src.config import get_settings
 from src.models.campaigns import CampaignView
 from src.models.outcome import read_result
-from src.services import campaigns, digest_email, seller_memory
+from src.services import campaigns, digest_email, seller_memory, starter_posts
 
 # How the Post row names a campaign's channel (Create's channel ids).
 CHANNEL_NAMES = {
@@ -212,6 +212,9 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
             if post_id := campaigns._safe_id(latest.get("id")):
                 params["post"] = post_id
             result_link += "?" + urlencode(params)
+        elif (starter := starter_posts.safe_view(document)) and starter.log_href:
+            # Home's link for a starter post still waiting for its result.
+            result_link = app + starter.log_href
     result = "No results logged yet. Log a result after you post."
     if newest:
         result = "Last logged: " + str(newest["title"])
