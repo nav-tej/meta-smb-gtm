@@ -286,11 +286,13 @@ def wl_server() -> Any:
         "src.api.profile",
         "src.api.setup_steps",
         "src.api.campaigns",
+        "src.api.starter_posts",
         "src.services.accounts",
         "src.services.daily_brief",
         "src.services.digest_preview",
         "src.services.outcomes",
         "src.services.campaigns",
+        "src.services.starter_posts",
     ):
         module = importlib.import_module(mod_name)
         for attr, fake in fakes.items():
@@ -630,7 +632,9 @@ with sync_playwright() as p:
             )
             assert "Post copied." in page.locator("#notice").inner_text()
 
-            page.click("#markPosted")
+            with page.expect_response(lambda r: r.url.endswith("/api/v1/starter-posts") and r.status == 200, timeout=15000) as starter_saved:
+                page.click("#markPosted")
+            starter_id = starter_saved.value.json()["post_id"]
             page.wait_for_function(
                 "() => document.getElementById('postedStatus')?.dataset?.postState === 'posted'",
                 timeout=10000,
@@ -638,6 +642,8 @@ with sync_playwright() as p:
             starter_log = page.locator("#logResultLink")
             starter_log.wait_for(state="visible", timeout=10000)
             assert starter_log.inner_text().strip() == "Log how it did", starter_log.inner_text()
+            starter_q = parse_qs(urlsplit(starter_log.get_attribute("href") or "").query)
+            assert starter_q.get("post") == [starter_id] and "campaign" not in starter_q, starter_q
             page.screenshot(path=f"{{SHOT_DIR}}/{{slug}}-3-starter-in-create.png")
 
             # ---- STEP 3: Setup research (/welcome) -> Market -> Campaign ----
