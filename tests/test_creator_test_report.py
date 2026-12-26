@@ -556,7 +556,13 @@ def test_goal_result_counts_a_measured_zero_but_never_an_unmeasured_count() -> N
     assert result(
         {**typed, "measured": ["orders"], "orders": 2, "created_at": END.isoformat()}
     ) == ("no_result")
-    ev.document["onboarding"]["goal"] = "readers"
+    # An author who wants readers is asked for copies sold, so that answer counts (Dec 26).
+    ev.document["onboarding"] = {"goal": "readers", "creator_kind": "books"}
+    assert result({**typed, "measured": ["orders"], "orders": 2}) == "counted"
+    # The question they answered at the time wins over a goal changed since.
+    ev.document["onboarding"]["goal"] = "subscribers"
     assert result({**typed, "measured": ["orders"], "orders": 2}) == "not_counted"
+    asked_orders = {**typed, "measured": ["orders"], "orders": 2, "primary_metric": "orders"}
+    assert result(asked_orders) == "counted"
     row = report.score_creator("C1", ev, START, END)
     assert report.render([row], []).splitlines()[0].endswith(",goal_result")

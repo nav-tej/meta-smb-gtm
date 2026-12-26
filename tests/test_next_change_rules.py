@@ -165,13 +165,13 @@ def test_a_count_above_zero_means_someone_saw_it() -> None:
     assert (clicked.kind, clicked.why) == ("check_path", "5 people clicked and nobody ordered.")
     booked = change(seller(*CONSULTANT[:2], typed(reach=0, bookings=1)))
     assert (booked.kind, booked.why) == ("repeat_with_one_change", "It brought in 1 booking.")
-    # The author's readers goal has no single count: the clicks are said, the 0 reach is not.
+    # The clicks are said, the 0 reach is not. An author who wants readers is asked for copies.
     readers = change(seller("author", "readers", typed(reach=0, clicks=3)))
     assert readers == NextChange(
         kind="measure_next_time",
-        why="3 people clicked, but we don't have a number for your goal yet.",
+        why="3 people clicked, but we don't know how many copies sold.",
         keep="Your offer and channel",
-        change="Choose one number to count on your next post",
+        change="Count copies sold on your next post",
     )
     paid = change(seller(*ART[:2], typed(reach=0, revenue=48.0)))
     assert (paid.kind, paid.why) == ("measure_next_time", service.NO_NUMBERS_WHY)
@@ -271,9 +271,10 @@ def test_unmeasured_bookings_change_nothing() -> None:
     assert change(seller(*CONSULTANT[:2], unlisted)).why == "It brought in 2 inquiries."
 
 
-def test_bookings_decide_only_for_leads() -> None:
-    """Setup has no bookings goal: a booked call is saved as leads, so other goals keep their own
-    count, and a goal without one stays undecided."""
+def test_bookings_decide_only_after_inquiries() -> None:
+    """Setup has no bookings goal: a booked call is saved as leads, so bookings are the step after
+    an inquiry. Sellers asked for another count keep it; a consultant without a goal is asked for
+    inquiries, so bookings decide for them too (Dec 26)."""
     sales = change(seller(*ART[:2], typed(clicks=5, orders=0, bookings=0)))
     assert (sales.kind, sales.why, sales.change) == (
         "check_path",
@@ -290,9 +291,10 @@ def test_bookings_decide_only_for_leads() -> None:
     readers = change(seller("author", "readers", typed(bookings=1)))
     assert (readers.kind, readers.why) == ("measure_next_time", service.NO_NUMBERS_WHY)
     no_goal = change(seller("services", None, typed(clicks=4, bookings=0)))
-    assert (no_goal.kind, no_goal.why) == (
-        "measure_next_time",
-        "4 people clicked, but we don't have a number for your goal yet.",
+    assert (no_goal.kind, no_goal.why, no_goal.change) == (
+        "check_path",
+        "4 people clicked and nobody booked.",
+        BOOKING_PAGE,
     )
 
 

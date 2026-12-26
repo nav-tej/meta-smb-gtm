@@ -40,8 +40,9 @@ COUNT_FIELDS: tuple[OutcomeCount, ...] = (
 CLASSIC_FIELDS: tuple[OutcomeCount, ...] = COUNT_FIELDS[:4]
 NEW_FIELDS: tuple[OutcomeCount, ...] = COUNT_FIELDS[4:]
 STATUSES: frozenset[str] = frozenset({"reported", "unknown"})
-# The count that shows each setup goal. Bookings stay a separate step, and the broader goals
-# (audience, readers, sponsors, local) have no single count yet.
+# The count that shows each setup goal. Bookings stay a separate step. The broader goals
+# (audience, readers, sponsors, local) are judged by the question the Results page asks instead:
+# see `primary_count`.
 GOAL_COUNTS: dict[str, OutcomeCount] = {
     "sales": "orders",
     "subscribers": "signups",
@@ -76,11 +77,6 @@ def is_typed(raw: dict[str, Any]) -> bool:
     return raw.get("measured") is not None or raw.get("status") == "unknown"
 
 
-def goal_count(goal: Any) -> OutcomeCount | None:
-    """The count a setup goal is judged by, or None for a goal without one."""
-    return GOAL_COUNTS.get(goal) if isinstance(goal, str) else None
-
-
 def _setting(value: Any) -> str:
     """A saved onboarding setting as the Results page reads it: trimmed, lowercased text."""
     return value.strip().lower() if isinstance(value, str) else ""
@@ -95,7 +91,7 @@ def primary_count(onboarding: Any) -> OutcomeCount:
       (`creator_kind` exactly "books"), inquiries for a services business (`business_type`
       services, or no known business type and `creator_kind` services), else orders.
     Goal and business type are read trimmed and lowercased, as the page does; a value that isn't
-    text counts as unset. Keep this in step with the page. `goal_count` keeps its own meaning."""
+    text counts as unset. Keep this in step with the page."""
     saved = onboarding if isinstance(onboarding, dict) else {}
     by_goal = GOAL_COUNTS.get(_setting(saved.get("goal")))
     if by_goal:

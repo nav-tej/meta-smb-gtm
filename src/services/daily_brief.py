@@ -41,7 +41,11 @@ from src.services import competitor_monitor, result_cache, watchlist_store
 from src.services.accounts import AccountSession, load_workspace
 from src.services.competitor_checks import _format_short_date, normalize_competitor_url
 from src.services.demo import demo_competitor_brief, snapshot_competitor_brief
-from src.services.seller_memory import _extract_profile_parts, rank_seller_recommendations
+from src.services.seller_memory import (
+    _extract_profile_parts,
+    rank_seller_recommendations,
+    setup_goal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -255,6 +259,7 @@ def _own_brief(
         competitor_entries=competitors,
         dismiss_signals=signals,
         content_videos=content_videos,
+        setup_goal=setup_goal(onboarding),
     )
     moves = [
         DailyMove(

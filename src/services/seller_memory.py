@@ -1903,6 +1903,26 @@ def _build_editor_defaults_for_move(
     return defaults
 
 
+# The goal picked in setup (`onboarding.goal`), in the seller's words: GOAL_LABELS in welcome.js.
+# Setup saves it apart from `preferences.goal`, which holds only what a seller types themselves.
+SETUP_GOAL_WORDS: dict[str, str] = {
+    "sales": "more sales",
+    "leads": "more client inquiries",
+    "audience": "a bigger audience",
+    "readers": "more readers",
+    "subscribers": "more email subscribers",
+    "sponsors": "sponsors and brand partners",
+    "local": "more local visitors",
+}
+
+
+def setup_goal(onboarding: Any) -> str | None:
+    """The goal key saved by setup, or None when there is none we know."""
+    value = onboarding.get("goal") if isinstance(onboarding, dict) else None
+    key = value.strip().lower() if isinstance(value, str) else ""
+    return key if key in SETUP_GOAL_WORDS else None
+
+
 _SERVICES_INQUIRY_WORDS = ("lead", "client", "inquir", "enquir", "call", "book", "consult")
 
 
@@ -2036,6 +2056,7 @@ def rank_seller_recommendations(
     dismiss_signals: list[DismissSignal] | None = None,
     previous_top_id: str | None = None,
     content_videos: list[dict[str, Any]] | None = None,
+    setup_goal: str | None = None,
 ) -> dict[str, Any]:
     """Compute context-aware ranked recommendations, clear explanations, and editor defaults.
 
@@ -2043,6 +2064,10 @@ def rank_seller_recommendations(
     in touch instead of the shop moves (entry prices, gifts, commissions, listing titles).
     An independent author (creator_kind == 'books') gets book-worded moves with the exact same
     move IDs, minutes, and ranking as products so dismissals keep matching.
+
+    `setup_goal` is the goal key picked in setup. It counts only while the seller has no goal they
+    typed themselves, and only client inquiries (`leads`) names a move here, for a business that
+    sells services. The other goals fit no single move, so they change nothing rather than guess.
     """
     services = business_type == "services"
     effective_creator_kind = creator_kind
@@ -2745,9 +2770,12 @@ def rank_seller_recommendations(
         goal_lower = effective_goal.lower()
         note_lower = effective_context_note.lower()
         combined_intent = f"{goal_lower} {note_lower}"
+        setup_leads = setup_goal == "leads" and not effective_goal and (services or both)
         draft_goal_raw = str(override.get("goal") or "").strip()
         override_goal_changed = bool(draft_goal_raw) and draft_goal_raw != (pref.goal or "").strip()
-        if (services or both) and any(w in combined_intent for w in _SERVICES_INQUIRY_WORDS):
+        if setup_leads or (
+            (services or both) and any(w in combined_intent for w in _SERVICES_INQUIRY_WORDS)
+        ):
             intent_cat: str | None = "commission"
         elif "commission" in combined_intent:
             intent_cat = "commission"

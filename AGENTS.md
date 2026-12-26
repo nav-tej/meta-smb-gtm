@@ -283,6 +283,19 @@
     - **Antigravity, round 11** (`antigravity-whole-loop-dec23.md`,
       `gemini/loop-rehearsal-dec23`): the whole loop at 375 px as a stranger sees it, from the
       guest preview to the next post. It fixes the front-end rough spots it finds.
+- **Dec 26, the setup goal (Claude, cloud session; `CLAUDE_SETUP_GOAL_DEC26.md`), not yet released:**
+  - **The goal picked in setup** (`onboarding.goal`) now reaches Create's bar, Profile's "Your
+    context", the ranked moves, the daily brief, the digest and the weekly email.
+    - A goal the seller typed (`preferences.goal`) always wins.
+    - **Rule:** never copy the setup goal into `preferences.goal`. Read it with `setup_goal()` and
+      word it with `SETUP_GOAL_WORDS` (`src/services/seller_memory.py`).
+    - Any new caller of `rank_seller_recommendations` passes `business_type` and `setup_goal`.
+  - **Next change:** a result is judged by the question the seller answered, so every goal has a
+    count. An author who wants readers is judged by copies sold.
+  - **Profile:** only a campaign's next step is a filled button.
+  - **Split with Codex:** Codex has `progress.html` and `claude/results-ui-parity-dec23` (not pushed
+    as of Dec 26). Open there: a consultant without a sales, leads or subscribers goal is asked
+    "How many orders or bookings?" while the server's `primary_count` says `inquiries`.
 - Production (`meta-smb-gtm.vercel.app`) runs `ec5266d`, deployment `dpl_HGCftZQ1nGoCkd3MaHC1nnEjsaQ6` (`meta-smb-fi0ltm7in`), released Dec 25 (6:16 PM PT) as PR #65 by Claude in a cloud session. Nav: "release PR #65 once codex's preview check passes".
   - **Before, on `ec5266d`:**
     - gate: 2,223 tests, nothing skipped. 2,221 passed in the full run; the other 2

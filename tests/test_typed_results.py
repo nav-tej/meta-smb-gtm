@@ -354,7 +354,8 @@ def test_clicks_without_the_goal_check_the_path(goal: str, count: str, nobody: s
         ("leads", {"bookings": 2}, "repeat_with_one_change", "It brought in 2 bookings."),
         ("leads", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
         ("subscribers", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
-        ("readers", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
+        # A goal without a count of its own is judged by the question Results asks (Dec 26).
+        ("readers", {"orders": 2}, "repeat_with_one_change", "It brought in 2 orders."),
     ],
 )
 def test_the_goal_decides_which_count_is_read(
@@ -369,7 +370,9 @@ def test_the_goal_comes_from_onboarding_not_the_campaign() -> None:
     assert doc["campaigns"][0]["goal"] == "sales"
     assert change(doc).why == "2 people signed up."
     doc["onboarding"].pop("goal")
-    assert change(doc).change == "Choose one number to count on your next post"
+    # No goal: Results asks a shop for orders, so that is the count to bring next time.
+    assert change(doc).why == service.NO_NUMBERS_WHY
+    assert change(doc).change == "Count orders on your next post"
 
 
 @pytest.mark.parametrize(

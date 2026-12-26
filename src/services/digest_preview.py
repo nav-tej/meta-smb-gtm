@@ -31,7 +31,11 @@ from src.services.digest_email import (
     _safe_link,
     _wrap,
 )
-from src.services.seller_memory import rank_seller_recommendations
+from src.services.seller_memory import (
+    SETUP_GOAL_WORDS,
+    rank_seller_recommendations,
+    setup_goal,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -550,19 +554,26 @@ async def build_personal_digest_preview(
     # Recommendation tailored to approved seller memory (goal & minutes/week).
     recommendation: dict[str, Any] | None = None
     if "suggested_moves" in prefs.topics:
+        # Without the type, a consultant got the art shop's moves ("Invite custom commissions").
+        business_type = onb.get("business_type")
+        goal_key = setup_goal(onb)
         ranked = rank_seller_recommendations(
             business_name=business_name,
+            business_type=business_type
+            if business_type in ("products", "services", "both")
+            else None,
             product_name=product_name,
             preferences=pref,
             voice_profile=voice,
             competitor_entries=comps,
             dismiss_signals=signals,
+            setup_goal=goal_key,
         )
         items = ranked.get("recommendations") or []
         if items:
             top = items[0]
             minutes = int(pref.access.minutes_per_week or 30)
-            goal = str(pref.goal or "").strip()
+            goal = str(pref.goal or "").strip() or SETUP_GOAL_WORDS.get(goal_key or "", "")
             # Say whether the top move fits this week's minutes; when none fits, it is the shortest.
             move_minutes = int(top.get("estimated_minutes") or 0)
             fit_parts = [

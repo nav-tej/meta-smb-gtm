@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.config import Settings, get_operator_settings  # noqa: E402
-from src.models.outcome import decided_counts, goal_count  # noqa: E402
+from src.models.outcome import decided_counts, primary_count, result_goal_count  # noqa: E402
 
 
 class ReportError(Exception):
@@ -101,10 +101,10 @@ def choice(value: Any, allowed: set[str]) -> str:
 def goal_result(
     document: dict[str, Any], start: datetime | None = None, end: datetime | None = None
 ) -> str:
-    """Whether results logged in [start, end) reported the goal's count (orders for sales,
-    signups for subscribers, inquiries for leads): `counted` (a number, 0 included),
-    `not_counted` (results, but none reported it: "I don't know", other counts, a goal without
-    one count, or an older result whose 0 may be a blank the old form saved) or `no_result`."""
+    """Whether results logged in [start, end) reported the count they were asked for (each
+    result's stored `primary_metric`, else what Results asks now): `counted` (a number, 0
+    included), `not_counted` (results, but none reported it: "I don't know", other counts, or an
+    older result whose 0 may be a blank the old form saved) or `no_result`."""
     results = [
         x
         for x in records(document.get("outcomes"))
@@ -112,8 +112,8 @@ def goal_result(
     ]
     if not results:
         return "no_result"
-    goal = goal_count(mapping(document.get("onboarding")).get("goal"))
-    if goal and any(goal in decided_counts(x) for x in results):
+    asked = primary_count(document.get("onboarding"))
+    if any(result_goal_count(x, asked) in decided_counts(x) for x in results):
         return "counted"
     return "not_counted"
 

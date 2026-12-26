@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 from src.api import outcomes as outcomes_api
 from src.api.main import app
 from src.clients.supabase import SupabaseError
-from src.models.outcome import Outcome, goal_count, primary_count, result_goal_count
+from src.models.outcome import Outcome, primary_count, result_goal_count
 from src.services import outcomes as service
 from src.services.accounts import AccountSession
 from src.services.outcomes import channel_history, summarize_outcomes
@@ -406,13 +406,6 @@ def test_primary_count_follows_the_results_page_question(
 def test_primary_count_reads_any_saved_onboarding() -> None:
     for broken in (None, "sales", ["goal"], 7):
         assert primary_count(broken) == "orders"
-    # `goal_count` keeps its meaning for its callers: only the three goals with one count.
-    assert [goal_count(g) for g in ("sales", "readers", " Sales ", None)] == [
-        "orders",
-        None,
-        None,
-        None,
-    ]
 
 
 @pytest.mark.parametrize(

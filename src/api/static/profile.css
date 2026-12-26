@@ -387,14 +387,17 @@
   padding: var(--gs-space-4);
 }
 
+/* One filled button per view: on Profile it belongs to the campaign's next step, so the context
+   panel's buttons are outlined. */
 #smContextMount .sm-btn-primary {
-  background: var(--gs-color-primary);
-  border-color: var(--gs-color-primary);
+  background: var(--gs-color-surface);
+  color: var(--gs-color-ink);
+  border-color: #b7c3bc;
 }
 
 #smContextMount .sm-btn-primary:hover {
-  background: var(--gs-color-primary-hover);
-  border-color: var(--gs-color-primary-hover);
+  background: var(--gs-color-mint);
+  border-color: var(--gs-color-primary);
 }
 
 .pf-comp-actions {

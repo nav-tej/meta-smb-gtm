@@ -37,6 +37,9 @@
     version: 0,
     businessName: '',
     businessType: null,
+    // The goal picked in setup: its key for the ranker, its words for the seller.
+    setupGoal: null,
+    setupGoalWords: '',
     preferences: {},
     voiceProfile: {},
     memoryEntries: [],
@@ -223,6 +226,8 @@
     state.version = 0;
     state.businessName = '';
     state.businessType = null;
+    state.setupGoal = null;
+    state.setupGoalWords = '';
     state.preferences = {};
     state.voiceProfile = {};
     state.memoryEntries = [];
@@ -444,6 +449,8 @@
       if (serverVer > state.version || force) state.version = serverVer;
       state.businessName = res.data.business_name || '';
       state.businessType = ['products', 'services', 'both'].includes(res.data.business_type) ? res.data.business_type : null;
+      state.setupGoal = typeof res.data.setup_goal === 'string' ? res.data.setup_goal : null;
+      state.setupGoalWords = typeof res.data.setup_goal_words === 'string' ? res.data.setup_goal_words : '';
       state.preferences = res.data.preferences || {};
       state.voiceProfile = res.data.voice_profile || {};
       state.memoryEntries = stripSampleContamination(res.data.memory_entries || []);
@@ -778,6 +785,7 @@
       body: JSON.stringify({
         business_name: state.businessName || deriveSignedInBusinessName() || 'Your Studio',
         business_type: state.businessType || null,
+        setup_goal: expectedSample ? null : state.setupGoal,
         product_name: state.draftOverride?.product_name || null,
         preferences: activePref,
         voice_profile: state.voiceProfile || {},
@@ -1480,11 +1488,16 @@
       panel.classList.add('sm-card-compact');
       const sub = titleRow.querySelector('.sm-sub');
       // Setup already saves a goal and weekly minutes; "Nothing saved yet" contradicted the move below.
-      const goalSaved = String(state.preferences?.goal || '').trim();
+      const goalSaved = sellerGoal();
       const minutesSaved = Number(state.preferences?.access?.minutes_per_week) || 0;
       const byGoal = goalSaved ? `your goal (${goalSaved.toLowerCase()})` : 'your goal';
       const byTime = minutesSaved ? `your ${minutesSaved} minutes a week` : 'the time you have each week';
-      if (sub) sub.textContent = goalSaved || minutesSaved
+      // Most setup goals fit no single move, so say the goal without claiming it ranks them.
+      const setupOnly = goalSaved && !typedGoal();
+      const setupRanks = state.setupGoal === 'leads' && ['services', 'both'].includes(state.businessType);
+      if (sub) sub.textContent = setupOnly && !setupRanks
+        ? `Your goal is ${goalSaved}. We rank your moves by ${byTime}.`
+        : goalSaved || minutesSaved
         ? `We rank your moves by ${byGoal} and ${byTime}.`
         : 'We rank your moves by your goal and the time you have each week. Nothing saved yet.';
       const memBtn = titleRow.querySelector('#smOpenMemoryBtn');
@@ -1601,7 +1614,7 @@
       filledFromSite.push(field);
       return fromSite[field];
     };
-    const goalVal = orFromSite(showingDraft ? (draft.goal ?? pref.goal ?? '') : (pref.goal ?? ''), 'goal');
+    const goalVal = orFromSite((showingDraft && draft.goal) || (guestDemo ? pref.goal || '' : sellerGoal()), 'goal');
     const minVal = showingDraft
       ? (draft.minutes_per_week ?? pref.access?.minutes_per_week ?? 30)
       : (pref.access?.minutes_per_week ?? 30);
@@ -1728,7 +1741,7 @@
       const nextDraft = {
         ...(state.draftOverride || {}),
         active: true,
-        goal: document.getElementById('smCtxGoal')?.value?.trim() || '',
+        goal: goalAsTyped(),
         minutes_per_week: Number(document.getElementById('smCtxMinutes')?.value || 30),
         audience: document.getElementById('smCtxAudience')?.value?.trim() || '',
         product_name: document.getElementById('smCtxProduct')?.value?.trim() || '',
@@ -1745,7 +1758,7 @@
       const boundGen = state.activeGeneration;
       const boundOwner = currentOwnerId();
       const boundSample = isSampleMode();
-      const nextGoal = document.getElementById('smCtxGoal')?.value?.trim() || '';
+      const nextGoal = goalAsTyped();
       const nextMinutes = Number(document.getElementById('smCtxMinutes')?.value || 30);
       const nextAudience = document.getElementById('smCtxAudience')?.value?.trim() || '';
       const prevGoal = state.preferences?.goal || '';
@@ -2576,7 +2589,7 @@
     const rows = [
       ['Business', state.businessName],
       ['What you offer', BUSINESS_TYPE_LABELS[state.businessType] || ''],
-      ['Goal', String(pref.goal || '').trim()],
+      ['Goal', sellerGoal()],
       ['Time for marketing', minutes ? `${minutes} minutes a week` : ''],
       ['Channels', channels.join(', ')],
       ['Competitors you watch', comps.map((c) => c.name || c.url).join(', ')],
@@ -2945,17 +2958,23 @@
     return { handoff, selectedRec, def };
   }
 
-  // The ranker's editor defaults carry goal keys; the chip shows words a seller would use.
-  const GOAL_LABELS = {
-    story: ['Tell the story behind it', 'Share what you do'],
-    gift: ['Show it as a gift', 'Show a client result'],
-    visits: ['Bring people to your website', 'Bring people to your website'],
-    visit: ['Bring people to your website', 'Bring people to your website'],
-  };
-  function goalLabel(goal) {
-    const words = GOAL_LABELS[String(goal || '')];
-    if (!words) return String(goal || 'One good post');
-    return words[state.businessType === 'services' ? 1 : 0];
+  // What the seller wants: the goal they typed, else the one they picked in setup.
+  function typedGoal() {
+    return String(state.preferences?.goal || '').trim();
+  }
+  function sellerGoal() {
+    return typedGoal() || state.setupGoalWords;
+  }
+  // The goal field starts on setup's goal. Saving it untouched keeps it setup's, so a later change
+  // in setup still shows here.
+  function goalAsTyped() {
+    const value = document.getElementById('smCtxGoal')?.value?.trim() || '';
+    return !typedGoal() && value.toLowerCase() === state.setupGoalWords.toLowerCase() ? '' : value;
+  }
+  function goalChip() {
+    const goal = String(state.draftOverride?.goal || sellerGoal()).trim();
+    const short = goal.length > 60 ? `${goal.slice(0, 59).trimEnd()}…` : goal;
+    return short.charAt(0).toUpperCase() + short.slice(1);
   }
 
   function renderStudioBar() {
@@ -2965,7 +2984,7 @@
     if (isSampleMode() && !state.draftOverride?.active) return;
 
     const { handoff, selectedRec, def } = resolveActiveStudioContext();
-    if (!handoff && !state.recommendResult && !state.preferences?.goal) return;
+    if (!handoff && !state.recommendResult && !sellerGoal()) return;
 
     const main = document.querySelector('main') || document.body;
     let bar = document.getElementById('smStudioContextBar');
@@ -2976,8 +2995,11 @@
     bar.hidden = false;
     bar.dataset.smSelectedRecoId = selectedRec?.recommendation_id || selectedRec?.id || '';
 
+    // The seller's own goal, never the move's angle ("Show it as a gift"): that isn't what they
+    // want, and "Selected move" already names the move.
+    const goal = goalChip();
     const badges = el('div', { class: 'sm-badge-row' },
-      el('span', { class: 'sm-badge sm-badge-goal' }, `Goal: ${goalLabel(state.draftOverride?.goal || def.goal || state.preferences?.goal)}`)
+      goal ? el('span', { class: 'sm-badge sm-badge-goal' }, `Goal: ${goal}`) : null
     );
     if (selectedRec?.title) {
       badges.appendChild(el('span', { class: 'sm-badge sm-badge-preference' }, `Selected move: ${selectedRec.title}`));

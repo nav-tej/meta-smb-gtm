@@ -351,7 +351,8 @@ with sync_playwright() as p:
         page.click("#smStudioContextBar .ms-context-toggle")
         page.wait_for_selector("#smStudioContextBar .sm-badge-goal", timeout=20000)
         goal = page.locator("#smStudioContextBar .sm-badge-goal").inner_text()
-        assert goal == "Goal: Share what you do", goal
+        # Dec 26: the goal they saved. Before, it was the top move's angle ("Share what you do").
+        assert goal == "Goal: More client inquiries", goal
         assert page.locator("#smStudioApplyBtn").inner_text() == "Use this move in my post"
         body = text(page)
         # Dec 8: Create starts on the seller's saved channel (LinkedIn here), with its own tip;

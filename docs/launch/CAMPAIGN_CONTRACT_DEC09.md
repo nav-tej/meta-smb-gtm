@@ -282,20 +282,27 @@ read. None of them is stored.
   ids.
 - `next_change` is the campaign's one next change; see below.
 
-## Next change (Dec 22, rules added Dec 23; derived on every read, never stored)
+## Next change (Dec 22, rules added Dec 23 and Dec 26; derived on every read, never stored)
 
 `CampaignView.next_change` is `{kind, why, keep, change, check_after}`, computed on every
 `GET /api/v1/campaigns` read from saved data, with no model call.
 
 - **What decides:** the campaign's posted post that went out last (by `posted_at`; stored order
   breaks ties) and the result matched to that post (`logged_for`).
-- **The goal** comes from `document.onboarding.goal`, not the campaign's own `goal`:
+- **The count that judges a result (Dec 26):** the question the seller answered when they logged
+  it (the stored `primary_metric`), else the one Results asks now (`primary_count`, from
+  `document.onboarding`, not the campaign's own `goal`). So every goal has a count:
   - `sales` reads `orders`;
   - `subscribers` reads `signups`;
   - `leads` reads `inquiries`, then `bookings` as the separate step after an inquiry (Dec 23).
     Setup has no bookings goal: the guest starter's "A booked call" and "A qualified reply"
     both save `leads`;
-  - other goals have no single count yet, and bookings decide nothing for them.
+  - the other goals (`readers`, `audience`, `sponsors`, `local`) and no goal read `inquiries` for
+    a services business and `orders` for everyone else. Before Dec 26 they had no count, so an
+    author who wants readers was asked "How many copies sold?" and then told we had no numbers.
+- **What to count next** always follows the current question, even when the last result answered an
+  older one.
+- **An author's orders are copies:** "2 copies sold.", "nobody bought a copy".
 - **Only measured counts decide** (`decided_counts`): an unmeasured count or "I don't know"
   never triggers a row.
 - **Legacy results:** only their numbers above 0 decide, and they never carry bookings.
@@ -309,9 +316,9 @@ The first row that applies wins:
 | Posted, no result or `status: unknown`, inside the review window (3 days; 7 when the post's channel is `email`) | `wait`, with `check_after` = `posted_at` + window (ISO 8601 UTC) |
 | Same, after the window or without a `posted_at` | `measure_next_time` |
 | Nobody saw it: reach measured 0 and no measured count above 0 (Dec 23) | `repeat_with_one_change`: keep the opening line and offer, change where or when it's posted |
-| Leads: bookings measured above 0 (Dec 23) | `repeat_with_one_change` |
-| Leads: bookings measured 0, inquiries measured above 0 (Dec 23) | `check_path`: the reply |
-| Leads: bookings measured 0, clicks measured above 0 (Dec 23) | `check_path`: the booking page |
+| Judged by inquiries: bookings measured above 0 (Dec 23) | `repeat_with_one_change` |
+| Judged by inquiries: bookings measured 0, inquiries measured above 0 (Dec 23) | `check_path`: the reply |
+| Judged by inquiries: bookings measured 0, clicks measured above 0 (Dec 23) | `check_path`: the booking page |
 | Reach measured above 0, clicks measured 0, goal count not above 0 | `change_opening` |
 | Clicks measured above 0, goal count measured 0 | `check_path` |
 | Goal count above 0 | `repeat_with_one_change` |

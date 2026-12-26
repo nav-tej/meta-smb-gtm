@@ -41,6 +41,7 @@ from src.services.accounts import (
 from src.services.competitor_intel import collect_entries
 from src.services.seller_memory import (
     DEMO_VOICE_FIXTURES,
+    SETUP_GOAL_WORDS,
     BusinessType,
     CreatorKind,
     _extract_profile_parts,
@@ -51,6 +52,7 @@ from src.services.seller_memory import (
     parse_context_to_proposals,
     rank_seller_recommendations,
     respond_to_suggestion,
+    setup_goal,
     suggest_memory_updates,
 )
 from src.services.social_extract import extract_social_handles
@@ -113,6 +115,8 @@ class RecommendRequest(BaseModel):
     dismiss_signals: list[DismissSignal] = Field(default_factory=list)
     previous_top_id: str | None = Field(default=None, max_length=120)
     content_videos: list[dict[str, Any]] | None = Field(default=None, max_length=5)
+    # The goal key picked in setup; used only while the seller typed no goal of their own.
+    setup_goal: str | None = Field(default=None, max_length=40)
 
 
 _BUSINESS_TYPES: dict[str, BusinessType] = {
@@ -238,6 +242,8 @@ async def get_seller_memory(
             "business_name": "",
             "business_type": None,
             "creator_kind": None,
+            "setup_goal": None,
+            "setup_goal_words": "",
             "preferences": SellerPreferences().model_dump(mode="json"),
             "voice_profile": VoiceProfile().model_dump(mode="json"),
             "memory_entries": [],
@@ -255,6 +261,7 @@ async def get_seller_memory(
     biz_name = str(onb.get("business_name") or "") if isinstance(onb, dict) else ""
     biz_type = _business_type(onb)
     creator_kind = _creator_kind(onb)
+    goal_key = setup_goal(onb)
     raw_prefs = doc.get("preferences") if isinstance(doc, dict) else None
     content_sources = (
         dict(raw_prefs.get("content_sources"))
@@ -275,6 +282,9 @@ async def get_seller_memory(
         "business_name": biz_name,
         "business_type": biz_type,
         "creator_kind": creator_kind,
+        # Setup's goal, apart from `preferences.goal` so reading it never saves it as typed.
+        "setup_goal": goal_key,
+        "setup_goal_words": SETUP_GOAL_WORDS.get(goal_key or "", ""),
         "preferences": pref.model_dump(mode="json"),
         "voice_profile": voice.model_dump(mode="json"),
         "memory_entries": [e.model_dump(mode="json") for e in pref.memory_entries],
@@ -821,6 +831,7 @@ async def recommend_for_context(
             dismiss_signals=signals,
             previous_top_id=body.previous_top_id,
             content_videos=content_videos,
+            setup_goal=body.setup_goal,
         ),
         "generated_at": datetime.now(UTC).isoformat(),
         "runs_used": 0,

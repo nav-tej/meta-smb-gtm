@@ -152,6 +152,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
                 voice_profile=voice,
                 competitor_entries=competitors,
                 dismiss_signals=signals,
+                setup_goal=seller_memory.setup_goal(onboarding),
             )
             top = next(iter(ranked.get("recommendations") or []), None)
             if top:
