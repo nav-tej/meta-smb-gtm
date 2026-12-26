@@ -35,6 +35,7 @@ from src.api import (
     research_targets,
     seller_memory,
     setup_steps,
+    starter_posts,
     voice,
     youtube_purge,
 )
@@ -422,6 +423,7 @@ app.include_router(campaigns.market_router, prefix=API_PREFIX)
 app.include_router(profile.router, prefix=API_PREFIX)
 app.include_router(seller_memory.router, prefix=API_PREFIX)
 app.include_router(setup_steps.router, prefix=API_PREFIX)
+app.include_router(starter_posts.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
 app.include_router(youtube_purge.router, prefix=API_PREFIX)
 app.include_router(

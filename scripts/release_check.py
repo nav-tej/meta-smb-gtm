@@ -299,6 +299,8 @@ def check_api(
         "campaign_posts",
         "cross_site_campaign_posts",
         "cross_site_destinations",
+        "starter_posts",
+        "cross_site_starter_posts",
         "market",
     ):
         try:
@@ -435,6 +437,19 @@ def check_api(
                     "/api/v1/campaigns/cmp_000000000000/posts",
                     "POST",
                     {"request_id": "releasecheck1", "expected_version": 0},
+                    origin="https://release-check.example.invalid"
+                    if cross_site
+                    else transport.base,
+                ).status
+                expected = 403 if cross_site else 401
+                check = Check(name, status == expected, f"HTTP {status}; expected {expected}")
+            elif name in {"starter_posts", "cross_site_starter_posts"}:
+                # Saving a starter post (Dec 26): signed out 401, another site 403.
+                cross_site = name == "cross_site_starter_posts"
+                status = transport.request(
+                    "/api/v1/starter-posts",
+                    "POST",
+                    {"flow_id": "releasecheck1", "title": "Release check", "channel": "instagram"},
                     origin="https://release-check.example.invalid"
                     if cross_site
                     else transport.base,

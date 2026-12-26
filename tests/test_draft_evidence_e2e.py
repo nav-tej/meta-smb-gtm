@@ -97,7 +97,7 @@ def test_draft_evidence_static_asset_versions_and_safety_contracts() -> None:
     today_css = (REPO_ROOT / "src/api/static/today.css").read_text(encoding="utf-8")
 
     assert "today.css?v=20261223-wl1" in today_html
-    assert "today.js?v=20261225-bl1" in today_html
+    assert "today.js?v=20261226-st1" in today_html
     assert 'id="campaignPostEvidence"' in today_html
     assert "campaign-workspace.css?v=20261222-tr1" in profile_html
     assert "campaign-workspace.js?v=20261223-wl1" in profile_html

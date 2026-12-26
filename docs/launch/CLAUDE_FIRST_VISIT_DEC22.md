@@ -89,8 +89,9 @@ built on the campaign-posts release candidate (`claude/rc-campaign-posts-dec22`)
 - **The review panel.** `#wkStarterPanel` sits above setup until setup is finished. It shows
   the post, the offer and its page, the goal, the channel, who it's for and why, with "Copy
   post" and "Remove". Reloads show the same starter and fire nothing again.
-- **No server change.** The starter never goes into the workspace document or a URL. The
-  onboarding build ignores unknown fields (`extra="ignore"`), and setup's own answers are saved
+- **No server change** (Dec 26: marking it posted in Create now saves its title, channel and
+  date; `CLAUDE_STARTER_POSTS_DEC26.md`). The starter never goes into the workspace document or a
+  URL. The onboarding build ignores unknown fields (`extra="ignore"`), and setup's own answers are saved
   as before.
 
 ## Tests and proof

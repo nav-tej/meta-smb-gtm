@@ -535,6 +535,7 @@
           const ws = await window.museAccount.loadWorkspace(snap.user.id);
           return {
             doc: ws.document || {},
+            starterNext: ws.starter_next || null,
             version: ws.version || 0,
             user: snap.user,
             usage: snap.usage,
@@ -568,6 +569,7 @@
           const wsData = await wsResp.json();
           return {
             doc: wsData.document || {},
+            starterNext: wsData.starter_next || null,
             version: wsData.version || 0,
             user: me.user,
             usage: me.usage,
@@ -894,7 +896,7 @@
       panel.dataset.state = 'review';
       panel.append(
         starterNode('h2', 'wk-starter-title', 'Your starter post'),
-        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Finish setup below, or open it in Create to post it now. It stays in this browser.')
+        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Finish setup below, or open it in Create to post it now. Its words stay in this browser.')
       );
       const post = starterNode('div', 'wk-starter-post', starterPostText(own));
       post.id = 'wkStarterPost';
@@ -4873,7 +4875,7 @@
     return typeof href === 'string' && /^\/(?!\/)/.test(href) ? href : '';
   }
 
-  function syncFirstMoveCard(show, onboarding, user, doc, campaignViews = null) {
+  function syncFirstMoveCard(show, onboarding, user, doc, campaignViews = null, starterNext = null) {
     const card = document.getElementById('firstMoveCard');
     if (!card) return;
     if (!show) {
@@ -4889,7 +4891,7 @@
       delete document.documentElement.dataset.thisWeek;
       return;
     }
-    thisWeekArgs = { onboarding, user, doc, campaignViews };
+    thisWeekArgs = { onboarding, user, doc, campaignViews, starterNext };
     const make = (tag, cls, text) => {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -5073,6 +5075,10 @@
     // A campaign's posted post still waiting for its result: the link carries its post and
     // campaign ids, so the result moves that campaign on (as in the Monday email).
     const logView = campaignOrder(campaignViews).find((v) => sameSiteHref(v.log_href)) || null;
+    // The starter post they marked posted (Dec 26). The server sends it only while it is the last
+    // thing they did, never beside an active campaign.
+    const starter = !focus && !logView && starterNext && typeof starterNext === 'object' ? starterNext : null;
+    const starterLogHref = starter ? sameSiteHref(starter.log_href) : '';
     if (logView) {
       const logHref = sameSiteHref(logView.log_href);
       const params = new URLSearchParams(logHref.split('?')[1] || '');
@@ -5084,6 +5090,16 @@
       resultText = [`You posted "${loggedTitle}". Log how it did`, logNote];
       resultLinkLabel = 'Log how it did';
       resultHref = own(logHref);
+    } else if (starterLogHref) {
+      const starterWait = starter.next_change?.kind === 'wait' ? fullDate(starter.next_change.check_after) : '';
+      resultText = [
+        `You posted "${String(starter.title || 'your post').trim().slice(0, 80)}". Log how it did`,
+        starterWait
+          ? `Check again ${starterWait}, or log how it did once you have numbers.`
+          : 'Logging how it did takes 30 seconds.',
+      ];
+      resultLinkLabel = 'Log how it did';
+      resultHref = own(starterLogHref);
     } else if (setupPostedNewer) {
       const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
       resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
@@ -5127,13 +5143,15 @@
     // Campaign next change (Dec 22): show the server's why, keep, change, and wait check_after
     // date (never for other kinds). For measure_next_time, offer the safe log link.
     let nextChangeBox = null;
-    const changeView = focus && focus.next_change && NEXT_CHANGE_KINDS.includes(focus.next_change.kind) ? focus : null;
+    // A starter post has no campaign: its box is named by its channel.
+    const changeSource = focus || starter;
+    const changeView = changeSource && changeSource.next_change && NEXT_CHANGE_KINDS.includes(changeSource.next_change.kind) ? changeSource : null;
     if (changeView) {
       const nc = changeView.next_change;
       nextChangeBox = make('div', 'tw-next-change');
-      nextChangeBox.dataset.homeNextChange = changeView.campaign.id;
+      nextChangeBox.dataset.homeNextChange = changeView.campaign?.id || String(changeView.post_id || '');
       nextChangeBox.dataset.nextChangeKind = nc.kind;
-      nextChangeBox.appendChild(make('span', 'tw-next-change-label', `Next change · ${campaignTitle(changeView.campaign)}`));
+      nextChangeBox.appendChild(make('span', 'tw-next-change-label', `Next change · ${changeView.campaign ? campaignTitle(changeView.campaign) : `Your starter post on ${CAMPAIGN_CHANNEL_NAMES[changeView.channel] || 'your channel'}`}`));
       if (typeof nc.why === 'string' && nc.why.trim()) {
         const whyNode = make('p', 'tw-next-change-why', nc.why.trim());
         whyNode.dataset.nextChangeWhy = '';
@@ -5172,7 +5190,7 @@
           const ncLink = link('Log how it did', ncLogHref, 'tw-next-change-link');
           ncLink.dataset.nextChangeLogLink = '';
           ncLink.addEventListener('click', () => {
-            trackEvent('this_week_result_opened', { from_move: Boolean(top), from_campaign: true });
+            trackEvent('this_week_result_opened', { from_move: Boolean(top), from_campaign: Boolean(changeView.campaign) });
           });
           nextChangeBox.appendChild(ncLink);
         }
@@ -5280,8 +5298,8 @@
   // Seller memory finishes ranking after the card is drawn: redraw with the move (no network).
   document.addEventListener('muse:moves-ready', () => {
     if (!thisWeekArgs) return;
-    const { onboarding, user, doc, campaignViews } = thisWeekArgs;
-    syncFirstMoveCard(true, onboarding, user, doc, campaignViews);
+    const { onboarding, user, doc, campaignViews, starterNext } = thisWeekArgs;
+    syncFirstMoveCard(true, onboarding, user, doc, campaignViews, starterNext);
   });
 
   let setupHeroHidLoggedOut = [];
@@ -5425,7 +5443,7 @@
       applyFn();
     }
     syncSetupHero(Boolean(setupPending && modeState.isSample), Boolean(modeState.isSample));
-    syncFirstMoveCard(showWeek, onboarding, server.user, server.doc, campaignViews);
+    syncFirstMoveCard(showWeek, onboarding, server.user, server.doc, campaignViews, server.starterNext);
   }
 
   let homeModeSubscribed = false;

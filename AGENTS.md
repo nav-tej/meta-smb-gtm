@@ -199,8 +199,8 @@
         on metrics, each with a mutation check.
       - Two wait on round 8.
       - The triage table is in the review document.
-    - **Rule (Dec 22): `PUT /api/v1/account/workspace` never changes `outcomes`, `campaigns` or
-      `campaign_posts`.**
+    - **Rule (Dec 22): `PUT /api/v1/account/workspace` never changes `outcomes`, `campaigns`,
+      `campaign_posts` or (Dec 26) `starter_posts`.**
       - They keep their stored values, or stay absent. Only their own routes write them, and no
         page writes them through this save.
       - The save answers 503 and saves nothing when its preliminary read fails. Before, a failed
@@ -283,7 +283,7 @@
     - **Antigravity, round 11** (`antigravity-whole-loop-dec23.md`,
       `gemini/loop-rehearsal-dec23`): the whole loop at 375 px as a stranger sees it, from the
       guest preview to the next post. It fixes the front-end rough spots it finds.
-- **Dec 26, the setup goal (Claude, cloud session; `CLAUDE_SETUP_GOAL_DEC26.md`), not yet released:**
+- **Dec 26, the setup goal (Claude, cloud session; `CLAUDE_SETUP_GOAL_DEC26.md`), released Dec 26 as `15bda31`:**
   - **The goal picked in setup** (`onboarding.goal`) now reaches Create's bar, Profile's "Your
     context", the ranked moves, the daily brief, the digest and the weekly email.
     - A goal the seller typed (`preferences.goal`) always wins.
@@ -296,7 +296,32 @@
   - **Split with Codex:** Codex has `progress.html` and `claude/results-ui-parity-dec23` (not pushed
     as of Dec 26). Open there: a consultant without a sales, leads or subscribers goal is asked
     "How many orders or bookings?" while the server's `primary_count` says `inquiries`.
-- Production (`meta-smb-gtm.vercel.app`) runs `ec5266d`, deployment `dpl_HGCftZQ1nGoCkd3MaHC1nnEjsaQ6` (`meta-smb-fi0ltm7in`), released Dec 25 (6:16 PM PT) as PR #65 by Claude in a cloud session. Nav: "release PR #65 once codex's preview check passes".
+- **Dec 26, starter posts (Claude, cloud session; `CLAUDE_STARTER_POSTS_DEC26.md`), not released:**
+  - **"I posted this" on a starter** saves its title, channel and date to the account
+    (`POST /api/v1/starter-posts`, `document.starter_posts`), so Results can link to it and Home says
+    what to change next.
+  - **Rule:** the post's words never leave the browser. Never add them to that route.
+  - **`starter_next`** on `GET /api/v1/account/workspace` is derived on every read. Don't store it, and
+    don't add a call for it on Home.
+  - **One rule for the next change:** `posted_change` in `src/services/campaigns.py` serves campaigns and
+    starters. Change it there only.
+  - **The checker** has two more checks: `starter_posts` (401) and `cross_site_starter_posts` (403).
+- Production (`meta-smb-gtm.vercel.app`) runs `15bda31`, deployment `dpl_2QKxkeuAu7dDcsYPpiSVA6PYz4HS` (`meta-smb-3ed0h3pi3`), released Dec 26 (10:05 AM PT) as PR #78 by Claude in a cloud session. Nav approved the exact release command.
+  - **Before, on `15bda31`:**
+    - gate 2,282 of 2,282, nothing skipped;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations 14/14;
+    - preview 26/26 (`meta-smb-giubfbteu`).
+  - **After:**
+    - `release_check.py --cron on` 26/26. `--logs` needs the Vercel CLI, so Vercel's runtime
+      errors were read through its connector instead (none).
+  - **Contents:** PR #77 (the setup goal) and PR #76 (the Dec 25 release notes).
+  - **Switchover, for whoever checks next:** in the first seconds after a release, a new page can
+    still get an old script. `seller-memory.js` did once, then matched `15bda31`. Compare the
+    changed files with the commit again about 30 seconds after the page updates.
+  - **Rollback:** `vercel rollback meta-smb-fi0ltm7in-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `ec5266d`, deployment `dpl_HGCftZQ1nGoCkd3MaHC1nnEjsaQ6` (`meta-smb-fi0ltm7in`), released Dec 25 (6:16 PM PT) as PR #65 by Claude in a cloud session. Nav: "release PR #65 once codex's preview check passes".
   - **Before, on `ec5266d`:**
     - gate: 2,223 tests, nothing skipped. 2,221 passed in the full run; the other 2
       (`test_create_saved_channel_e2e`) failed only because the container's `/usr/bin/python3` had
