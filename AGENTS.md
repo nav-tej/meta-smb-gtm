@@ -294,9 +294,10 @@
     count. An author who wants readers is judged by copies sold.
   - **Profile:** only a campaign's next step is a filled button.
   - **Combined Dec 26 follow-up:** see [the current handoff](docs/launch/CODEX_RETURN_DEC26.md)
-    on `codex/growth-return-dec26`. It includes the Results parity work. A consultant with
-    no specific sales, leads or subscribers goal now sees the inquiries question.
-- **Dec 26, starter posts (Claude, cloud session; `CLAUDE_STARTER_POSTS_DEC26.md`), not released:**
+    (Codex's `1d0e74e`, in the Dec 26 night candidate below). It includes the Results parity
+    work. A consultant with no specific sales, leads or subscribers goal now sees the inquiries
+    question.
+- **Dec 26, starter posts (Claude, cloud session; `CLAUDE_STARTER_POSTS_DEC26.md`), in the Dec 26 night candidate below:**
   - **"I posted this" on a starter** saves its title, channel, optional goal and date to the account
     (`POST /api/v1/starter-posts`, `document.starter_posts`), so Results can link to it and Home says
     what to change next.
@@ -306,6 +307,56 @@
   - **One rule for the next change:** `posted_change` in `src/services/campaigns.py` serves campaigns and
     starters. Change it there only.
   - **The checker** has two more checks: `starter_posts` (401) and `cross_site_starter_posts` (403).
+- **Dec 26 night, release candidate (Claude, coordinator; branch `claude/rc-dec26`), not released:**
+  - **One line for everything since `15bda31`:** Codex's combined commit `1d0e74e` (its Results
+    commit `23f8915`, PR #79's starter posts and Codex's fixes on top), plus three Claude branches
+    from independent reviews of it. PR #80 and Claude's Dec 24 follow-up branches are superseded:
+    their work is in `1d0e74e`.
+  - **Server review fixes (`adf50bf`, `tests/test_review_fixes_dec26.py`):**
+    - a campaign's re-check link opens only a post Results can correct. A legacy or title-matched
+      result has no correction, and opening its post again saved a second record;
+    - a starter kept on the device gets a post's guarantee: a second keyed save for the same
+      starter (goal, title and platform) answers 409 "This starter already has a result. Use
+      Update result on it to change your numbers." A retry with the same `request_id` still gets
+      `already_saved` first;
+    - "Count ... on your next post" names the question of the campaign's next post;
+    - channel coverage counts every posted setup draft and words an author's count as copies sold.
+  - **Results page fixes (`b094e86`, `tests/test_results_ui_fixes_e2e.py`):**
+    - **Rule:** the plain form (no link) asks its question only after this owner's workspace is
+      read: "Loading your goal…" until then. A failed read hides the question and says "We could
+      not load your goal. Reload before saving this result." Coming back to the tab reads the goal
+      again, and a form with no number typed follows the new goal.
+    - "Update result" sends an emptied note, so clearing the note clears it.
+    - Profile's channel table and Home's "Last logged" use Results' words ("Copies sold", "New
+      subscribers"). `campaign-workspace.js` and `welcome.js` are `20261226-uf1`.
+  - **Typed links (`f2af57c`, `CLAUDE_TYPED_LINKS_DEC26.md`; Nav, Dec 26: avoid friction):**
+    - **Rule:** a link the seller types is always kept, a social or community page included: on the
+      home preview, in Create (starter and campaign posts) and on later drafts. Only a link we pick
+      (from the scan, the offer page or saved shops) skips places to share.
+    - Create sends `destination_source: "seller"` with a link only when the seller typed it or
+      changed it in Edit details; saving Edit details without touching the link sends no link. The
+      server keeps a `seller` link as is on the next draft. A change without the marker (a Create
+      tab opened before `today.js` `20261226-tl1`) is `edited`, checked like a link we picked.
+      Posts already marked `seller` are trusted.
+    - "I posted this" no longer stops at the bracketed playbook prompts. Copy text, Get post and
+      Share still do.
+    - The starter's refusal is only for an unsafe address: "The link in your starter post does not
+      look right, so we left it out. Add the link buyers should use in Edit details."
+    - **The quality check** (`scripts/research_quality_check.py`, coordinator's fix on the
+      candidate) reports a `seller` or `edited` link as info, a saved place included. Only a link we
+      picked can fail.
+  - **Checks:** pending on the final tip.
+  - **Open, not in this candidate:**
+    - the server doesn't know which question the page asked, so a first save typed before the goal
+      changed in another tab is filed under the new goal;
+    - Create can't link a starter's result (`?result=<id>`);
+    - Nav's call on the bracket prompts' wording (A: rewrite the 34 prompts for the seller; B: grey
+      hint text; C: keep) and a one-time "Copy anyway" warning;
+    - from the front-end review, unconfirmed or low: a failed `/me` refresh closes an open Results
+      form; a 401 on Home's watchlist read can open the sign-in dialog; starter-post results aren't
+      filtered by `written_at`; the page drops blank shop links before taking 10 (the server takes
+      10 first); a title hint cut inside an emoji breaks `encodeURIComponent`; Create's experiment
+      line still says "orders" for an author.
 - Production (`meta-smb-gtm.vercel.app`) runs `15bda31`, deployment `dpl_2QKxkeuAu7dDcsYPpiSVA6PYz4HS` (`meta-smb-3ed0h3pi3`), released Dec 26 (10:05 AM PT) as PR #78 by Claude in a cloud session. Nav approved the exact release command.
   - **Before, on `15bda31`:**
     - gate 2,282 of 2,282, nothing skipped;
