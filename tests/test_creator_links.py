@@ -809,6 +809,8 @@ def test_welcome_etsy_blocked_and_link_in_bio_e2e_at_375_and_1440(
                 page.wait_for_selector("#wkScreenGaps:not([hidden])", timeout=10000)
                 page.click("#wkGapsSkipBtn")
                 page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=10000)
+                if not page.locator("#where_you_sell").is_visible():
+                    page.click("#wkProfileDetails > summary")  # the cards start folded
                 where_txt = page.locator("#where_you_sell").inner_text()
                 assert "Etsy · QuiltsByBetsy" in where_txt, where_txt
                 assert "From your link (not read)" in where_txt, where_txt
@@ -822,6 +824,7 @@ def test_welcome_etsy_blocked_and_link_in_bio_e2e_at_375_and_1440(
                 page2.click("#wkReadPagesBtn")
                 page2.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
 
+                page2.click("#wkProfileDetails > summary")  # the cards start folded
                 status_txt = page2.locator("#wkProfileScanSummary").inner_text()
                 assert "We read your links page and quiltsbybetsy.test." in status_txt, status_txt
                 where_txt2 = page2.locator("#where_you_sell").inner_text()

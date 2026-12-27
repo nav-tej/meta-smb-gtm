@@ -68,7 +68,7 @@ def test_account_shell_and_analytics_versions_and_notices_contract() -> None:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261209-ea1" in html, page
         assert "account.js?v=20261207-cp2" in html, page
-        assert "muse-shell.js?v=20261225-brief1" in html, page
+        assert "muse-shell.js?v=20261227-fp1" in html, page
 
     account_js = (REPO_ROOT / "src/api/static/account.js").read_text(encoding="utf-8")
     shell_js = (REPO_ROOT / "src/api/static/muse-shell.js").read_text(encoding="utf-8")
@@ -479,6 +479,7 @@ with sync_playwright() as p:
             tpage.on("pageerror", lambda e: terrors.append(str(e)))
 
             tpage.goto(BASE + "/today", wait_until="networkidle", timeout=20000)
+            tpage.click("#msBrief.is-folded .ms-brief-toggle")  # one tap opens the brief
             tpage.wait_for_function(
                 "() => (document.getElementById('msBrief')?.innerText || '')"
                 ".includes('LinkedIn teardown post')",

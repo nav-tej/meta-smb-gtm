@@ -607,6 +607,11 @@ CLIPBOARD_OK = (
 )
 
 
+def copy_words(page):
+    # A text post has one button for its words, the main one. The others also offer "Copy text".
+    copy = page.locator("#copyOnly")
+    (copy if copy.is_visible() else page.locator("#getPost")).click()
+
 def check_no_overflow(page, label, width):
     if width <= 480:
         ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
@@ -774,7 +779,7 @@ with sync_playwright() as p:
                     p for m, p in api_calls if m == "POST" and p.endswith("/posted")
                 ]
                 page.check("#reviewed")
-                page.click("#copyOnly")
+                copy_words(page)
                 actions.append("Copy first draft")
                 page.wait_for_function(
                     "() => document.getElementById('postedStatus')?.dataset?.postState === 'copied'",

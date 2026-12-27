@@ -123,14 +123,14 @@ def test_ad_loop_copy_and_script_version_contracts() -> None:
 
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
 
-    assert "welcome.js?v=20261226-uf1" in index_html
-    assert "welcome.js?v=20261226-uf1" in welcome_html
-    assert "seller-memory.js?v=20261226-sg1" in index_html
-    assert "seller-memory.js?v=20261226-sg1" in welcome_html
-    assert "seller-memory.js?v=20261226-sg1" in today_html
-    assert "seller-memory.js?v=20261226-sg1" in creator_html
-    assert "seller-memory.js?v=20261226-sg1" in profile_html
-    assert "first-ad.js?v=20261207-cp2" in first_ad_html
+    assert "welcome.js?v=20261227-fp1" in index_html
+    assert "welcome.js?v=20261227-fp1" in welcome_html
+    assert "seller-memory.js?v=20261227-fp1" in index_html
+    assert "seller-memory.js?v=20261227-fp1" in welcome_html
+    assert "seller-memory.js?v=20261227-fp1" in today_html
+    assert "seller-memory.js?v=20261227-fp1" in creator_html
+    assert "seller-memory.js?v=20261227-fp1" in profile_html
+    assert "first-ad.js?v=20261227-fp1" in first_ad_html
     for link_id in ("improveFirstAdLink", "iterateFirstAdLink", "bidsFirstAdLink"):
         assert link_id in index_html
     assert "faBidAdviceLink" in first_ad_html

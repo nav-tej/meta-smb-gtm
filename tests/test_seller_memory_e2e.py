@@ -396,6 +396,8 @@ def test_seller_memory_full_mobile_multi_browser_workflow(
             page.click("#wkReadPagesBtn")
             page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
 
+            page.click("#wkProfileDetails > summary")  # the cards start folded
+            page.wait_for_selector("#wkProfileCards .wk-profile-card", state="visible")
             profile_text = page.text_content("#wkProfileCards") or ""
             assert "$35" in profile_text, profile_text
             assert "https://wildmeadow.test" in page.inner_html("#wkProfileCards")
@@ -1103,9 +1105,15 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
             assert page.evaluate("document.documentElement.dataset.museMode") == "account_own"
             snap_create = page.evaluate("window.museCreatorSnapshot()")
             assert snap_create["idea_id"] == non_top_rec["id"], snap_create
-            assert snap_create["headline"] == non_top_rec["title"], snap_create
-            assert snap_create["caption"] == non_top_rec["action"], snap_create
-            assert snap_create["cta"] == non_top_rec["cta"], snap_create
+            # The move's title and action are advice to the seller. They sit beside the draft and
+            # never become its words (Dec 27).
+            advice = {{non_top_rec["title"], non_top_rec["action"]}}
+            words = [snap_create["headline"], snap_create["caption"]]
+            assert all(words) and not advice & set(words), snap_create
+            assert "Botanical Linocut" in " ".join(words), snap_create
+            assert non_top_rec["action"] in page.locator("#handoffAdvice").inner_text()
+            # A move's cta is a button label ("See listing"). The post ends with Create's own line.
+            assert snap_create.get("cta", "") == (non_top_rec.get("post") or {{}}).get("cta", "")
             assert snap_create["product"]["name"] == "Botanical Linocut", snap_create
             expected_create_price = (
                 (non_top_rec.get("editor_defaults") or {{}}).get("price_claim") or ""
@@ -1180,9 +1188,10 @@ def test_batch1_corrections_security_merge_drafts_and_handoff_e2e(
 
             snap_today = page_m.evaluate("window.museDailySnapshot()")
             assert snap_today["idea_id"] == m_non_top["id"], snap_today
-            assert snap_today["copy"]["hook"] == m_non_top["title"], snap_today
-            assert snap_today["copy"]["caption"] == m_non_top["action"], snap_today
-            assert snap_today["cta"] == m_non_top["cta"], snap_today
+            m_advice = {{m_non_top["title"], m_non_top["action"]}}
+            m_words = [snap_today["copy"]["hook"], snap_today["copy"]["caption"]]
+            assert all(m_words) and not m_advice & set(m_words), snap_today
+            assert m_non_top["action"] in page_m.locator("#todayMoveAction").inner_text()
             assert snap_today["product"]["destination_url"] == "", snap_today
             assert "sarabjit" not in json.dumps(snap_today).lower()
             assert "ek onkar" not in json.dumps(snap_today).lower()

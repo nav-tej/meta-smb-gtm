@@ -209,14 +209,27 @@ def test_today_brief_and_draft_row_fit_each_state_e2e(live_server_url: str) -> N
                 page.wait_for_function(
                     "document.getElementById('itemTitle').textContent"
                     " === 'North Star Advisory · choose a service or offer'", timeout=15000)
-                assert page.locator("#msBrief .ms-triage").count() == 0
-                assert visible(page, "#msBrief .ms-brief-columns")
-                assert page.get_by_role("button", name="Re-check now").is_visible()
-                assert not page.locator("#msBrief .ms-move-alt").is_visible()
                 row = draft_row(page)
                 assert row["status"] == ("Your draft is kept on this device as you edit."
                                          " Save to account to open it on another device."), row
                 assert row["shown"] == ACCOUNT_BUTTONS, row
+                assert page.locator("#msBrief .ms-triage").count() == 0
+                # It starts folded (Dec 27): it suggests other posts, and the one the seller came
+                # to finish is above it. One tap opens it, and this device remembers either choice.
+                toggle = page.locator("#msBrief .ms-brief-toggle")
+                for opened in (False, True, False, True):
+                    assert toggle.get_attribute("aria-expanded") == str(opened).lower(), opened
+                    assert toggle.inner_text() == ("Hide" if opened else "Show brief")
+                    assert visible(page, "#msBrief .ms-brief-columns") is opened
+                    assert visible(page, "#msBrief .ms-brief-peek") is not opened
+                    toggle.click()
+                    page.reload(wait_until="networkidle")
+                    settled(page, "North Star Advisory · today’s brief")
+                assert toggle.get_attribute("aria-expanded") == "false"
+                toggle.click()
+                assert visible(page, "#msBrief .ms-brief-columns")
+                assert page.get_by_role("button", name="Re-check now").is_visible()
+                assert not page.locator("#msBrief .ms-move-alt").is_visible()
                 if page.locator("#todayWebsiteBar").is_hidden():
                     page.locator("#changeItemToggle").click()
                 assert page.locator("label:has(#saveShopWebsite)").inner_text().strip() == (

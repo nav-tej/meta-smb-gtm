@@ -268,6 +268,7 @@ def test_digest_and_today_auto_watchlist_375_and_1440_e2e(
                         "() => (document.getElementById('msBrief')?.innerText || '')"
                         ".includes('Northstar Advisory')"
                     )
+                    page.click("#msBrief.is-folded .ms-brief-toggle")  # one tap opens the brief
                     brief_text = page.locator("#msBrief").inner_text()
                     if FLAG_ON:
                         assert "We check your watchlist once a week." in brief_text, brief_text

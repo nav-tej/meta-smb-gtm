@@ -14,6 +14,9 @@ account's starter, the guest sign-up note and starters setup would refuse are ig
 or community link opens as the destination, and an unsafe one is left out; signed out, then
 signing in on the page. Plus Node checks that Create's starter check matches setup's on the same
 inputs, and of the opening line split.
+
+Since Dec 27 Create from the menu (plain /today) opens the post they made too, while it is still
+waiting: not posted, no newer result, under 30 days old, and nothing of theirs on this device.
 """
 
 from __future__ import annotations
@@ -240,6 +243,23 @@ def _stores() -> dict[str, dict[str, Any]]:
     docs = {"st-art": art, "st-svc": services}
     for uid in ("st-new", "st-edit", "st-other", "st-venue", "st-guest"):
         docs[uid] = fresh
+    # Create from the menu: the same finished shop without a post of its own, one that posted its
+    # starter, and one that has logged a result since.
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    for uid in ("st-plain", "st-posted", "st-result"):
+        docs[uid] = deepcopy(art)
+    docs["st-posted"]["starter_posts"] = [
+        {
+            "id": "sp-1",
+            "offer_ref": "harbor light PRINT",
+            "channel": "facebook",
+            "goal": "sale",
+            "posted_at": now,
+        }
+    ]
+    docs["st-result"]["outcomes"] = [
+        {"id": "oc-1", "title": "Another post", "date": now[:10], "created_at": now, "orders": 1}
+    ]
     return {
         uid: {"document": deepcopy(doc), "version": 3, "owner_id": uid} for uid, doc in docs.items()
     }
@@ -312,7 +332,9 @@ COMMON = textwrap.dedent(
     def copy_post(page):
         page.check("#reviewed")
         before = len(page.evaluate("() => window.__copied"))
-        page.click("#copyOnly")
+        # A text post has one button for its words, the main one. The others also offer "Copy text".
+        copy = page.locator("#copyOnly")
+        (copy if copy.is_visible() else page.locator("#getPost")).click()
         page.wait_for_function("(n) => window.__copied.length > n", arg=before, timeout=5000)
         return page.evaluate("() => window.__copied.at(-1)")
     """
@@ -412,13 +434,13 @@ def test_starter_opens_in_create_with_the_visitors_own_words(
                 # Art, setup finished, with a saved profile item: the plain page opens the item; the
                 # starter link opens the starter over that untouched draft, with no new calls.
                 ctx, page, log = new_page(browser, width, "st-art")
-                seed(page, "st-art", STARTERS["art"])
                 start = len(log["requests"])
                 go(page, BASE + "/today")
                 page.wait_for_function("() => window.museDailySnapshot().product.title === 'Speckled stoneware mug' && Boolean(window.museDailySnapshot().plan)", timeout=15000)
                 PLAIN_API = set(api(log, start))
                 assert ("GET", "/api/v1/account/workspace") in PLAIN_API, PLAIN_API
                 plain_events = {name for name, _ in page.evaluate("() => window.__ev")}
+                seed(page, "st-art", STARTERS["art"])
                 start = len(log["requests"])
                 go(page)
                 wait_opened(page)
@@ -524,10 +546,10 @@ def test_reopening_the_link_never_overwrites_a_newer_draft(monkeypatch: pytest.M
 
                 # Words typed in Create before the starter was ever opened here win as well.
                 ctx, page, log = new_page(browser, width, "st-edit")
-                seed(page, "st-edit", STARTERS["first"])
                 go(page, BASE + "/today")
                 page.wait_for_function("() => Boolean(window.museDailySnapshot().plan)", timeout=15000)
                 page.fill("#postHook", "A hook I wrote myself")
+                seed(page, "st-edit", STARTERS["first"])
                 go(page)
                 wait_notice(page, LINES["kept"])
                 assert page.input_value("#postHook") == "A hook I wrote myself"
@@ -543,6 +565,117 @@ def test_reopening_the_link_never_overwrites_a_newer_draft(monkeypatch: pytest.M
         print("STARTER_ONCE_OK")
         """,
         "STARTER_ONCE_OK",
+    )
+
+
+def test_create_from_the_menu_opens_the_post_they_already_made(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Plain /today: their own waiting post, with no extra calls. What they ask for, what they
+    wrote and what is already done all win."""
+    _browser_test(
+        monkeypatch,
+        """
+        import time
+
+        MENU = BASE + "/today"
+        FIRST = STARTERS["first"]
+        HOUR = 60 * 60 * 1000
+
+        def settled(page):
+            page.wait_for_function("() => window.museDailySnapshot && Boolean(window.museDailySnapshot().plan) && Boolean(window.museDailySnapshot().product.title)", timeout=15000)
+
+        def their_item(page, url=MENU):
+            # Without a post of theirs, Create opens the saved item. It never mentions the starter.
+            go(page, url)
+            settled(page)
+            s = snap(page)
+            assert s["source"] != "From your starter post", s
+            assert "Harbor Light" not in json.dumps(s) and "Harbor Light" not in page.inner_text("main"), s
+            assert notice_text(page) not in LINES.values(), notice_text(page)
+            return s
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            for width in (375, 1440):
+                ctx, page, log = new_page(browser, width, "st-plain")
+                start = len(log["requests"])
+                assert their_item(page)["product"]["title"] == "Speckled stoneware mug"
+                before = api(log, start)
+                neutral(page)
+                page.evaluate("() => localStorage.removeItem('muse-editor-v1:daily:account:st-plain')")
+
+                # Their post waits: the menu opens it, asks for nothing new and says nothing.
+                seed(page, "st-plain", FIRST)
+                start = len(log["requests"])
+                go(page, MENU)
+                wait_opened(page)
+                assert words(page) == EXPECT["first"], words(page)
+                assert snap(page)["product"]["title"] == "Harbor Light Print"
+                asked = api(log, start)
+                assert set(asked) <= set(before) and len(asked) <= len(before), (asked, before)
+                assert notice_text(page) == "", notice_text(page)
+                assert stored(page, "muse.starter.opened.v1:st-plain") == "flowfirst001"
+                if width == 375:
+                    assert no_overflow(page)
+                page.screenshot(path=f"{SHOTS}/menu-{width}.png")
+
+                # Opened once: later visits keep whatever they did with it, typed or not.
+                page.select_option("#format", "text")
+                go(page, MENU)
+                settled(page)
+                assert snap(page)["format"] == "text" and words(page) == EXPECT["first"]
+                page.fill("#postCaption", "My own words about the harbor.")
+                go(page, MENU)
+                settled(page)
+                assert page.input_value("#postCaption") == "My own words about the harbor."
+                assert not log["errors"], log["errors"]
+                ctx.close()
+
+                # What they asked for wins: an item from their profile, a sample idea, a move.
+                ctx, page, log = new_page(browser, width, "st-plain")
+                seed(page, "st-plain", FIRST)
+                assert their_item(page, MENU + "?from=profile&item=obs-art-mug")["product"]["title"] == "Speckled stoneware mug"
+                assert stored(page, "muse.starter.opened.v1:st-plain") is None
+                ctx.close()
+
+                # So do words they typed here before the post reached this account.
+                ctx, page, log = new_page(browser, width, "st-plain")
+                go(page, MENU)
+                settled(page)
+                page.fill("#postHook", "A hook I wrote myself")
+                seed(page, "st-plain", FIRST)
+                go(page, MENU)
+                settled(page)
+                assert page.input_value("#postHook") == "A hook I wrote myself"
+                assert snap(page)["source"] != "From your starter post"
+                assert stored(page, "muse.starter.opened.v1:st-plain") is None
+                ctx.close()
+
+                # Done is done: posted, a result logged since, or a month old. The link from setup
+                # still opens a posted one, because they asked for it.
+                now = int(time.time() * 1000)
+                for user, starter in (
+                    ("st-posted", FIRST),
+                    ("st-result", dict(FIRST, saved_at=now - 48 * HOUR)),
+                    ("st-plain", dict(FIRST, saved_at=now - 31 * 24 * HOUR)),
+                ):
+                    ctx, page, log = new_page(browser, width, user)
+                    seed(page, user, starter)
+                    assert their_item(page)["product"]["title"] == "Speckled stoneware mug", user
+                    assert stored(page, "muse.starter.opened.v1:" + user) is None, user
+                    assert not log["errors"], log["errors"]
+                    ctx.close()
+                ctx, page, log = new_page(browser, width, "st-posted")
+                seed(page, "st-posted", FIRST)
+                go(page)
+                wait_opened(page)
+                assert words(page) == EXPECT["first"]
+                ctx.close()
+            browser.close()
+        print("STARTER_MENU_OK")
+        """,
+        "STARTER_MENU_OK",
     )
 
 
@@ -848,6 +981,52 @@ def test_create_checks_a_starter_the_way_setup_does() -> None:
     ), accepted
 
 
+def test_setup_home_and_create_agree_on_which_post_is_still_waiting() -> None:
+    """Dec 27: welcome.js (setup, Home) and today.js (Create) each decide it. Same words, same answer."""
+    welcome = (STATIC / "welcome.js").read_text(encoding="utf-8")
+    today = (STATIC / "today.js").read_text(encoding="utf-8")
+    hour, day = 3600, 24 * 3600
+    # (title, seconds since it was saved, posted [title, seconds ago], results [seconds ago], waiting)
+    cases: list[tuple[str, int, list[tuple[Any, int]], list[int], bool]] = [
+        ("Harbor Light Print", hour, [], [], True),
+        ("Harbor Light Print", 29 * day, [], [], True),
+        ("Harbor Light Print", 31 * day, [], [], False),
+        ("Harbor Light Print", hour, [("  harbor light, PRINT!", 60)], [], False),
+        ("Harbor Light Print", hour, [("Tide Pool Study", 60)], [], True),
+        # An older post of the same thing is last month's, not this one.
+        ("Harbor Light Print", hour, [("Harbor Light Print", 5 * day)], [], True),
+        # Marked posted on a clock a few hours behind still counts.
+        ("Harbor Light Print", hour, [("Harbor Light Print", 5 * hour)], [], False),
+        ("Harbor Light Print", 2 * day, [], [hour], False),
+        ("Harbor Light Print", 2 * day, [], [3 * day], True),
+        ("Écharpe d'été", hour, [("echarpe d ete", 60)], [], True),
+        ("春の版画", hour, [("春の版画。", 60)], [], False),
+    ]
+    script = f"""
+    const setup = (() => {{ {_js_function(welcome, "starterWaiting")}
+      return starterWaiting; }})();
+    const create = (() => {{ {_js_function(today, "starterWaiting")}
+      return starterWaiting; }})();
+    const now = Date.now();
+    const at = (ago) => new Date(now - ago * 1000).toISOString();
+    const out = {json.dumps(cases)}.map(([title, age, posted, results]) => {{
+      const doc = {{
+        starter_posts: posted.map(([offer_ref, ago]) => ({{ offer_ref, posted_at: at(ago) }})),
+        outcomes: results.map((ago, i) => i % 2 ? {{ date: at(ago) }} : {{ created_at: at(ago) }}),
+      }};
+      return [setup(title, now - age * 1000, doc), create(title, now - age * 1000, doc)];
+    }});
+    // A document that is missing, or holds something unexpected, never hides their post.
+    for (const doc of [null, undefined, {{}}, {{ starter_posts: 'x', outcomes: null }}, {{ starter_posts: [null, 3], outcomes: [null] }}]) {{
+      out.push([setup('Harbor Light Print', now - 1000, doc), create('Harbor Light Print', now - 1000, doc)]);
+    }}
+    console.log(JSON.stringify(out));
+    """
+    results = _node(script)
+    expected = [case[-1] for case in cases] + [True] * 5
+    assert results == [[want, want] for want in expected], list(zip(cases, results, strict=False))
+
+
 def test_opening_line_split_keeps_every_word_in_order() -> None:
     today = (STATIC / "today.js").read_text(encoding="utf-8")
     long_line = " ".join(["harbor"] * 40)  # 279 characters, no sentence end
@@ -914,7 +1093,7 @@ def test_starter_contracts_match_setup_and_the_home_page() -> None:
     welcome = (STATIC / "welcome.js").read_text(encoding="utf-8")
     demo = (STATIC / "demo-run.js").read_text(encoding="utf-8")
     page = (STATIC / "today.html").read_text(encoding="utf-8")
-    assert "today.js?v=20261226-tl1" in page
+    assert "today.js?v=20261227-fp1" in page
 
     # The same key setup writes, and the same places to share the home page never picks.
     assert "const STARTER_KEY_PREFIX = 'muse.starter.v1:';" in today

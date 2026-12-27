@@ -55,15 +55,15 @@ def test_both_walkthrough_script_versions() -> None:
         html = (REPO_ROOT / f"src/api/static/{page}").read_text(encoding="utf-8")
         assert "analytics.js?v=20261209-ea1" in html, page
         assert "account.js?v=20261207-cp2" in html, page
-        assert "muse-shell.js?v=20261225-brief1" in html, page
+        assert "muse-shell.js?v=20261227-fp1" in html, page
 
-    assert "today.js?v=20261226-tl1" in (REPO_ROOT / "src/api/static/today.html").read_text(
+    assert "today.js?v=20261227-fp1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"
     )
-    assert "creator.js?v=20261209-ea1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
+    assert "creator.js?v=20261227-fp1" in (REPO_ROOT / "src/api/static/creator.html").read_text(
         encoding="utf-8"
     )
-    assert "first-ad.js?v=20261207-cp2" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
+    assert "first-ad.js?v=20261227-fp1" in (REPO_ROOT / "src/api/static/first-ad.html").read_text(
         encoding="utf-8"
     )
     assert "digest.js?v=20261207-cp2" in (REPO_ROOT / "src/api/static/digest.html").read_text(
@@ -397,6 +397,7 @@ with sync_playwright() as p:
                 'https://your-website.com'
             )
             # Open results details and check both-aware copy + counts
+            page.click('#todayMore > summary')  # results, sources and the paid switch wait here
             page.evaluate("() => {{ document.getElementById('resultsDetails').open = true; }}")
             res_text = page.locator('#resultsDetails').inner_text()
             assert 'From your channel insights, shop or website.' in res_text

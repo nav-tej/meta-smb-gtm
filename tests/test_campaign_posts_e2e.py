@@ -357,6 +357,11 @@ CLIPBOARD_OK = (
 )
 
 
+def copy_words(page):
+    # A text post has one button for its words, the main one. The others also offer "Copy text".
+    copy = page.locator("#copyOnly")
+    (copy if copy.is_visible() else page.locator("#getPost")).click()
+
 def check_no_overflow(page, label, width):
     if width <= 480:
         ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
@@ -540,7 +545,7 @@ with sync_playwright() as p:
                     page.fill("#postHook", "This week: [Subject]")
                     page.fill("#postCaption", edited_caption)
                     page.check("#reviewed")
-                    page.click("#copyOnly")
+                    copy_words(page)
                     assert "Replace the prompt in brackets" in page.locator("#notice").inner_text()
                     assert page.evaluate("document.activeElement.id") == "postHook"
                     assert page.evaluate("window.museDailySnapshot().campaignPostStatus") == "draft"
@@ -554,7 +559,7 @@ with sync_playwright() as p:
                     lambda r: f"/api/v1/campaigns/{{cmp_id}}/posts/{{cpost1_id}}" in r.url and r.request.method == "PATCH",
                     timeout=10000,
                 ) as copy_patch:
-                    page.click("#copyOnly")
+                    copy_words(page)
                 assert copy_patch.value.status == 200
                 patched_after_copy = copy_patch.value.json()["post"]
                 assert patched_after_copy["hook"] == edited_hook
@@ -613,9 +618,9 @@ with sync_playwright() as p:
                 assert "Posted " in page.locator("#postedStatus").inner_text()
                 assert page.locator("#campaignPostGuide [data-cpost-readonly='true']").is_visible()
                 # Copy still works on a read-only posted post!
-                page.click("#copyOnly")
+                copy_words(page)
                 page.wait_for_function(
-                    "() => (document.getElementById('notice')?.textContent || '').includes('Post copied')",
+                    "() => /Post copied|Text ready/.test(document.getElementById('notice')?.textContent || '')",
                     timeout=10000,
                 )
 

@@ -262,11 +262,19 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
         def hooks(page):
             return page.locator("#planCards button strong").all_inner_texts()
 
+        # A caption is what the seller posts. What to add or film belongs in the tips (Dec 27:
+        # posts 2 and 3 of the plan told buyers "Choose one project" and "Show how it is made").
+        ADVICE = re.compile(
+            r"(^|[.!?] )(Choose|Pick|Show|Write|Add|Explain|Describe|Film|Record|Answer|Invite|"
+            r"Say what|Say who|Share (a|an|one|the|your|how|why|what))\\b")
+
         def post_texts(page):
             # Every planned post, including text inside the collapsed "Image ideas" panel.
             texts = []
             for i in range(page.locator("#planCards button").count()):
                 page.locator("#planCards button").nth(i).click()
+                words = page.input_value("#postHook") + " " + page.input_value("#postCaption")
+                assert not ADVICE.search(words), (i, words)
                 texts += [page.input_value("#postHook"), page.input_value("#postCaption"),
                           page.evaluate("document.getElementById('visualDirection').textContent")]
             page.locator("#planCards button").first.click()
@@ -291,7 +299,7 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
                     "document.getElementById('itemTitle').textContent"
                     " === 'North Star Advisory · choose a service or offer'", timeout=15000)
                 assert hooks(page) == ["What North Star Advisory helps with",
-                                       "A recent project, in plain words",
+                                       "Questions about working with North Star Advisory?",
                                        "How working with North Star Advisory goes"], hooks(page)
                 main = page.locator("main").inner_text() + post_texts(page)
                 assert not ART.search(main), ART.search(main)
@@ -373,7 +381,8 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
             page.wait_for_function("document.getElementById('importStatus').textContent"
                                    ".startsWith('No listings found')", timeout=10000)
             assert seen["ingest"] == 1
-            assert hooks(page)[0] == "New from Fern & Kiln", hooks(page)
+            # What the shop makes, not that it is new: we don't know that (Dec 27).
+            assert hooks(page)[0] == "What Fern & Kiln makes", hooks(page)
             made = page.locator("main").inner_text() + post_texts(page)
             assert not ART.search(made), ART.search(made)
             assert page.locator("#destination option[value=website]").inner_text() == "My website"

@@ -104,6 +104,11 @@ COMMON = textwrap.dedent(
     def is_patch(post_id):
         return lambda r: r.request.method == "PATCH" and f"/posts/{post_id}" in r.url
 
+    def copy_words(page):
+        # A text post has one button for its words, the main one. The others also offer "Copy text".
+        copy = page.locator("#copyOnly")
+        (copy if copy.is_visible() else page.locator("#getPost")).click()
+
     def notice_text(page):
         return page.evaluate("() => { const n = document.getElementById('notice'); return n && !n.hidden ? n.textContent : ''; }")
 
@@ -167,7 +172,7 @@ def test_create_marks_the_link_the_seller_typed_and_the_next_draft_keeps_it(
         page.fill("#postHook", "My own opening")
         page.check("#reviewed")
         with page.expect_response(is_patch(first), timeout=10000) as saved:
-            page.click("#copyOnly")
+            copy_words(page)
         sent = saved.value.request.post_data_json
         assert sent["hook"] == "My own opening", sent
         assert "destination_url" not in sent and "destination_source" not in sent, sent
@@ -177,7 +182,7 @@ def test_create_marks_the_link_the_seller_typed_and_the_next_draft_keeps_it(
         page.fill("#campaignPostDestUrl", INSTAGRAM)
         page.check("#reviewed")
         with page.expect_response(is_patch(first), timeout=10000) as saved:
-            page.click("#copyOnly")
+            copy_words(page)
         sent = saved.value.request.post_data_json
         assert sent["destination_url"] == INSTAGRAM and sent["destination_source"] == "seller", sent
         assert saved.value.json()["post"]["destination_source"] == "seller"
@@ -252,8 +257,11 @@ def test_i_posted_this_works_with_a_bracketed_prompt_and_copy_still_stops(
             assert hook == "[The client's problem in the first 140 characters]", hook
             page.check("#reviewed")
 
-            # Copy text and Get post still stop on the prompt, and send nothing.
+            # Copy text and Get post still stop on the prompt, and send nothing. "Copy text"
+            # only shows beside the photo export; a text post has the one button.
             for button in ("#copyOnly", "#getPost"):
+                page.select_option("#format", "image" if button == "#copyOnly" else "text")
+                page.check("#reviewed")  # another format asks for the check again
                 page.click(button)
                 wait_notice(page, PROMPT)
                 assert page.evaluate("() => document.activeElement.id") == "postHook"

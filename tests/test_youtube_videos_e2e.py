@@ -252,6 +252,7 @@ def test_youtube_pasted_links_memory_modal_375_and_1440_own_and_sample_e2e(
 
                     # 2. /today?workspace=own shows the video move -> /create has title + link
                     page.goto(f"{{BASE}}/today?workspace=own", wait_until="networkidle")
+                    page.click("#msBrief.is-folded .ms-brief-toggle")  # one tap opens the brief
                     page.wait_for_function(
                         "() => (document.getElementById('msBrief')?.innerText || '')"
                         ".includes('Share your video')"

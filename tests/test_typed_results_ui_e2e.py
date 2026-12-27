@@ -62,7 +62,7 @@ def test_typed_results_ui_static_versions_and_safety_contracts() -> None:
     )
     for page in shell_pages:
         html = (REPO_ROOT / "src/api/static" / page).read_text(encoding="utf-8")
-        assert "muse-shell.js?v=20261225-brief1" in html, page
+        assert "muse-shell.js?v=20261227-fp1" in html, page
 
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
     assert "campaign-workspace.css?v=20261224-ch1" in profile_html
@@ -70,7 +70,7 @@ def test_typed_results_ui_static_versions_and_safety_contracts() -> None:
 
     for page in ("index.html", "welcome.html"):
         html = (REPO_ROOT / "src/api/static" / page).read_text(encoding="utf-8")
-        assert "welcome.js?v=20261226-uf1" in html, page
+        assert "welcome.js?v=20261227-fp1" in html, page
 
     for asset in ("progress.html", "campaign-workspace.js"):
         src = (REPO_ROOT / "src/api/static" / asset).read_text(encoding="utf-8")
@@ -580,6 +580,7 @@ with sync_playwright() as p:
 
             # 3. Shell daily brief on /today
             page.goto(BASE + "/today", wait_until="networkidle", timeout=20000)
+            page.click("#msBrief.is-folded .ms-brief-toggle")  # one tap opens the brief
             page.wait_for_function(
                 "() => (document.getElementById('msBrief')?.innerText || '').includes('Chapter one email note')",
                 timeout=15000,
@@ -628,6 +629,7 @@ with sync_playwright() as p:
 
             # 3. Shell daily brief on /today
             page.goto(BASE + "/today", wait_until="networkidle", timeout=20000)
+            page.click("#msBrief.is-folded .ms-brief-toggle")  # one tap opens the brief
             page.wait_for_function(
                 "() => (document.getElementById('msBrief')?.innerText || '').includes('Speckled stoneware mug')",
                 timeout=15000,
