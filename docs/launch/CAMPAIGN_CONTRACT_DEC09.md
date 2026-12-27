@@ -251,8 +251,8 @@ no structure or CTA guidance. The seller reviews all words before posting.
 | `audience_id`, `offer_ref`, `channel`, `format` | strings | Saved campaign and research references; format comes from the cell when available. |
 | `source`, `cell_match`, `cell_id`, `cell_version` | strings / integer / null | `playbook`; match is `exact`, `other_kind` or `none`. Cell id and version are absent for `none`. |
 | `structure_id`, `structure_name`, `structure_steps`, `revisit` | strings / list / boolean | Guidance beside the words. Use an unused structure first, then least recently used. |
-| `hook`, `caption`, `cta` | strings | Seller editable, at most 180, 1,200 and 220 characters. The words are only saved facts, in this order: the audience's `what_to_make`, its `why_they_buy`, then the offer page's bullets (only when the campaign's offer is that offer). Draft N (the campaign's post count) leads with fact N and puts the next two in the caption, so each next draft opens differently. The CTA rotates the same way through the reviewed cell's CTAs and fills known offer placeholders. |
-| `destination_url`, `destination_source` | string | The buyer's link, a clean public URL. In order: the link the last posted post sent buyers to (`previous_post`; a campaign post's only when its own source was a buyer link), the offer's page (`offer`), the saved shop (`shop`), else blank (`none`). A seller can replace it (`seller`). A place to share (a campaign destination such as a community or event) or the page an audience was seen on is never the buyer's link, whatever its eligibility. |
+| `hook`, `caption`, `cta`, `opened_with` | strings | Seller editable (not `opened_with`), at most 180, 1,200 and 220 characters. The words are only saved facts, in this order: the audience's `what_to_make`, its `why_they_buy`, then the offer page's bullets (only when the campaign's offer is that offer). A draft's angle is its cell and structure (`none` without a cell). The hook is the first fact no earlier campaign post for this audience and offer opened with, across campaigns; else, on a revisit, the fact this angle opened with longest ago. A fact another angle opened with is never reused, so another structure or cell never opens alike (Dec 23). With no fact left for its angle, the hook asks for the structure's first step in brackets for the seller to fill in ("[A belief in the field]"; reviewed cell wording, never a claim); without a cell it is empty. The caption holds up to two more facts in order after the hook (the first two when the hook asks). `opened_with` keeps the fact the draft opened with (`""` when it asked), so an edit never frees it; older posts count by their hook. The CTA is the cell's default one (its `when` starts with "default"), with known offer placeholders filled: the others hold only when a fact we may not have is true (commissions, a phone number, a booking link, readers who have the book). |
+| `destination_url`, `destination_source` | string | The buyer's link, a clean public URL. In order: the link the last posted post sent buyers to (`previous_post`; a campaign post's only when its own source was a buyer link), the offer's page (`offer`), the first usable saved shop link of the first 10 (`shop`), else blank (`none`). A seller can replace it (`seller`). A place to share is never the buyer's link, whichever source it comes through (Dec 23): a place saved on any campaign (a community, event or submission page, matched as a page: scheme, `www.` and a trailing slash don't count), whatever its eligibility, or an address on a venue host (`campaigns.VENUE_HOSTS`, the same list as `VENUE_HOSTS` in `demo-run.js` and `today.js`, subdomains included). The page an audience was seen on is never a candidate. |
 | `photo_url`, `photo_source` | string or null, string | Only a photo from the seller's own records: a non-dismissed profile entry's image (the photos setup offers) or a photo already on one of their posts. A pasted address gets 422. Carried from the latest post for the same offer, or chosen by the seller. No image bytes. |
 | `status`, `created_at`, `posted_at` | enum, timestamps | `draft`, `posted`, `skipped`; creation is server time. Posting sets `posted_at` once. A posted post is immutable; skipped can return to draft. |
 
@@ -282,7 +282,7 @@ read. None of them is stored.
   ids.
 - `next_change` is the campaign's one next change; see below.
 
-## Next change (Dec 22; derived on every read, never stored)
+## Next change (Dec 22, rules added Dec 23; derived on every read, never stored)
 
 `CampaignView.next_change` is `{kind, why, keep, change, check_after}`, computed on every
 `GET /api/v1/campaigns` read from saved data, with no model call.
@@ -292,9 +292,13 @@ read. None of them is stored.
 - **The goal** comes from `document.onboarding.goal`, not the campaign's own `goal`:
   - `sales` reads `orders`;
   - `subscribers` reads `signups`;
-  - `leads` reads `inquiries`;
-  - bookings stay separate. Other goals have no single count yet.
-- **Legacy results:** only their numbers above 0 decide.
+  - `leads` reads `inquiries`, then `bookings` as the separate step after an inquiry (Dec 23).
+    Setup has no bookings goal: the guest starter's "A booked call" and "A qualified reply"
+    both save `leads`;
+  - other goals have no single count yet, and bookings decide nothing for them.
+- **Only measured counts decide** (`decided_counts`): an unmeasured count or "I don't know"
+  never triggers a row.
+- **Legacy results:** only their numbers above 0 decide, and they never carry bookings.
 
 The first row that applies wins:
 
@@ -304,16 +308,30 @@ The first row that applies wins:
 | No posted post | `finish_post` |
 | Posted, no result or `status: unknown`, inside the review window (3 days; 7 when the post's channel is `email`) | `wait`, with `check_after` = `posted_at` + window (ISO 8601 UTC) |
 | Same, after the window or without a `posted_at` | `measure_next_time` |
+| Nobody saw it: reach measured 0 and no measured count above 0 (Dec 23) | `repeat_with_one_change`: keep the opening line and offer, change where or when it's posted |
+| Leads: bookings measured above 0 (Dec 23) | `repeat_with_one_change` |
+| Leads: bookings measured 0, inquiries measured above 0 (Dec 23) | `check_path`: the reply |
+| Leads: bookings measured 0, clicks measured above 0 (Dec 23) | `check_path`: the booking page |
 | Reach measured above 0, clicks measured 0, goal count not above 0 | `change_opening` |
 | Clicks measured above 0, goal count measured 0 | `check_path` |
 | Goal count above 0 | `repeat_with_one_change` |
 | Anything the measured fields cannot decide | `measure_next_time` |
 
+**Reach (Dec 23):**
+- An unmeasured reach is never "nobody saw it". Zero clicks and a zero goal count without a
+  reach could mean nobody saw the post or nobody clicked, which need opposite changes. They read
+  `measure_next_time`, and `change` asks to count how many people see the next post.
+- A reach of 0 beside a measured count above 0 can't be right, since someone saw the post. It
+  decides nothing, and `why` leaves it out.
+
+**Review windows:** 3 days, 7 for `email`, from the Dec 22 brief. No other channel gets its own
+window, because the repo has no sourced one (`CLAUDE_NEXT_CHANGE_RULES_DEC23.md`).
+
 **The words:**
 - `why` is one plain sentence using only measured numbers, for example "40 people saw it and
   nobody clicked." or "12 people clicked, but we don't know how many ordered."
-- `keep` and `change` are fixed phrases (`change` names the goal's count for
-  `measure_next_time`).
+- `keep` and `change` are fixed phrases. For `measure_next_time`, `change` names the goal's
+  count, or reach when clicks were counted as 0 and reach was not.
 - Copy says "we", never "Muse", with no em dashes and no invented numbers.
 - `check_after` is null except for `wait`.
 

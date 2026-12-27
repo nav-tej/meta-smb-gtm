@@ -881,7 +881,7 @@ def test_starter_contracts_match_setup_and_the_home_page() -> None:
     welcome = (STATIC / "welcome.js").read_text(encoding="utf-8")
     demo = (STATIC / "demo-run.js").read_text(encoding="utf-8")
     page = (STATIC / "today.html").read_text(encoding="utf-8")
-    assert "today.js?v=20261222-sc1" in page
+    assert "today.js?v=20261223-wl1" in page
 
     # The same key setup writes, and the same places to share the home page refuses.
     assert "const STARTER_KEY_PREFIX = 'muse.starter.v1:';" in today

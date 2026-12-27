@@ -9,6 +9,7 @@ structure and version later.
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -94,6 +95,22 @@ def find_cell(channel: str, goal: str, kind: str | None = None) -> PlaybookCell 
 def cells_for(kind: str) -> list[PlaybookCell]:
     """Cells written for a kind of seller (e.g. the two main channels of an artist)."""
     return [c for c in load_cells().values() if kind in c.kinds]
+
+
+def default_cta(cell: PlaybookCell) -> PlaybookCTA:
+    """The call to action the cell's review marks as the default. Every other one holds only when
+    a fact we may not have is true (a booking link, a phone number, commissions, readers who have
+    the book), so a draft built without a model call never picks one on its own."""
+    return next(
+        (c for c in cell.cta if c.when.strip().casefold().startswith("default")), cell.cta[0]
+    )
+
+
+def opening_ask(structure: PlaybookStructure) -> str:
+    """The structure's first step in brackets, for the seller to fill in: "hook: a belief in the
+    field" reads "[A belief in the field]". Only the cell's own reviewed words, never a claim."""
+    step = re.sub(r"(?i)^hook:\s*", "", structure.steps[0].strip())
+    return f"[{step[:1].upper()}{step[1:]}]" if step else ""
 
 
 def lineage_tag(cell: PlaybookCell, structure_id: str, model_id: str) -> dict[str, str]:

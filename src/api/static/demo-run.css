@@ -110,6 +110,19 @@
   background: #238654;
 }
 
+.demo-entry-submit.is-secondary {
+  background: transparent;
+  border-color: #9ab5a5;
+  color: #e8f5ee;
+  transition: none;
+}
+
+.demo-entry-submit.is-secondary:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
 .demo-entry-submit:focus-visible {
   outline: 3px solid #7ec0ff;
   outline-offset: 2px;

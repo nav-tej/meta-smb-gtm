@@ -1598,7 +1598,7 @@
             'button',
             {
               type: 'button',
-              class: 'pf-btn pf-btn-primary cw-btn-primary',
+              class: 'pf-btn pf-btn-outline cw-btn-primary',
               'data-use-idea': opp.audience_id || '',
             },
             'Use this idea'

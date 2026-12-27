@@ -1482,11 +1482,17 @@
   function renderStage() {
     const stage = document.getElementById('demoStage');
     const inner = document.getElementById('demoStageInner');
+    const submitBtn = document.getElementById('demoRunBtn');
     if (!stage || !inner) return;
     if (document.documentElement.dataset.museMode === 'account_own') {
       stage.hidden = true;
+      submitBtn?.classList?.remove('is-secondary');
       return;
     }
+
+    // One filled button per view: once the starter preview opens with "Save my starter",
+    // demote "Read my pages" to outlined.
+    submitBtn?.classList?.toggle('is-secondary', Boolean(lastScan && !scanBusy));
 
     inner.textContent = '';
 

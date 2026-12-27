@@ -244,6 +244,45 @@
     top of PR #64.
     - **Nav's own sessions,** left alone: an interactive Codex strategy pass (monya.io and Explee
       compared, what to assign next) and an `agy` session in Nav's terminal.
+- **Dec 23, night (Nav: "assign out subagents to go faster too").**
+  - **Night candidate `2e05851`** (`claude/rc-night-dec22`). It contains:
+    - round 10 (PR #70);
+    - Starter in Create (PR #69);
+    - setup's "Open in Create" (`/today?from=starter`).
+  - **Checks:**
+    - gate 2,012 passed and 0 failed;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - preview 26/26 (`meta-smb-dz5ok6fyd`);
+    - mutations on the merged tip 5/5, plus "Open in Create" 2/2.
+  - It is not on the integration branch yet: release PR #65 (`9382e5a`) goes first.
+  - **Results schema (the coordinator's call; Nav can overrule):** PR #64's `measured` and
+    `status` with round 10's form. Not chosen: PR #68's `metrics_version`, `primary_metric` and
+    `qualified_inquiries` with PR #63's page.
+    - **Why:** they sit on the current integration, passed the gate, and keep "I don't know".
+    - PRs #63 and #68, from Nav's own Antigravity and Codex sessions, stay open and untouched.
+    - **Lesson: check open PRs before assigning.** PR #64 and round 10 duplicated work Nav had
+      already given out in their own sessions.
+  - **Assignments.** Each starts from `2e05851` in its own worktree and opens a PR into the night
+    branch.
+    - **Claude subagents:**
+      - `claude/result-guarantees-dec23`: PR #68's guarantees on PR #64's schema:
+        - `request_id` retries;
+        - `primary_metric` saved at logging time;
+        - ROI null when revenue is unknown;
+        - link checks;
+        - per-campaign channel history.
+      - `claude/results-ui-parity-dec23`: round 10's Results page does everything PR #63 tests,
+        and sends `request_id`.
+      - `claude/next-change-rules-dec23`: rules for "nobody saw it" and for bookings. Time
+        windows only where the repo has a source for them.
+      - `claude/campaign-drafts-check-dec23`: the growth handoff's two pre-release findings,
+        checked at `9382e5a` and `2e05851`:
+        - identical second drafts;
+        - a community link as the buyer's link.
+    - **Antigravity, round 11** (`antigravity-whole-loop-dec23.md`,
+      `gemini/loop-rehearsal-dec23`): the whole loop at 375 px as a stranger sees it, from the
+      guest preview to the next post. It fixes the front-end rough spots it finds.
 - Production (`meta-smb-gtm.vercel.app`) runs `025aa4f`, deployment `dpl_AWqyLGRzwwmnC3AH4mUs2tJjyqvL` (`meta-smb-4h8a8mxgl`), released Dec 22 (1:10 PM PT) as PR #60. The auto-mode classifier blocked Claude's push to `main`, so it waited for Nav's "release".
   - **Before:**
     - gate 1871 on `025aa4f`, nothing skipped;

@@ -1009,7 +1009,7 @@ body.wk-body {
 
 .wk-card-actions .wk-btn.is-confirmed {
   border-color: var(--clear-primary);
-  background: var(--clear-soft);
+  background: #f5fbf3;
   color: var(--clear-primary);
   font-weight: 700;
 }
