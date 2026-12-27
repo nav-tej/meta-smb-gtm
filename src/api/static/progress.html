@@ -400,6 +400,11 @@
       // The saved post or starter result this page's link points at, checked against the owner's
       // own workspace (Dec 24): its goal, its channel and any result being corrected.
       let resultLink = null;
+      // The owner whose workspace (so whose goal) this page has read, and an owner whose first
+      // read failed. The server judges a result by that goal, so a plain form (no link) asks its
+      // question only after the read (Dec 26).
+      let goalReadFor = null;
+      let goalFailedFor = null;
       let checkLaterActive = false;
       // What the open form asks, frozen at the seller's first number: the request then carries
       // exactly the counts the seller saw labelled, even if the workspace finishes loading later.
@@ -463,6 +468,8 @@
         savedAccount: 'Saved to your account.',
         savedDevice: 'Saved on this device.',
         alreadySaved: "Already saved: this is the result you logged before, so we didn't add it again.",
+        goalLoading: 'Loading your goal…',
+        goalUnread: 'We could not load your goal. Reload before saving this result.',
       };
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
 
@@ -506,15 +513,29 @@
       }
 
       // True while this page cannot yet say whose form it is: a signed-out page still showing the
-      // last account, or a link whose post and goal are not yet read from this owner's workspace.
-      // A plain form (no link) is never held back.
+      // last account, a link whose post and goal are not yet read from this owner's workspace, or
+      // a plain form (no link) whose owner's goal is not read yet. Signed out, a plain form keeps
+      // its result on this device and asks the usual question.
       function waitingForAccount() {
         if (window.museModes?.isSampleMode?.()) return false;
         const snap = window.museAccount?.getSnapshot?.();
         if (snap?.auth_status === 'signed_out') return Boolean(currentUser?.id);
-        if (!snap || !isTypedPostMode()) return false;
+        if (!snap) return false;
+        if (!isTypedPostMode()) {
+          if (snap.auth_status === 'loading') return true;
+          if (snap.auth_status !== 'authenticated') return false;
+          if (!currentUser?.id || currentUser.id !== snap.user?.id) return true;
+          return goalReadFor !== currentUser.id && goalFailedFor !== currentUser.id;
+        }
         if (snap.auth_status !== 'authenticated' || !currentUser?.id || currentUser.id !== snap.user?.id) return true;
         return resultLink?.ownerId !== currentUser.id;
+      }
+
+      // A plain form whose owner's workspace could not be read: refused like a link we could not
+      // check ("Reload before saving"), until a later read works.
+      function goalUnread() {
+        return !isTypedPostMode() && Boolean(currentUser?.id) && goalFailedFor === currentUser.id
+          && goalReadFor !== currentUser.id;
       }
 
       function requestedTitle() {
@@ -633,7 +654,10 @@
         const previous = resultLink?.previous || null;
         const blockedLink = Boolean(resultLink?.error || (requestedResult() !== null && !previous)
           || (starterLink() && !resultLink?.starterGoal));
-        const disabled = waitingForAccount() || blockedLink || logBusy;
+        // Until the owner's goal is read, the form shows one short line instead of a question.
+        const loading = waitingForAccount();
+        const unread = goalUnread();
+        const disabled = loading || blockedLink || unread || logBusy;
         const hasNumbers = Boolean(previous && previous.status !== 'unknown' && previous.measured?.length);
         if (formEl) {
           for (const input of formEl.querySelectorAll('input, select, textarea')) input.disabled = disabled;
@@ -676,7 +700,11 @@
           else delete formEl.dataset.goal;
         }
         const questionEl = $('pgGoalQuestion');
-        if (questionEl) questionEl.textContent = spec.question;
+        if (questionEl) questionEl.textContent = loading ? MSG.goalLoading : spec.question;
+        const goalBox = $('pgTypedGoalBox');
+        if (goalBox) goalBox.hidden = unread;
+        if (unread) setLogError(MSG.goalUnread);
+        else if ($('pgFormError')?.textContent === MSG.goalUnread) setLogError('');
         const goalInput = $('pgGoalCount');
         if (goalInput) {
           goalInput.dataset.goalField = spec.field;
@@ -687,7 +715,7 @@
         const unknownNote = $('pgUnknownNote');
         if (unknownNote) unknownNote.hidden = !isUnknown;
         const extrasWrap = $('pgExtrasWrap');
-        if (extrasWrap) extrasWrap.hidden = isUnknown;
+        if (extrasWrap) extrasWrap.hidden = isUnknown || unread;
         Object.entries(EXTRA_INPUTS).forEach(([key, ids]) => {
           const shown = spec.extras.includes(key);
           const wrap = $(ids.wrap);
@@ -1256,6 +1284,8 @@
         ownStarterPosts = [];
         ownResearchPosts = [];
         setupPostsCompletedAt = null;
+        goalReadFor = null;
+        goalFailedFor = null;
       }
 
       async function syncAccount() {
@@ -1292,6 +1322,15 @@
             if (!currentUser || currentUser.id !== ownerAtStart) return;
             // A workspace that names another owner is not this account's (Dec 24).
             const ws = workspace?.owner_id === undefined || workspace.owner_id === ownerAtStart ? workspace : null;
+            const read = Boolean(ws && Object.prototype.hasOwnProperty.call(ws, 'document'));
+            // A later read that fails (coming back to this tab) keeps the goal already read.
+            if (!read && goalReadFor === ownerAtStart) throw new Error('workspace unread');
+            if (read) {
+              goalReadFor = ownerAtStart;
+              goalFailedFor = null;
+            } else {
+              goalFailedFor = ownerAtStart;
+            }
             const setup = ws?.document?.onboarding || {};
             ownCreatorKind = setup.creator_kind === 'books' ? 'books' : null;
             const rawGoal = String(setup.goal || '').trim().toLowerCase();
@@ -1342,6 +1381,11 @@
             clearAccountContext();
           }
         } catch (_) {
+          // No read for this owner yet (the results read failed too): a plain form waits for a
+          // reload instead of guessing the question.
+          if (seq === syncSeq && guard.isCurrent() && currentUser?.id && goalReadFor !== currentUser.id) {
+            goalFailedFor = currentUser.id;
+          }
           if (seq === syncSeq && guard.isCurrent() && isTypedPostMode() && !resultLink && currentUser?.id) {
             resultLink = { ownerId: currentUser.id, error: 'We could not load your results. Reload before saving.' };
             setLogError(resultLink.error);
@@ -1379,6 +1423,23 @@
         if (currentUser?.id && snapUser?.id === currentUser.id) {
           syncAccount();
         }
+      });
+
+      // Back on this tab after leaving it: setup may have changed the goal in another tab, so read
+      // the workspace again. A form with no number typed yet follows the new question.
+      let leftPage = false;
+      function cameBack() {
+        if (!leftPage) return;
+        leftPage = false;
+        if (logBusy || !currentUser?.id || window.museModes?.isSampleMode?.()) return;
+        if (!formHasNumbers()) formSpec = null;
+        syncAccount();
+      }
+      window.addEventListener('blur', () => { leftPage = true; });
+      window.addEventListener('focus', cameBack);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') leftPage = true;
+        else cameBack();
       });
 
       function syncBooksCopy() {
@@ -1774,7 +1835,7 @@
         syncSignInNote();
         syncModalCampaignNote();
         syncLogFormMode();
-        setLogError(resultLink?.error);
+        setLogError(resultLink?.error || (goalUnread() ? MSG.goalUnread : ''));
         if (typeof modal.showModal === 'function') {
           if (!modal.open) modal.showModal();
         } else {
@@ -2015,6 +2076,10 @@
           setLogError('Your account and goal have not loaded. Wait a moment or reload this page.');
           return;
         }
+        if (goalUnread()) {
+          setLogError(MSG.goalUnread);
+          return;
+        }
         if (resultLink?.error || (resultLink && resultLink.search !== location.search)) {
           setLogError(resultLink.error || 'This link changed. Reopen the post to log your result.');
           return;
@@ -2105,7 +2170,8 @@
           status: isUnknown ? 'unknown' : 'reported',
           measured,
           ...ordered,
-          ...(notes ? { notes } : {}),
+          // An update sends an emptied note too, so clearing it clears it.
+          ...(notes || resultLink?.previous ? { notes } : {}),
           ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
           ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
           ...(currentUser?.id && resultLink?.starterGoal ? { starter_goal: resultLink.starterGoal } : {}),

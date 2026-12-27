@@ -5125,7 +5125,8 @@
         if (hasNum('inquiries')) bits.push(`${newest.inquiries} ${newest.inquiries === 1 ? 'inquiry' : 'inquiries'}`);
         if (hasNum('bookings')) bits.push(`${newest.bookings} ${newest.bookings === 1 ? 'booking' : 'bookings'}`);
         if (hasNum('orders')) {
-          const copies = newest.starter_goal === 'book_sales';
+          // Results' words (countedCopies in progress.html): an author's orders are copies sold.
+          const copies = newest.starter_goal === 'book_sales' || (onboarding?.creator_kind === 'books' && newest.starter_goal !== 'sale');
           const label = copies ? (newest.orders === 1 ? 'copy sold' : 'copies sold')
             : (newest.orders === 1 ? 'order' : 'orders');
           bits.push(`${newest.orders} ${label}`);
@@ -5139,7 +5140,7 @@
         resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
       } else {
         const bits = [];
-        if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${Number(newest.orders) === 1 ? 'order' : 'orders'}`);
+        if (Number(newest.orders) > 0) bits.push(`${newest.orders} ${onboarding?.creator_kind === 'books' ? (Number(newest.orders) === 1 ? 'copy sold' : 'copies sold') : (Number(newest.orders) === 1 ? 'order' : 'orders')}`);
         if (Number(newest.clicks) > 0) bits.push(`${newest.clicks} ${Number(newest.clicks) === 1 ? 'click' : 'clicks'}`);
         resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
       }
