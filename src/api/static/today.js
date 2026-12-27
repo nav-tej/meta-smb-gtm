@@ -185,7 +185,7 @@
     } catch (_) { /* Not remembered: the seller's edits still win on the next open. */ }
   }
   function isVenueHost(host) {
-    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    const h = String(host || '').toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
     return VENUE_HOSTS.some(v => h === v || h.endsWith(`.${v}`));
   }
   // The buyer's link: a public http(s) page, never a place to share (buyerLink in demo-run.js).
@@ -196,6 +196,39 @@
     if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return '';
     if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
     return isVenueHost(host) ? '' : href;
+  }
+  // A saved place as a page: its host (and port) without "www.", its path without a trailing
+  // slash, and its query; the scheme doesn't make another page (_page in campaigns.py).
+  function placePage(raw) {
+    const href = safeURL(String(raw || ''));
+    if (!href) return '';
+    const u = new URL(href);
+    return `${u.host.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+  }
+  // Every place the seller saved on any campaign (a community, event or submission page),
+  // whatever its eligibility.
+  function savedPlacePages(campaigns) {
+    const pages = new Set();
+    for (const c of Array.isArray(campaigns) ? campaigns : []) {
+      for (const d of Array.isArray(c?.destinations) ? c.destinations : []) {
+        const page = placePage(d?.url);
+        if (page) pages.add(page);
+      }
+    }
+    return pages;
+  }
+  // The saved shop links a draft tries for its buyer link, in order (MAX_SHOP_LINKS on the server).
+  const MAX_SHOP_LINKS = 10;
+  // Create's campaign fallbacks (a setup post's offer page, the saved offer page, the shop
+  // links): the first candidate buyers can act on. An address on a venue host or a place the
+  // seller saved on a campaign is a place to share, never the buyer's link (Dec 24, as the
+  // server's create_post since Dec 23).
+  function fallbackBuyerLink(candidates, places) {
+    for (const raw of candidates) {
+      const href = starterBuyerLink(String(raw || ''));
+      if (href && !places.has(placePage(href))) return href;
+    }
+    return '';
   }
   // Create's opening line is one line of up to 180 characters: the offer title, or the first
   // sentence of the visitor's opening. The rest of their words lead the caption, in order.
@@ -3545,6 +3578,8 @@
           ...(Array.isArray(researchMeta.past_posts) ? researchMeta.past_posts : []),
         ];
         const workspaceCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
+        const placesToShare = savedPlacePages(workspaceCampaigns);
+        const shopLinks = shopUrls.slice(0, MAX_SHOP_LINKS);
         let matchedSetupPost = requestedSetupPostId
           ? setupFirstPosts.find(p => p && typeof p === 'object' && String(p.id || '') === requestedSetupPostId) || null
           : null;
@@ -3752,12 +3787,10 @@
               state.setupPostId = String(matchedSetupPost.id);
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
-              // The buyer's link: the post's offer page, else the shop. A campaign's place to
-              // share (a community or event) is never the buyer's link (Dec 22 growth review).
-              const destUrl = safeURL(
-                matchedSetupPost.offer_source_url ||
-                state.shopWebsiteUrl
-              ) || '';
+              // The buyer's link: the post's offer page, else the first usable shop link. A place
+              // to share (a venue host, or a community or event saved on a campaign) is never
+              // the buyer's link (Dec 22 growth review; Dec 24 for these fallbacks).
+              const destUrl = fallbackBuyerLink([matchedSetupPost.offer_source_url, ...shopLinks], placesToShare);
               state.product = {
                 title: setupTitle,
                 description: setupCaption.slice(0, 1500),
@@ -3830,13 +3863,14 @@
                 audCard?.why_they_buy || `Share ${cmpTitle} with ${state.campaignName || 'your buyers'}.`
               ).trim();
               state.draftBaselineText = `${draftHook}\n${draftCaption}`.trim();
-              // The buyer's link: this offer's own page, else the shop. Never a campaign's place
-              // to share or the page an audience was seen on (Dec 22 growth review).
+              // The buyer's link: this offer's own page, else the first usable shop link. Never
+              // the page an audience was seen on, or a place to share: a venue host, or a
+              // community or event saved on a campaign (Dec 22 growth review; Dec 24 here).
               const savedOffer = researchMeta.offer && typeof researchMeta.offer === 'object' ? researchMeta.offer : {};
               const offerPage = String(savedOffer.title || '').trim() === String(matchedCampaign.offer_ref || '').trim()
                 ? savedOffer.source_url
                 : '';
-              const destUrl = safeURL(offerPage || state.shopWebsiteUrl) || '';
+              const destUrl = fallbackBuyerLink([offerPage, ...shopLinks], placesToShare);
               state.product = {
                 title: cmpTitle,
                 description: draftCaption.slice(0, 1500),

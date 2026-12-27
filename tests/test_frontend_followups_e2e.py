@@ -10,6 +10,10 @@ consultant on LinkedIn, an author on a newsletter); no network, no model calls, 
 - Create's context bar shows the seller's own goal in the words setup showed them ("More email
   subscribers", "More client inquiries", "More sales"), never the move's "Show it as a gift"
   unless gifts are the seller's own goal.
+- Create's two campaign fallbacks (a setup post's offer page, else the saved offer page, then the
+  shop links) never take a place to share as the buyer's link: an address on a venue host
+  (VENUE_HOSTS, subdomains and a trailing dot included) or a place saved on a campaign, matched
+  as a page (scheme, "www." and a trailing slash don't count).
 """
 
 from __future__ import annotations
@@ -315,6 +319,112 @@ print("CONTEXT_BAR_GOAL_OK")
     )
     try:
         _run_browser(script, "CONTEXT_BAR_GOAL_OK")
+        assert live_calls == []
+    finally:
+        server.should_exit = True
+        thread.join(timeout=3)
+
+
+def _place(url: str) -> dict[str, Any]:
+    return {
+        "id": "dst_abcdef123456",
+        "kind": "community",
+        "url": url,
+        "eligibility": "not_allowed",
+        "added_at": "2026-12-22",
+    }
+
+
+def test_create_campaign_fallbacks_never_take_a_place_to_share_e2e(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Both fallbacks skip venue hosts and saved places, try the next shop link, and leave the
+    link blank when nothing is left; a buyer page still wins when it is one."""
+    # 1. The setup post fallback through the campaign's link (its next action is setup post 2).
+    art = _load_fixture("art")
+    art["campaigns"][0]["destinations"] = [_place("https://saffronclay.test/market")]
+    art["preferences"]["profile_meta"]["research"]["first_posts"][1]["offer_source_url"] = (
+        "https://www.facebook.com/saffronclay"
+    )
+    art["onboarding"]["shop_urls"] = [
+        "https://instagram.com/saffronclay",
+        "http://www.saffronclay.test/market/",
+        "https://saffronclay.test/shop",
+    ]
+    # 2. The setup post fallback with nothing left: a saved place, a venue subdomain and a
+    # trailing-dot spelling of a venue host.
+    bare = _load_fixture("art")
+    bare["campaigns"][0]["destinations"] = [_place("https://saffronclay.test/market")]
+    bare["preferences"]["profile_meta"]["research"]["first_posts"][1]["offer_source_url"] = (
+        "https://saffronclay.test/market"
+    )
+    bare["onboarding"]["shop_urls"] = [
+        "https://m.facebook.com/saffronclay",
+        "https://instagram.com./saffronclay",
+    ]
+    # 3. The plain campaign fallback (the second campaign asks for a review, so Create opens the
+    # campaign itself): the saved offer page is on meetup.com and the shop links follow.
+    author = _load_fixture("author")
+    author["campaigns"][0]["destinations"] = [_place("https://riverbooks.test/events")]
+    research = author["preferences"]["profile_meta"]["research"]
+    research["offer"]["source_url"] = "https://www.meetup.com/cedar-readers/"
+    author["onboarding"]["shop_urls"] = [
+        "https://goodreads.com/author/cedar",
+        "http://www.riverbooks.test/events/",
+        "https://riverbooks.test/books",
+    ]
+    # 4. The plain campaign fallback when the offer page is a buyer page: it stays the link.
+    stores = _stores(
+        **{
+            "u-art": art,
+            "u-bare": bare,
+            "u-author": author,
+            "u-svc": _load_fixture("services"),
+        }
+    )
+    live_calls: list[str] = []
+    base, server, thread = _start_campaign_server(
+        monkeypatch, stores, live_calls=live_calls, research_live=True
+    )
+    script = (
+        PLAYWRIGHT_HELPERS
+        + f"""
+BASE = {base!r}
+CASES = [
+    ("u-art", "/today?from=campaign&campaign=cmp_a1b2c3d4e5f6", "setupPostId", "art-post-2", "https://saffronclay.test/shop"),
+    ("u-bare", "/today?from=setup&post=art-post-2", "setupPostId", "art-post-2", ""),
+    ("u-author", "/today?from=campaign&campaign=cmp_e1f2a3b4c5d6", "campaignId", "cmp_e1f2a3b4c5d6", "https://riverbooks.test/books"),
+    ("u-svc", "/today?from=campaign&campaign=cmp_c1d2e3f4a5b6", "campaignId", "cmp_c1d2e3f4a5b6", "https://northside.test/services"),
+]
+with sync_playwright() as p:
+    browser = p.chromium.launch(headless=True)
+    try:
+        for width in (375, 1440):
+            for uid, path, key, value, expected in CASES:
+                ctx, page, errors = open_page(browser, BASE, uid, width)
+                page.goto(BASE + path, wait_until="networkidle", timeout=20000)
+                page.wait_for_function(
+                    "([k, v]) => window.museDailySnapshot && window.museDailySnapshot()[k] === v",
+                    arg=[key, value],
+                    timeout=20000,
+                )
+                snap = page.evaluate("() => window.museDailySnapshot()")
+                assert snap["product"]["destination_url"] == expected, (uid, width, snap["product"])
+                assert snap["source"] == "From your campaign", (uid, width, snap["source"])
+                link = page.locator("#destinationLink")
+                if expected:
+                    assert link.get_attribute("href") == expected, (uid, width)
+                else:
+                    assert link.is_hidden() and link.get_attribute("href") is None, (uid, width)
+                assert errors == [], (uid, width, errors)
+                ctx.close()
+    finally:
+        browser.close()
+print("FALLBACK_BUYER_LINK_OK")
+"""
+    )
+    try:
+        _run_browser(script, "FALLBACK_BUYER_LINK_OK")
         assert live_calls == []
     finally:
         server.should_exit = True
