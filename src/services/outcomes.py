@@ -55,6 +55,7 @@ PRIOR_UNREADABLE = (
 )
 KEY_REUSED = "This form already saved a different result. Reload the page to log another one."
 STALE_RESULT = "This result changed. Reload before saving your numbers."
+POST_ANSWERED = "This post already has a result. You can find it in your Results history."
 STARTER_ANSWERED = (
     "This starter already has a result. Use Update result on it to change your numbers."
 )
@@ -547,6 +548,13 @@ async def save_account_outcome(
     )
     if correction:
         index, outcome = correction
+    elif outcome.request_id and outcome.post_id and rows:
+        # An older link can outlive the campaign's log button. Use the same one-to-one
+        # attribution as the card, before appending a row that would displace a title
+        # match. Neither a legacy result nor a title-only match can be edited here.
+        existing = campaigns.logged_for(doc).get(outcome.post_id)
+        if existing is not None and (not is_typed(existing) or not existing.get("post_id")):
+            raise OutcomeError(409, POST_ANSWERED)
     # Unmeasured counts are left out, never stored as 0. `legacy` is derived on every read.
     row = outcome.model_dump(mode="json", exclude_none=True, exclude={"legacy"})
     if outcome.legacy:

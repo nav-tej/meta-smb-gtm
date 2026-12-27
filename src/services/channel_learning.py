@@ -163,6 +163,7 @@ def channel_history(
     measured: Counter[str] = Counter()
     positive: Counter[str] = Counter()
     positive_posts: dict[str, str] = {}
+    missing_posts: set[str] = set()
     totals: Counter[str] = Counter()
     for pid, post in posts.items():
         result = latest[pid][1] if pid in latest else {}
@@ -173,12 +174,19 @@ def channel_history(
             continue
         channel = post.channel
         posted[channel] += 1
+        if not result:
+            missing_posts.add(pid)
+            continue
         reported = _normalized(result.get("channel"))
         if _RESULT_CHANNELS.get(reported, reported) != channel:
             continue
         reading = read_result(result)
         count = reading[metric]
-        if reading["legacy"] or result.get("status", "reported") != "reported":
+        if reading["legacy"]:
+            continue
+        if count is None and result.get("status", "reported") in ("unknown", "reported"):
+            missing_posts.add(pid)
+        if result.get("status", "reported") != "reported":
             continue
         if isinstance(count, int):
             measured[channel] += 1
@@ -200,6 +208,7 @@ def channel_history(
     ]
     history = ChannelHistory(metric=metric, window_days=WINDOW_DAYS, rows=rows)
     history._positive_posts = positive_posts
+    history._missing_posts = missing_posts
     return history
 
 

@@ -235,6 +235,27 @@ with sync_playwright() as pw:
     recheck.click()
     page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]')
     assert page.locator("#pgSubmitBtn").inner_text() == "Update result"
+    page.goto(base + "/profile#campaigns")
+    followup = page.locator('[data-channel-followup="pinterest"]')
+    assert "post=art-post-2" in followup.get_attribute("href")
+    assert followup.inner_text() == "Record orders for Pinterest"
+    assert "1 of 2" in page.locator("[data-channel-history]").inner_text()
+    assert followup.evaluate("(el) => el.getBoundingClientRect().right <= innerWidth")
+    followup.click()
+    page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]')
+    assert page.locator("#pgSubmitBtn").inner_text() == "Update result"
+    page.fill("#pgGoalCount", "0")
+    page.click("#pgSubmitBtn")
+    page.wait_for_selector("#pgLogModal", state="hidden")
+    page.goto(base + "/profile#campaigns")
+    page.locator("[data-channel-history] table").wait_for()
+    assert followup.count() == 0
+    assert page.locator("[data-next-change-log-link]").count() == 0
+    edit = page.locator('[data-log-draft-result="art-post-2"]')
+    assert edit.inner_text() == "Update result"
+    edit.click()
+    page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]')
+    assert page.input_value("#pgGoalCount") == "0"
     page.fill("#pgGoalCount", "4")
     page.click("#pgSubmitBtn")
     page.wait_for_selector("#pgLogModal", state="hidden")

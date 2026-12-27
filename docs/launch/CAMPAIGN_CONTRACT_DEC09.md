@@ -401,8 +401,20 @@ read. None of them is stored.
   `recheck_href` can override that link to open the specific post to revisit. A setup
   result originally saved without a campaign keeps that association. Only a post with a
   typed result saved under its id (which Results corrects) or a post without a result gets
-  this link. A legacy or title-matched result has no correction, and opening its post again
-  saved a second result for it (Dec 26 review).
+  this link. A legacy or title-matched result has no correction. Profile respects
+  empty links. A new keyed submission from a stale link that would displace a
+  legacy or title-only match gets HTTP 409. Same-key retries keep their original
+  reply and the API still accepts older unkeyed clients.
+- `result_actions` maps each posted draft ID to the action Results can take.
+  `log` and `update` carry a server-generated `href`. A previously standalone
+  answer retains its standalone link. `recorded` has no link. Leave these records
+  visible in history. A measured zero can be edited without prompting a new entry.
+- `channel_followups` maps a channel to its most recent due post missing a goal
+  count. Look up that post in `result_actions` for the link. A post must belong to
+  this campaign's drafts, be included in its 28-day comparison and have an available
+  action. Wait seven days for a newsletter or three days for another channel. A
+  result with only clicks can still be missing orders. Once the count arrives,
+  show the next eligible post or clear the prompt. Both maps are derived on read.
 - `channel_history` shows the last 28 days of posts for this owner, normalized offer,
   audience ID and name, and goal. It can include other campaigns that match those fields.
   It uses the original channel of each distinct posted draft. Explicit post links and
