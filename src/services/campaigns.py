@@ -38,6 +38,7 @@ from src.models.campaigns import (
     NextAction,
     NextChange,
     Observed,
+    PostResultAction,
 )
 from src.models.content_plan import Channel
 from src.models.outcome import (
@@ -403,6 +404,28 @@ def _result_href(campaign: Campaign, post: dict[str, Any], *, standalone: bool =
             **({} if standalone else {"campaign": campaign.id}),
         }
     )
+
+
+def _result_action(
+    campaign: Campaign, post: dict[str, Any], result: dict[str, Any] | None
+) -> PostResultAction:
+    if result is None:
+        return PostResultAction(kind="log", href=_result_href(campaign, post))
+    # Title attribution and older results can establish that a post was counted,
+    # but Results needs its exact typed record and revision to make a correction.
+    if (
+        result.get("post_id") == post.get("id")
+        and is_typed(result)
+        and result.get("id")
+        and _when(result.get("created_at"))
+        and result.get("campaign_id") in (None, campaign.id)
+        and (not post.get("campaign_id") or result.get("campaign_id") == campaign.id)
+    ):
+        return PostResultAction(
+            kind="update",
+            href=_result_href(campaign, post, standalone=not result.get("campaign_id")),
+        )
+    return PostResultAction(kind="recorded")
 
 
 def log_link(campaign: Campaign, document: dict[str, Any]) -> str | None:
@@ -774,6 +797,10 @@ def view(
         "last_result": _last_result(campaign.id, document, matched),
     }
     counts["posts"] = own_posts
+    actions = {
+        ids[i]: _result_action(campaign, drafts[i], logged.get(ids[i])) for i in posted if ids[i]
+    }
+    counts["result_actions"] = actions
     # The first posted post still waiting for a result, even while a later one is unposted.
     # Home's Result row uses it, as the weekly email uses `log_link`.
     unlogged = next((i for i in posted if ids[i] not in logged), None)
@@ -784,7 +811,26 @@ def view(
     # Paused, archived and review-only campaigns propose no change.
     if campaign.status == "active" and campaign.audience_id in audiences(document):
         current = now or datetime.now(UTC)
-        counts["channel_history"] = channel_history(campaign, document, now=current)
+        history = channel_history(campaign, document, now=current)
+        counts["channel_history"] = history
+        # History may span related campaigns. Link only posts this card can open,
+        # one per channel, after the same waiting period as Home.
+        if history and history._missing_posts:
+            followups: dict[str, str] = {}
+            recent = sorted(
+                posted, key=lambda i: _when(drafts[i].get("posted_at")) or _EARLIEST, reverse=True
+            )
+            for i in recent:
+                pid = ids[i]
+                if pid not in history._missing_posts or not actions[pid].href:
+                    continue
+                post = drafts[i]
+                channel = post["channel"]
+                days = EMAIL_REVIEW_DAYS if channel == "email" else REVIEW_DAYS
+                posted_at = _when(post.get("posted_at"))
+                if posted_at and posted_at + timedelta(days=days) <= current:
+                    followups.setdefault(channel, pid)
+            counts["channel_followups"] = followups
         # A shared setup post may already have been credited to a different campaign.
         latest = _latest_posted(
             [
@@ -810,10 +856,13 @@ def view(
             onboarding=_dict(document.get("onboarding")),
         )
         if latest and change.kind == "measure_next_time":
-            if result and is_typed(result) and result.get("post_id") == latest.get("id"):
-                counts["recheck_href"] = _result_href(
-                    campaign, latest, standalone=not result.get("campaign_id")
-                )
+            action = actions.get(_safe_id(latest.get("id")))
+            if action and action.kind == "update" and result:
+                original = result_goal_count(
+                    result, post_metric(document, campaign.id, latest)
+                ) or primary_count(document.get("onboarding"))
+                if original not in decided_counts(result):
+                    counts["recheck_href"] = action.href
             # Results can only correct a typed result saved with this post's id. Opening the
             # post again for a legacy or title-matched result would save a second record, so
             # only a post without a result gets this link.

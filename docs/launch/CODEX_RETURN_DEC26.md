@@ -1,6 +1,73 @@
 # Muse first post and return visit
 
-## Pick up here
+## Latest handoff for PR #81
+
+Use [the PR branch](https://github.com/nav-tej/meta-smb-gtm/pull/81) for the
+combined changes. The channel recovery worktree is
+`/Users/nav/muse-worktrees/channel-recovery-dec26`. Its base is Claude's
+`adf50bf`, which already contains `1d0e74e` and #79. If a release branch is at
+`adf50bf`, the remaining change is the follow-up after that commit. Keep Claude's
+seller-entered links and owner-loading changes when combining the branches. Check
+the campaign script version in `profile.html` and `test_whole_loop_e2e.py`.
+Claude coordinates release. Use the exact final combined commit for verification.
+
+### What changed after the first preview
+
+1. Claude's server review fixed four issues on `adf50bf`. It limited rechecks
+   for older results, guarded repeated device starters, aligned the next question
+   with the next campaign post and restored missing setup posts to channel totals.
+2. Codex reproduced a second path. Profile constructed links when the server
+   returned none. A new save through an old link could turn a single report of
+   140 people reached into 280. This build makes the server responsible for
+   each post's available action. Profile shows **Update result** for editable
+   answers, leaves older matches visible without an edit link and rejects a
+   conflicting new save from a stale form. Older unkeyed clients are unchanged.
+3. A seller can now act directly on incomplete channel totals. For example, when
+   Pinterest shows one of two posts counted, **Record orders for Pinterest** opens
+   the most recent eligible missing count in this campaign. A measured zero closes
+   the reminder. A later correction still edits the same answer. The next experiment
+   in Create updates when the channel has enough evidence.
+
+Antigravity reproduced the Profile fallback on `adf50bf` and supplied
+`tests/test_campaign_recheck_links_e2e.py`. Codex extended it to check actions
+beside drafts and channel totals, and ran it on the fix at 375 and 1440 px.
+Codex subagents covered the stale submission guard and channel boundaries.
+The additional direct Claude Code review hit its CLI usage limit. Claude's
+independent review and server commit above were available separately.
+
+The original `1d0e74e` preview passed all 28 release checks with cron off. Those
+checks cover hosted routes and configuration. The account journeys run on localhost.
+The repeatable local checks for this follow-up use the same tools as below.
+The local logs are in
+`/Users/nav/muse-worktrees/.coordinator/logs/channel-recovery-dec26/`.
+
+The local follow-up passed 2,516 tests in 226 files. The unit group had 2,180,
+the four browser groups had 80, 70, 105 and 79, and Agy's two new browser tests
+ran separately. No skips. Both launch audits passed (27 and 20), as did eight
+Node contracts, Ruff, JavaScript syntax, Git whitespace and seven isolated mutations.
+The mutation cases exercise stale links and older clients, legacy results, original
+campaign attribution, the review window, zero and ordering of missing counts.
+
+### Combining Claude's parallel changes
+
+The local integration rehearsal used the Dec 26 working copies of
+`claude/typed-links-dec26` and `claude/ui-fixes-dec26`. Their script versions
+overlap on adjacent lines. Keep these references together when reconciling
+`src/api/static/index.html`, `profile.html` and the script assertions in
+`tests/test_whole_loop_e2e.py`, `test_market_workspace_e2e.py`,
+`test_draft_evidence_e2e.py` and `test_typed_results_ui_e2e.py` if the files
+are still at those revisions. Refresh the versions for any further asset edits.
+
+| Script | Version in the rehearsal | Change |
+| --- | --- | --- |
+| `campaign-workspace.js` | `20261226-recheck1` | Server-supplied links, missing counts, copies and new-subscriber labels |
+| `welcome.js` | `20261226-uf1` | Home wording from Claude |
+| `demo-run.js` and `today.js` | `20261226-tl1` | Seller-entered link handling from Claude |
+
+The PR itself contains the campaign script change. Claude's other working-copy
+changes stay on their own branches. Verify the final release commit separately.
+
+## First combined build at `1d0e74e`
 
 Dec 26, 2026, evening PT. Use `codex/growth-return-dec26` in
 `/Users/nav/muse-worktrees/growth-return-dec26`. It starts from #79 at `b3d6da2`

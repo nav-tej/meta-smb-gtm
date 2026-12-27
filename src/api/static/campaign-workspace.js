@@ -341,34 +341,31 @@
     'repeat_with_one_change',
   ]);
 
-  function latestPostedForCampaign(view) {
-    const campaign = view?.campaign;
-    if (!campaign) return null;
-    const setupDrafts = draftsForCampaign(campaign, workspaceDoc).filter((p) =>
-      Boolean(p && (p.posted || p.posted_at))
-    );
-    const cposts = (Array.isArray(view?.posts) ? view.posts : []).filter(
-      (p) => p && typeof p === 'object' && String(p.status || '').toLowerCase() === 'posted'
-    );
-    const all = [...setupDrafts, ...cposts];
-    if (!all.length) return null;
-    all.sort((a, b) => String(a.posted_at || '').localeCompare(String(b.posted_at || '')));
-    return all[all.length - 1];
+  // Attribution can depend on an older draft with the same title. Only the
+  // server can say which post is still open or which result is safe to edit.
+  function postResultAction(view, pid) {
+    const actions = view.result_actions;
+    if (!pid || !actions || !Object.hasOwn(actions, pid)) return null;
+    const action = actions[pid];
+    if (action?.kind === 'recorded') return { logged: true, href: '' };
+    if (action?.kind !== 'log' && action?.kind !== 'update') return null;
+    const href = safeLogHref(action.href);
+    if (!href) return null;
+    const query = new URL(href, location.origin).searchParams;
+    if (query.getAll('post').length !== 1 || query.get('post') !== pid
+        || query.getAll('campaign').length > 1
+        || (query.has('campaign') && query.get('campaign') !== view.campaign.id)
+        || query.has('result') || query.has('from')) return null;
+    return { logged: action.kind === 'update', href };
   }
 
-  function resolveMeasureLogHref(view) {
-    // A follow-up can be for a different post than the first one awaiting a result.
-    if (view?.recheck_href != null) return safeLogHref(view.recheck_href);
-    if (typeof view?.log_href === 'string' && view.log_href.trim()) {
-      return safeLogHref(view.log_href);
-    }
-    const campaign = view?.campaign;
-    if (!campaign?.id || !CMP_ID_RE.test(campaign.id)) return '';
-    const latest = latestPostedForCampaign(view);
-    const fallback = latest
-      ? buildLogResultHref(latest, campaign)
-      : `/progress?campaign=${encodeURIComponent(campaign.id)}`;
-    return safeLogHref(fallback);
+  function addResultAction(container, action, attr, pid) {
+    if (!action?.href) return;
+    container.appendChild(el('a', {
+      class: 'pf-btn pf-btn-quiet pf-btn-sm',
+      href: action.href,
+      [attr]: pid,
+    }, action.logged ? 'Update result' : 'Log how it did'));
   }
 
   function renderCampaignNextChange(view) {
@@ -410,7 +407,7 @@
     if (facts.children.length) box.appendChild(facts);
 
     if (nc.kind === 'measure_next_time') {
-      const logHref = resolveMeasureLogHref(view);
+      const logHref = safeLogHref(view.recheck_href ?? view.log_href);
       if (logHref) {
         box.appendChild(
           el(
@@ -454,13 +451,28 @@
     }
     const body = table.createTBody();
     let incomplete = false;
+    const followups = [];
     for (const item of rows) {
       if (!item || !CHANNEL_ORDER.includes(item.channel)) return null;
       const { channel, posted, measured, total } = item;
       if (!Number.isSafeInteger(posted) || posted < 1) return null;
       if (!Number.isSafeInteger(measured) || measured < 0 || measured > posted) return null;
       if (measured > 0 && (!Number.isSafeInteger(total) || total < 0)) return null;
-      if (measured < posted) incomplete = true;
+      if (measured < posted) {
+        incomplete = true;
+        const pid = view.channel_followups?.[channel];
+        const action = postResultAction(view, pid);
+        if (action?.href && new URL(action.href, location.origin).searchParams.get('channel') === channel) {
+          const link = el('a', {
+            class: 'cw-link cw-next-change-log-link',
+            href: action.href,
+            'data-channel-followup': channel,
+          }, 'Record ' + labels[metric].toLowerCase() + ' for ' + channelLabel(channel));
+          const line = el('div');
+          line.appendChild(link);
+          followups.push(line);
+        }
+      }
       const row = body.insertRow();
       row.appendChild(el('th', { scope: 'row' }, channelLabel(channel)));
       row.insertCell().textContent = measured ? total.toLocaleString('en-US') : 'Not counted';
@@ -468,7 +480,8 @@
     }
     box.appendChild(table);
     if (incomplete) {
-      box.appendChild(el('p', {}, 'Totals include only the posts you counted. Add missing results when you have them.'));
+      box.appendChild(el('p', {}, 'Totals include only the posts you counted.'));
+      for (const link of followups) box.appendChild(link);
     } else if (rows.length > 1) {
       box.appendChild(el('p', {}, 'Compare the same number of posts per channel and give each post the same time to reach people.'));
     }
@@ -655,15 +668,6 @@
       return rawAuds.find((a) => a && a.id === audienceId) || null;
     }
     return null;
-  }
-
-  function loggedPostIds(doc) {
-    const outcomes = Array.isArray(doc?.outcomes) ? doc.outcomes : [];
-    const set = new Set();
-    outcomes.forEach((o) => {
-      if (o && typeof o === 'object' && o.post_id) set.add(String(o.post_id));
-    });
-    return set;
   }
 
   function publishStageContextFromState() {
@@ -1667,7 +1671,7 @@
 
   // ---------- Campaigns & Destinations Rendering ----------
 
-  function renderCampaignCard(view, copiedMap, loggedSet) {
+  function renderCampaignCard(view, copiedMap) {
     const campaign = view?.campaign;
     if (!campaign) return null;
     const na = view.next_action || { kind: 'none', label: '' };
@@ -1977,7 +1981,7 @@
         const pid = String(post.id || '');
         const isPosted = Boolean(post.posted || post.posted_at);
         const isCopied = !isPosted && Boolean(copiedMap[pid]);
-        const isLogged = loggedSet.has(pid);
+        const action = postResultAction(view, pid);
         const stateKey = isPosted ? 'posted' : isCopied ? 'copied' : 'ready';
         const stateLabel = isPosted
           ? 'You marked posted'
@@ -1996,7 +2000,7 @@
 
         const metaBits = [channelLabel(post.channel || campaign.channel)];
         if (post._fromPast) metaBits.push('From earlier run');
-        if (isLogged) metaBits.push('Result logged');
+        if (action?.logged) metaBits.push('Result logged');
         info.appendChild(el('span', { class: 'cw-meta-line' }, metaBits.join(' · ')));
 
         const rowActs = el('div', { class: 'cw-draft-actions' });
@@ -2025,19 +2029,7 @@
             'Open draft'
           )
         );
-        if (isPosted) {
-          rowActs.appendChild(
-            el(
-              'a',
-              {
-                class: 'pf-btn pf-btn-quiet pf-btn-sm',
-                href: buildLogResultHref(post, campaign),
-                'data-log-draft-result': pid,
-              },
-              isLogged ? 'Log another result' : 'Log how it did'
-            )
-          );
-        }
+        if (isPosted) addResultAction(rowActs, action, 'data-log-draft-result', pid);
         li.append(info, rowActs);
         ul.appendChild(li);
       });
@@ -2069,7 +2061,7 @@
             : statusKey === 'skipped'
             ? 'Skipped'
             : 'Draft';
-        const isLogged = loggedSet.has(pid);
+        const action = postResultAction(view, pid);
 
         const li = el('li', {
           class: 'cw-draft-row',
@@ -2088,7 +2080,7 @@
 
         const metaBits = [channelLabel(post.channel || campaign.channel)];
         if (post.structure_name) metaBits.push(String(post.structure_name));
-        if (isLogged) metaBits.push('Result logged');
+        if (action?.logged) metaBits.push('Result logged');
         info.appendChild(el('span', { class: 'cw-meta-line' }, metaBits.join(' · ')));
 
         const rowActs = el('div', { class: 'cw-draft-actions' });
@@ -2130,19 +2122,7 @@
             )
           );
         }
-        if (statusKey === 'posted') {
-          rowActs.appendChild(
-            el(
-              'a',
-              {
-                class: 'pf-btn pf-btn-quiet pf-btn-sm',
-                href: buildLogResultHref(post, campaign),
-                'data-log-campaign-post-result': pid,
-              },
-              isLogged ? 'Log another result' : 'Log how it did'
-            )
-          );
-        }
+        if (statusKey === 'posted') addResultAction(rowActs, action, 'data-log-campaign-post-result', pid);
         li.append(info, rowActs);
         ul.appendChild(li);
       });
@@ -2509,14 +2489,13 @@
     }
 
     const copiedMap = readCopiedMap(activeOwner);
-    const loggedSet = loggedPostIds(workspaceDoc);
     const openViews = campaignViews.filter((v) => v?.campaign?.status !== 'archived');
     const archivedViews = campaignViews.filter((v) => v?.campaign?.status === 'archived');
 
     if (openViews.length) {
       const list = el('div', { class: 'cw-campaigns-list', id: 'cwOpenCampaignsList' });
       openViews.forEach((v) => {
-        const node = renderCampaignCard(v, copiedMap, loggedSet);
+        const node = renderCampaignCard(v, copiedMap);
         if (node) list.appendChild(node);
       });
       root.appendChild(list);
@@ -2533,7 +2512,7 @@
       );
       const list = el('div', { class: 'cw-campaigns-list' });
       archivedViews.forEach((v) => {
-        const node = renderCampaignCard(v, copiedMap, loggedSet);
+        const node = renderCampaignCard(v, copiedMap);
         if (node) list.appendChild(node);
       });
       details.appendChild(list);

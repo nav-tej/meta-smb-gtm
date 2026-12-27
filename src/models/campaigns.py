@@ -119,6 +119,14 @@ class ChannelHistory(BaseModel):
     experiment_channel: Channel | None = None
     # For the current read only. Advice needs to know if this exact post contributed.
     _positive_posts: dict[str, str] = PrivateAttr(default_factory=dict)
+    _missing_posts: set[str] = PrivateAttr(default_factory=set)
+
+
+class PostResultAction(BaseModel):
+    """The safe Results action for one posted draft, derived from its account attribution."""
+
+    kind: Literal["log", "update", "recorded"]
+    href: str | None = None
 
 
 class CampaignView(BaseModel):
@@ -128,6 +136,8 @@ class CampaignView(BaseModel):
     next_action: NextAction
     next_change: NextChange = Field(default_factory=NextChange)
     channel_history: ChannelHistory | None = None
+    result_actions: dict[str, PostResultAction] = Field(default_factory=dict)
+    channel_followups: dict[Channel, str] = Field(default_factory=dict)
     recheck_href: str | None = None
     blocked_by: list[BlockReason] = Field(default_factory=list)
     needs_review: bool = False
