@@ -6,7 +6,8 @@
  *   checks). No new endpoint, model, crawl or publishing call. A 429 detail shows verbatim.
  * - The preview uses only what the scan returned (an offer's title, its page's description,
  *   the site's own buttons and links) or the visitor's own words, and labels every guess.
- *   A place to share (a social profile, community or event page) is never the buyer's link.
+ *   A link we pick from the scan is never a place to share (a social profile, community or
+ *   event page). A link the visitor types is theirs and is kept, one of those included (Dec 26).
  * - "Save my starter" keeps the preview in muse.signup_handoff.v1: this browser, 2 hours,
  *   bound to the signed-in owner when there is one. Setup reopens it for review and asks
  *   first when the note has no owner. Nothing runs research before the seller says so.
@@ -75,7 +76,9 @@
   };
   const SIGNUP_CHANNELS = new Set(['newsletter', 'substack', 'email', 'mailchimp', 'beehiiv', 'convertkit', 'buttondown']);
 
-  // A place to share is where the seller posts, never where buyers act (Dec 22 growth review).
+  // A place to share is where the seller posts, so a link we pick is never one (Dec 22 growth
+  // review). A link the visitor types is kept, one of these included (Dec 26, Nav's call:
+  // buyers who order by Instagram DM, a TikTok or Facebook shop, or WhatsApp act there).
   const VENUE_HOSTS = [
     'instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'x.com', 'twitter.com',
     'tiktok.com', 'threads.net', 'pinterest.com', 'youtube.com', 'youtu.be', 'reddit.com',
@@ -219,28 +222,30 @@
     return VENUE_HOSTS.some((v) => h === v || h.endsWith(`.${v}`));
   }
 
-  function linkProblem(url) {
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return 'bad';
-    if (url.username || url.password) return 'bad';
+  // An address buyers can't safely open: not http(s), credentials in it, or no public name
+  // (localhost, a local name, an IP address or a host without a dot).
+  function unsafeLink(url) {
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
+    if (url.username || url.password) return true;
     const host = url.hostname.toLowerCase();
-    if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return 'bad';
-    if (/^[\d.]+$/.test(host) || host.startsWith('[')) return 'bad';
-    if (isVenueHost(host)) return 'venue';
-    return '';
+    if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return true;
+    return /^[\d.]+$/.test(host) || host.startsWith('[');
   }
 
-  // A link the post may send buyers to: http(s), a public name, and never a place to share.
+  // A link we pick from the scan for buyers: http(s), a public name, never a place to share.
   function buyerLink(raw) {
     const href = safeHttpHref(raw);
     if (!href) return '';
     try {
       const url = new URL(href);
-      return linkProblem(url) ? '' : url.href;
+      return unsafeLink(url) || isVenueHost(url.hostname) ? '' : url.href;
     } catch (_) {
       return '';
     }
   }
 
+  // A link the visitor typed: their choice, so a social or community page is kept too (Dec 26).
+  // Only a malformed or unsafe address is refused.
   function checkPastedLink(raw) {
     const trimmed = String(raw || '').trim();
     if (!trimmed) return { error: 'Paste the page buyers should use.' };
@@ -251,14 +256,7 @@
     } catch (_) {
       return { error: 'That link does not look right. Paste a full web address.' };
     }
-    const problem = linkProblem(url);
-    if (problem === 'venue') {
-      return {
-        error:
-          'That looks like a place to share, not where buyers act. Paste your own shop, booking or signup page, or ask for a reply instead.',
-      };
-    }
-    if (problem) return { error: 'That link does not look right. Paste a full web address.' };
+    if (unsafeLink(url)) return { error: 'That link does not look right. Paste a full web address.' };
     return { url: url.href };
   }
 

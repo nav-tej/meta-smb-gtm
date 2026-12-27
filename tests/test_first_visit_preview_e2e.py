@@ -7,8 +7,9 @@ starter" keeps it in muse.signup_handoff.v1; setup (welcome.js) reopens it for t
 asks first when it names nobody, and never shows it to another account.
 
 Covers: artist, author and consultant at 375 and 1440 px; research off, on and unknown; a weak
-scan, a 429, a blocked link and a venue link; edit, verify, resume and reload twice; wrong owner,
-expired note, discard, a newer starter kept, analytics opt-out and the sample path.
+scan, a 429, a blocked link and a typed social link (kept since Dec 26: the visitor chose it);
+edit, verify, resume and reload twice; wrong owner, expired note, discard, a newer starter kept,
+analytics opt-out and the sample path.
 """
 
 from __future__ import annotations
@@ -373,7 +374,7 @@ def test_research_promise_matches_the_flag_on_off_and_unknown(fv_server: dict[st
     assert bag["market_calls"] == calls_before, "No research may run before the seller says so"
 
 
-def test_weak_scan_429_blocked_link_and_venue_links_recover_honestly(
+def test_weak_scan_429_blocked_link_and_typed_social_links_recover_honestly(
     fv_server: dict[str, Any],
 ) -> None:
     pw_py = _find_playwright_python()
@@ -401,28 +402,42 @@ def test_weak_scan_429_blocked_link_and_venue_links_recover_honestly(
             assert "Add the link buyers should use" in page.inner_text("#demoSaveError")
             assert page.is_visible("#demoLinkBox")
             assert page.evaluate("() => window.__signup.length") == 0
-            page.fill("#demoPreviewLinkInput", "https://www.instagram.com/pinecone")
+            # An address buyers can't open is still refused.
+            for bad in ("http://localhost:3000/shop", "https://192.168.1.20/shop", "pinecone"):
+                page.fill("#demoPreviewLinkInput", bad)
+                page.click("#demoUseLinkBtn")
+                assert "does not look right" in page.inner_text("#demoLinkError"), bad
+                assert page.inner_text("#demoPreviewAction").startswith("Add the link buyers should use"), bad
+            # Dec 26: the visitor's own social page is kept, and the post ends with it.
+            page.fill("#demoPreviewLinkInput", "instagram.com/someartist")
             page.click("#demoUseLinkBtn")
-            assert "place to share" in page.inner_text("#demoLinkError")
-            page.fill("#demoPreviewLinkInput", "pinecone.example/shop")
-            page.click("#demoUseLinkBtn")
-            assert page.inner_text("#demoPreviewAction").startswith("See it here: pinecone.example/shop")
+            assert page.is_hidden("#demoLinkError")
+            assert page.inner_text("#demoPreviewAction") == "See it here: instagram.com/someartist"
+            assert page.get_attribute("#demoPreviewAction a", "href") == "https://instagram.com/someartist"
+            assert "the link you added" in page.inner_text("#demoPreviewWhy")
             assert no_overflow(page)
             page.screenshot(path=f"{shot_dir}/weak-scan-375.png")
+            page.click("#demoSaveStarterBtn")
+            assert page.evaluate("() => window.__signup.length") == 1
+            saved = page.evaluate("() => JSON.parse(localStorage.getItem('muse.signup_handoff.v1'))")
+            assert saved["starter"]["action"] == {"kind": "link", "label": "See it here", "url": "https://instagram.com/someartist", "from": "you"}, saved["starter"]
             assert not errors, errors
             ctx.close()
 
-            # A venue never becomes the buyer link; a bad address is refused; a reply works.
+            # A typed event page is kept over the site's own link; a bad address is refused; a
+            # reply works.
             ctx, page, errors = new_page(browser)
             scan(page, "https://consultant.example/")
             page.click("#demoChangeLinkBtn")
-            page.fill("#demoPreviewLinkInput", "https://www.meetup.com/ops-leaders")
-            page.press("#demoPreviewLinkInput", "Enter")
-            assert "place to share" in page.inner_text("#demoLinkError")
             page.fill("#demoPreviewLinkInput", "not a link")
             page.press("#demoPreviewLinkInput", "Enter")
             assert "does not look right" in page.inner_text("#demoLinkError")
             assert page.inner_text("#demoPreviewAction").startswith("Book a discovery call")
+            page.fill("#demoPreviewLinkInput", "https://www.meetup.com/ops-leaders")
+            page.press("#demoPreviewLinkInput", "Enter")
+            assert page.is_hidden("#demoLinkError")
+            assert page.inner_text("#demoPreviewAction") == "Book a call: meetup.com/ops-leaders"
+            page.click("#demoChangeLinkBtn")
             page.click("#demoUseReplyBtn")
             assert page.inner_text("#demoPreviewAction").startswith("Reply or send me a message")
             assert "asks for a reply" in page.inner_text("#demoPreviewWhy")

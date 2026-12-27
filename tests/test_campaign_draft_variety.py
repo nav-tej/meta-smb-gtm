@@ -7,6 +7,9 @@ Dec 22 fix covered the review's exact cases. These pin the narrower forms still 
 9382e5a: draft 4 repeating draft 1, one saved fact, another cell, conditional calls to action,
 and a place to share arriving through an earlier post, the offer page or the shop.
 
+Since Dec 26 a link the seller typed is theirs and is carried over as is, a place to share
+included (tests/test_typed_links.py). Every link we pick still skips one.
+
 Synthetic fixtures only: no network, no model call, no account.
 """
 
@@ -287,7 +290,7 @@ def test_no_draft_takes_a_call_to_action_that_needs_a_fact_we_lack(
         assert not draft["cta"].startswith(("End with", "If you've read it"))
 
 
-# ---------- (b) a place to share is never the buyer's link ----------
+# ---------- (b) a place to share is never a buyer's link we pick ----------
 
 
 def place(doc: dict, url: str = FORUM, eligibility: str = "not_allowed", kind: str = "community"):
@@ -334,12 +337,16 @@ def test_the_handoffs_blocked_venue_is_never_the_buyer_link(eligibility: str) ->
         assert draft["destination_url"] != FORUM
 
 
-def _seller_link_on_last_post(link: str):
+def _unmarked_link_on_last_post(link: str):
+    """An earlier post's link changed without Create's seller marker (an older page): checked
+    like a link we picked (Dec 26)."""
+
     def setup(doc: dict) -> dict:
         doc, (first,) = drafts(doc, CAMPAIGN["art"], 1, post=False)
         doc, _, _ = campaigns.update_post(
             doc, CAMPAIGN["art"], first["id"], {"destination_url": link, "status": "posted"}
         )
+        assert doc["campaign_posts"][-1]["destination_source"] == "edited"
         return doc
 
     return setup
@@ -365,14 +372,14 @@ def _offer_page(link: str):
 @pytest.mark.parametrize(
     "how,expected_source",
     [
-        # The seller put the place they share in as an earlier post's link.
-        (_seller_link_on_last_post(FORUM), "offer"),
-        (_seller_link_on_last_post("http://www.forum.test/rules/"), "offer"),
-        (_seller_link_on_last_post("https://forum.test:443/rules"), "offer"),
-        (_seller_link_on_last_post("http://forum.test:80/rules"), "offer"),
-        (_seller_link_on_last_post("https://forum.test/a/../rules"), "offer"),
-        (_seller_link_on_last_post("https://forum.test/a/%2e././rules"), "offer"),
-        (_seller_link_on_last_post("https://www.instagram.com/p/abc123/"), "offer"),
+        # An earlier post's link, changed without the seller marker, is the place they share in.
+        (_unmarked_link_on_last_post(FORUM), "offer"),
+        (_unmarked_link_on_last_post("http://www.forum.test/rules/"), "offer"),
+        (_unmarked_link_on_last_post("https://forum.test:443/rules"), "offer"),
+        (_unmarked_link_on_last_post("http://forum.test:80/rules"), "offer"),
+        (_unmarked_link_on_last_post("https://forum.test/a/../rules"), "offer"),
+        (_unmarked_link_on_last_post("https://forum.test/a/%2e././rules"), "offer"),
+        (_unmarked_link_on_last_post("https://www.instagram.com/p/abc123/"), "offer"),
         # A setup post's offer page (page-written research) is a venue or the place.
         (_setup_post_offer_page("https://m.facebook.com/saffronclay"), "offer"),
         (_setup_post_offer_page(FORUM), "offer"),
@@ -476,7 +483,7 @@ def test_homes_data_and_the_weekly_email_carry_no_place_to_share(
     doc = fixture("art")
     place(doc, eligibility="not_allowed")
     doc["onboarding"]["shop_urls"] = ["https://www.instagram.com/saffronclay"]
-    doc = _seller_link_on_last_post("https://www.facebook.com/saffronclay")(doc)
+    doc = _unmarked_link_on_last_post("https://www.facebook.com/saffronclay")(doc)
     doc, draft, _ = campaigns.create_post(doc, CAMPAIGN["art"], "request-next")
     view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=False)
     links = [p["destination_url"] for p in view.posts]

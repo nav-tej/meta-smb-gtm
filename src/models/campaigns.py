@@ -152,6 +152,9 @@ class CampaignPostUpdateRequest(BaseModel):
     caption: str | None = Field(default=None, max_length=1200)
     cta: str | None = Field(default=None, max_length=220)
     destination_url: str | None = Field(default=None, max_length=500)
+    # Create sends "seller" with destination_url when the seller typed or changed the link, so
+    # the next draft keeps it as is (Dec 26). Any other value is refused.
+    destination_source: Literal["seller"] | None = None
     photo_url: str | None = Field(default=None, max_length=500)
     status: Literal["draft", "posted", "skipped"] | None = None
     expected_owner: str | None = Field(default=None, max_length=120)

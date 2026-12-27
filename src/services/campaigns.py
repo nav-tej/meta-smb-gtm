@@ -70,8 +70,11 @@ LINK_TITLE_ENCODED = 360
 # The campaigns list's share of the 3 MB workspace, measured as stored (escaped) JSON.
 CAMPAIGNS_BYTE_BUDGET = 1_000_000
 POSTS_BYTE_BUDGET = 300_000
-# Where a campaign post's buyer link may come from (a place to share never is one).
-BUYER_LINK_SOURCES = frozenset({"seller", "previous_post", "offer", "shop"})
+# Where a campaign post's buyer link came from, when the next draft may carry it on: `seller`
+# (Create said the seller typed or changed it, kept as is), `edited` (changed without that
+# marker, by an older page) or a link we picked (`previous_post`, `offer`, `shop`). Only a
+# seller's own link may be a place to share (Dec 26, Nav: a typed link is always kept).
+BUYER_LINK_SOURCES = frozenset({"seller", "edited", "previous_post", "offer", "shop"})
 # Where sellers share posts, never where buyers act: the same list as VENUE_HOSTS in
 # src/api/static/demo-run.js and today.js (tests/test_campaign_draft_variety.py keeps them equal).
 VENUE_HOSTS = frozenset(
@@ -1079,14 +1082,21 @@ def _places_to_share(document: dict[str, Any]) -> set[tuple[str, str, str]]:
     return found
 
 
-def _buyer_url(raw: Any, places: set[tuple[str, str, str]]) -> str | None:
-    """A clean public address buyers can act on, or None. An address that doesn't clean, a saved
-    place to share or an address on a venue host is never one."""
+def _clean_url(raw: Any) -> str | None:
+    """A clean public address, or None when it doesn't clean."""
     if not isinstance(raw, str):
         return None
     try:
-        url = clean_destination_url(raw)
+        return clean_destination_url(raw)
     except CampaignError:
+        return None
+
+
+def _buyer_url(raw: Any, places: set[tuple[str, str, str]]) -> str | None:
+    """A link we pick for buyers: a clean public address, or None. An address that doesn't clean,
+    a saved place to share or an address on a venue host is never one."""
+    url = _clean_url(raw)
+    if url is None:
         return None
     if is_venue_host(urlsplit(url).hostname or "") or _page(url) in places:
         return None
@@ -1272,16 +1282,22 @@ def create_post(
     )
 
     # The buyer's link: where the last post sent buyers, the offer's own page, else a saved shop
-    # link; the page where an audience was seen is never a candidate. A place to share is never
-    # the buyer's link (Dec 22 growth review), whichever of these it comes through (Dec 23): a
-    # place the seller saved on any campaign (a community, event or submission page, whatever
-    # its eligibility) or an address on a venue host such as instagram.com or meetup.com.
-    def buyer_link(post: dict[str, Any]) -> str | None:
+    # link; the page where an audience was seen is never a candidate. A link the seller set
+    # themselves is carried over as is, a social or community page included (Dec 26, Nav: a typed
+    # link is always kept; sellers whose buyers order by Instagram DM or WhatsApp need it). A link
+    # we pick is never a place to share (Dec 22 growth review), whichever of these it comes
+    # through (Dec 23): a place the seller saved on any campaign (a community, event or submission
+    # page, whatever its eligibility) or an address on a venue host such as instagram.com or
+    # meetup.com.
+    def buyer_link(post: dict[str, Any]) -> tuple[Any, str]:
+        """The link `post` sent buyers to, and its source on the next draft."""
         if post.get("campaign_id"):
-            if post.get("destination_source") in BUYER_LINK_SOURCES:
-                return post.get("destination_url")
-            return None
-        return post.get("offer_source_url")
+            source = post.get("destination_source")
+            if source == "seller":
+                return post.get("destination_url"), "seller"
+            link = post.get("destination_url") if source in BUYER_LINK_SOURCES else None
+            return link, "previous_post"
+        return post.get("offer_source_url"), "previous_post"
 
     places = _places_to_share(document)
     shops = _dict(document.get("onboarding")).get("shop_urls")
@@ -1289,11 +1305,11 @@ def create_post(
     destination = ""
     destination_source = "none"
     for candidate, source in (
-        (buyer_link(latest) if latest else None, "previous_post"),
+        buyer_link(latest) if latest else (None, "previous_post"),
         (saved_offer.get("source_url") if same_offer else None, "offer"),
         *((shop, "shop") for shop in shops),
     ):
-        link = _buyer_url(candidate, places)
+        link = _clean_url(candidate) if source == "seller" else _buyer_url(candidate, places)
         if link:
             destination, destination_source = link, source
             break
@@ -1383,9 +1399,18 @@ def update_post(
             continue
         if key in ("hook", "caption", "cta"):
             value = _clean_text(value)
+        if key == "destination_source":
+            continue  # who set the link is recorded with the link, never on its own
         if key == "destination_url":
             value = clean_destination_url(value) if value else ""
-            updated["destination_source"] = "seller"
+            # Create sends `destination_source: "seller"` when the seller typed or changed the
+            # link (Dec 26), and the next draft keeps such a link as is. A change without it (an
+            # older page) is `edited`, checked like a link we picked; the same link keeps its
+            # source.
+            if changes.get("destination_source") == "seller":
+                updated["destination_source"] = "seller"
+            elif value != post.get("destination_url"):
+                updated["destination_source"] = "edited"
         if key == "photo_url":
             if value and value not in own_photos(document):
                 raise CampaignError(422, "Choose one of your saved photos.")

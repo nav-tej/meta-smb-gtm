@@ -111,7 +111,8 @@
   const STARTER_KEY_PREFIX = 'muse.starter.v1:';
   const STARTER_OPENED_PREFIX = 'muse.starter.opened.v1:';
   const STARTER_CHANNELS = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', pinterest: 'Pinterest', email: 'Newsletter' };
-  // A place to share is where the seller posts, never where buyers act (VENUE_HOSTS in demo-run.js).
+  // A place to share is where the seller posts, so a link we pick is never one (VENUE_HOSTS in
+  // demo-run.js). A link the seller or visitor typed is kept, one of these included (Dec 26).
   const VENUE_HOSTS = [
     'instagram.com', 'facebook.com', 'fb.com', 'linkedin.com', 'x.com', 'twitter.com',
     'tiktok.com', 'threads.net', 'pinterest.com', 'youtube.com', 'youtu.be', 'reddit.com',
@@ -122,7 +123,7 @@
     missing: 'We could not find a starter post for this account in this browser.',
     opened: 'We opened your starter post here before, so we kept your latest draft.',
     kept: 'Your draft here has your edits, so we kept it and did not open your starter post.',
-    refused: 'Your starter post linked to a place to share, not where buyers act, so we left that link out. Add the link buyers should use in Edit details.',
+    refused: 'The link in your starter post does not look right, so we left it out. Add the link buyers should use in Edit details.',
   };
   function starterText(value, max) {
     return String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -188,14 +189,20 @@
     const h = String(host || '').toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
     return VENUE_HOSTS.some(v => h === v || h.endsWith(`.${v}`));
   }
-  // The buyer's link: a public http(s) page, never a place to share (buyerLink in demo-run.js).
-  function starterBuyerLink(raw) {
+  // A page buyers can open: http(s), no credentials and a public name, never localhost or an IP
+  // address (unsafeLink in demo-run.js). Enough for a link the seller or visitor typed.
+  function publicLink(raw) {
     const href = safeURL(raw);
     if (!href) return '';
     const host = new URL(href).hostname.toLowerCase();
     if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return '';
     if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
-    return isVenueHost(host) ? '' : href;
+    return href;
+  }
+  // A buyer's link we pick: a public page, never a place to share (buyerLink in demo-run.js).
+  function pickedBuyerLink(raw) {
+    const href = publicLink(raw);
+    return href && !isVenueHost(new URL(href).hostname) ? href : '';
   }
   // A saved place as a page: its host (and port) without "www.", its path without a trailing
   // slash, and its query; the scheme doesn't make another page (_page in campaigns.py).
@@ -225,7 +232,7 @@
   // server's create_post since Dec 23).
   function fallbackBuyerLink(candidates, places) {
     for (const raw of candidates) {
-      const href = starterBuyerLink(String(raw || ''));
+      const href = pickedBuyerLink(String(raw || ''));
       if (href && !places.has(placePage(href))) return href;
     }
     return '';
@@ -514,6 +521,9 @@
     for (const key of ['hook', 'caption', 'cta', 'destination_url']) {
       if (cur[key] !== base[key]) diff[key] = cur[key];
     }
+    // The seller typed or changed this link, so the server keeps it on the next draft as is,
+    // a social or community page included (Dec 26). Only the seller's own edits set this.
+    if ('destination_url' in diff && campaignPostState.linkFromSeller) diff.destination_source = 'seller';
     return diff;
   }
 
@@ -665,6 +675,7 @@
       campaignPostState.version = nextVersion;
       campaignPostState.serverPost = updatedPost;
       campaignPostState.loadedWords = extractWordsFromPost(updatedPost);
+      if ('destination_url' in changes) campaignPostState.linkFromSeller = false;
       state.cta = String(updatedPost.cta || '').trim();
       state.product.destination_url = safeURL(updatedPost.destination_url || '') || '';
       if ($('campaignPostDestUrl') && typeof updatedPost.destination_url === 'string' && 'destination_url' in changes) {
@@ -1011,6 +1022,8 @@
       serverPost: cloneDraft(post),
       loadedWords: { ...words },
       evidence: extractCampaignEvidence(view),
+      // True once the seller types or changes the link here (campaignPostDirtyChanges).
+      linkFromSeller: false,
     };
 
     applyingDraft = true;
@@ -1872,10 +1885,12 @@
     ].some(text => norm(text) === words);
   }
   // A new draft from the starter: its offer as the item, the visitor's opening and customer
-  // action line as the words, its channel when Create offers it, and its link as the destination
-  // only when buyers act there. Returns true when that link was left out.
+  // action line as the words, its channel when Create offers it, and its link as the
+  // destination. The visitor pasted or kept that link on the home page, so it stays even on a
+  // social or community page (Dec 26, Nav: a typed link is always kept). Only an address that
+  // isn't a public web page is left out: returns true then.
   function openStarter(starter, shopName, savedChannel) {
-    const link = starter.action.kind === 'link' ? starterBuyerLink(starter.action.url) : '';
+    const link = starter.action.kind === 'link' ? publicLink(starter.action.url) : '';
     const refused = starter.action.kind === 'link' && !link;
     const actionLine = link ? `${starter.action.label}: ${link}` : starter.action.label;
     const { hook, rest } = splitStarterOpening(starter.opening, starter.title);
@@ -2228,7 +2243,9 @@
     if (!btn) return;
     btn.hidden = !canShareCurrentFormat();
   }
-  function reviewed({ needPhoto = true } = {}) {
+  // `prompts: false` skips the bracketed playbook prompts: "I posted this" comes after the post
+  // is already out, so it never stops there (Dec 26). Copy text, Get post and Share keep it.
+  function reviewed({ needPhoto = true, prompts: checkPrompts = true } = {}) {
     if (needPhoto && state.format !== 'text' && !state.image) {
       const msg = isBooks()
         ? 'Add a cover or photo first.'
@@ -2241,7 +2258,7 @@
     if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
     const steps = campaignPostState?.serverPost?.structure_steps;
-    if (!isCampaignPostReadOnly() && Array.isArray(steps)) {
+    if (checkPrompts && !isCampaignPostReadOnly() && Array.isArray(steps)) {
       // Match playbooks.opening_ask and next_step_asks. The last step is the CTA,
       // and brackets in the seller's own writing are fine.
       const prompts = steps.slice(0, -1).map((step, index) => {
@@ -2400,8 +2417,18 @@
     if (!product.title) return;
     if (product.title !== state.product.title) state.starterPost = null;
     if (campaignPostState && !isCampaignPostReadOnly()) {
+      // The post's link changes only when the seller changed it in this dialog. Saving other
+      // details sends nothing for the link, not even the same page spelled another way (Dec 26).
+      const linkBefore = String((setupBackup ? setupBackup.product : state.product)?.destination_url || '');
+      const linkChanged = url !== linkBefore;
+      const keptLink = state.product.destination_url;
       state.product = { ...state.product, ...product, placeholder: false };
-      if ($('campaignPostDestUrl')) $('campaignPostDestUrl').value = product.destination_url || '';
+      if (linkChanged) {
+        campaignPostState.linkFromSeller = true;
+        if ($('campaignPostDestUrl')) $('campaignPostDestUrl').value = product.destination_url || '';
+      } else {
+        state.product.destination_url = keptLink;
+      }
       setupBackup = null; invalidate(); $('setup').close(); render(); persist();
       return;
     }
@@ -3110,6 +3137,7 @@
   if ($('campaignPostDestUrl')) {
     $('campaignPostDestUrl').addEventListener('input', () => {
       if (isCampaignPostReadOnly()) return;
+      if (campaignPostState) campaignPostState.linkFromSeller = true;
       const clean = safeURL($('campaignPostDestUrl').value.trim());
       state.product.destination_url = clean || '';
       const link = $('destinationLink');
@@ -3204,7 +3232,7 @@
     }
   }
   $('markPosted').addEventListener('click', async () => {
-    if (state.busy || !reviewed({ needPhoto: false })) return;
+    if (state.busy || !reviewed({ needPhoto: false, prompts: false })) return;
     if (campaignPostState) {
       if (isCampaignPostReadOnly()) return;
       const alreadyPosted = Boolean(state.posted[postIdentity()]);
