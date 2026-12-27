@@ -1586,6 +1586,11 @@
     const ownResult = Boolean(lastScan) && !scanBusy && !showSampleDossier && !samplePageAsked && !currentUser();
     if (ownResult) document.documentElement.dataset.guestResult = 'own';
     else delete document.documentElement.dataset.guestResult;
+    // The sample is the page's <main>. While it is away, their own post is what the page is about,
+    // so screen readers can still jump to it.
+    const stage = document.getElementById('demoStage');
+    if (ownResult) stage?.setAttribute('role', 'main');
+    else stage?.removeAttribute('role');
   }
 
   function renderStage() {

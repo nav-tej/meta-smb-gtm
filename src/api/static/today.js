@@ -1859,14 +1859,16 @@
     const isGenericTitle = !existingTitle || existingTitle === 'Ek Onkar' || existingTitle === 'Featured Artwork' || Boolean(state.product.placeholder);
     if (realName(handoff.business_name)) state.product.seller = handoff.business_name;
     if (handoff.product_name && (handoff.product_name !== handoff.business_name || isGenericTitle)) {
-      // Another item never keeps the last one's price, words or page.
+      // Another item never keeps the last one's price or words. The last one's link stays only
+      // while we know no better one: the suggestion's own (below) or their website.
       if (existingTitle.toLowerCase() !== String(handoff.product_name).trim().toLowerCase()) {
         const onWebsite = ['', 'website'].includes(String(handoff.destination || ''));
         Object.assign(state.product, {
           description: '',
           price: '',
           collection: '',
-          destination_url: onWebsite ? pickedBuyerLink(state.shopWebsiteUrl) : '',
+          destination_url:
+            (onWebsite && pickedBuyerLink(state.shopWebsiteUrl)) || state.product.destination_url || '',
         });
       }
       state.product.title = handoff.product_name;

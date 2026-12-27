@@ -754,7 +754,11 @@
     });
 
     if (server.doc && server.doc.onboarding && typeof server.doc.onboarding === 'object') {
+      const goalHere = state.goal;
       state = { ...defaultOnboardingState(), ...server.doc.onboarding };
+      // Reading their pages saves the site, the name and the type. The goal they picked is saved
+      // when setup finishes, so until then this browser's copy holds it.
+      if (!state.goal && !state.completed_at && GOAL_LABELS[goalHere]) state.goal = goalHere;
       if (currentUser && state.completed_at) state = withSavedContext(state, server.doc);
       writeLocalOnboarding(state, currentUser);
     }
