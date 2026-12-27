@@ -499,6 +499,28 @@ body.wk-body {
   margin-top: 12px;
 }
 
+/* "Change" sits on the line it changes, at any width (Dec 26). */
+.wk-btn.wk-kind-guess-change,
+.wk-goal-line .wk-btn,
+.wk-btn.wk-summary-change {
+  width: auto;
+  padding: 0 8px;
+}
+
+/* The same question as the link step, asked again only when we could not tell: small chips. */
+.wk-kind-guess-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wk-kind-guess-options .wk-kind-chip span {
+  min-height: 44px;
+  box-sizing: border-box;
+  justify-content: center;
+  padding: 8px 16px;
+  border-radius: var(--clear-radius-pill);
+}
+
 .wk-kind-guess-options[hidden] {
   display: none;
 }
@@ -1215,10 +1237,29 @@ body.wk-body {
 }
 
 .wk-details-heading {
-  margin: 28px 0 12px;
   font-size: 1.05rem;
   font-weight: 800;
   color: var(--clear-ink);
+}
+
+/* The detail behind the summary: closed on a first setup (Dec 26). */
+.wk-profile-details {
+  margin: 20px 0 0;
+  border-top: 1px solid var(--clear-border);
+  border-bottom: 1px solid var(--clear-border);
+}
+
+.wk-profile-details > summary,
+.wk-gaps-more > summary,
+.wk-starter-more > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+
+.wk-profile-details[open] > .wk-cards-grid {
+  margin: 8px 0 20px;
 }
 
 .wk-details-optional {
@@ -1229,12 +1270,34 @@ body.wk-body {
 
 @media (max-width: 520px) {
   .wk-summary-row {
+    position: relative;
     grid-template-columns: 1fr;
+    min-height: 52px;
+    padding-right: 76px;
+  }
+  .wk-btn.wk-summary-change {
+    position: absolute;
+    top: 0;
+    right: -8px;
   }
 }
 
+.wk-gaps-more {
+  border-top: 1px solid var(--clear-border);
+  border-bottom: 1px solid var(--clear-border);
+}
+.wk-gaps-more[open] > .wk-gap-block {
+  margin-top: 16px;
+}
+.wk-gaps-more[open] > .wk-gap-block:last-child {
+  margin-bottom: 16px;
+}
+
 /* Steps 2 and 3 (Dec 8): the next step stays in reach while the seller reads the cards,
-   instead of waiting at the bottom of a page of similar businesses or audiences. */
+   instead of waiting at the bottom of a page of similar businesses or audiences. The questions
+   and the profile join them (Dec 26). */
+#wkScreenGaps > .wk-gaps-actions,
+#wkScreenProfile > .wk-profile-actions,
 #wkScreenMarket > .wk-actions,
 #wkScreenAudiences > .wk-actions {
   position: sticky;
@@ -1289,7 +1352,7 @@ body.wk-body {
   color: var(--clear-ink);
   font-family: var(--clear-font);
 }
-.wk-starter-title { margin: 0 0 6px; font-size: 18px; }
+.wk-starter-title { margin: 0 0 6px; font-size: 18px; line-height: 1.3; }
 .wk-starter-sub { margin: 0 0 10px; font-size: 15px; color: var(--clear-ink-soft); }
 .wk-starter-post {
   margin: 0 0 12px;
@@ -1329,6 +1392,44 @@ a.wk-starter-btn { display: inline-flex; align-items: center; box-sizing: border
   cursor: pointer;
 }
 .wk-starter-status { margin: 8px 0 0; font-size: 14px; }
+.wk-starter-status:empty { display: none; }
+.wk-starter-more { margin-top: 6px; font-size: 15px; }
+.wk-starter-more > summary { font-weight: 600; }
+/* "Did you make this?" is one question: the link form waits for the answer (Dec 26). */
+.wk-main[data-starter-question] .wk-shell { display: none; }
+/* After the link step the post stays in view, but the step below it is the job: its name, one
+   line of it and "Open in Create" on the right. */
+.wk-starter[data-compact] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 10px 16px;
+  margin-bottom: 16px;
+}
+.wk-starter[data-compact] > * { grid-column: 1 / -1; }
+.wk-starter[data-compact] > .wk-starter-title { grid-column: 1; margin: 0; font-size: 16px; }
+.wk-starter[data-compact] > .wk-starter-actions { grid-column: 2; grid-row: 1; }
+.wk-starter[data-compact] > .wk-starter-sub,
+.wk-starter[data-compact] #wkStarterCopy { display: none; }
+.wk-starter[data-compact] #wkStarterOpenCreate {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+}
+.wk-starter[data-compact] > .wk-starter-post {
+  margin: 0;
+  padding: 0;
+  background: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wk-starter[data-compact] > .wk-starter-more { margin: 0; }
+/* The shared header keeps a place for the run balance; nothing fills it during setup, so it
+   showed as an empty pill once the seller signed in. */
+.ms-topbar .wk-runs-pill:empty { display: none; }
 @media (min-width: 900px) {
   .wk-starter-facts { grid-template-columns: 140px minmax(0, 1fr); column-gap: 16px; }
   .wk-starter-facts dt { margin-top: 0; }
