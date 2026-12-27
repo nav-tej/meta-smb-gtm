@@ -4,13 +4,16 @@
 Brief: docs/launch/claude-starter-in-create-dec22.md. Setup keeps an adopted starter under
 muse.starter.v1:<owner> (welcome.js). The link opens it in Create for that owner only, once per
 device, with the offer title as the item, the visitor's opening and customer action line as the
-words, the channel, and the action's link as the destination unless it is a place to share.
+words, the channel, and the action's link as the destination. Since Dec 26 (Nav: a typed link is
+always kept) that includes a social or community page; only an address that isn't a public web
+page is left out.
 
 Local 127.0.0.1 server only, at 375 and 1440 px. Covers: the fields for a link from the site, a
 booking link and a reply; a second open never overwrites a newer or edited draft; another
-account's starter, the guest sign-up note and starters setup would refuse are ignored; a place to
-share is refused as the destination; signed out, then signing in on the page. Plus Node checks that
-Create's starter check matches setup's on the same inputs, and of the opening line split.
+account's starter, the guest sign-up note and starters setup would refuse are ignored; a social
+or community link opens as the destination, and an unsafe one is left out; signed out, then
+signing in on the page. Plus Node checks that Create's starter check matches setup's on the same
+inputs, and of the opening line split.
 """
 
 from __future__ import annotations
@@ -39,7 +42,7 @@ LINES = {
     "missing": "We could not find a starter post for this account in this browser.",
     "opened": "We opened your starter post here before, so we kept your latest draft.",
     "kept": "Your draft here has your edits, so we kept it and did not open your starter post.",
-    "refused": "Your starter post linked to a place to share, not where buyers act, so we left that link out. Add the link buyers should use in Edit details.",
+    "refused": "The link in your starter post does not look right, so we left it out. Add the link buyers should use in Edit details.",
     "signin": "Sign in to open your starter post.",
 }
 
@@ -611,8 +614,11 @@ def test_other_owner_guest_note_and_refused_starters_are_ignored(
     )
 
 
-def test_a_place_to_share_is_refused_as_the_destination(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A social profile, an event page or a community never becomes the buyer's link."""
+def test_a_social_or_community_link_the_visitor_typed_opens_as_the_destination(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dec 26 (Nav): the visitor's own link is kept, even an Instagram profile, an event page or a
+    community. Only an address that isn't a public web page is left out, with one plain line."""
     _browser_test(
         monkeypatch,
         """
@@ -621,35 +627,62 @@ def test_a_place_to_share_is_refused_as_the_destination(monkeypatch: pytest.Monk
             "https://m.facebook.com/events/12345/",
             "https://www.meetup.com/harbor-art-walk/",
         )
+        # Setup and Create both accept these starters (http(s), no credentials), but buyers can't
+        # open them: localhost, an IP address, a name without a dot.
+        UNSAFE = (
+            "https://localhost/shop",
+            "http://127.0.0.1:8000/shop",
+            "https://harborshop/sketches",
+        )
+
+        def starter_for(i, url):
+            return dict(STARTERS["venue"], flow_id=f"flowvenue{i:03d}", action={"kind": "link", "label": "See it here", "url": url, "from": "you"})
+
         with sync_playwright() as p:
             browser = p.chromium.launch()
             for width in (375, 1440):
                 ctx, page, log = new_page(browser, width, "st-venue")
                 for i, url in enumerate(VENUES):
-                    starter = dict(STARTERS["venue"], flow_id=f"flowvenue{i:03d}", action={"kind": "link", "label": "See it here", "url": url, "from": "you"})
-                    seed(page, "st-venue", starter)
+                    seed(page, "st-venue", starter_for(i, url))
                     go(page)
                     wait_opened(page)
                     s = snap(page)
-                    host = urlsplit(url).hostname
-                    assert s["product"]["destination_url"] == "", s["product"]
-                    assert host not in json.dumps(s), (host, s)
-                    wait_notice(page, LINES["refused"])
-                    assert words(page) == EXPECT["venue"], words(page)
-                    assert page.locator("#destinationLink").is_hidden()
-                    assert s["why_this"] == "From your starter post. Add the link buyers should use before you post."
+                    expected = {"hook": EXPECT["venue"]["hook"], "caption": EXPECT["venue"]["caption"] + ": " + url}
+                    assert s["product"]["destination_url"] == url, s["product"]
+                    assert words(page) == expected, words(page)
+                    assert page.locator("#destinationLink").is_visible()
+                    assert page.get_attribute("#destinationLink", "href") == url
+                    assert s["why_this"] == "From your starter post. Edit the words, then copy them when they are ready.", s["why_this"]
+                    assert notice_text(page) == "", notice_text(page)
                     assert stored(page, "muse.starter.opened.v1:st-venue") == f"flowvenue{i:03d}"
                 if width == 375:
                     assert no_overflow(page)
                 page.screenshot(path=f"{SHOTS}/venue-{width}.png")
-                # Edit details offers no link, and the copied post never carries the place to share.
+                # Edit details offers the visitor's link, and the copied post carries it once.
                 page.click("#openSetup")
-                assert page.input_value("#productLink") == ""
+                assert page.input_value("#productLink") == VENUES[-1]
                 page.click("#closeSetup")
                 page.select_option("#format", "text")
                 copied = copy_post(page)
-                assert copied == EXPECT["venue"]["hook"] + "\\n\\n" + EXPECT["venue"]["caption"], copied
-                assert all(urlsplit(v).hostname.replace("www.", "") not in copied for v in VENUES), copied
+                assert copied == EXPECT["venue"]["hook"] + "\\n\\n" + EXPECT["venue"]["caption"] + ": " + VENUES[-1], copied
+                assert copied.count(VENUES[-1]) == 1, copied
+
+                # An address buyers can't open is left out, with one plain line.
+                for j, url in enumerate(UNSAFE, len(VENUES)):
+                    seed(page, "st-venue", starter_for(j, url))
+                    go(page)
+                    wait_opened(page)
+                    s = snap(page)
+                    assert s["product"]["destination_url"] == "", s["product"]
+                    assert url not in json.dumps(s), (url, s)
+                    wait_notice(page, LINES["refused"])
+                    assert words(page) == EXPECT["venue"], words(page)
+                    assert page.locator("#destinationLink").is_hidden()
+                    assert s["why_this"] == "From your starter post. Add the link buyers should use before you post."
+                    assert stored(page, "muse.starter.opened.v1:st-venue") == f"flowvenue{j:03d}"
+                page.click("#openSetup")
+                assert page.input_value("#productLink") == ""
+                page.click("#closeSetup")
                 assert not log["errors"], log["errors"]
                 ctx.close()
             browser.close()
@@ -881,9 +914,9 @@ def test_starter_contracts_match_setup_and_the_home_page() -> None:
     welcome = (STATIC / "welcome.js").read_text(encoding="utf-8")
     demo = (STATIC / "demo-run.js").read_text(encoding="utf-8")
     page = (STATIC / "today.html").read_text(encoding="utf-8")
-    assert "today.js?v=20261226-goal2" in page
+    assert "today.js?v=20261226-tl1" in page
 
-    # The same key setup writes, and the same places to share the home page refuses.
+    # The same key setup writes, and the same places to share the home page never picks.
     assert "const STARTER_KEY_PREFIX = 'muse.starter.v1:';" in today
     assert "const STARTER_KEY_PREFIX = 'muse.starter.v1:';" in welcome
 

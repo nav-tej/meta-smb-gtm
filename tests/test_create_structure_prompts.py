@@ -1,6 +1,7 @@
 """Check Create's review decision against the actual campaign playbook prompts."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -61,9 +62,31 @@ campaignPostState = {serverPost: {structure_steps: ['subject', 'link'], status: 
 assert.equal(reviewed(), true);
 campaignPostState = null;
 assert.equal(reviewed(), true);
+// "I posted this" skips the prompts, and only them (Dec 26): the post is already out.
+campaignPostState = {serverPost: {status: 'draft', structure_steps: [
+  'hook: the problem', 'what changed', 'call to action',
+]}};
+words = {hook: '[The problem]', caption: '[What changed]', cta: 'Join'};
+assert.equal(reviewed({needPhoto: false}), false);
+assert.equal(reviewed({needPhoto: false, prompts: false}), true);
+words = {hook: '', caption: '[What changed]', cta: 'Join'};
+assert.equal(reviewed({needPhoto: false, prompts: false}), false);
 """,
         ],
         input=json.dumps(cases),
         text=True,
         check=True,
     )
+
+
+def test_only_i_posted_this_skips_the_prompts() -> None:
+    """Copy text, Get post and Share keep the prompt check; "I posted this" never runs it."""
+    script = Path("src/api/static/today.js").read_text()
+    mark = script[script.index("  $('markPosted').addEventListener(") :][:200]
+    assert "reviewed({ needPhoto: false, prompts: false })" in mark, mark
+    assert len(re.findall(r"reviewed\([^)]*prompts:\s*false", script)) == 1
+    copy = script[script.index("  $('copyOnly').addEventListener(") :][:200]
+    assert "reviewed({ needPhoto: false })" in copy, copy
+    for name in ("getPost", "sharePost"):
+        body = script[script.index(f"  async function {name}(") :][:200]
+        assert "reviewed()" in body, (name, body)

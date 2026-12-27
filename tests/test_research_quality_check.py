@@ -354,7 +354,9 @@ def test_campaign_seller_destination_and_no_cell_are_info() -> None:
         cid,
         post["id"],
         {
+            # Create's marker: the seller typed this link (Dec 26).
             "destination_url": "https://seller.test/choose",
+            "destination_source": "seller",
             "hook": "500 reviews",
             "caption": "Only 8 left",
             "cta": "Save 50%",
@@ -362,7 +364,11 @@ def test_campaign_seller_destination_and_no_cell_are_info() -> None:
         },
     )
     doc, later, _ = campaigns.create_post(doc, cid, "quality-2")
-    assert later["destination_source"] == "previous_post"
+    # The seller's own link is carried over as theirs.
+    assert (later["destination_url"], later["destination_source"]) == (
+        "https://seller.test/choose",
+        "seller",
+    )
     flags = quality.check_document("C1", doc)
     assert not [f for f in flags if f.severity == "hard"]
     info = {f.field: f for f in flags if f.severity == "info"}
