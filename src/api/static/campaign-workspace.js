@@ -432,7 +432,13 @@
     const history = view.channel_history;
     if (view.campaign.status !== 'active' || view.needs_review || !history) return null;
     const { metric, window_days: days, rows } = history;
-    const labels = { orders: 'Orders', signups: 'Signups', inquiries: 'Inquiries' };
+    // The goal words Results uses (progress.html): an author's orders are copies sold.
+    const books = workspaceDoc?.onboarding?.creator_kind === 'books';
+    const labels = {
+      orders: books ? 'Copies sold' : 'Orders',
+      signups: 'New subscribers',
+      inquiries: 'Inquiries',
+    };
     if (!Object.hasOwn(labels, metric) || !Number.isSafeInteger(days) || days < 1) return null;
     if (!Array.isArray(rows) || !rows.length) return null;
 
