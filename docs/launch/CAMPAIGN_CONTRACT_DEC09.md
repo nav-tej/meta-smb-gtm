@@ -128,6 +128,11 @@ published before it contributes to campaign advice.
     the saved row. Use `created_at` before the first edit. Both the latest row and its
     original links must match. A device starter uses its own saved result ID and starter
     goal. A new keyed submission for an already answered post or a stale edit gets 409.
+    A starter saved to the account is a post: its result is matched by that post's id. A
+    device starter has no saved post, so a second keyed submission with the same starter
+    goal, title (spacing and case aside) and platform also gets 409 ("This starter already
+    has a result. Use Update result on it to change your numbers."). It never matches a
+    result linked to a post or campaign, so two different starters never share a result.
     Older clients without keys can still append observations.
   - The edit keeps the ID, title, channel, dates of origin, minutes, original question
     and omitted measurements. The form shows saved notes and extra counts when reopened.
@@ -394,19 +399,27 @@ read. None of them is stored.
   ids.
 - `log_href` opens the first post awaiting a result. When `next_change` asks for a number,
   `recheck_href` can override that link to open the specific post to revisit. A setup
-  result originally saved without a campaign keeps that association.
+  result originally saved without a campaign keeps that association. Only a post with a
+  typed result saved under its id (which Results corrects) or a post without a result gets
+  this link. A legacy or title-matched result has no correction, and opening its post again
+  saved a second result for it (Dec 26 review).
 - `channel_history` shows the last 28 days of posts for this owner, normalized offer,
   audience ID and name, and goal. It can include other campaigns that match those fields.
   It uses the original channel of each distinct posted draft. Explicit post links and
   matching typed answers determine `measured` and `total`. A zero counts. With no reported
   numbers the total is null. A starter with no post ID cannot enter these comparisons.
-  Campaigns without a supported goal or comparable posts have no table.
+  Campaigns without a supported goal or comparable posts have no table. A setup draft is
+  measured by the setup question (with `primary_count(onboarding)` for a goal without a
+  count, as a save stamps it), whichever campaign shows it, so a setup draft not logged yet
+  counts as posted, and another campaign's goal never hides it (Dec 26 review).
 - `next_change` is the campaign's one next change. On a repeat recommendation, a specific
   experiment for the current channel requires full coverage on that channel and at least
   two posts with a positive goal count, including the latest. This threshold is a product
   choice. The table makes no claim that a channel caused a conversion.
   `channel_history.experiment_channel` is set only for that recommendation. Create
   repeats it beside an editable draft for the same goal and channel without changing the copy.
+  Its `why` names the count in the Results page's words ("You reported copies sold on 2 of
+  2 Pinterest posts in the last 28 days." for an author).
 
 ## Next change (Dec 22, rules through Dec 26, derived on every read)
 
@@ -430,7 +443,11 @@ read. None of them is stored.
     `orders`.
 - **What to count next** uses the saved starter question until its first report.
   After that, a correction answers the original question and guidance for a future
-  post follows current setup.
+  post follows current setup. A campaign names the question of its next post (Dec 26
+  review): the first draft not posted yet, else a new campaign post, which carries the
+  campaign's goal. A setup draft is asked the setup question, and a goal without a count
+  falls back to `primary_count(onboarding)`. So a subscribers campaign under a sales setup
+  says "Count new signups on your next post" once its setup drafts are out.
 - **Only measured counts decide** (`decided_counts`): an unmeasured count or "I don't know"
   never triggers a row.
 - **Legacy results:** only their numbers above 0 decide, and they never carry bookings.
@@ -468,7 +485,8 @@ window, because the repo has no sourced one (`CLAUDE_NEXT_CHANGE_RULES_DEC23.md`
 - Counts use the Results page's words. Authors see "3 copies sold.", "12 people clicked and
   nobody bought a copy." or "Count copies sold on your next post".
 - `keep` and `change` are fixed phrases. For `measure_next_time`, `change` names the count the
-  page asks for now, or reach when clicks were counted as 0 and reach was not.
+  page will ask for the next post (see "What to count next"), or reach when clicks were
+  counted as 0 and reach was not.
 - Copy says "we", never "Muse", with no em dashes and no invented numbers.
 - `check_after` is null except for `wait`.
 

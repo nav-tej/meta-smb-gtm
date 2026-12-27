@@ -597,13 +597,16 @@ def next_change(
     result: dict[str, Any] | None,
     *,
     now: datetime,
+    next_post: dict[str, Any] | None = None,
 ) -> NextChange:
     """One explainable change for an active campaign, from its latest posted post and the result
     matched to that post (the contract's table, first row that applies).
 
     Use the recorded question, then the linked draft's goal, then the Results page's
-    current question. For the next post ask for the current count. Only measured counts
-    decide, and bookings are a separate step after inquiries.
+    current question. What to count next names the question of the campaign's next post:
+    `next_post`, the draft still waiting to go out, else a new campaign post, which carries
+    the campaign's goal. Only measured counts decide, and bookings are a separate step after
+    inquiries.
     """
     if post is None:
         return NextChange(
@@ -612,7 +615,14 @@ def next_change(
             keep=KEEP_OFFER,
             change="Finish and post your draft",
         )
-    return posted_change(post, result, document, campaign.channel, now=now)
+    return posted_change(
+        post,
+        result,
+        document,
+        campaign.channel,
+        now=now,
+        next_metric=post_metric(document, campaign.id, next_post),
+    )
 
 
 def posted_change(
@@ -622,18 +632,21 @@ def posted_change(
     channel: str,
     *,
     now: datetime,
+    next_metric: OutcomeCount | None = None,
 ) -> NextChange:
     """Apply the same rules to a campaign's latest post and an account starter.
 
     Campaign drafts and saved starters keep their original question. For older posts
     fall back to setup. A saved result's question takes precedence in either case.
+    `next_metric` is the count the seller's next post will be asked for, when the caller
+    knows it (a campaign's next draft can carry its own goal); otherwise today's setup.
     """
     onboarding = _dict(document.get("onboarding"))
     asked = primary_count(onboarding)
     starter_metric = result_goal_count(post) if post.get("starter_goal") else None
     # Before the first report, name the question Results will open. After a report,
-    # the correction keeps that question but the next post follows today's setup.
-    measure_goal = starter_metric if result is None and starter_metric else asked
+    # the correction keeps that question but the next post asks its own.
+    measure_goal = starter_metric if result is None and starter_metric else (next_metric or asked)
     measure_next = _measure_change(
         _goal_words(measure_goal, onboarding, post.get("starter_goal") if result is None else None)
     )
@@ -763,6 +776,8 @@ def view(
     unlogged = next((i for i in posted if ids[i] not in logged), None)
     counts["log_href"] = _result_href(campaign, drafts[unlogged]) if unlogged is not None else None
     total = len(drafts)
+    # The first draft not posted yet: the next action finishes it before any new post.
+    waiting = next((i for i, post in enumerate(drafts) if not _is_posted(post)), None)
     # Paused, archived and review-only campaigns propose no change.
     if campaign.status == "active" and campaign.audience_id in audiences(document):
         current = now or datetime.now(UTC)
@@ -776,16 +791,30 @@ def view(
             ]
         )
         result = logged.get(_safe_id(latest.get("id"))) if latest else None
-        change = next_change(campaign, document, latest, result, now=current)
+        change = next_change(
+            campaign,
+            document,
+            latest,
+            result,
+            now=current,
+            next_post=drafts[waiting] if waiting is not None else None,
+        )
         counts["next_change"] = repeat_suggestion(
-            counts["channel_history"], campaign, latest, change
+            counts["channel_history"],
+            campaign,
+            latest,
+            change,
+            onboarding=_dict(document.get("onboarding")),
         )
         if latest and change.kind == "measure_next_time":
             if result and is_typed(result) and result.get("post_id") == latest.get("id"):
                 counts["recheck_href"] = _result_href(
                     campaign, latest, standalone=not result.get("campaign_id")
                 )
-            elif result is not None or (unlogged is not None and latest is not drafts[unlogged]):
+            # Results can only correct a typed result saved with this post's id. Opening the
+            # post again for a legacy or title-matched result would save a second record, so
+            # only a post without a result gets this link.
+            elif result is None and unlogged is not None and latest is not drafts[unlogged]:
                 counts["recheck_href"] = _result_href(campaign, latest)
 
     if campaign.status != "active":
@@ -805,7 +834,6 @@ def view(
             kind="prepare_draft", label="Write the first post", href=_campaign_link(campaign)
         )
         return CampaignView(campaign=campaign, next_action=action, **counts)
-    waiting = next((i for i, post in enumerate(drafts) if not _is_posted(post)), None)
     if waiting is not None:
         post, pid = drafts[waiting], ids[waiting]
         channel = _channel_id(post.get("channel"), campaign.channel)

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
 
 from src.models.campaigns import Campaign, ChannelHistory, ChannelRow, NextChange
-from src.models.outcome import goal_count, read_result
+from src.models.outcome import goal_count, primary_count, read_result
 
 WINDOW_DAYS = 28
 _RESULT_CHANNELS = {
@@ -41,7 +41,6 @@ def _posts(campaign: Campaign, document: dict[str, Any], now: datetime) -> dict[
     setup = campaigns.first_posts(document)
     owners: dict[str, str] = {}
     setup_links: dict[str, set[str | None]] = defaultdict(set)
-    conflicting: set[str] = set()
     for source in campaigns.campaigns(document):
         if (
             source.audience_id != campaign.audience_id
@@ -50,12 +49,10 @@ def _posts(campaign: Campaign, document: dict[str, Any], now: datetime) -> dict[
         ):
             continue
         owners[source.id] = source.goal
+        if source.goal != campaign.goal:
+            continue
         for draft in campaigns.campaign_drafts(source, setup):
-            pid = campaigns._safe_id(draft.get("id"))
-            if source.goal == campaign.goal:
-                setup_links[pid].add(source.id)
-            else:
-                conflicting.add(pid)
+            setup_links[campaigns._safe_id(draft.get("id"))].add(source.id)
 
     since = now - timedelta(days=WINDOW_DAYS)
     posts: dict[str, _Post] = {}
@@ -99,7 +96,10 @@ def _posts(campaign: Campaign, document: dict[str, Any], now: datetime) -> dict[
             include(post, {owner})
 
     # Setup links can name just the post. A shared draft counts once, on its original
-    # channel. Without a saved goal, skip drafts shared across incompatible goals.
+    # channel. A setup draft is asked the setup question whichever campaign shows it, so
+    # another campaign's goal never hides it here: `channel_history` keeps it only when that
+    # question is this campaign's count. Results logged through a campaign with another goal
+    # still don't count toward this one.
     for post in setup:
         pid = campaigns._safe_id(post.get("id"))
         if (
@@ -108,7 +108,6 @@ def _posts(campaign: Campaign, document: dict[str, Any], now: datetime) -> dict[
             and post.get("posted") is True
             and setup_links.get(pid)
             and post.get("goal", campaign.goal) == campaign.goal
-            and (pid not in conflicting or "goal" in post)
         ):
             include(post, setup_links[pid] | {None})
     return posts
@@ -155,7 +154,11 @@ def channel_history(
 
     # A campaign link alone never changes the question a setup post was measured by.
     # Campaign drafts have already passed their saved goal or owning campaign check.
-    setup_metric = campaigns.post_metric(document, None, None)
+    # A setup goal without a count of its own is asked the Results page's question, the
+    # same fallback a save stamps, so a post not logged yet still counts as posted.
+    setup_metric = campaigns.post_metric(document, None, None) or primary_count(
+        document.get("onboarding")
+    )
     posted: Counter[str] = Counter()
     measured: Counter[str] = Counter()
     positive: Counter[str] = Counter()
@@ -217,8 +220,11 @@ def repeat_suggestion(
     campaign: Campaign,
     latest: dict[str, Any] | None,
     change: NextChange,
+    *,
+    onboarding: dict[str, Any] | None = None,
 ) -> NextChange:
-    """Suggest a single experiment only after repeated, fully counted results on this channel."""
+    """Suggest a single experiment only after repeated, fully counted results on this channel.
+    The count is named as Results asks for it (`onboarding`): copies sold for an author."""
     from src.services import campaigns
 
     if (
@@ -239,11 +245,12 @@ def repeat_suggestion(
     if not row or row.measured != row.posted or row.positive_posts < 2:
         return change
     name, experiment = _EXPERIMENTS[campaign.channel]
+    counted = campaigns._goal_words(history.metric, onboarding or {}).to_count
     history.experiment_channel = campaign.channel
     return NextChange(
         kind="repeat_with_one_change",
         why=(
-            f"You reported {history.metric} on {row.positive_posts} of {row.posted} {name} posts "
+            f"You reported {counted} on {row.positive_posts} of {row.posted} {name} posts "
             f"in the last {history.window_days} days."
         ),
         keep="The same offer and audience",

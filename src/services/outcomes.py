@@ -55,6 +55,9 @@ PRIOR_UNREADABLE = (
 )
 KEY_REUSED = "This form already saved a different result. Reload the page to log another one."
 STALE_RESULT = "This result changed. Reload before saving your numbers."
+STARTER_ANSWERED = (
+    "This starter already has a result. Use Update result on it to change your numbers."
+)
 LINK_REFUSED = (
     "We couldn't tell which post this result is for, so we didn't save it. "
     "Open the post from Home or its campaign, then log it."
@@ -389,6 +392,21 @@ def _credited_by_title(
     return any(result is candidate for result in campaigns.logged_for(probe).values())
 
 
+def _same_starter(row: Any, outcome: Outcome) -> bool:
+    """A typed result for the same device starter as `outcome`. A device starter has no saved
+    post, so its goal, title and channel identify it. A result linked to a saved starter (or to
+    any post or campaign) has its own id and never matches, so two starters never share one."""
+    return (
+        isinstance(row, dict)
+        and is_typed(row)
+        and not row.get("post_id")
+        and not row.get("campaign_id")
+        and row.get("starter_goal") == outcome.starter_goal
+        and campaigns._norm(row.get("title")) == campaigns._norm(outcome.title)
+        and campaigns._platform(row.get("channel")) == campaigns._platform(outcome.channel)
+    )
+
+
 def _correct_result(
     rows: list[Any],
     outcome: Outcome,
@@ -401,7 +419,13 @@ def _correct_result(
     if not editing:
         # Older clients log separate observations without a retry key. A new keyed form
         # opened before another tab saved this post must reload and explicitly correct it.
-        if outcome.legacy or not outcome.post_id or not outcome.request_id:
+        if outcome.legacy or not outcome.request_id:
+            return None
+        if not outcome.post_id:
+            # A device starter gets the same guarantee: its saved result is updated, never
+            # joined by a second one (Results lists it with Update result).
+            if outcome.starter_goal and any(_same_starter(row, outcome) for row in rows):
+                raise OutcomeError(409, STARTER_ANSWERED)
             return None
     elif outcome.legacy or not (outcome.post_id or outcome.starter_goal):
         raise OutcomeError(409, STALE_RESULT)
