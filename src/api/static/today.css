@@ -1181,6 +1181,18 @@ dialog::backdrop {
   align-items: flex-start;
 }
 
+/* A draft that still holds a bracketed prompt for the seller to fill in (Dec 24). */
+.today-bracket-ask {
+  margin: 6px 0 0;
+  padding: 8px 12px;
+  background: #fff8e6;
+  border-left: 3px solid #b3801a;
+  border-radius: 6px;
+  color: #6a4607;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
 /* Setup v2 / Create: compact one-line failed import & clean phone hierarchy */
 .today-import-fail-line {
   grid-column: 1 / -1;

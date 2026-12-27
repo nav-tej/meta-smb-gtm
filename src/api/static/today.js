@@ -1921,6 +1921,40 @@
   function currentPost() { return currentPlan()?.posts?.[state.selected] || null; }
   const editKey = () => `${state.channel}:${state.selected}:${state.format}`;
   function currentCopy() { return { hook: $('postHook').value.trim(), caption: $('postCaption').value.trim() }; }
+  // A campaign draft with no saved fact left opens with its structure's first step in brackets,
+  // for the seller to fill in ("[A belief in the field]", Dec 23). Any bracketed words with a
+  // letter count, except a link written as [words](address).
+  const BRACKET_PROMPT_RE = /\[(?=[^[\]\n]*\p{L})[^[\]\n]*\](?!\()/u;
+  function bracketPrompt() {
+    if (isCampaignPostReadOnly()) return '';
+    const copy = currentCopy();
+    return (BRACKET_PROMPT_RE.exec(copy.hook) || BRACKET_PROMPT_RE.exec(copy.caption) || [''])[0];
+  }
+  function syncBracketLine() {
+    const line = $('bracketAskLine');
+    if (!line) return;
+    const prompt = bracketPrompt();
+    line.hidden = !prompt;
+    line.textContent = prompt ? 'Replace the words in brackets with your own before you post.' : '';
+  }
+  // Copy text, Get post and Share ask first while brackets are left; "I posted this" never does,
+  // and the words are only ever the seller's. The ask offers to go on as is.
+  function askAboutBrackets(asIsLabel, goOn) {
+    const prompt = bracketPrompt();
+    if (!prompt) return false;
+    notice(`Replace the words in brackets first: ${prompt}`, true, false, { text: asIsLabel, onClick: goOn });
+    for (const id of ['postHook', 'postCaption']) {
+      const field = $(id);
+      const at = field ? field.value.indexOf(prompt) : -1;
+      if (at < 0) continue;
+      try {
+        field.focus({ preventScroll: false });
+        field.setSelectionRange(at, at + prompt.length);
+      } catch (_) { /* Focus is a convenience; the notice says what to do. */ }
+      break;
+    }
+    return true;
+  }
   function saveEdit() {
     if (isCampaignPostReadOnly()) return;
     const copy = currentCopy();
@@ -1931,6 +1965,7 @@
     }
     invalidate();
     $('copyCount').textContent = `${$('postCaption').value.length} characters`;
+    syncBracketLine();
     persist();
     paint();
   }
@@ -2052,6 +2087,7 @@
     renderCampaignHandoffBar();
     renderCampaignPostUi();
     syncCampaignPostReadOnly();
+    syncBracketLine();
     syncShareButton();
     $('noPhoto').hidden = !!state.image || state.format === 'text';
     if ($('noPhotoSavedBtn')) {
@@ -2214,8 +2250,11 @@
       const draw = () => { ctx.drawImage(source, 0, 0); frame += 1; const seconds = (performance.now() - started) / 1000; const alpha = .1 + .05 * Math.sin(frame / 12); ctx.fillStyle = `rgba(39,83,68,${alpha})`; ctx.fillRect(80, 1825, Math.min(920, seconds / 6 * 920), 5); if (seconds >= 6) recorder.stop(); else animation = requestAnimationFrame(draw); }; animation = requestAnimationFrame(draw);
     });
   }
-  async function getPost() {
-    if (state.busy || !reviewed()) return; lock(true, 'getPost');
+  async function getPost({ bracketsOk = false } = {}) {
+    if (state.busy) return;
+    if (!bracketsOk && askAboutBrackets(state.format === 'text' ? 'Copy as is' : 'Download as is', () => getPost({ bracketsOk: true }))) return;
+    if (!reviewed()) return;
+    lock(true, 'getPost');
     try {
       if (campaignPostState && !isCampaignPostReadOnly()) {
         const dirty = campaignPostDirtyChanges();
@@ -2234,8 +2273,10 @@
       notice(`${state.format === 'video' ? 'Clip' : 'Image'} downloaded. ${copied ? 'Caption copied' : 'Caption downloaded'}. Open ${names[state.channel]} and add your post.`);
     } catch (error) { notice(error.message, true); } finally { lock(false); }
   }
-  async function sharePost() {
-    if (state.busy || !reviewed() || !canShareCurrentFormat()) return;
+  async function sharePost({ bracketsOk = false } = {}) {
+    if (state.busy || !canShareCurrentFormat()) return;
+    if (!bracketsOk && askAboutBrackets('Share as is', () => sharePost({ bracketsOk: true }))) return;
+    if (!reviewed()) return;
     lock(true, 'sharePost');
     let captionCopied = false;
     const fmt = state.format || 'image';
@@ -3056,10 +3097,12 @@
       persist();
     });
   }
-  $('getPost').addEventListener('click', getPost);
-  if ($('sharePost')) $('sharePost').addEventListener('click', sharePost);
-  $('copyOnly').addEventListener('click', async () => {
-    if (state.busy || !reviewed({ needPhoto: false })) return;
+  $('getPost').addEventListener('click', () => getPost());
+  if ($('sharePost')) $('sharePost').addEventListener('click', () => sharePost());
+  async function copyOnly({ bracketsOk = false } = {}) {
+    if (state.busy) return;
+    if (!bracketsOk && askAboutBrackets('Copy as is', () => copyOnly({ bracketsOk: true }))) return;
+    if (!reviewed({ needPhoto: false })) return;
     if (campaignPostState && !isCampaignPostReadOnly()) {
       const dirty = campaignPostDirtyChanges();
       if (Object.keys(dirty).length) {
@@ -3078,7 +3121,8 @@
     render();
     trackActivation(copied ? 'post_copied' : 'post_downloaded');
     notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.');
-  });
+  }
+  $('copyOnly').addEventListener('click', () => copyOnly());
   // "I posted this" waits for this call with the page locked, so a request that never answers
   // gives up here and Create keeps the device's posted state ("on this device").
   const MARK_POSTED_TIMEOUT_MS = 8000;
