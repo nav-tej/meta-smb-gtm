@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple, get_args
 
+from src.models.content_plan import Channel
 from src.models.seller import (
     CompetitorEntry,
     CompetitorRole,
@@ -25,11 +26,27 @@ from src.models.seller import (
 )
 from src.models.voice import VoiceProfile
 from src.services import youtube_channels
+from src.services.move_posts import (
+    TASK_MOVES,
+    MoveFacts,
+    SellerKind,
+    item_page,
+    move_post,
+)
 
 
 def _possessive(name: str) -> str:
     """ "Wild Meadow Prints'" and "Kiln Row's": a name ending in s takes an apostrophe only."""
     return f"{name}'" if name.rstrip().lower().endswith("s") else f"{name}'s"
+
+
+# What callers pass when setup has no name yet (a refused Etsy page, say). Not a name to print:
+# "Invite custom orders for Your business" (Dec 26). Create's `realName` keeps the same list.
+_NAME_STAND_INS = {"", "your business", "your shop", "your studio", "my shop"}
+
+
+def _is_named(name: str) -> bool:
+    return name.strip().lower() not in _NAME_STAND_INS
 
 
 def _extract_profile_parts(
@@ -157,7 +174,15 @@ _CHANNEL_NAMES = {
     "amazon_author": "Amazon Author",
     "newsletter": "Newsletter",
     "email": "Newsletter",
+    "google_business": "Google Business Profile",
     "saatchiart": "Saatchi Art",
+}
+# Where Create can make a post, by the ids setup and the scan save. "etsy" and "website" are where
+# people buy, not where a post goes.
+_POST_CHANNELS = {
+    **{channel: channel for channel in get_args(Channel)},
+    "newsletter": "email",
+    "substack": "email",
 }
 _YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,}$")
 
@@ -165,6 +190,62 @@ _YOUTUBE_CHANNEL_ID_RE = re.compile(r"^UC[A-Za-z0-9_-]{20,}$")
 def _channel_name(channel: object) -> str:
     key = str(channel or "").strip()
     return _CHANNEL_NAMES.get(key.lower(), key.title())
+
+
+class ChannelWords(NamedTuple):
+    """How a move's advice names its channel. Empty while we don't know where the seller posts."""
+
+    on: str = ""  # " on LinkedIn", " in your newsletter"
+    kind: str = ""  # "LinkedIn " before "post" or "note"
+
+    @property
+    def post(self) -> str:
+        return f"Post{self.on}" if self.on else "Write a post"
+
+
+def _channel_words(channel: str) -> ChannelWords:
+    name = _channel_name(channel)
+    return ChannelWords(f" on {name}", f"{name} ")
+
+
+def _own_channel_words(channel: str) -> ChannelWords:
+    if channel == "email":
+        return ChannelWords(" in your newsletter", "newsletter ")
+    return _channel_words(channel) if channel else ChannelWords()
+
+
+def _own_channels(saved: list[str], entries: list[SellerMemoryEntry]) -> list[str]:
+    """A seller's channels: the ones they saved, then the ones confirmed on their profile while
+    none of the saved ones takes a post. Mirrored by `ownSavedChannels` in today.js.
+
+    A consultant whose site links LinkedIn was told to post on Instagram (Dec 27).
+    """
+    channels = [channel.lower() for channel in saved]
+    if any(channel in _POST_CHANNELS for channel in channels):
+        return channels
+    keys = [e.key.removeprefix("channels.") for e in entries if e.key.startswith("channels.")]
+    found = [key for key in keys if key not in {"active", "extra"}]
+    website = ["website"] if found and not channels else []  # where we found them
+    return list(dict.fromkeys([*channels, *found, *website]))
+
+
+_SENTENCE_START = re.compile(r"(?:i|we|my|our|i['’]m|we['’]re)\b", re.IGNORECASE)
+
+
+def _typed_offer(entries: list[SellerMemoryEntry]) -> str:
+    """The first thing the seller named in setup in their own words, else "".
+
+    Setup's chips ("Prints", "Originals") name a kind of thing, so they never count, and neither
+    does a sentence ("I paint pet portraits"): a post's opening line needs a name.
+    """
+    for entry in entries:
+        typed = str(entry.data.get("typed") or "")
+        if entry.key != "offer.focus" or typed.lower() not in entry.value.lower():
+            continue
+        first = re.split(r"[,;\n]", typed)[0].strip(" .")
+        if 2 < len(first) <= 80 and not _SENTENCE_START.match(first):
+            return first[0].upper() + first[1:]
+    return ""
 
 
 def _format_channel_value(platform: str, handle: str, url: str) -> str:
@@ -1836,6 +1917,8 @@ def _build_editor_defaults_for_move(
     short_price: str,
     is_draft_override: bool,
     books: bool = False,
+    own: bool = False,
+    item: SellerMemoryEntry | None = None,
 ) -> dict[str, Any]:
     mapped_goal = "story"
     if move is not None:
@@ -1864,7 +1947,8 @@ def _build_editor_defaults_for_move(
         "recommendation_title": move["title"] if move else "",
         "recommendation_action": move["action"] if move else "",
         "business_name": business_name,
-        "product_name": move_video_title or effective_product or business_name,
+        # A business name is not an item: Create asks the seller to choose one instead (Dec 26).
+        "product_name": move_video_title or effective_product or ("" if own else business_name),
         "destination": "other" if is_video_move else (effective_destination or "website"),
         "channel": move["channel"] if move else primary_channel,
         "goal": mapped_goal,
@@ -1897,10 +1981,21 @@ def _build_editor_defaults_for_move(
         "placement": move.get("placement", default_placement) if move else default_placement,
         "placement_note": "App export preset (not verified Meta policy)",
     }
+    if item is not None and not is_video_move:
+        # The item's own words and page, so the week's other posts are about it too. A seller who
+        # sends buyers elsewhere (Etsy, a booking page) keeps that link.
+        defaults["product_description"] = _item_description(item)
+        if effective_destination in {"", "website"}:
+            move_dest_url = item_page(item.url)
     if move_dest_url:
         defaults["destination_url"] = move_dest_url
         defaults["product_link"] = move_dest_url
     return defaults
+
+
+def _item_description(item: SellerMemoryEntry | None) -> str:
+    raw = (item.data if item else {}).get("description")
+    return " ".join(raw.split())[:300] if isinstance(raw, str) else ""
 
 
 # The goal picked in setup (`onboarding.goal`), in the seller's words: GOAL_LABELS in welcome.js.
@@ -1931,6 +2026,7 @@ def _services_moves(
     business_name: str,
     subject_label: str,
     primary_channel: str,
+    channel_words: ChannelWords,
     allowed_channels: list[str],
     destination: str,
     short_price: str,
@@ -1939,7 +2035,7 @@ def _services_moves(
     any_comp: CompetitorEntry | None,
 ) -> list[dict[str, Any]]:
     """Moves for a business that sells a service. Same categories, so scoring still applies."""
-    channel_title = _channel_name(primary_channel)
+    who = business_name if _is_named(business_name) else "you"
 
     def comp_fields(comp: CompetitorEntry | None) -> dict[str, Any]:
         return {
@@ -1959,9 +2055,9 @@ def _services_moves(
         {
             "id": "move-services-offer",
             "category": "price_reference",
-            "title": f"Say what a first project with {business_name} includes",
+            "title": f"Say what a first project with {who} includes",
             "action": (
-                f"Publish one {channel_title} post that names {subject_label}, who it is for "
+                f"Publish one {channel_words.kind}post that names {subject_label}, who it is for "
                 "and how to start (a call, a message or a short form), and link to that page."
             ),
             "channel": primary_channel,
@@ -1977,7 +2073,7 @@ def _services_moves(
             "category": "similar_audience",
             "title": "Share a recent client result, with permission",
             "action": (
-                f"Post on {channel_title} about one recent project: what the client needed, "
+                f"{channel_words.post} about one recent project: what the client needed, "
                 "what changed, and only results you can show."
             ),
             "channel": primary_channel,
@@ -1991,9 +2087,9 @@ def _services_moves(
         {
             "id": "move-services-process",
             "category": "inspiration",
-            "title": f"Show how {business_name} works with clients",
+            "title": f"Show how {who} {'work' if who == 'you' else 'works'} with clients",
             "action": (
-                f"Post a short {channel_title} note or clip about one step of how you work"
+                f"Post a short {channel_words.kind}note or clip about one step of how you work"
                 f"{style_note}."
             ),
             "channel": primary_channel,
@@ -2007,9 +2103,10 @@ def _services_moves(
         {
             "id": "move-services-invite",
             "category": "commission",
-            "title": f"Answer one question people ask {business_name}",
+            "title": f"Answer one question people ask {who}",
             "action": (
-                f"Answer a question prospects often ask, on {channel_title}, then invite them to "
+                "Answer a question prospects often ask"
+                f"{',' + channel_words.on if channel_words.on else ''}, then invite them to "
                 "message you or book a call. Do not promise results."
             ),
             "channel": primary_channel,
@@ -2181,11 +2278,16 @@ def rank_seller_recommendations(
         elif "channels" in ignored_keys:
             effective_channels = []
         else:
-            effective_channels = [c.lower() for c in pref.access.channels]
+            effective_channels = (
+                _own_channels(pref.access.channels, active_entries)
+                if business_type is not None
+                else [c.lower() for c in pref.access.channels]
+            )
 
     # Accepted structured profile facts (own workspace only; never sample, proposed, or dismissed).
     accepted_profile_item: SellerMemoryEntry | None = None
     accepted_story_entry: SellerMemoryEntry | None = None
+    item_candidates: list[SellerMemoryEntry] = []
     if business_type is not None:
         item_candidates = [
             e for e in unignored_entries if e.key.startswith(("offer.item.", "books.", "services."))
@@ -2205,6 +2307,9 @@ def rank_seller_recommendations(
                 effective_product = str(
                     accepted_profile_item.title or accepted_profile_item.value or ""
                 ).strip()[:180]
+        if not effective_product:
+            # No page to read an item from (Etsy refuses us): the item is what they typed.
+            effective_product = _typed_offer(unignored_entries)
         accepted_story_entry = next(
             (e for e in unignored_entries if e.key == "story.about" and e.value.strip()),
             None,
@@ -2214,16 +2319,52 @@ def rank_seller_recommendations(
     price_entry = _first_entry("price_range")
     if price_entry and not effective_destination and _norm_scope_token(price_entry.destination):
         effective_destination = str(price_entry.destination).strip()
+    # The item's own price beats the shop's range: a suggestion never pairs a $48 print with the
+    # $24 that "Listed prices start at $24" names (Dec 26).
+    chosen_item = next(
+        (
+            e
+            for e in item_candidates
+            if str(e.title or e.value or "").strip()[:180].lower() == effective_product.lower()
+        ),
+        None,
+    )
+    item_price = str(chosen_item.price or "").strip() if chosen_item else ""
+    price_names_item = bool(
+        price_entry
+        and effective_product
+        and _norm_scope_token(price_entry.product_key) == _norm_scope_token(effective_product)
+    )
     price_claim = str(
         override.get("price_claim")
-        or (price_entry.value if price_entry else "")
-        or (
-            accepted_profile_item.price
-            if accepted_profile_item and accepted_profile_item.price
-            else ""
-        )
+        or (price_entry.value if price_entry and (price_names_item or not item_price) else "")
+        or item_price
     ).strip()
     short_price = _extract_short_price(price_claim)
+    # Only the shop's prices are known: they say where prices start, never what one item costs.
+    shop_price_only = bool(short_price) and not (
+        item_price or price_names_item or override.get("price_claim")
+    )
+    price_from_range = shop_price_only and chosen_item is not None
+    if price_from_range:
+        in_range = _extract_price_tokens([price_claim])
+        same = [token for token in in_range if token[0] == in_range[0][0]]
+        short_price = min(same, key=lambda token: token[1])[2] if same else short_price
+    claim = "" if price_from_range else short_price
+    # A price is "the lowest" only when we know a higher one and none lower, or the seller's price
+    # fact says prices start there: a $48 print led as the entry offer beside a $24 one (Dec 26).
+    known = [
+        (currency, amount)
+        for text in [price_claim, *(item.price or "" for item in item_candidates)]
+        for currency, amount, _display in _extract_price_tokens([text])
+    ]
+    is_lowest_price = False
+    for currency, lead, _display in _extract_price_tokens([short_price])[:1]:
+        amounts = [amount for other, amount in known if other == currency]
+        starts_here = re.search(r"\b(?:start|from\b)", price_claim, re.IGNORECASE)
+        is_lowest_price = min(amounts, default=0) >= lead and bool(
+            starts_here or max(amounts) > lead
+        )
 
     # Gather excluded channels from active unignored entries, override, and dismiss signals.
     excluded_channels: set[str] = set()
@@ -2250,6 +2391,15 @@ def rank_seller_recommendations(
 
     all_channels_excluded = len(allowed_channels) == 0
     primary_channel: str | None = allowed_channels[0] if allowed_channels else None
+    channel_words = _channel_words(primary_channel or "")
+    their_channels = set(effective_channels)
+    if business_type is not None:
+        # The post goes to a channel Create has, and the advice names it only when it is theirs.
+        posting = [_POST_CHANNELS[ch] for ch in allowed_channels if ch in _POST_CHANNELS]
+        primary_channel = posting[0] if posting else primary_channel
+        if effective_channels:
+            their_channels.update(posting)
+        channel_words = _own_channel_words(posting[0] if posting and effective_channels else "")
     active_comps = [c for c in (competitor_entries or pref.competitor_entries) if c.selected]
 
     comp_by_role: dict[CompetitorRole, CompetitorEntry] = {}
@@ -2263,16 +2413,21 @@ def rank_seller_recommendations(
 
     non_artist_shop = business_type in {"products", "both"}
     both = business_type == "both"
+    # The sample artist (no business type) keeps its original wording.
+    own = business_type is not None
+    named = not own or _is_named(business_name)
+    whose = _possessive(business_name) if named else "your"
+    for_whom = f" for {business_name}" if named else ""
     subject_label = effective_product or (
-        f"{_possessive(business_name)} main service"
+        f"{whose} main service"
         if services
         else (
-            f"a book by {business_name}"
+            (f"a book by {business_name}" if named else "your book")
             if books
             else (
-                f"{_possessive(business_name)} best seller"
+                f"{whose} best seller"
                 if non_artist_shop
-                else f"{business_name} featured work"
+                else (f"{business_name} featured work" if named else "your featured work")
             )
         )
     )
@@ -2284,16 +2439,15 @@ def rank_seller_recommendations(
             business_name=business_name,
             subject_label=subject_label,
             primary_channel=primary_channel,
+            channel_words=channel_words,
             allowed_channels=allowed_channels,
             destination=effective_destination,
-            short_price=short_price,
+            short_price=claim,
             price_comp=price_comp,
             insp_comp=insp_comp,
             any_comp=any_comp,
         )
     elif primary_channel is not None and books:
-        channel_title = _channel_name(primary_channel)
-
         # Move A (same ID, minutes, base_score, category as products): author-chosen excerpt
         comp_a = price_comp or any_comp
         comp_a_name = _competitor_display(comp_a) if comp_a else "watched authors"
@@ -2304,8 +2458,8 @@ def rank_seller_recommendations(
                 "category": "price_reference",
                 "title": f"Share a short excerpt you choose from {subject_label}",
                 "action": (
-                    f"Paste a few lines you choose from {subject_label} on {channel_title}"
-                    + (f" ({short_price})" if short_price else "")
+                    f"Paste a few lines you choose from {subject_label}{channel_words.on}"
+                    + (f" ({claim})" if claim else "")
                     + " and link straight to your book page or bookstore link."
                 ),
                 "channel": primary_channel,
@@ -2315,8 +2469,8 @@ def rank_seller_recommendations(
                 "competitor_used": comp_a_name if comp_a else None,
                 "competitor_role": comp_a.role if comp_a else None,
                 "competitor_rationale": comp_a_why,
-                "price_claim": short_price,
-                "cta": f"See the book ({short_price})" if short_price else "See the book",
+                "price_claim": claim,
+                "cta": f"See the book ({claim})" if claim else "See the book",
             }
         )
 
@@ -2330,7 +2484,7 @@ def rank_seller_recommendations(
                 "category": "similar_audience",
                 "title": f"Ask readers who finished {subject_label} for an honest review",
                 "action": (
-                    f"Post on {channel_title} inviting readers who finished {subject_label} "
+                    f"{channel_words.post} inviting readers who finished {subject_label} "
                     "to leave an honest review in their own words on their bookstore or "
                     "reading site."
                 ),
@@ -2341,24 +2495,24 @@ def rank_seller_recommendations(
                 "competitor_used": comp_b_name if comp_b else None,
                 "competitor_role": comp_b.role if comp_b else None,
                 "competitor_rationale": comp_b_why,
-                "price_claim": short_price,
+                "price_claim": claim,
                 "cta": "Leave an honest review",
             }
         )
 
         # Move C (same ID, minutes, base_score, category as products): The story behind the book
         comp_c = insp_comp or any_comp
-        comp_c_name = _competitor_display(comp_c) if comp_c else "similar authors"
+        comp_c_name = _competitor_display(comp_c) if comp_c else ""
         comp_c_why = (comp_c.rationale or comp_c.reason).strip() if comp_c else ""
+        style = f"adapted in style from {comp_c_name}, " if comp_c else ""
         candidates.append(
             {
                 "id": "move-inspiration-story",
                 "category": "inspiration",
                 "title": f"The story behind {subject_label}",
                 "action": (
-                    f"Share a cover or desk photo for {subject_label} on {channel_title} with "
-                    f"2–3 sentences about what sparked the book (adapted in style from "
-                    f"{comp_c_name}, in your own voice)."
+                    f"Share a cover or desk photo for {subject_label}{channel_words.on} with "
+                    f"2–3 sentences about what sparked the book ({style}in your own voice)."
                 ),
                 "channel": primary_channel,
                 "goal": "story",
@@ -2379,7 +2533,7 @@ def rank_seller_recommendations(
                 "category": "commission",
                 "title": f"Ask readers a question about {subject_label}",
                 "action": (
-                    f"Post a question tied to {subject_label} on {channel_title} and invite "
+                    f"Post a question tied to {subject_label}{channel_words.on} and invite "
                     "reader replies, book club notes, or signing inquiries."
                 ),
                 "channel": primary_channel,
@@ -2423,31 +2577,47 @@ def rank_seller_recommendations(
                 }
             )
     elif primary_channel is not None:
-        channel_title = _channel_name(primary_channel)
-
         # Move A: Price positioning / Entry offer (rises when competitor role == "price_reference")
         comp_a = price_comp or any_comp
-        comp_a_name = (
-            _competitor_display(comp_a)
-            if comp_a
-            else ("watched businesses" if both else "watched shops")
-        )
+        comp_a_name = _competitor_display(comp_a) if comp_a else "watched shops"
         comp_a_why = (comp_a.rationale or comp_a.reason).strip() if comp_a else ""
-        entry_word = "entry offer" if non_artist_shop else "entry work"
-        price_lead_headline = (
-            f"Lead with your {short_price} {entry_word} against {comp_a_name}"
-            if short_price
-            else f"Clarify your entry price tier against {comp_a_name}"
-        )
+        lead_words = short_price or "a clear starting price"
+        if own:
+            if shop_price_only and not is_lowest_price:
+                lead_words = "a clear price"
+            # Name another shop only when the seller watches one.
+            against = f" against {comp_a_name}" if comp_a else ""
+            if short_price and is_lowest_price:
+                price_lead_headline = f"Lead with your lowest price ({short_price}){against}"
+            elif short_price and effective_product:
+                price_lead_headline = f"Lead with {subject_label} at {short_price}{against}"
+            elif short_price:
+                price_lead_headline = f"Lead with a clear price ({short_price}){against}"
+            else:
+                price_lead_headline = f"Show a clear starting price{against}"
+        else:
+            price_lead_headline = (
+                f"Lead with your {short_price} entry work against {comp_a_name}"
+                if short_price
+                else f"Clarify your entry price tier against {comp_a_name}"
+            )
         candidates.append(
             {
                 "id": "move-price-positioning",
                 "category": "price_reference",
                 "title": price_lead_headline,
                 "action": (
-                    f"Publish one {channel_title} post pairing {subject_label} with "
-                    f"{short_price or 'a clear starting price'} and link straight to your "
-                    f"{'product or booking page' if both else 'listing'}."
+                    (
+                        f"Publish one {channel_words.kind}post that shows {subject_label}, says "
+                        f"your prices start at {short_price} and links straight to your "
+                        f"{'product or booking page' if both else 'listing'}."
+                    )
+                    if own and shop_price_only and is_lowest_price
+                    else (
+                        f"Publish one {channel_words.kind}post pairing {subject_label} with "
+                        f"{lead_words} and link straight to your "
+                        f"{'product or booking page' if both else 'listing'}."
+                    )
                 ),
                 "channel": primary_channel,
                 "goal": "visits",
@@ -2456,12 +2626,8 @@ def rank_seller_recommendations(
                 "competitor_used": comp_a_name if comp_a else None,
                 "competitor_role": comp_a.role if comp_a else None,
                 "competitor_rationale": comp_a_why,
-                "price_claim": short_price,
-                "cta": (
-                    f"Shop {short_price}"
-                    if short_price
-                    else ("See options" if both else "See listing")
-                ),
+                "price_claim": claim,
+                "cta": (f"Shop {claim}" if claim else ("See options" if both else "See listing")),
             }
         )
 
@@ -2474,19 +2640,22 @@ def rank_seller_recommendations(
                 "id": "move-similar-audience",
                 "category": "similar_audience",
                 "title": (
-                    f"Reach {_possessive(business_name)} audience with a gift or class angle"
+                    f"Reach {whose} audience with a gift or class angle"
                     if both
-                    else f"Reach {_possessive(business_name)} buyer audience"
-                    " with a ready-to-gift angle"
+                    else (
+                        f"Reach {whose} buyer audience with a ready-to-gift angle"
+                        if named
+                        else "Reach your buyers with a ready-to-gift angle"
+                    )
                 ),
                 "action": (
                     (
-                        f"Share {subject_label} on {channel_title} showing how people buy, gift, "
+                        f"Share {subject_label}{channel_words.on} showing how people buy, gift, "
                         "or book it."
                     )
                     if both
                     else (
-                        f"Share {subject_label} on {channel_title} showing how buyers place or "
+                        f"Share {subject_label}{channel_words.on} showing how buyers place or "
                         "gift it in a real home setting."
                     )
                 ),
@@ -2497,23 +2666,16 @@ def rank_seller_recommendations(
                 "competitor_used": comp_b_name if comp_b else None,
                 "competitor_role": comp_b.role if comp_b else None,
                 "competitor_rationale": comp_b_why,
-                "price_claim": short_price,
+                "price_claim": claim,
                 "cta": "Explore gift or booking option" if both else "Explore gift option",
             }
         )
 
         # Move C: Creative / Process Inspiration (rises on inspiration or story goal)
         comp_c = insp_comp or any_comp
-        comp_c_name = (
-            _competitor_display(comp_c)
-            if comp_c
-            else (
-                "similar businesses"
-                if both
-                else ("similar shops" if non_artist_shop else "inspiring studios")
-            )
-        )
+        comp_c_name = _competitor_display(comp_c) if comp_c else "inspiring studios"
         comp_c_why = (comp_c.rationale or comp_c.reason).strip() if comp_c else ""
+        style = f"adapted in style from {comp_c_name}, " if comp_c or not own else ""
         candidates.append(
             {
                 "id": "move-inspiration-story",
@@ -2525,8 +2687,7 @@ def rank_seller_recommendations(
                 ),
                 "action": (
                     f"Post your original photo of {subject_label} with 2–3 sentences about your "
-                    f"process and materials (adapted in style from {comp_c_name}, "
-                    "in your own voice)."
+                    f"process and materials ({style}in your own voice)."
                 ),
                 "channel": primary_channel,
                 "goal": "story",
@@ -2546,28 +2707,28 @@ def rank_seller_recommendations(
                 "id": "move-commission-invite",
                 "category": "commission",
                 "title": (
-                    f"Invite bookings or custom orders for {business_name}"
+                    f"Invite bookings or custom orders{for_whom}"
                     if both
                     else (
-                        f"Invite custom orders for {business_name}"
+                        f"Invite custom orders{for_whom}"
                         if non_artist_shop
-                        else f"Invite custom commissions for {business_name}"
+                        else f"Invite custom commissions{for_whom}"
                     )
                 ),
                 "action": (
                     (
-                        f"Show {subject_label} on {channel_title} and invite people to message "
+                        f"Show {subject_label}{channel_words.on} and invite people to message "
                         "about bookings, services, or custom orders."
                     )
                     if both
                     else (
                         (
-                            f"Show {subject_label} on {channel_title} and invite buyers to message "
+                            f"Show {subject_label}{channel_words.on} and invite buyers to message "
                             "for custom options without quoting an upfront custom price."
                         )
                         if non_artist_shop
                         else (
-                            f"Show {subject_label} on {channel_title} and invite buyers to message "
+                            f"Show {subject_label}{channel_words.on} and invite buyers to message "
                             "for custom sizes without quoting an upfront commission price."
                         )
                     )
@@ -2606,8 +2767,11 @@ def rank_seller_recommendations(
                         f"{effective_destination or 'your shop'}"
                     ),
                     "action": (
-                        "Update up to 5 shop titles with room-specific search terms and verify "
-                        "cross-channel links (requires ~40 minutes)."
+                        "Update up to 5 listing titles with the words buyers search for, then "
+                        "check the links between your pages (about 40 minutes)."
+                        if own
+                        else "Update up to 5 shop titles with room-specific search terms and "
+                        "verify cross-channel links (requires ~40 minutes)."
                     ),
                     "channel": refresh_channel,
                     "goal": "visits",
@@ -2637,27 +2801,26 @@ def rank_seller_recommendations(
             v_id = selected_video["video_id"]
             v_title = selected_video["title"]
             v_watch_url = f"https://www.youtube.com/watch?v={v_id}"
-            channel_title = _channel_name(primary_channel)
             if business_type == "services":
                 v_action = (
-                    f"Post on {channel_title} about what you cover in “{v_title}”, who the "
+                    f"{channel_words.post} about what you cover in “{v_title}”, who the "
                     "service helps, and link to the video so prospective clients can watch "
                     "and get in touch."
                 )
             elif business_type == "both":
                 v_action = (
-                    f"Post on {channel_title} sharing a takeaway from “{v_title}”, how it "
+                    f"{channel_words.post} sharing a takeaway from “{v_title}”, how it "
                     "connects to your products and services, and link to the video."
                 )
             elif books:
                 v_action = (
-                    f"Post on {channel_title} introducing what you share in “{v_title}”, "
+                    f"{channel_words.post} introducing what you share in “{v_title}”, "
                     f"connect it to {subject_label}, and link to the video for readers "
                     "who want a closer look."
                 )
             else:
                 v_action = (
-                    f"Post on {channel_title} introducing what you show in “{v_title}”, "
+                    f"{channel_words.post} introducing what you show in “{v_title}”, "
                     f"connect it to {subject_label}, and link to the video for buyers "
                     "who want a closer look."
                 )
@@ -2686,6 +2849,30 @@ def rank_seller_recommendations(
                 }
             )
 
+    if business_type is not None:
+        proof = next(
+            (e for e in unignored_entries if e.key.startswith("proof.result.") and e.value.strip()),
+            None,
+        )
+        facts = MoveFacts(
+            title=effective_product,
+            description=_item_description(chosen_item),
+            price=claim,
+            prices_start_at=short_price if price_from_range else "",
+            story=accepted_story_entry.value if accepted_story_entry else "",
+            result=proof.value if proof else "",
+            link=item_page(chosen_item.url) if chosen_item else "",
+        )
+        kind: SellerKind = "books" if books else business_type
+        for move in candidates:
+            move["makes_post"] = move["id"] not in TASK_MOVES
+            move["post"] = move_post(
+                move["id"],
+                facts._replace(video_title=str(move.get("video_title") or "")),
+                kind=kind,
+                channel=str(move["channel"]),
+            )
+
     already_tried = {
         s.title.lower().strip() for s in signals if s.reason == "already_tried" and s.title
     }
@@ -2701,9 +2888,7 @@ def rank_seller_recommendations(
         # 1. Competitor role & rationale boost (or saved video grounding)
         cat = move["category"]
         if move["id"] in {"move-share-video", "move-most-watched-video"}:
-            reasons.append(
-                f"Uses your saved video “{move['video_title']}” on {_channel_name(move['channel'])}"
-            )
+            reasons.append(f"Uses your saved video “{move['video_title']}”{channel_words.on}")
             used_entries.append(
                 {
                     "id": f"video:{move['video_id']}",
@@ -2869,19 +3054,17 @@ def rank_seller_recommendations(
         # De-duplicate used_entries by id
         dedup_entries = list({u["id"]: u for u in used_entries}.values())
 
-        why_this_fits = (
-            "; ".join(reasons)
-            if reasons
-            else (
-                f"Uses {_possessive(business_name)} {_channel_name(move['channel'])} channel. "
-                "Based on your setup, not new research."
-                if move.get("channel")
-                else f"Based on {_possessive(business_name)} saved setup, not new research."
-            )
-        )
+        if reasons:
+            why_this_fits = "; ".join(reasons)
+        elif own and move["channel"] not in their_channels:
+            why_this_fits = f"Based on {whose} saved setup, not new research."
+        else:
+            place = _channel_name(move["channel"])
+            place = "website" if own and place == "Website" else f"{place} channel"
+            why_this_fits = f"Uses {whose} {place}. Based on your setup, not new research."
         # Explicit missing-fact prompts (never fabricate price, audience, or checkout readiness)
         missing_facts: list[str] = []
-        if not short_price:
+        if not claim:
             missing_facts.append(
                 "Price not set. Leave it blank or add your starting price before sharing."
             )
@@ -2975,6 +3158,16 @@ def rank_seller_recommendations(
                         "value": short_price,
                         "source": "draft_override",
                         "scope": "draft",
+                    }
+                )
+            elif chosen_item and item_price and not price_names_item:
+                approved_facts.append(
+                    {
+                        "id": f"{chosen_item.id}:price",
+                        "label": "Listed price",
+                        "value": claim,
+                        "source": chosen_item.source,
+                        "scope": "product",
                     }
                 )
             elif price_entry and not any(f["id"] == price_entry.id for f in approved_facts):
@@ -3076,9 +3269,11 @@ def rank_seller_recommendations(
             caption_length=eff_caption_len,
             tone=eff_tone,
             avoid_list=avoid_list,
-            short_price=short_price,
+            short_price=claim,
             is_draft_override=bool(override),
             books=books,
+            own=own,
+            item=chosen_item,
         )
 
     top = ranked[0] if ranked else None
@@ -3116,9 +3311,11 @@ def rank_seller_recommendations(
             caption_length=eff_caption_len,
             tone=eff_tone,
             avoid_list=avoid_list,
-            short_price=short_price,
+            short_price=claim,
             is_draft_override=bool(override),
             books=books,
+            own=own,
+            item=chosen_item,
         )
     )
 

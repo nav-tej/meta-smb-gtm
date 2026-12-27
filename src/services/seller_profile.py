@@ -1588,6 +1588,7 @@ def build_profile_recommendations(
     business_type: str | None = None,
     competitors: list[CompetitorEntry] | None = None,
     signals: dict[str, Any] | None = None,
+    videos_saved: bool = False,
 ) -> list[dict[str, Any]]:
     """Deterministic, zero-model-call recommendations (at most 3): first post, fix, source."""
     active = _active_entries(entries)
@@ -1604,11 +1605,15 @@ def build_profile_recommendations(
         if best.image:
             parts.append("a photo")
         if best.price:
-            parts.append(f"a listed price ({best.price})")
+            parts.append(f"a price ({best.price})")
         if best.url:
-            parts.append("a direct link")
+            parts.append("a link")
+        # Create offers the photo and never picks it, so this must not promise a post with one.
+        found = " and ".join(filter(None, [", ".join(parts[:-1]), *parts[-1:]]))
+        where = "in your profile" if best.source == "user_input" else "on your pages"
         ready_note = (
-            f"It already has {', '.join(parts)} from your pages."
+            f"We found {found} for it {where}."
+            + (" You pick the photo in Create." if best.image else "")
             if parts
             else "It is ready to turn into your first post."
         )
@@ -1662,9 +1667,12 @@ def build_profile_recommendations(
         or bool({"substack", "newsletter", "email"} & linked_platforms)
     )
     without_photos = [e for e in items if not (e.image or "").strip()]
+    # A page that refused us, or no page at all: nothing below may say what it does or doesn't have.
+    pages_read = not (sig.get("site_blocked") or sig.get("no_link"))
 
     noun_plural = "books" if kind == "books" else ("services" if kind == "services" else "items")
 
+    asks_for_channel = False
     if items and unpriced:
         count_text = (
             f"{len(unpriced)} of your {len(items)} {noun_plural} show no price"
@@ -1688,25 +1696,26 @@ def build_profile_recommendations(
         recs.append(
             {
                 "kind": "fix",
-                "title": "No About story found on your pages",
+                "title": "No About story found on your pages" if pages_read else "Add your story",
                 "detail": "Add three sentences about who you are and why you make your work.",
                 "action": {
-                    "label": "Add your story",
+                    "label": "Add your story" if pages_read else "Write it now",
                     "href": "/welcome?edit=1#what_makes_you_different",
                 },
             }
         )
-    elif main_channel not in linked_platforms:
+    elif pages_read and main_channel not in linked_platforms:
         ch_label = _channel_name(main_channel)
+        asks_for_channel = True
         recs.append(
             {
                 "kind": "fix",
-                "title": f"Your {ch_label} is not linked from your website",
+                "title": f"No {ch_label} link found on your website",
                 "detail": f"Link your {ch_label} so visitors can follow you after reading a page.",
                 "action": {"label": f"Add {ch_label}", "href": "/welcome?edit=1#where_you_sell"},
             }
         )
-    elif not has_email:
+    elif pages_read and not has_email:
         recs.append(
             {
                 "kind": "fix",
@@ -1732,9 +1741,16 @@ def build_profile_recommendations(
             }
         )
 
-    # 3. One source to add: Instagram or YouTube, or "Watch 2 similar sellers" when 0 watched.
+    # 3. One source to add: Instagram, videos, or "Watch 2 similar sellers" when 0 watched.
     watched = [c for c in (competitors or []) if c.selected]
-    if "instagram" not in linked_platforms and kind != "services":
+    # We read the videos the seller pastes, never a channel, so say that and open that box.
+    share_videos = {
+        "kind": "source",
+        "title": "Share one of your YouTube videos",
+        "detail": "Paste links to your videos and we suggest a post that shares one.",
+        "action": {"label": "Add video links", "href": "/profile#pfContextSection"},
+    }
+    if "instagram" not in linked_platforms and kind != "services" and not asks_for_channel:
         recs.append(
             {
                 "kind": "source",
@@ -1745,15 +1761,8 @@ def build_profile_recommendations(
                 "action": {"label": "Add Instagram", "href": "/welcome?edit=1#where_you_sell"},
             }
         )
-    elif "youtube" not in linked_platforms and kind in {"creator", "services", "books"}:
-        recs.append(
-            {
-                "kind": "source",
-                "title": "Add your YouTube channel",
-                "detail": ("Bring in recent videos so we can suggest posts in your own voice."),
-                "action": {"label": "Add YouTube", "href": "/welcome?edit=1#where_you_sell"},
-            }
-        )
+    elif "youtube" in linked_platforms and not videos_saved:
+        recs.append(share_videos)
     elif not watched:
         peer_word = (
             "authors" if kind == "books" else ("businesses" if kind == "services" else "sellers")
@@ -1762,19 +1771,13 @@ def build_profile_recommendations(
             {
                 "kind": "source",
                 "title": f"Watch 2 similar {peer_word}",
-                "detail": "See what peers publish and price so your weekly moves stay grounded.",
-                "action": {"label": "Add peers", "href": "/digest"},
+                "detail": "See what they publish and charge, so your weekly ideas compare with "
+                "something real.",
+                "action": {"label": "Add a site to watch", "href": "/profile#competitors"},
             }
         )
-    elif "youtube" not in linked_platforms:
-        recs.append(
-            {
-                "kind": "source",
-                "title": "Add your YouTube channel",
-                "detail": "Bring in your videos so posts can draw from what you already share.",
-                "action": {"label": "Add YouTube", "href": "/welcome?edit=1#where_you_sell"},
-            }
-        )
+    elif not videos_saved:
+        recs.append(share_videos | {"title": "Have a YouTube video to share?"})
 
     return recs[:3]
 
@@ -2370,6 +2373,7 @@ def build_profile_payload(
     profile_meta: dict[str, Any] | None = None,
     owner_id: str | None = None,
     version: int = 0,
+    videos_saved: bool = False,
 ) -> dict[str, Any]:
     """Assemble the complete GET /api/v1/profile response payload."""
     meta = dict(profile_meta or {})
@@ -2381,6 +2385,7 @@ def build_profile_payload(
         business_type=business_type,
         competitors=competitors,
         signals=signals,
+        videos_saved=videos_saved,
     )
     completeness = build_profile_completeness(
         entries,
@@ -2434,8 +2439,12 @@ def make_user_answer_entry(
     value: str,
     label: str | None = None,
     url: str | None = None,
+    typed: str = "",
 ) -> SellerMemoryEntry:
-    """Turn a gap-fill answer into an accepted user_input entry that re-scans never overwrite."""
+    """Turn a gap-fill answer into an accepted user_input entry that re-scans never overwrite.
+
+    `typed` is the part in the seller's own words; the rest of `value` is chips we suggested.
+    """
     clean_key = key.strip()[:80]
     clean_val = value.strip()[:800]
     clean_label = (label or clean_key.replace(".", " ").replace("_", " ").title()).strip()[:120]
@@ -2457,4 +2466,5 @@ def make_user_answer_entry(
         status="accepted",
         seller_edited=True,
         updated_at=_today_iso(),
+        data={"typed": typed.strip()[:800]} if typed.strip() else {},
     )

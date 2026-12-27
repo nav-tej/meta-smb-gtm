@@ -16,6 +16,7 @@ from src.models.content_plan import (
     GuidanceSource,
 )
 from src.services.brand_tone import normalize_tone, tone_prompt_line
+from src.services.move_posts import whole_sentences
 
 GUIDANCE = {
     "instagram": GuidanceSource(
@@ -483,7 +484,12 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
             if request.business_type is not None
             else []
         )
-        body = product.description[:300] if product.description else words.body
+        own = request.business_type is not None
+        if product.description:
+            described = whole_sentences(product.description, 300) if own else ""
+            body = described or product.description[:300]
+        else:
+            body = words.body
         if accepted_sample and channel != "x":
             if not product.description:
                 body = accepted_sample[:300]
@@ -492,7 +498,12 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
         if channel == "x":
             body = words.body
         if product.price and channel != "x":
-            body += f" Listed price for this destination: {product.price}."
+            # Buyers read this, so an own post says it plainly. The sample keeps its words.
+            body += (
+                f" Price: {product.price}."
+                if own
+                else (f" Listed price for this destination: {product.price}.")
+            )
         visual = words.visuals[content_format]
         posting_tip = _tip(request, channel)
         if accepted_traits and index == 0:

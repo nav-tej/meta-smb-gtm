@@ -147,6 +147,13 @@ def _sync_accepted_entry_to_prefs(
             pref.access.channels = channels[:8]
 
 
+def _videos_saved(pref: SellerPreferences) -> bool:
+    """Whether the seller already pasted YouTube videos, so setup doesn't suggest it again."""
+    sources = getattr(pref, "content_sources", None)
+    youtube = sources.get("youtube") if isinstance(sources, dict) else None
+    return isinstance(youtube, dict) and bool(youtube.get("videos"))
+
+
 def _build_from_workspace(
     *,
     ws: dict[str, Any],
@@ -173,6 +180,7 @@ def _build_from_workspace(
         profile_meta=meta,
         owner_id=owner_id,
         version=int(ws.get("version") or 0),
+        videos_saved=_videos_saved(pref),
     )
 
 
@@ -300,6 +308,7 @@ async def scan_profile(
             profile_meta=next_meta,
             owner_id=account.user_id if account else None,
             version=new_version,
+            videos_saved=_videos_saved(existing_pref),
         )
         return {
             **profile_payload,
@@ -425,6 +434,7 @@ async def scan_profile(
         profile_meta=next_meta,
         owner_id=account.user_id if account else None,
         version=new_version,
+        videos_saved=_videos_saved(existing_pref),
     )
     return {
         **profile_payload,
@@ -642,6 +652,7 @@ async def save_profile_answers(
             value=combined,
             label=item.label,
             url=item.url,
+            typed=item.value,
         )
         # If answering channels.active with specific platforms, also allow explicit channel entries.
         if item.key == "source.extra_link":
