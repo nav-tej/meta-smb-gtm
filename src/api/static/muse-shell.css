@@ -666,6 +666,11 @@ html {
 @keyframes ms-pulse { 0% { box-shadow: 0 0 0 0 rgba(47, 154, 98, 0.45); } 70% { box-shadow: 0 0 0 7px rgba(47, 154, 98, 0); } 100% { box-shadow: 0 0 0 0 rgba(47, 154, 98, 0); } }
 .ms-brief-actions { display: flex; align-items: center; gap: 10px; flex: none; }
 .ms-brief-toggle { margin: 0; }
+/* Folded: the title, one line on what's inside, and "Show brief". */
+.ms-brief-peek { display: none; margin: 0; font-size: 14px; line-height: 1.45; color: #5b5850; }
+.ms-brief.is-folded .ms-brief-peek { display: block; }
+.ms-brief.is-folded .ms-eyebrow, .ms-brief.is-folded .ms-brief-plan, .ms-brief.is-folded .ms-brief-meta,
+.ms-brief.is-folded .ms-brief-actions > .ms-secondary { display: none; }
 .ms-small { padding: 7px 12px; font-size: 12px; border-radius: 10px; }
 .ms-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
 .ms-watch { list-style: none; margin: 12px 0 10px; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -1047,6 +1052,7 @@ html {
   .ms-topbar .ms-stage-step { min-height: 44px; padding: 0 6px; font-size: 12.5px; }
   .ms-primary, .ms-secondary, .ms-primary.ms-small, .ms-secondary.ms-small, .ms-link.ms-small, .ms-brief-toggle, .ms-context-toggle { min-height: 44px; display: inline-flex; align-items: center; }
   .ms-brief-toggle { min-width: 44px; justify-content: center; }
+  #smStudioContextBar.ms-context-compact .ms-context-toggle { min-height: 44px; }
   .muse-image-sources > button, .muse-image-sources > label, .muse-image-card button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   footer.site-footer { font-size: 14px !important; }
   footer.site-footer a, footer.site-footer button { display: inline-flex; align-items: center; min-height: 44px; padding: 4px 4px; }

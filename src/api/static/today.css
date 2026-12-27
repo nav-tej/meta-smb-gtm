@@ -480,12 +480,13 @@ input:focus:not(:focus-visible), textarea:focus:not(:focus-visible), select:focu
 
 .small-details {
   margin: 14px 0;
-  padding: 12px 0;
+  padding: 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 
 .small-details summary {
+  padding: 12px 0;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -1009,6 +1010,11 @@ dialog::backdrop {
   dialog input {
     min-height: 44px;
   }
+  /* 16px: a phone zooms the page when a smaller field takes focus. */
+  .format-row select {
+    min-height: 44px;
+    font-size: 16px;
+  }
 }
 .today-move-banner {
   background: #edf5ef;
@@ -1037,6 +1043,37 @@ dialog::backdrop {
 }
 .today-move-banner.is-over-budget p {
   color: #5c3a08;
+}
+/* What the seller does with this move sits above the reason, and stays out of the post's words. */
+.today-move-banner #todayMoveAction {
+  font-weight: 600;
+  color: var(--ink);
+}
+.today-move-banner p:empty {
+  display: none;
+}
+/* The tools under the post: one fold in a seller's own Create, plain sections everywhere else. */
+.today-more:not([data-own="true"]) > summary {
+  display: none;
+}
+.today-more[data-own="true"] {
+  margin: 28px 0;
+}
+.today-more[data-own="true"] > summary {
+  min-height: 52px;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--white);
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--green);
+  cursor: pointer;
+}
+#resultsDetails > summary,
+.sources > summary {
+  padding: 12px 0;
+  cursor: pointer;
 }
 /* One filled button per view: #getPost is the primary on Create; the daily-brief jump and
    setup-pending banner stay outlined. */

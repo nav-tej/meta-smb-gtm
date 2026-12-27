@@ -91,6 +91,12 @@
   const cloneDraft = value => JSON.parse(JSON.stringify(value));
   const draftStatus = text => { $('draftStatus').textContent = text; };
   const isEffectiveSample = () => (typeof activeSampleMode === 'boolean' ? activeSampleMode : isSampleMode());
+  // The name field starts with "Your business", "Your shop" or "Your author name". Not a name to
+  // print on a picture or send as the seller's (Dec 27).
+  const realName = value => {
+    const clean = String(value || '').trim();
+    return /^(your (business|shop|studio|author name)|my shop)$/i.test(clean) ? '' : clean;
+  };
   const deviceKey = () => `muse-editor-v1:${draftNamespace}:${isEffectiveSample() ? 'sample' : (draftOwner ? 'account:' + encodeURIComponent(draftOwner) : 'guest')}`;
   function persistDraft() {
     if (!draftReady || applyingDraft) return;
@@ -600,6 +606,7 @@
     box.hidden = false;
     if ($('handoffProvenanceBadge')) $('handoffProvenanceBadge').textContent = ctx.output_label || 'Suggested starting approach';
     if ($('handoffPlacementNote')) $('handoffPlacementNote').textContent = ctx.placement_note || 'App export preset (not verified Meta policy)';
+    if ($('handoffAdvice')) $('handoffAdvice').textContent = ctx.action ? `What to do: ${ctx.action}` : '';
     if ($('handoffWhyFits')) $('handoffWhyFits').textContent = ctx.why_this_fits ? `${ctx.over_budget ? 'Heads up' : 'Why this fits'}: ${ctx.why_this_fits}` : '';
     if ($('handoffOrganicNote')) $('handoffOrganicNote').textContent = ctx.organic_guidance_note || '';
     if ($('handoffApprovedFacts')) {
@@ -620,8 +627,18 @@
       $('audienceHypothesis').value = ctx.unconfirmed_audience || '';
     }
   }
+  // The words a buyer reads, written by the server from saved facts (move_posts.py). A move's title
+  // and action are advice to the seller: they stay in the guidance box and never become the post.
+  function handoffPost(raw) {
+    if (!isDraftObject(raw)) return null;
+    const words = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+    const hook = words(raw.hook, 120);
+    const caption = words(raw.caption, 600);
+    return hook && caption ? { hook, caption, cta: words(raw.cta, 120) } : null;
+  }
   function applyRecommendationHandoff(handoff) {
     if (!handoff) return;
+    const post = handoffPost(handoff.post);
     state.handoffActive = true;
     state.handoffId = handoff.id || requestedHandoffId() || null;
     state.handoffContext = {
@@ -634,6 +651,8 @@
       approved_facts: Array.isArray(handoff.approved_facts) ? handoff.approved_facts : [],
       missing_facts: Array.isArray(handoff.missing_facts) ? handoff.missing_facts : [],
       placement_note: handoff.placement_note || 'App export preset (not verified Meta policy)',
+      title: handoff.title || '',
+      action: handoff.action || '',
       why_this_fits: handoff.why_this_fits || '',
       over_budget: handoff.over_budget === true,
       tone: normalizeBrandTone(handoff.tone),
@@ -660,12 +679,15 @@
       state.product.seller = handoff.business_name;
     }
     if (handoff.product_name && (handoff.product_name !== handoff.business_name || isGenericProduct)) {
+      // Another item never keeps the last one's description.
+      if (existingProduct.toLowerCase() !== String(handoff.product_name).trim().toLowerCase()) state.product.description = '';
       state.product.name = handoff.product_name;
-    } else if (isGenericProduct && handoff.business_name) {
-      state.product.name = `${handoff.business_name} featured work`;
+      if (handoff.product_description) state.product.description = String(handoff.product_description).slice(0, 1500);
+    } else if (isGenericProduct) {
+      state.product.name = ownSession || !handoff.business_name ? '' : `${handoff.business_name} featured work`;
     }
-    const isVideoHandoff = (handoff.recommendation_id || handoff.id) === 'move-share-video';
-    const handoffLink = isVideoHandoff ? safeLink(handoff.destination_url || handoff.product_link || '') : '';
+    const isVideoHandoff = /^move-(share|most-watched)-video$/.test(handoff.recommendation_id || handoff.id || '');
+    const movePage = safeLink(handoff.destination_url || handoff.product_link || '');
     const prevDest = state.product.destination;
     if (handoff.destination) {
       if (prevDest && (state.product.link || state.product.price) && !offers[prevDest]) {
@@ -684,6 +706,8 @@
     } else if (!handoff.destination && handoff.price_claim !== undefined) {
       state.product.price = handoff.price_claim || '';
     }
+    // A link the seller saved for this place wins over the item's page; a video's link is the post.
+    const handoffLink = isVideoHandoff || !state.product.link ? movePage : '';
     if (handoffLink) {
       state.product.link = handoffLink;
       if (state.product.destination) {
@@ -711,17 +735,21 @@
       $('postFacebook').checked = false;
     }
     state.idea_id = handoff.recommendation_id || handoff.id || null;
-    state.cta = handoff.cta || '';
-    state.headline = handoff.title || state.product.name || 'Your next shop post';
-    state.caption = handoff.action || `Share ${state.product.name || 'your work'} with buyers.`;
-    state.copyEdited = true;
+    state.cta = post?.cta || '';
+    if (post) {
+      state.headline = post.hook;
+      state.caption = post.caption;
+    } else {
+      starter(); // No item chosen yet: starter words that follow the item the seller names.
+    }
+    state.copyEdited = Boolean(post);
     state.sceneEdited = true;
     state.provenance = state.original ? 'Original-photo layout. Using your selected recommendation.' : 'Original-photo layout. Add a photo if not attached yet.';
     state.revision += 1;
     setProductFields();
     $('headline').value = state.headline;
     $('caption').value = state.caption;
-    if ($('ideaTitle')) $('ideaTitle').textContent = state.headline;
+    if ($('ideaTitle')) $('ideaTitle').textContent = handoff.title || state.headline;
     if ($('ideaReason')) $('ideaReason').textContent = handoff.why_this_fits || '';
     $('productImageCaption').textContent = state.original
       ? `${state.product.name || state.headline} · your photo kept with selected move.`
@@ -731,7 +759,7 @@
     renderHandoffGuidance();
     go(0);
     persistDraft();
-    notify(`Loaded selected move (${state.handoffContext.output_label}): ${state.headline}.`);
+    notify(`Loaded selected move (${state.handoffContext.output_label}): ${handoff.title || state.headline}.`);
   }
   function sync() {
     for (const [id, key] of Object.entries(fields)) state.product[key] = $(id).value.trim();
@@ -1425,7 +1453,7 @@
     if (line) ctx.fillText(line, x, y); return y;
   }
   async function drawLayout(height) {
-    const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = height; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f6f3eb'; ctx.fillRect(0, 0, 1080, height); ctx.fillStyle = '#263d35'; ctx.font = '24px sans-serif'; ctx.fillText((state.product.seller || 'Made with care').slice(0, 55), 80, 90);
+    const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = height; const ctx = canvas.getContext('2d'); ctx.fillStyle = '#f6f3eb'; ctx.fillRect(0, 0, 1080, height); ctx.fillStyle = '#263d35'; ctx.font = '24px sans-serif'; ctx.fillText((realName(state.product.seller) || 'Made with care').slice(0, 55), 80, 90);
     if (state.image) {
       const img = await imageElement(state.image);
       const area = { x: 80, y: 150, w: 920, h: height - 510 };
@@ -1524,7 +1552,7 @@
         brand_notes: `Seller: ${state.product.seller}. Goal: ${goals[state.goal][0]}. Destination: ${destLabel}. Series: ${state.product.collection || 'Not assigned'}. Only use supplied product facts. Never assume the same artwork or price exists in another shop. Never invent scarcity, materials or reviews. For this artist, Etsy is closed. Do not recommend Etsy or state a price unless it is supplied for the selected destination.`
       };
     }
-    const businessName = (state.product.seller || ownBusinessName || '').trim();
+    const businessName = realName(state.product.seller) || realName(ownBusinessName);
     const offerType = businessOfferLabel();
     const parts = [];
     if (businessName) parts.push(`Business: ${businessName}.`);
@@ -1551,7 +1579,7 @@
     if (isSampleArtist() || (!state.custom && isEffectiveSample())) {
       return state.presets?.workspaces?.[state.workspace]?.competitor_brief;
     }
-    const businessName = (state.product.seller || ownBusinessName || '').trim();
+    const businessName = realName(state.product.seller) || realName(ownBusinessName);
     const offerType = businessOfferLabel();
     const sellerContext = [businessName, offerType ? `Offers: ${offerType}` : '', isBooks() ? 'Business: independent author' : '', state.product.description].filter(Boolean).join('. ') || 'Seller-supplied details only.';
     return {
@@ -2209,7 +2237,7 @@
         window.museModes?.noteSetup?.(s.ownerId, ws);
         const onb = ws?.document?.onboarding || {};
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
-        const shopName = String(onb.business_name || '').trim();
+        const shopName = realName(onb.business_name);
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
         ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(onb.creator_kind) ? onb.creator_kind : null;
         ownBusinessName = shopName;

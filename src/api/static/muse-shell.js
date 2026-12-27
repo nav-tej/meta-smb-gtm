@@ -1038,7 +1038,20 @@
     const actions = el('div', { class: 'ms-brief-actions' });
     actions.append(recheck, toggle);
     head.append(titleBox, actions);
+    titleBox.appendChild(el('p', { class: 'ms-brief-peek' }, 'Other ideas for this week, the sites you watch and your results.'));
     const body = el('div', { class: 'ms-brief-body', id: 'msBriefBody' });
+    const setBriefOpen = (open) => {
+      body.hidden = !open;
+      section.classList.toggle('is-folded', !open);
+      toggle.textContent = open ? 'Hide' : 'Show brief';
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+    // In a seller's own Create the brief starts folded: it suggests other posts, and the one they
+    // came to finish is right above it. What they choose here is remembered on this device.
+    const settleBriefFold = (foldByDefault) => {
+      const choice = store.get('muse.briefHidden');
+      setBriefOpen(choice === '0' || (choice !== '1' && !foldByDefault));
+    };
     const list = el('ul', { class: 'ms-watch' });
     const CHIP = { new: 'New', first: 'First check', fresh: 'Fresh brief', changed: 'Changed', unchecked: 'Not checked yet', unchanged: 'No change', failed: 'Couldn’t check' };
     const renderItems = (items) => {
@@ -1071,6 +1084,7 @@
     move.append(moveText, moveLinks);
     // In the empty states the links act on this page: open the sample brief, or jump to the post editor.
     const linkTo = (a, action, text) => {
+      if (a === go) a.hidden = false;
       a.dataset.action = action;
       a.setAttribute('href', action === 'sample' ? '/today?workspace=sample' : action === 'editor' ? '#todayWebsiteBar' : action);
       a.textContent = text;
@@ -1131,6 +1145,8 @@
       else { const ul = el('ul', {}); rows.forEach((row) => ul.appendChild(row)); box.appendChild(ul); }
       if (note) box.appendChild(el('p', { class: 'ms-muted ms-card-note' }, note));
     };
+    // A task on the seller's own pages ("Tighten the services page") has no post to make.
+    const isTask = (item) => item?.recommendation?.makes_post === false;
     const ownMoveLink = (link, item) => {
       link.href = '/today?workspace=own';
       link.onclick = (event) => {
@@ -1173,14 +1189,17 @@
         if (own) {
           ownMoveLink(go, focus);
           if (!focus.recommendation) go.textContent = 'Update context →';
+          go.hidden = isTask(focus);
         }
         setMoveIdea(!own);
       }
       const actions = Array.isArray(brief.action_items) ? brief.action_items.slice(0, 3) : [];
       card(actionsBox, 'Top 3 actions', actions.map((item, index) => {
         const li = el('li', { class: `ms-action ${item.impact || ''}` });
-        const link = el('a', { href: own ? '/today?workspace=own' : safeHref(item.href, true) }, `${index + 1}. ${String(item.title || '')}`);
-        if (own) ownMoveLink(link, item);
+        const label = `${index + 1}. ${String(item.title || '')}`;
+        const task = own && isTask(item);
+        const link = task ? el('strong', {}, label) : el('a', { href: own ? '/today?workspace=own' : safeHref(item.href, true) }, label);
+        if (own && !task) ownMoveLink(link, item);
         li.append(link, el('span', { class: 'ms-note' }, reason(item)));
         if (item.source) li.appendChild(el('span', { class: 'ms-where' }, String(item.source)));
         return li;
@@ -1280,6 +1299,7 @@
           if (guard.isCurrent()) {
             pendingSetupOwner = owner;
             showOwnPlaceholder();
+            settleBriefFold(false);
             setLoading(false);
           }
           return false;
@@ -1288,6 +1308,7 @@
         const response = await museFetch(`/api/v1/daily-brief${own ? '?workspace=own' : refresh ? '?refresh=true' : ''}`, {}, { retries: own ? 0 : 2, timeoutMs: 15000 });
         if (own && response.status === 409 && guard.isCurrent()) {
           showOwnPlaceholder();
+          settleBriefFold(false);
           setLoading(false);
           return false;
         }
@@ -1354,6 +1375,7 @@
       const modeKey = `${s.state}:${s.ownerId || ''}:${Boolean(s.isLoading)}:${Boolean(s.isError)}:${Boolean(s.isExpired)}`;
       if (modeKey === appliedMode) return;
       appliedMode = modeKey;
+      settleBriefFold(Boolean(s.isAuthenticated && !s.isSample && !s.isLoading && !s.isError && !s.isExpired));
       clearBriefCards();
       go.onclick = null;
       retry.hidden = true;
@@ -1471,12 +1493,9 @@
     section.append(head, body);
     toggle.addEventListener('click', () => {
       const open = body.hidden;
-      body.hidden = !open;
-      toggle.textContent = open ? 'Hide' : 'Show brief';
-      toggle.setAttribute('aria-expanded', String(open));
-      store.set('muse.briefHidden', open ? '' : '1');
+      setBriefOpen(open);
+      store.set('muse.briefHidden', open ? '0' : '1');
     });
-    if (store.get('muse.briefHidden') === '1') { body.hidden = true; toggle.textContent = 'Show brief'; toggle.setAttribute('aria-expanded', 'false'); }
     const todayDesk = location.pathname.startsWith('/today') ? main.querySelector(':scope > section.desk') : null;
     if (todayDesk) todayDesk.insertAdjacentElement('afterend', section);
     else main.insertBefore(section, main.firstChild);
