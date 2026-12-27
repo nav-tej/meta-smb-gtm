@@ -192,11 +192,16 @@ def campaign_flags(label: str, doc: dict) -> list[Flag]:
                 venues.add(campaigns.clean_destination_url(place.url))
             except campaigns.CampaignError:
                 continue
-        if link and link in venues:
+        source = post.get("destination_source")
+        if source in ("seller", "edited"):
+            # The seller typed or changed this link in Create, so it is theirs, a place to share
+            # included (Dec 26, Nav: a typed link is always kept). `edited` is a change from a
+            # Create tab opened before the seller mark. Only a link we picked can fail below.
+            reason = "Seller chose the destination" if source == "seller" else "Changed in Create"
+            flags.append(Flag(label, field, link, reason, "info"))
+        elif link and link in venues:
             reason = "A place to share, not a buyer link"
             flags.append(Flag(label, field, link, reason, "hard"))
-        elif post.get("destination_source") == "seller":
-            flags.append(Flag(label, field, link, "Seller chose the destination", "info"))
         elif link and campaign and link not in links[cid]:
             flags.append(Flag(label, field, link, "No matching saved destination", "hard"))
         if link and campaign and post.get("status") == "posted":

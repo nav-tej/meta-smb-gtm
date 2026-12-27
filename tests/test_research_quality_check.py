@@ -452,6 +452,27 @@ def test_a_campaign_post_linking_a_place_to_share_fails() -> None:
     assert [f.reason for f in flags] == ["A place to share, not a buyer link"]
 
 
+@pytest.mark.parametrize(
+    ("source", "reason"),
+    [("seller", "Seller chose the destination"), ("edited", "Changed in Create")],
+)
+def test_a_link_the_seller_set_is_never_a_failure(source: str, reason: str) -> None:
+    """Dec 26 (Nav: a typed link is always kept): a link the seller typed or changed in Create
+    is theirs, a saved place to share or an unsaved page included. Only our picks can fail."""
+    doc = fixture("services")
+    cid = doc["campaigns"][0]["id"]
+    doc, _, _ = campaigns.add_destination(
+        doc, cid, campaigns.DestinationCreateRequest(url="https://place.test/group")
+    )
+    doc, _, _ = campaigns.create_post(doc, cid, "quality-1")
+    # The report numbers campaign posts from 1; this is the last one.
+    field = f"campaign_posts[{len(doc['campaign_posts'])}].destination_url"
+    for url in ("https://place.test/group", "https://elsewhere.test/order"):
+        doc["campaign_posts"][-1].update(destination_url=url, destination_source=source)
+        flags = [f for f in quality.check_document("C1", doc) if f.field == field]
+        assert [(f.severity, f.reason) for f in flags] == [("info", reason)]
+
+
 def test_results_a_measured_zero_is_checked_and_an_unmeasured_count_is_invented() -> None:
     doc = fixture("art")
     typed = {"title": "Mug", "created_at": "2026-12-05T10:00:00Z", "status": "reported"}

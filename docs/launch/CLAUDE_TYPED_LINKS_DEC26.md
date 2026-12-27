@@ -146,10 +146,12 @@ passed (41).
 
 ## Open
 
-- **`scripts/research_quality_check.py`** still flags a post whose link is a saved place as a
-  hard failure, even when the seller typed it. It also flags an `edited` link outside the saved
-  links as "No matching saved destination". Under Nav's rule a typed place is the seller's
-  choice. It is an operator rubric outside this brief, so it is unchanged.
+- **`scripts/research_quality_check.py`** (fixed on `claude/rc-dec26` by the coordinator): a
+  `seller` or `edited` link is now an info row ("Seller chose the destination", "Changed in
+  Create"), a saved place included. Only a link we picked can be "A place to share, not a buyer
+  link" or "No matching saved destination". Guard:
+  `test_a_link_the_seller_set_is_never_a_failure`, 4/4 mutations caught
+  (`quality_typed_links_mutations.py`).
 - **Create tabs opened before `20261226-tl1`** send link changes without the marker. The link
   stays on that post as `edited`, and the next draft checks it like a pick until a reload.
 - **Posts already marked `seller`** (production since Dec 25) are trusted as the seller's. Since
