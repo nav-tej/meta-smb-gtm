@@ -2,13 +2,18 @@
 /**
  * Signed-out home: a free scan, then the visitor's own first post before any account (Dec 22).
  *
- * - Step 1 calls the existing guarded POST /api/v1/profile/scan (reserve_scan_crawls + SSRF
+ * - Their post comes first (Dec 27): after a scan the page lands on the post and its save
+ *   button, then the choices behind it, then what we read. The sample shop steps aside until
+ *   they ask for it. With no offer found, naming one comes first.
+ * - A shop link we can't read (Etsy, Amazon) is still the visitor's own link: a post meant to
+ *   sell ends with it. Any other link they pasted is one tap away, never filled in for them.
+ * - The scan calls the existing guarded POST /api/v1/profile/scan (reserve_scan_crawls + SSRF
  *   checks). No new endpoint, model, crawl or publishing call. A 429 detail shows verbatim.
  * - The preview uses only what the scan returned (an offer's title, its page's description,
  *   the site's own buttons and links) or the visitor's own words, and labels every guess.
  *   A link we pick from the scan is never a place to share (a social profile, community or
  *   event page). A link the visitor types is theirs and is kept, one of those included (Dec 26).
- * - "Save my starter" keeps the preview in muse.signup_handoff.v1: this browser, 2 hours,
+ * - "Save my post" keeps the preview in muse.signup_handoff.v1: this browser, 2 hours,
  *   bound to the signed-in owner when there is one. Setup reopens it for review and asks
  *   first when the note has no owner. Nothing runs research before the seller says so.
  * - The sample dossier stays separate and labelled "Sample shop · Nov 3".
@@ -146,6 +151,7 @@
   let scanBusy = false;
   let lastScan = null; // the scan's answer, or { manual: true } when the visitor names an offer
   let showSampleDossier = false;
+  let samplePageAsked = false; // the visitor asked for the sample shop below their own result
   let facts = null; // what the preview may use, read once per scan
   let preview = null; // the visitor's choices and edits
   let flowId = '';
@@ -416,7 +422,22 @@
   }
 
   function emptyFacts() {
-    return { offers: [], cta: null, free: null, contacts: {}, channels: [], signup: null, buyer: null };
+    return { offers: [], cta: null, free: null, contacts: {}, channels: [], signup: null, buyer: null, shop: null };
+  }
+
+  // A link we could not read tells us one thing: where the visitor sells or posts.
+  function pastedLinkFacts(scan) {
+    const next = emptyFacts();
+    const entry = activeEntries(cardById(scan, 'where_you_sell')).find((e) => e.data?.from_pasted_link === true);
+    if (!entry) return next;
+    const raw = String(entry.key || '').replace(/^channels\./, '').toLowerCase();
+    const id = SCAN_CHANNEL_IDS[raw];
+    if (id) next.channels.push({ id, text: cleanText(entry.value, 80), pasted: true });
+    const url = buyerLink(entry.url);
+    const name = cleanText(entry.label, 40);
+    // Their Etsy or Amazon page is where buyers get it. A social profile is a place to share.
+    if (url && name) next.shop = { name, url };
+    return next;
   }
 
   function readFacts(scan) {
@@ -484,7 +505,7 @@
         buyer = { text, from: who.confidence === 'inferred' || who.kind === 'interpretation' ? 'guess' : 'site' };
       }
     }
-    return { offers, cta, free, contacts, channels, signup, buyer };
+    return { offers, cta, free, contacts, channels, signup, buyer, shop: null };
   }
 
   function guessGoal(kind) {
@@ -511,7 +532,7 @@
   function initPreview(scan) {
     flowId = randomId();
     previewShownFor = '';
-    facts = scan && !scan.manual && !scan.blocked ? readFacts(scan) : emptyFacts();
+    facts = !scan || scan.manual ? emptyFacts() : scan.blocked ? pastedLinkFacts(scan) : readFacts(scan);
     const first = facts.offers[0] || null;
     preview = {
       offerIndex: first ? 0 : -1,
@@ -558,7 +579,7 @@
     // A post for new subscribers goes where people are not subscribed yet.
     const found = facts.channels.filter((c) => !(goalId === 'subscribers' && c.id === 'email'));
     preview.channel = found[0] ? found[0].id : '';
-    preview.channelFrom = found[0] ? 'site' : '';
+    preview.channelFrom = found[0] ? (found[0].pasted ? 'link' : 'site') : '';
     preview.channelText = found[0] ? found[0].text : '';
   }
 
@@ -624,22 +645,37 @@
       return { kind: 'missing' };
     }
     if (offer?.url) return { kind: 'link', label: `See ${offer.title}`, url: offer.url, from: 'site' };
+    if (offer && facts.shop) {
+      return { kind: 'link', label: `Find it on ${facts.shop.name}`, url: facts.shop.url, from: 'you', pasted: true };
+    }
     return { kind: 'missing' };
   }
 
+  // The website or shop link the visitor pasted to be read. Offered as one tap, never filled in.
+  function pastedSite() {
+    if (!lastScan || lastScan.manual) return '';
+    const checked = checkPastedLink(lastScan.website_url);
+    return checked.error ? '' : checked.url;
+  }
+
   function pageWord(key) {
-    if (key.startsWith('books.')) return 'books page';
-    if (key.startsWith('services.')) return 'services page';
-    if (key.startsWith('offer.')) return 'shop';
-    return 'site';
+    if (key.startsWith('books.')) return 'on your books page';
+    if (key.startsWith('services.')) return 'on your services page';
+    if (key.startsWith('offer.')) return 'in your shop';
+    return 'on your site';
   }
 
   function reasonFor(offer, goal, action) {
     if (!offer) return '';
-    const where = offer.fromScan ? `${offer.title} is on your ${pageWord(offer.key)}` : `You named ${offer.title}`;
+    const where = offer.fromScan ? `${offer.title} is ${pageWord(offer.key)}` : `You named ${offer.title}`;
     let tail = 'so it needs the link buyers should use. Add it, or ask for a reply.';
     if (action.kind === 'link') {
-      tail = action.from === 'site' ? 'so the post ends with the link from your own site.' : 'so the post ends with the link you added.';
+      tail =
+        action.from === 'site'
+          ? 'so the post ends with the link from your own site.'
+          : action.pasted
+            ? `so the post ends with your ${facts.shop.name} link.`
+            : 'so the post ends with the link you added.';
     } else if (action.kind === 'reply') {
       tail = 'so the post asks for a reply instead of sending people away.';
     }
@@ -653,13 +689,19 @@
   }
 
   // ---------------------------------------------------------------------------------------
-  // Step 1 card: what the free scan read.
+  // What the free scan read. It backs the post up, so it sits under it.
   // ---------------------------------------------------------------------------------------
   function buildKindChips() {
+    // Without a guess there is nothing to correct, so the row asks instead.
+    const guessed = Boolean(activeKind());
     const row = el(
       'div',
-      { class: 'demo-chips-row', role: 'group', 'aria-label': 'Pick business type if our guess is off' },
-      el('span', { class: 'demo-chips-label' }, 'Not right? Pick one:')
+      {
+        class: 'demo-chips-row',
+        role: 'group',
+        'aria-label': guessed ? 'Pick business type if our guess is off' : 'What do you offer?',
+      },
+      el('span', { class: 'demo-chips-label' }, guessed ? 'Not right? Pick one:' : 'What do you offer?')
     );
     Object.entries(KIND_CHIPS).forEach(([kind, label]) => {
       const btn = el(
@@ -699,7 +741,7 @@
       el(
         'div',
         { class: 'demo-card-head' },
-        el('h2', { class: 'demo-card-title' }, `Step 1: What we read on ${data.business_name || 'your website'}`),
+        el('h2', { class: 'demo-card-title' }, `What we read on ${data.business_name || 'your website'}`),
         el('div', { class: 'demo-badge-row' }, truthPill('Live', 'live'))
       )
     );
@@ -714,17 +756,6 @@
           el('a', { class: 'demo-source-link', href: siteHref, target: '_blank', rel: 'noopener noreferrer' }, siteHref)
         )
       );
-    }
-
-    if (data.blocked) {
-      card.appendChild(
-        el(
-          'p',
-          { class: 'demo-card-sub', id: 'demoBlockedNote' },
-          data.blocked_reason || 'We could not read that website automatically. You can still tell us about one offer below.'
-        )
-      );
-      return card;
     }
 
     const stats = el('div', { class: 'demo-stats-row' });
@@ -782,51 +813,49 @@
   }
 
   // ---------------------------------------------------------------------------------------
-  // The preview card: one offer, one question, one post, one button.
+  // The preview card: the visitor's post and its save button, then the choices behind it.
   // ---------------------------------------------------------------------------------------
   function promiseText(research) {
     if (isVerified(currentUser())) {
       return research === 'on'
-        ? 'Setup opens this starter for review next. Checking similar businesses is optional, free the first time, and we ask before running it.'
-        : 'Setup opens this starter for review next. Nothing is posted for you.';
+        ? 'Setup opens this post for review next. Checking similar businesses is optional, free the first time, and we ask before running it.'
+        : 'Setup opens this post for review next. Nothing is posted for you.';
     }
     const keep =
-      'Free account, no card. Confirm your email in this browser and setup reopens this starter for review. We keep it in this browser for 2 hours. Nothing is posted for you.';
+      'Free account, no card. Confirm your email in this browser and setup reopens this post for review. We keep it here for 2 hours. Nothing is posted for you.';
     return research === 'on'
       ? `${keep} After that, setup can check similar businesses and who buys from you. That step is optional and free the first time, and we ask before running it.`
       : keep;
   }
 
-  function buildPreviewCard() {
-    const research = researchState(lastScan);
-    const card = el('article', { class: 'demo-card is-preview', id: 'demoPreviewCard', 'data-research': research });
-    card.appendChild(
-      el(
-        'div',
-        { class: 'demo-card-head' },
-        el('h2', { class: 'demo-card-title' }, 'Your first post'),
-        el('div', { class: 'demo-badge-row' }, truthPill(facts.offers.length ? 'From your pages' : 'Your words', 'live'))
-      )
-    );
-    card.appendChild(
-      el(
-        'p',
-        { class: 'demo-card-sub' },
-        'Built only from what we read and what you tell us. Edit anything. Nothing is posted for you.'
-      )
-    );
+  // Said once, beside the offer we ask for: why the post starts from their words.
+  function blockedNote(scan) {
+    const line =
+      cleanText((Array.isArray(scan.status_lines) ? scan.status_lines : [])[0], 160).replace(/\bwww\./g, '') ||
+      'We could not read that link automatically.';
+    return facts.shop || facts.channels.length
+      ? `${line} We kept your link, and your post starts from your words.`
+      : `${line} If the link is wrong, paste another one above. Or start from your own words here.`;
+  }
 
-    // 1. The offer
-    const offerStep = el('section', { class: 'demo-pv-step', id: 'demoOfferStep' });
-    offerStep.appendChild(el('h3', { class: 'demo-pv-label' }, '1. The offer'));
-    if (lastScan?.manual) offerStep.appendChild(buildKindChips());
+  function offerExample() {
+    const kind = activeKind();
+    if (kind === 'services') return 'Two-week operations audit';
+    if (kind === 'books' || kind === 'author') return 'the title of your book';
+    if (kind === 'art' || kind === 'handmade' || facts.shop) return 'Blue stoneware mug';
+    return 'a print, a book or a service';
+  }
+
+  function buildOfferStep() {
+    const step = el('section', { class: 'demo-pv-step', id: 'demoOfferStep' });
+    step.appendChild(el('h3', { class: 'demo-pv-label' }, facts.offers.length ? 'The offer' : 'What is this post about?'));
     if (!facts.offers.length) {
-      offerStep.appendChild(
+      step.appendChild(
         el(
           'p',
           { class: 'demo-pv-note', id: 'demoNoOfferNote' },
           lastScan?.blocked || lastScan?.manual
-            ? 'Tell us one thing you sell or offer, in your words.'
+            ? 'Name one thing you sell or offer, in your words.'
             : 'We did not find a clear offer on your pages. Name one thing you sell or offer.'
         )
       );
@@ -846,7 +875,7 @@
         if (input) input.value = preview.offerTitle;
         refreshPreview({ offerChanged: true });
       });
-      offerStep.appendChild(select);
+      step.appendChild(select);
     }
     const titleInput = el('input', {
       id: 'demoOfferTitle',
@@ -855,7 +884,7 @@
       maxlength: '120',
       autocomplete: 'off',
       'aria-label': 'Offer name',
-      placeholder: 'For example: Two-week operations audit',
+      placeholder: `For example: ${offerExample()}`,
     });
     titleInput.value = preview.offerTitle;
     titleInput.addEventListener('input', () => {
@@ -864,13 +893,15 @@
       preview.offerEdited = Boolean(base && cleanText(titleInput.value, 120) !== base.title);
       refreshPreview({ offerChanged: true });
     });
-    offerStep.appendChild(titleInput);
-    offerStep.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoOfferSource' }));
-    card.appendChild(offerStep);
+    step.appendChild(titleInput);
+    step.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoOfferSource' }));
+    return step;
+  }
 
-    // 2. The one question
-    const goalStep = el('fieldset', { class: 'demo-pv-step demo-pv-goals', id: 'demoGoalStep' });
-    goalStep.appendChild(el('legend', { class: 'demo-pv-label' }, '2. What should this post get you?'));
+  // The one question whose answer changes how the post ends.
+  function buildGoalStep() {
+    const step = el('fieldset', { class: 'demo-pv-step demo-pv-goals', id: 'demoGoalStep' });
+    step.appendChild(el('legend', { class: 'demo-pv-label' }, 'What should this post get you?'));
     const goalRow = el('div', { class: 'demo-goal-row' });
     goalsFor(activeKind()).forEach((option) => {
       const id = `demoGoal_${option.id}`;
@@ -890,116 +921,37 @@
       });
       goalRow.appendChild(el('label', { class: 'demo-goal-chip', for: id }, input, el('span', {}, option.label)));
     });
-    goalStep.appendChild(goalRow);
-    goalStep.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoGoalNote' }));
-    card.appendChild(goalStep);
+    step.appendChild(goalRow);
+    step.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoGoalNote' }));
+    return step;
+  }
 
-    // 3. The post
-    const postStep = el('section', { class: 'demo-pv-step', id: 'demoPostStep' });
-    postStep.appendChild(el('h3', { class: 'demo-pv-label' }, '3. Your post'));
-    postStep.appendChild(
-      el('p', { class: 'demo-pv-note', id: 'demoPostEmpty', hidden: true }, 'Name your offer above to see your post.')
-    );
-    const body = el('div', { class: 'demo-post-body', id: 'demoPostBody' });
-
-    const channelRow = el('div', { class: 'demo-channel-row' });
-    channelRow.appendChild(el('label', { class: 'demo-pv-mini', for: 'demoChannelSelect' }, 'Channel'));
-    const channelSelect = el('select', { id: 'demoChannelSelect', class: 'demo-pv-select' });
-    channelSelect.appendChild(el('option', { value: '' }, 'Pick where you will post'));
-    const foundIds = facts.channels.map((c) => c.id);
-    [...foundIds, ...Object.keys(CHANNEL_NAMES).filter((id) => !foundIds.includes(id))].forEach((id) => {
-      channelSelect.appendChild(
-        el('option', { value: id }, `${CHANNEL_NAMES[id]}${foundIds.includes(id) ? ' (on your site)' : ''}`)
-      );
+  function buildChannelStep() {
+    const step = el('section', { class: 'demo-pv-step', id: 'demoChannelStep' });
+    step.appendChild(el('label', { class: 'demo-pv-label', for: 'demoChannelSelect' }, 'Where will you post it?'));
+    const select = el('select', { id: 'demoChannelSelect', class: 'demo-pv-select' });
+    select.appendChild(el('option', { value: '' }, 'Pick where you will post'));
+    const found = new Map(facts.channels.map((c) => [c.id, c.pasted ? ' (your link)' : ' (on your site)']));
+    [...found.keys(), ...Object.keys(CHANNEL_NAMES).filter((id) => !found.has(id))].forEach((id) => {
+      select.appendChild(el('option', { value: id }, `${CHANNEL_NAMES[id]}${found.get(id) || ''}`));
     });
-    channelSelect.value = preview.channel;
-    channelSelect.addEventListener('change', () => {
-      preview.channel = channelSelect.value;
-      preview.channelFrom = channelSelect.value ? 'you' : '';
+    select.value = preview.channel;
+    select.addEventListener('change', () => {
+      preview.channel = select.value;
+      preview.channelFrom = select.value ? 'you' : '';
       refreshPreview();
     });
-    channelRow.appendChild(channelSelect);
-    body.appendChild(channelRow);
-    body.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoChannelNote' }));
+    step.append(select, el('p', { class: 'demo-pv-tag', id: 'demoChannelNote' }));
+    return step;
+  }
 
-    const opening = el('textarea', {
-      id: 'demoPreviewOpening',
-      class: 'demo-pv-textarea',
-      rows: '4',
-      maxlength: String(OPENING_MAX),
-      'aria-label': 'Post opening',
-    });
-    opening.value = preview.opening;
-    opening.addEventListener('input', () => {
-      preview.opening = opening.value;
-      preview.openingEdited = true;
-      refreshPreview();
-    });
-    body.appendChild(opening);
-    body.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoOpeningHint', hidden: true }));
-    body.appendChild(el('p', { class: 'demo-post-action', id: 'demoPreviewAction' }));
-
-    const linkBox = el('div', { class: 'demo-link-box', id: 'demoLinkBox', hidden: true });
-    linkBox.appendChild(el('label', { class: 'demo-pv-mini', for: 'demoPreviewLinkInput' }, 'The link buyers should use'));
-    const linkInput = el('input', {
-      id: 'demoPreviewLinkInput',
-      class: 'demo-pv-input',
-      type: 'url',
-      inputmode: 'url',
-      maxlength: '500',
-      autocomplete: 'off',
-      placeholder: 'https://your-site.com/page',
-    });
-    linkInput.value = preview.linkUrl;
-    const acceptLink = () => {
-      const result = checkPastedLink(linkInput.value);
-      if (result.error) {
-        preview.linkError = result.error;
-      } else {
-        preview.linkUrl = result.url;
-        preview.linkGoal = currentGoal().id;
-        preview.linkError = '';
-        preview.useReply = false;
-        preview.showLinkInput = false;
-      }
-      refreshPreview();
-    };
-    linkInput.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter') {
-        ev.preventDefault();
-        acceptLink();
-      }
-    });
-    linkBox.appendChild(linkInput);
-    linkBox.appendChild(el('p', { class: 'demo-pv-error', id: 'demoLinkError', role: 'alert', hidden: true }));
-    const linkActions = el('div', { class: 'demo-link-actions' });
-    const useLink = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoUseLinkBtn' }, 'Use this link');
-    useLink.addEventListener('click', acceptLink);
-    const useReply = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoUseReplyBtn' }, 'Ask for a reply instead');
-    useReply.addEventListener('click', () => {
-      preview.useReply = true;
-      preview.showLinkInput = false;
-      preview.linkError = '';
-      refreshPreview();
-    });
-    linkActions.append(useLink, useReply);
-    linkBox.appendChild(linkActions);
-    body.appendChild(linkBox);
-    const changeLink = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoChangeLinkBtn', hidden: true }, 'Use a different link');
-    changeLink.addEventListener('click', () => {
-      preview.showLinkInput = true;
-      refreshPreview();
-      document.getElementById('demoPreviewLinkInput')?.focus();
-    });
-    body.appendChild(changeLink);
-
+  function buildDetails() {
     const buyerInput = el('input', {
       id: 'demoBuyerInput',
       class: 'demo-pv-input',
       type: 'text',
       maxlength: '120',
       autocomplete: 'off',
-      'aria-label': "Who it's for",
       placeholder: 'Who is this post for?',
     });
     buyerInput.value = preview.buyer;
@@ -1008,43 +960,188 @@
       preview.buyerFrom = cleanText(buyerInput.value, 120) ? 'you' : '';
       refreshPreview();
     });
-    body.appendChild(
+    const buyer = el('section', { class: 'demo-pv-step', id: 'demoBuyerStep' });
+    buyer.append(
+      el('label', { class: 'demo-pv-label', for: 'demoBuyerInput' }, "Who it's for"),
+      buyerInput,
+      el('p', { class: 'demo-pv-tag', id: 'demoBuyerNote' })
+    );
+    const why = el(
+      'dl',
+      { class: 'demo-pv-step demo-pv-details', id: 'demoPreviewFacts' },
+      el('dt', {}, 'Why this post'),
+      el('dd', { id: 'demoPreviewWhy' }),
+      el('dt', {}, 'Source'),
+      el('dd', { id: 'demoPreviewSource' })
+    );
+    return [buyer, why];
+  }
+
+  function takeLink(raw) {
+    const result = checkPastedLink(raw);
+    if (result.error) {
+      preview.linkError = result.error;
+    } else {
+      preview.linkUrl = result.url;
+      preview.linkGoal = currentGoal().id;
+      preview.linkError = '';
+      preview.useReply = false;
+      preview.showLinkInput = false;
+      showSaveError('');
+    }
+    refreshPreview();
+  }
+
+  function buildLinkBox() {
+    const box = el('div', { class: 'demo-link-box', id: 'demoLinkBox', hidden: true });
+    box.appendChild(el('label', { class: 'demo-pv-mini', for: 'demoPreviewLinkInput' }, 'The link buyers should use'));
+    const site = pastedSite();
+    if (site) {
+      const useSite = el(
+        'button',
+        { type: 'button', class: 'demo-btn-outline', id: 'demoUseSiteBtn' },
+        `Use ${displayLink(site)}`
+      );
+      useSite.addEventListener('click', () => takeLink(site));
+      box.appendChild(useSite);
+    }
+    const linkInput = el('input', {
+      id: 'demoPreviewLinkInput',
+      class: 'demo-pv-input',
+      type: 'url',
+      inputmode: 'url',
+      maxlength: '500',
+      autocomplete: 'off',
+      placeholder: site ? 'Or paste another page' : 'https://your-site.com/page',
+    });
+    linkInput.value = preview.linkUrl;
+    linkInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        takeLink(linkInput.value);
+      }
+    });
+    box.appendChild(linkInput);
+    box.appendChild(el('p', { class: 'demo-pv-error', id: 'demoLinkError', role: 'alert', hidden: true }));
+    const useLink = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoUseLinkBtn' }, 'Use this link');
+    useLink.addEventListener('click', () => takeLink(linkInput.value));
+    const useReply = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoUseReplyBtn' }, 'Ask for a reply instead');
+    useReply.addEventListener('click', () => {
+      preview.useReply = true;
+      preview.showLinkInput = false;
+      preview.linkError = '';
+      showSaveError('');
+      refreshPreview();
+    });
+    box.appendChild(el('div', { class: 'demo-link-actions' }, useLink, useReply));
+    return box;
+  }
+
+  // The words are the point: the box grows with them instead of hiding lines.
+  function fitOpening(box) {
+    if (!box || !box.isConnected) return;
+    box.style.height = 'auto';
+    const border = box.offsetHeight - box.clientHeight;
+    box.style.height = `${Math.min(box.scrollHeight + border, 320)}px`;
+  }
+
+  function buildPostStep(research) {
+    const step = el('section', { class: 'demo-pv-post', id: 'demoPostStep', 'aria-label': 'Your post' });
+    step.appendChild(
+      el('p', { class: 'demo-pv-note', id: 'demoPostEmpty', hidden: true }, 'Name your offer above to see your post.')
+    );
+    const body = el('div', { class: 'demo-post-body', id: 'demoPostBody' });
+    const opening = el('textarea', {
+      id: 'demoPreviewOpening',
+      class: 'demo-pv-textarea',
+      rows: '3',
+      maxlength: String(OPENING_MAX),
+      'aria-label': 'Post opening',
+    });
+    opening.value = preview.opening;
+    opening.addEventListener('input', () => {
+      preview.opening = opening.value;
+      preview.openingEdited = true;
+      fitOpening(opening);
+      refreshPreview();
+    });
+    const changeLink = el('button', { type: 'button', class: 'demo-btn-text', id: 'demoChangeLinkBtn', hidden: true }, 'Use a different link');
+    changeLink.addEventListener('click', () => {
+      preview.showLinkInput = true;
+      refreshPreview();
+      document.getElementById('demoPreviewLinkInput')?.focus();
+    });
+    body.append(
+      opening,
+      el('p', { class: 'demo-pv-tag', id: 'demoOpeningHint', hidden: true }),
+      el('p', { class: 'demo-post-action', id: 'demoPreviewAction' }),
+      buildLinkBox(),
+      changeLink
+    );
+    step.appendChild(body);
+
+    const save = el('button', { type: 'button', class: 'demo-btn-primary', id: 'demoSaveStarterBtn' }, 'Save my post');
+    save.addEventListener('click', saveStarter);
+    step.append(
+      el('p', { class: 'demo-pv-error', id: 'demoSaveError', role: 'alert', hidden: true }),
+      el('div', { class: 'demo-actions-row' }, save),
+      el('p', { class: 'demo-card-sub demo-pv-promise', id: 'demoStarterPromise' }, promiseText(research))
+    );
+    return step;
+  }
+
+  function buildPreviewCard() {
+    const research = researchState(lastScan);
+    const found = facts.offers.length > 0;
+    const card = el('article', { class: 'demo-card is-preview', id: 'demoPreviewCard', 'data-research': research });
+    card.appendChild(
       el(
-        'dl',
-        { class: 'demo-pv-details' },
-        el('dt', {}, "Who it's for"),
-        el('dd', {}, buyerInput, el('span', { class: 'demo-pv-tag', id: 'demoBuyerNote' })),
-        el('dt', {}, 'Why this post'),
-        el('dd', { id: 'demoPreviewWhy' }),
-        el('dt', {}, 'Source'),
-        el('dd', { id: 'demoPreviewSource' })
+        'div',
+        { class: 'demo-card-head' },
+        el('h2', { class: 'demo-card-title' }, 'Your first post'),
+        el('div', { class: 'demo-badge-row' }, truthPill(found ? 'From your pages' : 'Your words', 'live'))
       )
     );
-    postStep.appendChild(body);
-    card.appendChild(postStep);
+    card.appendChild(
+      lastScan?.blocked
+        ? el('p', { class: 'demo-card-sub', id: 'demoBlockedNote' }, blockedNote(lastScan))
+        : el(
+            'p',
+            { class: 'demo-card-sub' },
+            found ? 'Written only from what we read on your pages. Change any word.' : 'Written only from what you tell us.'
+          )
+    );
 
-    const actions = el('div', { class: 'demo-actions-row' });
-    const save = el('button', { type: 'button', class: 'demo-btn-primary', id: 'demoSaveStarterBtn' }, 'Save my starter');
-    save.addEventListener('click', saveStarter);
-    actions.appendChild(save);
-    if (!showSampleDossier) {
-      const sample = el(
-        'button',
-        { type: 'button', class: 'demo-btn-outline', id: 'demoViewSampleDossierBtn' },
-        'See the sample shop instead'
-      );
-      sample.addEventListener('click', () => {
-        showSampleDossier = true;
-        trackSafe('demo_started', 'sample_dossier', 'sample');
-        renderStage();
-        document.getElementById('demoSampleDossier')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-      actions.appendChild(sample);
+    // Their post and the save button lead. With nothing found, we need the offer's name first.
+    const main = el('div', { class: 'demo-pv-main' });
+    const side = el('div', { class: 'demo-pv-side' }, el('h3', { class: 'demo-pv-side-title' }, 'Change anything'));
+    if (found) {
+      main.appendChild(buildPostStep(research));
+      side.appendChild(buildOfferStep());
+    } else {
+      main.append(buildOfferStep(), buildPostStep(research));
     }
-    card.appendChild(actions);
-    card.appendChild(el('p', { class: 'demo-pv-error', id: 'demoSaveError', role: 'alert', hidden: true }));
-    card.appendChild(el('p', { class: 'demo-card-sub demo-pv-promise', id: 'demoStarterPromise' }, promiseText(research)));
+    // We read nothing, so there is no guess about what they do unless their shop link says it.
+    if (lastScan?.manual || (lastScan?.blocked && !facts.shop)) side.appendChild(buildKindChips());
+    side.append(buildGoalStep(), buildChannelStep(), ...buildDetails());
+    card.appendChild(el('div', { class: 'demo-pv-grid' }, main, side));
     return card;
+  }
+
+  // One quiet way back to the sample shop, under the visitor's own result.
+  function buildSampleRow() {
+    const sample = el(
+      'button',
+      { type: 'button', class: 'demo-btn-text', id: 'demoViewSampleDossierBtn' },
+      'See the sample shop instead'
+    );
+    sample.addEventListener('click', () => {
+      showSampleDossier = true;
+      trackSafe('demo_started', 'sample_dossier', 'sample');
+      renderStage();
+      document.getElementById('demoSampleDossier')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return el('p', { class: 'demo-sample-row' }, 'Want to see a finished example first? ', sample);
   }
 
   function setText(id, text) {
@@ -1068,6 +1165,7 @@
       const box = document.getElementById('demoPreviewOpening');
       if (box) box.value = preview.opening;
     }
+    if (offerChanged && offer) showSaveError('');
 
     const offerSource = setText('demoOfferSource', '');
     if (offerSource && offer) {
@@ -1087,20 +1185,35 @@
           : 'Our starting pick. Change it if it is wrong.'
     );
 
-    const empty = document.getElementById('demoPostEmpty');
-    const body = document.getElementById('demoPostBody');
-    if (empty) empty.hidden = Boolean(offer);
-    if (body) body.hidden = !offer;
-    if (!offer) return;
-
     setText(
       'demoChannelNote',
       !preview.channel
         ? 'Pick where you will post this.'
         : preview.channelFrom === 'site'
           ? `Found on your site${preview.channelText ? `: ${preview.channelText}` : ''}.`
-          : 'Your pick.'
+          : preview.channelFrom === 'link'
+            ? `From your link: ${preview.channelText}.`
+            : 'Your pick.'
     );
+    setText(
+      'demoBuyerNote',
+      preview.buyerFrom === 'guess'
+        ? 'Our guess from your site. Change it if it is wrong.'
+        : preview.buyerFrom === 'site'
+          ? 'From your site.'
+          : preview.buyerFrom === 'you'
+            ? 'Your words.'
+            : 'Not set yet. We do not guess this.'
+    );
+
+    const empty = document.getElementById('demoPostEmpty');
+    const body = document.getElementById('demoPostBody');
+    const why = document.getElementById('demoPreviewFacts');
+    if (empty) empty.hidden = Boolean(offer);
+    if (body) body.hidden = !offer;
+    if (why) why.hidden = !offer;
+    if (!offer) return;
+    fitOpening(document.getElementById('demoPreviewOpening'));
 
     const hint = document.getElementById('demoOpeningHint');
     if (hint) {
@@ -1133,16 +1246,6 @@
     const changeLink = document.getElementById('demoChangeLinkBtn');
     if (changeLink) changeLink.hidden = action.kind === 'missing' || preview.showLinkInput;
 
-    setText(
-      'demoBuyerNote',
-      preview.buyerFrom === 'guess'
-        ? 'Our guess from your site. Change it if it is wrong.'
-        : preview.buyerFrom === 'site'
-          ? 'From your site.'
-          : preview.buyerFrom === 'you'
-            ? 'Your words.'
-            : 'Not set yet. We do not guess this.'
-    );
     setText('demoPreviewWhy', reasonFor(offer, goal, action));
     const source = setText('demoPreviewSource', '');
     if (source) {
@@ -1227,7 +1330,7 @@
     });
     if (!stored) {
       showSaveError(
-        'This browser would not keep your starter. You can still create your account, then add your link again in setup.'
+        'This browser would not keep your post. You can still create your account, then add your link again in setup.'
       );
     }
     openSignup('preview_save', kind || 'auto', stored);
@@ -1477,6 +1580,19 @@
     return wrap;
   }
 
+  // A signed-out visitor who has their own result sees that, not another shop's page under it.
+  // The sample comes back the moment they ask for it (demo-run.css reads this attribute).
+  function syncSamplePage() {
+    const ownResult = Boolean(lastScan) && !scanBusy && !showSampleDossier && !samplePageAsked && !currentUser();
+    if (ownResult) document.documentElement.dataset.guestResult = 'own';
+    else delete document.documentElement.dataset.guestResult;
+    // The sample is the page's <main>. While it is away, their own post is what the page is about,
+    // so screen readers can still jump to it.
+    const stage = document.getElementById('demoStage');
+    if (ownResult) stage?.setAttribute('role', 'main');
+    else stage?.removeAttribute('role');
+  }
+
   function renderStage() {
     const stage = document.getElementById('demoStage');
     const inner = document.getElementById('demoStageInner');
@@ -1485,14 +1601,16 @@
     if (document.documentElement.dataset.museMode === 'account_own') {
       stage.hidden = true;
       submitBtn?.classList?.remove('is-secondary');
+      syncSamplePage();
       return;
     }
 
-    // One filled button per view: once the starter preview opens with "Save my starter",
+    // One filled button per view: once the preview opens with "Save my post",
     // demote "Read my pages" to outlined.
     submitBtn?.classList?.toggle('is-secondary', Boolean(lastScan && !scanBusy));
 
     inner.textContent = '';
+    syncSamplePage();
 
     if (scanBusy) {
       stage.hidden = false;
@@ -1522,8 +1640,9 @@
 
     stage.hidden = false;
     if (lastScan) {
-      if (!lastScan.manual) inner.appendChild(buildStep1Card(lastScan));
       inner.appendChild(buildPreviewCard());
+      if (!lastScan.manual && !lastScan.blocked) inner.appendChild(buildStep1Card(lastScan));
+      if (!showSampleDossier) inner.appendChild(buildSampleRow());
       refreshPreview();
     }
     if (showSampleDossier) {
@@ -1610,6 +1729,8 @@
       }
 
       lastScan = data;
+      showSampleDossier = false;
+      samplePageAsked = false;
       initPreview(data);
       saveScanHandoff({
         websiteUrl: data.website_url || url,
@@ -1628,7 +1749,7 @@
       if (submitBtn) submitBtn.disabled = false;
       renderStage();
       if (lastScan) {
-        document.getElementById('demoStage')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        document.getElementById('demoPreviewCard')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }
   }
@@ -1652,6 +1773,15 @@
       renderStage();
       document.getElementById('demoSampleDossier')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+
+    // "Explore the free demo" points at the sample shop: bring it back before the jump.
+    document.addEventListener('click', (ev) => {
+      if (document.documentElement.dataset.guestResult && ev.target.closest?.('a[href="#journey"]')) {
+        samplePageAsked = true;
+        syncSamplePage();
+      }
+    });
+    window.addEventListener('resize', () => fitOpening(document.getElementById('demoPreviewOpening')));
 
     window.addEventListener('muse:mode-change', () => {
       renderStage();

@@ -245,14 +245,18 @@ def test_first_move_card_e2e(live_server_url: str) -> None:
             assert not errors, errors
             ctx.close()
 
-            # 3. No competitor yet: the card points to Profile to add one. It is the week's plan,
-            #    so it has no Hide.
+            # 3. No competitor yet: one place asks for one, "What changed at sites you watch"
+            #    under the plan (Dec 27; the card asked too). The plan has no Hide.
             ctx, page, s, errors = open_page(browser, 1440, {{"onboarding": setup([])}})
             page.goto(BASE + "/", wait_until="networkidle")
             page.wait_for_selector("#firstMoveCard:not([hidden])", timeout=15000)
             assert page.locator("#firstMoveCard .first-move-hide").count() == 0
-            assert page.locator("#firstMoveCompetitorBtn").get_attribute("href") == (
-                "/profile#competitors")
+            assert page.locator("#firstMoveCompetitorBtn").count() == 0
+            labels = page.locator("#firstMoveCard .tw-label").all_inner_texts()
+            assert labels == ["Move", "Post", "Result"], labels
+            asks = page.locator('main a[href="/profile#competitors"]:visible')
+            assert asks.count() == 1, asks.all_inner_texts()
+            assert page.locator('#ownHomeChangesCard a[href="/profile#competitors"]').is_visible()
             assert not errors, errors
             ctx.close()
 

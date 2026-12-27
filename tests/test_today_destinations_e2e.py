@@ -92,7 +92,7 @@ def copied(page):
     page.fill("#postCaption", "Find the details here.")
     page.check("#reviewed")
     page.evaluate("window.copiedCaption = null")
-    page.click("#copyOnly")
+    page.click("#getPost")  # on a text post the main button copies the words
     page.wait_for_function("window.copiedCaption !== null")
     return page.evaluate("window.copiedCaption")
 

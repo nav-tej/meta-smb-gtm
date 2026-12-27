@@ -11,6 +11,11 @@
     pinterest: 'Pinterest',
     google_business: 'Google Business Profile',
   };
+  // Channel ids (saved or found on their pages) as the ones a post can be made for here.
+  const postChannels = ids => [...new Set(ids
+    .map(id => String(id || '').trim().toLowerCase())
+    .map(id => (id === 'newsletter' || id === 'substack' ? 'email' : id))
+    .filter(id => Object.hasOwn(names, id)))];
   const DEFAULT_CHANNEL_ORDER = [
     'instagram',
     'facebook',
@@ -68,6 +73,12 @@
       destination: 'website',
       placeholder: true,
     };
+  };
+  // Setup saves "Your business" when it has no name yet. Not a name to print in a post or on a
+  // picture (Dec 27). Mirrors _NAME_STAND_INS in seller_memory.py.
+  const realName = name => {
+    const clean = String(name || '').trim();
+    return /^(your (business|shop|studio)|my shop)$/i.test(clean) ? '' : clean;
   };
   // Placeholder titles saved by earlier versions of this page.
   const legacyPlaceholder = title => title === 'My studio item' || title === 'Featured Artwork' || /^Featured piece · /.test(title);
@@ -184,6 +195,18 @@
     try {
       localStorage.setItem(STARTER_OPENED_PREFIX + ownerId, starterFlow(starter));
     } catch (_) { /* Not remembered: the seller's edits still win on the next open. */ }
+  }
+  // The same rule as setup and Home (welcome.js): their own post leads until the account has it as
+  // posted, a newer result is logged, or 30 days pass.
+  function starterWaiting(title, savedAt, doc) {
+    const day = 24 * 60 * 60 * 1000;
+    if (!(Date.now() - savedAt < 30 * day)) return false;
+    const words = (value) => String(value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const list = (value) => (Array.isArray(value) ? value : []).filter((v) => v && typeof v === 'object');
+    const posted = list(doc?.starter_posts).some(
+      (p) => words(p.offer_ref) === words(title) && Date.parse(p.posted_at) > savedAt - day
+    );
+    return !posted && !list(doc?.outcomes).some((r) => Date.parse(r.created_at || r.date) > savedAt);
   }
   function isVenueHost(host) {
     const h = String(host || '').toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
@@ -1812,20 +1835,44 @@
     }
   }
 
+  // The words a buyer reads, written by the server from saved facts (move_posts.py). A move's title
+  // and action are advice to the seller: they stay in the banner and never become the post.
+  function handoffPost(raw) {
+    if (!isDraftObject(raw)) return null;
+    const words = (value, max) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+    const hook = words(raw.hook, 180);
+    const caption = words(raw.caption, 2200);
+    return hook && caption ? { hook, caption, cta: words(raw.cta, 120) } : null;
+  }
   function applyRecommendationHandoff(handoff) {
     if (!handoff) return;
+    const post = handoffPost(handoff.post);
+    const typed = draftWordsEdited();
     if (!isSampleMode() && (state.original === originalSample || state.product.title === 'Ek Onkar')) {
       state.original = '';
       state.image = '';
       state.imageMode = 'original';
       if (state.product.seller === 'Art of Sarabjit Singh') state.product.seller = '';
-      retireArtistTitle(handoff.business_name || '');
+      retireArtistTitle(realName(handoff.business_name));
     }
     const existingTitle = String(state.product.title || '').trim();
     const isGenericTitle = !existingTitle || existingTitle === 'Ek Onkar' || existingTitle === 'Featured Artwork' || Boolean(state.product.placeholder);
-    if (handoff.business_name) state.product.seller = handoff.business_name;
+    if (realName(handoff.business_name)) state.product.seller = handoff.business_name;
     if (handoff.product_name && (handoff.product_name !== handoff.business_name || isGenericTitle)) {
+      // Another item never keeps the last one's price or words. The last one's link stays only
+      // while we know no better one: the suggestion's own (below) or their website.
+      if (existingTitle.toLowerCase() !== String(handoff.product_name).trim().toLowerCase()) {
+        const onWebsite = ['', 'website'].includes(String(handoff.destination || ''));
+        Object.assign(state.product, {
+          description: '',
+          price: '',
+          collection: '',
+          destination_url:
+            (onWebsite && pickedBuyerLink(state.shopWebsiteUrl)) || state.product.destination_url || '',
+        });
+      }
       state.product.title = handoff.product_name;
+      if (handoff.product_description) state.product.description = String(handoff.product_description).slice(0, 1500);
       delete state.product.placeholder;
     }
     if (handoff.price_claim !== undefined && handoff.price_claim !== '') {
@@ -1834,7 +1881,9 @@
     if (handoff.destination) {
       state.product.destination = normalizeDestination(handoff.destination);
     }
-    const handoffUrl = safeURL(handoff.destination_url || handoff.product_link || '');
+    const rawUrl = handoff.destination_url || handoff.product_link || '';
+    const isVideo = /^move-(share|most-watched)-video$/.test(handoff.recommendation_id || handoff.id || '');
+    const handoffUrl = isVideo ? safeURL(rawUrl) : pickedBuyerLink(rawUrl);
     if (handoffUrl) {
       state.product.destination_url = handoffUrl;
     }
@@ -1856,14 +1905,18 @@
       channel: handoff.channel || '',
     };
     state.why_this = handoff.why_this_fits || '';
-    state.cta = handoff.cta || '';
+    state.cta = post?.cta || '';
     state.source = 'Selected recommendation';
-    const hook = handoff.title || (state.product.placeholder ? '' : state.product.title) || (isSampleMode() ? 'Featured Artwork' : 'Something new to share');
-    const caption = handoff.action || state.product.description || 'Share your work directly with buyers.';
-    state.draftBaselineText = `${hook}\n${caption}`.trim();
-    ['image', 'video', 'text'].forEach((fmt) => {
-      state.edits[`${state.channel}:0:${fmt}`] = { hook, caption };
-    });
+    // Without words (no item chosen yet, or a link saved before Dec 26) the seller's own typing
+    // stays, and otherwise the free plan writes them.
+    if (post || !typed) {
+      state.draftBaselineText = post ? `${post.hook}\n${post.caption}` : '';
+      ['image', 'video', 'text'].forEach((fmt) => {
+        const slot = `${state.channel}:0:${fmt}`;
+        if (post) state.edits[slot] = { hook: post.hook, caption: post.caption };
+        else delete state.edits[slot];
+      });
+    }
     state.plans = {};
     state.revision += 1;
     populateSetup();
@@ -2051,7 +2104,7 @@
   function render() {
     applyOfferWording();
     const plan = currentPlan(); const post = currentPost(); const copy = formatCopy(post);
-    const sellerLabel = String(state.product.seller || '').trim();
+    const sellerLabel = realName(state.product.seller);
     const titleText = String(state.product.title || '');
     if ($('itemBusiness')) {
       const showBiz = Boolean(sellerLabel && !titleText.toLowerCase().includes(sellerLabel.toLowerCase()));
@@ -2068,6 +2121,7 @@
       if (activeHandoff) {
         banner.classList?.toggle?.('is-over-budget', Boolean(activeHandoff.over_budget));
         if ($('todayMoveTitle')) $('todayMoveTitle').textContent = activeHandoff.title;
+        if ($('todayMoveAction')) $('todayMoveAction').textContent = activeHandoff.action ? `What to do: ${activeHandoff.action}` : '';
         if ($('todayMoveReason')) {
           const prefix = activeHandoff.over_budget ? 'Heads up' : 'Why this fits';
           $('todayMoveReason').textContent = activeHandoff.why_this_fits ? `${prefix}: ${activeHandoff.why_this_fits}` : '';
@@ -2099,6 +2153,8 @@
     $('offerNote').textContent = state.product.price ? `${state.product.price} · confirm before posting` : 'No price included';
     $('imageNote').textContent = state.imageMode === 'live' ? (sampleWords ? 'Muse scene · compare artwork details' : 'Muse scene · compare it with your photo') : 'Original image · fitted without cropping';
     const label = state.format === 'text' ? 'Copy ready-to-post text' : state.format === 'video' ? 'Get short video + caption' : 'Get photo + caption'; $('getPost').textContent = label;
+    // A text post has nothing to download, so the main button already copies the text.
+    $('copyOnly').hidden = state.format === 'text';
     $('deliveryNote').textContent = state.format === 'video' ? `Makes a silent 6-second ${sampleWords ? 'artwork clip' : 'clip from your image'}. Add voice or audio in your app. You post it yourself.` : state.format === 'text' ? (state.channel === 'email' ? 'Copies your newsletter text. Paste it into your email tool and send it yourself.' : 'Copies your post. Instagram, TikTok and Pinterest need a visual; use this text with your image or video.') : 'Downloads the image and copies your text. You post from your account.';
     const pState = currentPostState();
     const postedEl = $('postedStatus');
@@ -2165,7 +2221,7 @@
   }
   async function layout(height, src = state.image, copy = currentCopy()) {
     const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = height; const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#f6f3eb'; ctx.fillRect(0, 0, 1080, height); ctx.fillStyle = '#253d34'; ctx.font = '25px sans-serif'; ctx.fillText((state.product.seller || 'Made with care').slice(0, 50), 80, 95);
+    ctx.fillStyle = '#f6f3eb'; ctx.fillRect(0, 0, 1080, height); ctx.fillStyle = '#253d34'; ctx.font = '25px sans-serif'; ctx.fillText((realName(state.product.seller) || 'Made with care').slice(0, 50), 80, 95);
     if (src) {
       const image = await loadImage(src);
       const area = { x: 80, y: 150, w: 920, h: height - 520 };
@@ -3404,14 +3460,22 @@
   }
 
   // A seller's own starter posts: no art wording, and no made-up item name while nothing is chosen.
+  // Each caption can be posted as it stands. What only the seller knows (a project, a story) is
+  // asked for in the tip, never written as an instruction in the post (Dec 26). A business with
+  // no name yet speaks as "I".
   function ownStarterPlan(product = state.product) {
     const ch = state.channel || 'instagram';
     const fmt0 = defaultFormat(ch);
     const fmt2 = ch === 'email' ? 'text' : ch === 'tiktok' ? 'video' : 'image';
     const fmt5 = ch === 'email' ? 'text' : 'video';
+    // The third post is a clip, except in a newsletter.
+    const clip5 = fmt5 === 'video';
+    const look5 = (clip) => clip5 ? clip : 'No picture needed. If you add one, use your clearest photo.';
+    const tip5 = clip5 ? 'Use short vertical framing.' : 'End with one question readers can reply to.';
     const named = !product.placeholder && !legacyPlaceholder(product.title || '');
     const title = named ? product.title : '';
-    const shop = product.seller || 'my business';
+    const shop = realName(product.seller);
+    const fromShop = shop ? ` from ${shop}` : '';
     const url = safeURL(product.destination_url);
     if (offersServices()) {
       const linkLine = ch === 'pinterest'
@@ -3419,15 +3483,15 @@
         : ch === 'google_business'
           ? 'Use the button on this post to learn more or book.'
           : url ? `Learn more or get in touch at ${url}.` : 'Message me to ask how this could work for you.';
-      const lead = named ? `${title}${product.description ? `: ${product.description}` : '.'}` : `A quick note on what ${shop} does and who it is for.`;
+      const lead = named ? `${title}${product.description ? `: ${product.description}` : '.'}` : `A quick note on what ${shop ? `${shop} does` : 'I do'} and who it is for.`;
       return {
         mode: 'starter',
         insight: { next_action: `Share one post on ${names[ch] || ch}, then note replies, messages or calls booked.` },
         sources: [],
         posts: [
-          { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Who ${title} is for` : `What ${shop} helps with`, caption: `${lead} ${linkLine}`.trim(), visual_direction: 'Use a clear photo of you, your team or an example of the work. A simple card with your headline works too.', posting_tip: 'Say who it is for in the first line.' },
-          { day_offset: 2, channel: ch, format: fmt2, hook: 'A recent project, in plain words', caption: 'How a recent project went: what the client needed, what changed, and what made the difference.', visual_direction: 'Show the work itself, such as a screen, a page or a before and after, with client details removed.', posting_tip: 'Ask the client first. Use only results you can show.' },
-          { day_offset: 5, channel: ch, format: fmt5, hook: named ? `How ${title} works` : `How working with ${shop} goes`, caption: `A short look at how working together goes, from the first conversation to the finished work. ${linkLine}`, visual_direction: 'A 6-second clip of your photo with the hook on screen.', posting_tip: 'Use short vertical framing.' },
+          { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Who ${title} is for` : `What ${shop ? `${shop} helps` : 'I help'} with`, caption: `${lead} ${linkLine}`.trim(), visual_direction: 'Use a clear photo of you, your team or an example of the work. A simple card with your headline works too.', posting_tip: 'Say who it is for in the first line.' },
+          { day_offset: 2, channel: ch, format: fmt2, hook: named ? `Questions about ${title}?` : `Questions about working with ${shop || 'me'}?`, caption: "Ask me here or send me a message. Tell me what you're working on and I'll tell you if I can help.", visual_direction: 'Show the work itself, such as a screen, a page or a before and after, with client details removed.', posting_tip: 'Add a line about a recent project if you can. Ask the client first, and use only results you can show.' },
+          { day_offset: 5, channel: ch, format: fmt5, hook: named ? `How ${title} works` : `How working with ${shop || 'me'} goes`, caption: `A short look at how working together goes, from the first conversation to the finished work. ${linkLine}`, visual_direction: look5('A 6-second clip of your photo with the hook on screen.'), posting_tip: tip5 },
         ],
       };
     }
@@ -3437,15 +3501,16 @@
         : ch === 'google_business'
           ? 'Use the button on this post to see details or book.'
           : url ? `See details or book at ${url}.` : 'Save this post or reply to ask about products and bookings.';
-      const thing = named ? title : `what ${shop} makes and offers`;
+      const offers = shop ? `${shop} makes and offers` : 'I make and offer';
+      const thing = named ? title : `what ${offers}`;
       return {
         mode: 'starter',
         insight: { next_action: `Share one post on ${names[ch] || ch}, then note visits, replies or bookings.` },
         sources: [],
         posts: [
-          { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Closer look at ${title}` : `New from ${shop}`, caption: `${named ? `Sharing ${title} from ${shop}.` : `What is new at ${shop}.`} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Lead with a clear photo of what you make or offer, then add one close-up detail.', posting_tip: 'Lead with the product or experience.' },
-          { day_offset: 2, channel: ch, format: fmt2, hook: named ? `Behind ${title}` : `Behind the scenes at ${shop}`, caption: `People like knowing what goes into ${thing}. Share how it is made or what a session looks like, and who it is for.`, visual_direction: 'Show materials, a detail, or people working with you.', posting_tip: 'Add one short story.' },
-          { day_offset: 5, channel: ch, format: fmt5, hook: named ? `A quick look · ${title}` : `A quick look · ${shop}`, caption: `A short look at ${thing}. ${linkLine}`, visual_direction: 'Slow 6-second crop reveal from a detail to the full view.', posting_tip: 'Use short vertical framing.' },
+          { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Closer look at ${title}` : `What ${offers}`, caption: `${named ? `Sharing ${title}${fromShop}.` : 'A look at what you can buy or book.'} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Lead with a clear photo of what you make or offer, then add one close-up detail.', posting_tip: 'Lead with the product or experience.' },
+          { day_offset: 2, channel: ch, format: fmt2, hook: named ? `Behind ${title}` : `Behind the scenes${shop ? ` at ${shop}` : ''}`, caption: "Want to know how it's made or what a session looks like? Ask me here, or send me a message.", visual_direction: 'Show materials, a detail, or people working with you.', posting_tip: 'Add one short story: how it is made, what a session looks like, or who it is for.' },
+          { day_offset: 5, channel: ch, format: fmt5, hook: named ? `A quick look · ${title}` : `A quick look${shop ? ` · ${shop}` : ''}`, caption: `A short look at ${thing}. ${linkLine}`, visual_direction: look5('Slow 6-second crop reveal from a detail to the full view.'), posting_tip: tip5 },
         ],
       };
     }
@@ -3455,28 +3520,29 @@
         : ch === 'google_business'
           ? 'Use the button on this post to read more about the book.'
           : url ? `Read more at ${url}.` : 'Save this post or reply to ask where to find the book.';
-      const bookLabel = named ? title : (product.seller ? `a book by ${product.seller}` : 'my book');
+      const bookLabel = named ? title : (shop ? `a book by ${shop}` : 'my book');
       return {
         mode: 'starter',
         insight: { next_action: `Share one post on ${names[ch] || ch}, then note visits, replies or copies sold.` },
         sources: [],
         posts: [
-          { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Meet ${title}.` : `A book by ${shop}`, caption: `${named ? `${title} by ${shop}.` : `Sharing ${bookLabel}.`} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Use a clear photo of the book cover or the book in natural light.', posting_tip: 'Lead with the book cover and one plain line about what it explores.' },
-          { day_offset: 2, channel: ch, format: fmt2, hook: named ? `The story behind ${title}.` : `The story behind ${bookLabel}.`, caption: `Readers like knowing what sparked ${bookLabel}. Share a short note about why you wrote it.`, visual_direction: 'Show the book on your desk or a notebook page next to it.', posting_tip: 'Add one short note in your own voice.' },
-          { day_offset: 5, channel: ch, format: fmt5, hook: named ? `What stays with you after reading a book like ${title}?` : `A question for readers of ${shop}.`, caption: `Invite readers to reply with what draws them to a story like ${bookLabel}. ${linkLine}`, visual_direction: 'Slow 6-second crop reveal of the book cover with your question on screen.', posting_tip: 'Use short vertical framing.' },
+          { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Meet ${title}.` : (shop ? `A book by ${shop}` : 'A book I wrote'), caption: `${named ? `${title}${shop ? ` by ${shop}` : ''}.` : `Sharing ${bookLabel}.`} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Use a clear photo of the book cover or the book in natural light.', posting_tip: 'Lead with the book cover and one plain line about what it explores.' },
+          { day_offset: 2, channel: ch, format: fmt2, hook: named ? `The story behind ${title}.` : `The story behind ${bookLabel}.`, caption: "Want to know where it came from? Ask me here and I'll tell you.", visual_direction: 'Show the book on your desk or a notebook page next to it.', posting_tip: 'Add a line or two about why you wrote it, in your own voice.' },
+          { day_offset: 5, channel: ch, format: fmt5, hook: named ? `What stays with you after reading a book like ${title}?` : `A question for readers${shop ? ` of ${shop}` : ''}.`, caption: `${named ? '' : 'What draws you to a story? '}Reply and tell me. ${linkLine}`, visual_direction: look5('Slow 6-second crop reveal of the book cover with your question on screen.'), posting_tip: tip5 },
         ],
       };
     }
     const linkLine = starterLinkLine(ch, url, 'Save this post or reply to ask about it.');
-    const thing = named ? title : `what ${shop} makes`;
+    const makes = shop ? `${shop} makes` : 'I make';
+    const thing = named ? title : `what ${makes}`;
     return {
       mode: 'starter',
       insight: { next_action: `Share one post on ${names[ch] || ch}, then note visits or replies.` },
       sources: [],
       posts: [
-        { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Closer look at ${title}` : `New from ${shop}`, caption: `${named ? `Sharing ${title} from ${shop}.` : `Something new from ${shop}.`} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Lead with your clearest photo of the item, then add one close-up detail.', posting_tip: 'Lead with the item itself.' },
-        { day_offset: 2, channel: ch, format: fmt2, hook: named ? `Behind ${title}` : `Behind the scenes at ${shop}`, caption: `People like knowing what goes into ${thing}. Tell them what inspired it and who it is for.`, visual_direction: 'Show materials, a detail, or where the work happens.', posting_tip: 'Add one short story.' },
-        { day_offset: 5, channel: ch, format: fmt5, hook: named ? `A quiet look · ${title}` : `A quiet look · ${shop}`, caption: `A calm look at ${thing}. ${linkLine}`, visual_direction: 'Slow 6-second crop reveal from a detail to the whole item.', posting_tip: 'Use short vertical framing.' },
+        { day_offset: 0, channel: ch, format: fmt0, hook: named ? `Closer look at ${title}` : `What ${makes}`, caption: `${named ? `Sharing ${title}${fromShop}.` : 'A look at what I make and sell.'} ${product.description || ''} ${linkLine}`.replace(/\s+/g, ' ').trim(), visual_direction: 'Lead with your clearest photo of the item, then add one close-up detail.', posting_tip: 'Lead with the item itself.' },
+        { day_offset: 2, channel: ch, format: fmt2, hook: named ? `Behind ${title}` : `Behind the scenes${shop ? ` at ${shop}` : ''}`, caption: "Want to know how it's made or where the idea came from? Ask me here, or send me a message.", visual_direction: 'Show materials, a detail, or where the work happens.', posting_tip: 'Add one short story: what inspired it, or who it is for.' },
+        { day_offset: 5, channel: ch, format: fmt5, hook: named ? `A quiet look · ${title}` : `A quiet look${shop ? ` · ${shop}` : ''}`, caption: `A calm look at ${thing}. ${linkLine}`, visual_direction: look5('Slow 6-second crop reveal from a detail to the whole item.'), posting_tip: tip5 },
       ],
     };
   }
@@ -3517,6 +3583,15 @@
 
   let todayModeSeq = 0;
   let lastAppliedModeKey = '';
+  // In a seller's own Create, the tools under the post stay folded until they want them. Visitors
+  // and the sample shop see the whole page.
+  function syncMoreTools(own) {
+    const more = $('todayMore');
+    if (!more || more.dataset?.own === String(own)) return;
+    if (more.dataset) more.dataset.own = String(own);
+    more.open = !own || Boolean($('researchWorkspace')?.open);
+  }
+
   async function applyTodayMode(modeState) {
     const s = modeState || window.museModes?.current?.() || { state: 'guest_entry', isSample: isSampleMode(), isLoading: false, isError: false, isExpired: false, ownerId: null };
     if (s.isLoading || s.isError || s.isExpired) {
@@ -3555,6 +3630,7 @@
     todayImageSource = activeSampleMode ? 'sample' : 'website';
     if ($('todayImagePickerStatus')) delete $('todayImagePickerStatus').dataset.explicitMessage;
 
+    syncMoreTools(s.state === 'account_own');
     if ($('todayWebsiteSaveRow')) $('todayWebsiteSaveRow').hidden = s.state !== 'account_own';
     if ($('todaySampleLink')) $('todaySampleLink').hidden = !!s.isSample;
 
@@ -3660,7 +3736,7 @@
         window.museModes?.noteSetup?.(s.ownerId, ws);
         const onb = ws?.document?.onboarding || {};
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
-        const shopName = String(onb.business_name || '').trim();
+        const shopName = realName(onb.business_name);
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
         ownCreatorKind = ['art', 'books', 'services', 'mix', 'creator'].includes(onb.creator_kind) ? onb.creator_kind : null;
         const rawTone = String(ws?.document?.preferences?.taste?.tone || '').trim();
@@ -3668,10 +3744,18 @@
         // Dec 8: a new draft starts on the seller's own channel (LinkedIn for a consultant,
         // Newsletter for an author, etc.), never over a recovered draft; a setup post's or a
         // move handoff's channel still wins.
-        ownSavedChannels = [];
-        for (const rawCh of (Array.isArray(ws?.document?.preferences?.access?.channels) ? ws.document.preferences.access.channels : [])) {
-          const normCh = String(rawCh || '').trim().toLowerCase();
-          if (Object.hasOwn(names, normCh) && !ownSavedChannels.includes(normCh)) ownSavedChannels.push(normCh);
+        const rawEntries = Array.isArray(ws?.document?.preferences?.memory_entries)
+          ? ws.document.preferences.memory_entries
+          : [];
+        const activeEntries = rawEntries.filter(e => e && typeof e === 'object' && e.status !== 'dismissed');
+        const savedAccess = ws?.document?.preferences?.access?.channels;
+        ownSavedChannels = postChannels(Array.isArray(savedAccess) ? savedAccess : []);
+        // None saved: the ones found on their pages and confirmed on the profile, as in
+        // `_own_channels` (seller_memory.py), so a consultant's draft starts on LinkedIn.
+        if (!ownSavedChannels.length) {
+          ownSavedChannels = postChannels(activeEntries
+            .filter(e => e.status === 'accepted' && String(e.key || '').startsWith('channels.'))
+            .map(e => String(e.key).slice('channels.'.length)));
         }
         const savedChannel = ownSavedChannels[0] || '';
         const startOnSavedChannel = () => {
@@ -3680,10 +3764,6 @@
           state.format = defaultFormat(savedChannel);
           state.selected = 0;
         };
-        const rawEntries = Array.isArray(ws?.document?.preferences?.memory_entries)
-          ? ws.document.preferences.memory_entries
-          : [];
-        const activeEntries = rawEntries.filter(e => e && typeof e === 'object' && e.status !== 'dismissed');
         ownVoiceTraits = activeEntries
           .filter(e => e.status === 'accepted' && String(e.key || '').startsWith('voice.trait.') && String(e.value || '').trim())
           .map(e => String(e.value).trim())
@@ -3877,6 +3957,12 @@
           else if (recovered && starterOpenedHere(s.ownerId, starter)) starterLine = STARTER_LINES.opened;
           else if (recovered && draftWordsEdited()) starterLine = STARTER_LINES.kept;
           else starterToOpen = starter;
+        } else if (!requestedIdea && !requestedHandoffId() && !['from', 'post', 'campaign', 'item'].some(key => requestedParams.get(key)) && (!recovered || placeholderDraft(shopName))) {
+          // Create from the menu, with nothing asked for and nothing of theirs on this device: the
+          // post they already made, not one we would draft.
+          const starter = readOwnStarter(s.ownerId);
+          const openedBefore = recovered && starter && starterOpenedHere(s.ownerId, starter);
+          if (starter && !openedBefore && starterWaiting(starter.title, starter.saved_at, ws?.document)) starterToOpen = starter;
         }
         if (openedCampaignPost) {
           /* already populated and rendered via openCampaignPost */
@@ -4084,10 +4170,8 @@
         if (campaignPostRefusal && !openedCampaignPost && !(requestedFrom === 'campaign' && matchedCampaign)) {
           notice(campaignPostRefusal, true);
         }
-        if (requestedFrom === 'starter') {
-          if (starterLine) notice(starterLine);
-          dropStarterParam();
-        }
+        if (starterLine) notice(starterLine);
+        if (requestedFrom === 'starter') dropStarterParam();
         const stageCmp = matchedCampaign || workspaceCampaigns.find(c => c && c.status === 'active') || workspaceCampaigns[0] || null;
         window.museShell?.setStageContext?.({
           ownerId: s.ownerId,

@@ -99,6 +99,6 @@
   if (window.museModes?.subscribe) window.museModes.subscribe(syncResearchMode);
   if (window.museModes?.resolve) window.museModes.resolve().then(syncResearchMode);
   else syncResearchMode();
-  if (new URLSearchParams(location.search).get('example') === 'nplusalpha') { $('researchWorkspace').open=true; loadExample(); }
+  if (new URLSearchParams(location.search).get('example') === 'nplusalpha') { $('researchWorkspace').open=true; if ($('todayMore')) $('todayMore').open=true; loadExample(); }
   fetch('/api/v1/readiness').then(r=>r.json()).then(data=>{readiness=data;}).catch(()=>{});
 })();

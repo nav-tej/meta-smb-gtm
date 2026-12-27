@@ -3,8 +3,9 @@
 
 Brief: docs/launch/claude-muse-first-visit-dec22.md. A real free scan (fixture sites, offline)
 feeds one editable post built only from what the scan returned or the visitor typed. "Save my
-starter" keeps it in muse.signup_handoff.v1; setup (welcome.js) reopens it for the owner it names,
-asks first when it names nobody, and never shows it to another account.
+post" keeps it in muse.signup_handoff.v1; setup (welcome.js) reopens it for the owner it names,
+asks first when it names nobody, and never shows it to another account. Once it is theirs, setup
+reads the site it came from instead of asking for the link again (Dec 27).
 
 Covers: artist, author and consultant at 375 and 1440 px; research off, on and unknown; a weak
 scan, a 429, a blocked link and a typed social link (kept since Dec 26: the visitor chose it);
@@ -299,7 +300,7 @@ def test_three_creators_see_their_own_post_before_sign_up(fv_server: dict[str, A
                     for banned in ("Muse", "\\u2014", "[", "Sample shop", "Art of Sarabjit", "3 posts", "three posts", "Available now"):
                         assert banned not in text, (banned, kind, width)
                     promise = page.inner_text("#demoStarterPromise")
-                    assert "setup reopens this starter" in promise and "similar businesses" not in promise, promise
+                    assert "setup reopens this post" in promise and "similar businesses" not in promise, promise
                     box = page.locator("#demoSaveStarterBtn").bounding_box()
                     assert box and box["height"] >= 44, box
                     assert no_overflow(page), (kind, width)
@@ -500,8 +501,9 @@ def test_edits_survive_verification_once_and_stay_private(fv_server: dict[str, A
         with sync_playwright() as p:
             browser = p.chromium.launch()
             ctx, page, errors = new_page(browser, 375, 812)
-            setup_calls = []
+            setup_calls, scans = [], []
             page.on("request", lambda r: setup_calls.append(r.url) if "/api/v1/setup/" in r.url else None)
+            page.on("request", lambda r: scans.append(r.post_data_json) if r.url.endswith("/api/v1/profile/scan") else None)
             scan(page, "https://consultant.example/")
             page.fill("#demoOfferTitle", "Two-Week Ops Audit, remote")
             page.check("#demoGoal_reply")
@@ -520,24 +522,45 @@ def test_edits_survive_verification_once_and_stay_private(fv_server: dict[str, A
             panel = page.inner_text("#wkStarterPanel")
             assert "consultant.example" in panel and "Ask me anything" not in panel and "Two-Week" not in panel, panel
             assert events(page, "guest_preview_restored") == []
+            # One question at a time: the link form waits, and nothing is read before the answer.
+            assert page.is_hidden("#wkWorkLink") and page.is_hidden("#wkReadPagesBtn")
+            scans.clear()
+            page.wait_for_timeout(300)
+            assert scans == []
             page.click("#wkStarterYes")
+            # Yes reads the site the post came from, once and for free: nothing is asked again.
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+            assert [s["website_url"] for s in scans] == ["https://consultant.example/"], scans
+            assert page.is_hidden("#wkWorkLink")
             page.wait_for_selector("#wkStarterPanel[data-state=review]")
+            short = page.inner_text("#wkStarterPanel")
+            assert "Ask me anything about handoffs." in short and "Studio owners" not in short, short
+            page.click("#wkStarterMore > summary")  # what it is based on
             review = page.inner_text("#wkStarterPanel")
             for expected in ("Two-Week Ops Audit, remote", "A qualified reply", "Facebook", "Studio owners with 5 to 20 staff",
                              "Ask me anything about handoffs.", "Reply or send me a message"):
                 assert expected in review, (expected, review)
             assert events(page, "guest_preview_restored") == [["guest_preview_restored", {{"page": "welcome", "kind": "services", "bound": "confirmed"}}]]
             assert page.evaluate("() => localStorage.getItem('muse.signup_handoff.v1')") is None
+            assert no_overflow(page)
+            page.screenshot(path=f"{{shot_dir}}/resume-review-375.png")
+
+            # "Read another link" brings the link form back with their site in it, and the whole panel.
+            page.click("#wkReadAnotherBtn")
+            page.wait_for_selector("#wkWorkLink", state="visible")
             assert page.input_value("#wkWorkLink").startswith("https://consultant.example")
             page.click("#wkStarterCopy")
             assert page.inner_text("#wkStarterCopyStatus").startswith("Copied.")
             assert no_overflow(page)
-            page.screenshot(path=f"{{shot_dir}}/resume-review-375.png")
 
-            # Reload twice: the same starter, restored once, no research and no setup calls.
+            # Reload twice: the same starter, restored once, no research and no setup calls. What
+            # we read is saved, so the profile opens without reading the site again.
+            scans.clear()
             for _ in range(2):
                 page.reload(wait_until="networkidle")
                 page.wait_for_selector("#wkStarterPanel[data-state=review]")
+                page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+                assert scans == [], scans
                 assert "Ask me anything about handoffs." in page.inner_text("#wkStarterPost")
                 assert events(page, "guest_preview_restored") == []
             assert not setup_calls, setup_calls
@@ -625,6 +648,7 @@ def test_wrong_owner_expired_discard_and_newer_starter(fv_server: dict[str, Any]
             page.wait_for_selector("#wkStarterPanel[data-state=review]")
             assert "Bound to A." in page.inner_text("#wkStarterPost")
             assert handoff(page) is None
+            page.click("#wkStarterMore > summary")
             page.click("#wkStarterRemove")
             assert page.locator("#wkStarterPanel").count() == 0 and own(page, OWNER_A) is None
             assert not errors, errors

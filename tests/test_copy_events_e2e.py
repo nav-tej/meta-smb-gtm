@@ -57,11 +57,13 @@ with sync_playwright() as p:
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(BASE + "/today", wait_until="networkidle", timeout=20000)
             page.wait_for_selector("#postCaption", state="visible", timeout=10000)
-            page.select_option("#format", "text")
             page.fill("#postHook", "A slow morning mug")
             page.fill("#postCaption", "Thrown by hand in small batches.")
-            page.check("#reviewed")
-            for button in ("#copyOnly", "#getPost"):
+            # "Copy text" sits beside the photo export. A text post has one button: the main one.
+            for post_format, button in (("image", "#copyOnly"), ("text", "#getPost")):
+                page.select_option("#format", post_format)
+                assert page.locator("#copyOnly").is_visible() == (post_format != "text")
+                page.check("#reviewed")
                 before = len(events(page))
                 if want == "post_downloaded":
                     with page.expect_download() as dl:

@@ -293,6 +293,35 @@
       localStorage.removeItem(STARTER_KEY_PREFIX + ownerId);
     } catch (_) {}
   }
+  // The visitor's own post leads setup, Home and Create until the account has it as posted, a
+  // newer result is logged, or 30 days pass. The account keeps a posted starter's title and date,
+  // never its words (src/services/starter_posts.py), so those two decide. A day of slack covers a
+  // device clock that runs ahead. Create has the same rule (today.js).
+  function starterWaiting(title, savedAt, doc) {
+    const day = 24 * 60 * 60 * 1000;
+    if (!(Date.now() - savedAt < 30 * day)) return false;
+    const words = (value) => String(value ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+    const list = (value) => (Array.isArray(value) ? value : []).filter((v) => v && typeof v === 'object');
+    const posted = list(doc?.starter_posts).some(
+      (p) => words(p.offer_ref) === words(title) && Date.parse(p.posted_at) > savedAt - day
+    );
+    return !posted && !list(doc?.outcomes).some((r) => Date.parse(r.created_at || r.date) > savedAt);
+  }
+  function waitingStarter(ownerId, doc) {
+    const starter = readOwnStarter(ownerId);
+    return starter && starterWaiting(starter.offer.title, starter.saved_at, doc) ? starter : null;
+  }
+  function siteName(url) {
+    try {
+      return new URL(url).hostname.replace(/^www\./, '');
+    } catch (_) {
+      return '';
+    }
+  }
+  function starterPostText(starter) {
+    const action = starter.action.kind === 'link' ? `${starter.action.label}: ${starter.action.url}` : starter.action.label;
+    return `${starter.opening}\n\n${action}`;
+  }
   const LOCAL_WORKSPACE_MODE_KEY = 'muse.workspace_mode.v1'; // 'own' | 'sample'
   let homeSyncEpoch = 0;
   // True once this page has shown a signed-out visitor: a sign-in after that is a fresh one.
@@ -725,7 +754,11 @@
     });
 
     if (server.doc && server.doc.onboarding && typeof server.doc.onboarding === 'object') {
+      const goalHere = state.goal;
       state = { ...defaultOnboardingState(), ...server.doc.onboarding };
+      // Reading their pages saves the site, the name and the type. The goal they picked is saved
+      // when setup finishes, so until then this browser's copy holds it.
+      if (!state.goal && !state.completed_at && GOAL_LABELS[goalHere]) state.goal = goalHere;
       if (currentUser && state.completed_at) state = withSavedContext(state, server.doc);
       writeLocalOnboarding(state, currentUser);
     }
@@ -736,6 +769,7 @@
     // note naming another account stays private and untouched.
     let pendingStarter = null;
     let starterNotice = '';
+    let starterSite = ''; // the site of a starter picked up on this visit
     function adoptStarter(handoff, starter, bound) {
       dropSignupHandoff();
       const existing = readOwnStarter(currentUser.id);
@@ -743,6 +777,7 @@
         return false; // restored before, or a newer starter is kept
       }
       const url = handoff.website_url ? normalizeShopUrl(handoff.website_url) : '';
+      starterSite = url;
       if (url && (!state.shop_urls || !state.shop_urls.length)) state.shop_urls = [url];
       if (starter.kind && !state.creator_kind && KIND_TO_TYPE[starter.kind]) {
         state.creator_kind = starter.kind;
@@ -830,15 +865,12 @@
       if (text !== undefined) node.textContent = text;
       return node;
     }
-    function starterPostText(starter) {
-      const action = starter.action.kind === 'link' ? `${starter.action.label}: ${starter.action.url}` : starter.action.label;
-      return `${starter.opening}\n\n${action}`;
-    }
     // One panel above setup: the yes-or-no question, or the starter to review.
     function renderStarterPanel() {
       let panel = document.getElementById('wkStarterPanel');
-      const own = currentUser && !state.completed_at ? readOwnStarter(currentUser.id) : null;
+      const own = currentUser && !state.completed_at ? waitingStarter(currentUser.id, server.doc) : null;
       if (!pendingStarter && !own && !starterNotice) {
+        mainEl.removeAttribute('data-starter-question');
         panel?.remove();
         return;
       }
@@ -849,16 +881,15 @@
         mainEl.prepend(panel);
       }
       panel.textContent = '';
+      // One question at a time: the link form waits for the answer (welcome.css).
+      mainEl.toggleAttribute('data-starter-question', Boolean(pendingStarter));
       if (pendingStarter) {
         panel.dataset.state = 'confirm';
         const { handoff, starter } = pendingStarter;
-        let host = '';
-        try {
-          host = handoff.website_url ? new URL(handoff.website_url).hostname.replace(/^www\./, '') : '';
-        } catch (_) {}
+        const host = siteName(handoff.website_url);
         const minutes = Math.max(1, Math.round((Date.now() - starter.saved_at) / 60000));
         panel.append(
-          starterNode('h2', 'wk-starter-title', 'Did you make a starter post in this browser?'),
+          starterNode('h1', 'wk-starter-title', 'Did you make a starter post in this browser?'),
           starterNode(
             'p',
             'wk-starter-sub',
@@ -866,7 +897,7 @@
           )
         );
         const row = starterNode('div', 'wk-starter-actions');
-        const yes = starterNode('button', 'wk-starter-btn', "Yes, it's mine");
+        const yes = starterNode('button', 'wk-btn wk-btn-primary', "Yes, it's mine");
         yes.type = 'button';
         yes.id = 'wkStarterYes';
         yes.addEventListener('click', () => {
@@ -875,6 +906,7 @@
           const linkInput = document.getElementById('wkWorkLink');
           if (linkInput && !linkInput.value && state.shop_urls?.[0]) linkInput.value = state.shop_urls[0];
           renderStarterPanel();
+          if (!readStarterSite()) showScreen('link');
         });
         const no = starterNode('button', 'wk-starter-text-btn', 'No, discard it');
         no.type = 'button';
@@ -883,6 +915,7 @@
           pendingStarter = null;
           dropSignupHandoff();
           renderStarterPanel();
+          showScreen('link');
         });
         row.append(yes, no);
         panel.appendChild(row);
@@ -896,7 +929,7 @@
       panel.dataset.state = 'review';
       panel.append(
         starterNode('h2', 'wk-starter-title', 'Your starter post'),
-        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Finish setup below, or open it in Create to post it now. Its words stay in this browser.')
+        starterNode('p', 'wk-starter-sub', 'You made this on our home page. Finish setup below, or open it in Create to post it now.')
       );
       const post = starterNode('div', 'wk-starter-post', starterPostText(own));
       post.id = 'wkStarterPost';
@@ -920,7 +953,6 @@
       addFact('Channel', STARTER_CHANNELS[own.channel] || 'Not picked yet');
       addFact("Who it's for", own.buyer.text || 'Not set yet');
       addFact('Why this post', own.reason);
-      panel.appendChild(facts);
       const row = starterNode('div', 'wk-starter-actions');
       const copy = starterNode('button', 'wk-starter-btn', 'Copy post');
       copy.type = 'button';
@@ -948,10 +980,41 @@
         removeOwnStarter(currentUser.id);
         renderStarterPanel();
       });
-      row.append(openInCreate, copy, remove);
-      panel.append(row, status);
+      row.append(openInCreate, copy);
+      const more = starterNode('details', 'wk-starter-more');
+      more.id = 'wkStarterMore';
+      more.append(
+        starterNode('summary', '', 'What it is based on'),
+        facts,
+        starterNode('p', 'wk-starter-sub', 'Its words stay in this browser.'),
+        remove
+      );
+      panel.append(row, status, more);
     }
     renderStarterPanel();
+
+    // Setup reads the site the post came from on its own, instead of asking for the link again.
+    // The read is free and saves to their account. It never starts the paid research (Dec 26).
+    function readStarterSite() {
+      const url = starterSite || state.shop_urls?.[0];
+      if (!url || editing || !isVerifiedUser(currentUser) || !waitingStarter(currentUser.id, server.doc)) return null;
+      // The link box's own rule: an Etsy link says they sell things, a Goodreads one that they write.
+      // A social page says neither.
+      const linkKind = selectedKind() ? null : guessKindFromLink(url);
+      if (linkKind === 'art' || linkKind === 'books') {
+        setSelectedKind(linkKind);
+        kindSource = 'link';
+      }
+      return runProfileScan(url, { fromStarter: true });
+    }
+
+    // Setup left halfway: a page read saves what it found, or that the page refused us, so coming
+    // back opens that profile instead of an empty link box.
+    const savedRead = Boolean(
+      currentUser && !state.completed_at && server.doc?.preferences?.profile_meta?.signals
+    );
+    const savedSite = savedRead ? normalizeShopUrl(server.doc.onboarding?.website_url) : '';
+    if (savedSite && !state.shop_urls?.length) state.shop_urls = [savedSite];
 
     const query = new URLSearchParams(window.location.search || '');
     const editParam =
@@ -1147,6 +1210,7 @@
       const starterPanel = document.getElementById('wkStarterPanel');
       if (starterPanel) {
         starterPanel.hidden = ['market', 'audiences', 'posts', 'recs'].includes(name);
+        starterPanel.toggleAttribute('data-compact', name !== 'link');
       }
       updateRail(name);
       const target = screens[name];
@@ -1428,6 +1492,25 @@
       stripEl.textContent = lastScanLines.join(' · ');
     }
 
+    // What they typed or picked for their post answers the same question here. Only their own
+    // words: never our guess, and never over an answer that is already filled in.
+    function answerGapsFromStarter(gaps) {
+      const own = currentUser ? waitingStarter(currentUser.id, server.doc) : null;
+      if (!own) return;
+      const fill = (key, text) => {
+        const gap = gaps.find((g) => g.key === key);
+        if (gap && text && !gap.prefill && !gap.preselect?.length) gap.prefill = text;
+      };
+      if (own.offer.from === 'you' || own.offer.edited) fill('offer.focus', own.offer.title);
+      if (own.buyer.from === 'you') fill('audience.who', own.buyer.text);
+      const where = gaps.find((g) => g.key === 'channels.active');
+      const channel = STARTER_CHANNELS[own.channel];
+      if (where && channel && !(where.preselect || []).includes(channel)) {
+        where.suggestions = [channel, ...(where.suggestions || []).filter((s) => s !== channel)];
+        where.preselect = [...(where.preselect || []), channel];
+      }
+    }
+
     function renderGapsScreen() {
       const list = document.getElementById('wkGapsList');
       const errEl = document.getElementById('wkGapsError');
@@ -1436,9 +1519,33 @@
       renderScanStrip(document.getElementById('wkGapsScanSummary'));
       renderKindLine('wkGapsKindGuess');
       if (!list) return;
+      // The voice note belongs to the "one sentence" question; park it before the list is redrawn.
+      const voiceHelper = document.getElementById('wkVoiceHelper');
+      if (voiceHelper) {
+        voiceHelper.hidden = true;
+        list.after(voiceHelper);
+      }
       list.textContent = '';
 
       const gaps = Array.isArray(profileData?.completeness?.gaps) ? profileData.completeness.gaps : [];
+      answerGapsFromStarter(gaps);
+      // What a post needs comes first, with anything we filled in so it can be checked. The rest is
+      // one tap away instead of four phone screens (Dec 26).
+      const upFront = (gap) =>
+        ['offer.focus', 'audience.who', 'channels.active'].includes(gap.key) ||
+        Boolean(gap.prefill) ||
+        (gap.key !== 'voice.tone' && Boolean(gap.preselect?.length));
+      const later = gaps.filter((gap) => !upFront(gap));
+      const more = document.createElement('details');
+      more.className = 'wk-gaps-more';
+      more.id = 'wkGapsMore';
+      const moreTitle = document.createElement('summary');
+      moreTitle.className = 'wk-details-heading';
+      moreTitle.textContent = later.length === 1 ? 'One more question' : `${later.length} more questions`;
+      more.appendChild(moreTitle);
+      more.addEventListener('toggle', () => {
+        if (more.open) more.dataset.seen = '';
+      });
       gaps.forEach((gap, idx) => {
         const block = document.createElement('div');
         block.className = 'wk-gap-block';
@@ -1511,9 +1618,14 @@
           }
           block.append(lbl, field);
         }
+        if (gap.key === 'story.about' && voiceHelper) {
+          voiceHelper.hidden = false;
+          block.appendChild(voiceHelper);
+        }
 
-        list.appendChild(block);
+        (later.includes(gap) ? more : list).appendChild(block);
       });
+      if (later.length) list.appendChild(more);
     }
 
     function collectGapAnswers() {
@@ -1521,7 +1633,8 @@
       let extraLink = '';
       document.querySelectorAll('#wkGapsList .wk-gap-block').forEach((block) => {
         const key = block.dataset.gapKey;
-        if (!key) return;
+        // A style we picked for them is their answer only once they have seen it.
+        if (!key || block.closest('.wk-gaps-more:not([data-seen])')) return;
         const chosen = [...block.querySelectorAll('.wk-chip[aria-pressed="true"]')]
           .map((el) => el.dataset.chipValue || el.textContent.trim())
           .filter(Boolean);
@@ -1689,6 +1802,7 @@
       renderKindLine('wkGapsKindGuess');
     }
 
+    let kindAsked = false;
     function renderKindLine(boxId) {
       const box = document.getElementById(boxId);
       if (!box) return;
@@ -1696,6 +1810,9 @@
       const kind = profileData?.creator_kind || state.creator_kind || null;
       const known = Boolean(kind && KIND_LABELS[kind]);
       box.hidden = false;
+      // They passed this question once already: keep it one line, not five choices again.
+      const skipped = !known && kindAsked && boxId === 'wkKindGuess';
+      if (!known && boxId === 'wkGapsKindGuess') kindAsked = true;
 
       const line = document.createElement('p');
       line.className = 'wk-kind-guess-text';
@@ -1723,11 +1840,13 @@
       } else {
         strong.textContent = 'What do you offer?';
         line.appendChild(strong);
-        line.append(
-          profileData?.website_url
-            ? " We couldn't tell from your pages. Pick one so your posts fit."
-            : ' Pick one so your posts fit.'
-        );
+        if (!skipped) {
+          line.append(
+            profileData?.website_url
+              ? " We couldn't tell from your pages. Pick one so your posts fit."
+              : ' Pick one so your posts fit.'
+          );
+        }
       }
       box.appendChild(line);
 
@@ -1735,7 +1854,7 @@
       options.className = 'wk-kind-chips wk-kind-guess-options';
       options.setAttribute('role', 'radiogroup');
       options.setAttribute('aria-label', 'What do you offer?');
-      options.hidden = known;
+      options.hidden = known || skipped;
       Object.keys(KIND_LABELS).forEach((value) => {
         const label = document.createElement('label');
         label.className = 'wk-kind-chip';
@@ -1753,11 +1872,11 @@
         options.appendChild(label);
       });
 
-      if (known) {
+      if (known || skipped) {
         const change = document.createElement('button');
         change.type = 'button';
         change.className = 'wk-btn wk-btn-quiet wk-kind-guess-change';
-        change.textContent = 'Change';
+        change.textContent = known ? 'Change' : 'Pick one';
         change.setAttribute('aria-expanded', 'false');
         change.addEventListener('click', () => {
           options.hidden = !options.hidden;
@@ -1798,7 +1917,11 @@
       renderGoalBanner(document.getElementById('wkProfileGoalBanner'));
       renderScanStrip(document.getElementById('wkProfileScanSummary'));
       renderKindLine('wkKindGuess');
-      renderProfileSummary();
+      const summarized = renderProfileSummary();
+      // The summary is the step; every card waits in the fold below it. Open while editing, and
+      // when there is no summary to show.
+      const details = document.getElementById('wkProfileDetails');
+      if (details && (editing || !summarized)) details.open = true;
       updateRail(currentScreenName);
 
       if (editBanner) {
@@ -2070,9 +2193,21 @@
       return uniq.length > n ? `${shown} and ${uniq.length - n} more` : shown;
     }
 
+    // Opens the fold on one card and puts the cursor on its first Edit.
+    function openProfileCard(id) {
+      const target = document.getElementById(id);
+      if (!target?.classList.contains('wk-profile-card')) return;
+      const details = target.closest('details');
+      if (details) details.open = true;
+      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+      target.querySelector('[data-entry-action="edit"]')?.focus({ preventScroll: true });
+    }
+
+    // Returns true when it has something to show.
     function renderProfileSummary() {
       const box = document.getElementById('wkProfileSummary');
-      if (!box) return;
+      if (!box) return false;
       box.textContent = '';
       const cards = Array.isArray(profileData?.cards) ? profileData.cards : [];
       const byId = Object.fromEntries(cards.map((c) => [c.id, c]));
@@ -2107,9 +2242,11 @@
       const whereChannels = where.filter((e) => !String(e.key || '').startsWith('contact.'));
       const whereReach = where.filter((e) => String(e.key || '').startsWith('contact.'));
       if (whereChannels.length) {
+        const places = whereChannels.map((e) => String(e.value || e.title || '').trim());
         rows.push({
           label: 'Where you sell and post',
-          text: summaryList(whereChannels.map((e) => e.value || e.title), 4),
+          // "Etsy" adds nothing next to "Etsy · testshop".
+          text: summaryList(places.filter((name) => !places.some((other) => other.startsWith(`${name} · `))), 4),
           card: 'where_you_sell',
         });
       }
@@ -2127,7 +2264,7 @@
 
       const shown = rows.filter((r) => String(r.text || '').trim());
       box.hidden = !shown.length;
-      if (!shown.length) return;
+      if (!shown.length) return false;
 
       const title = document.createElement('h2');
       title.className = 'wk-summary-title';
@@ -2137,7 +2274,6 @@
 
       const list = document.createElement('dl');
       list.className = 'wk-summary-list';
-      const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       shown.forEach((row) => {
         const item = document.createElement('div');
         item.className = 'wk-summary-row';
@@ -2160,18 +2296,14 @@
         change.className = 'wk-btn wk-btn-quiet wk-btn-sm wk-summary-change';
         change.textContent = 'Change';
         change.setAttribute('aria-label', `Change ${row.label}`);
-        change.addEventListener('click', () => {
-          const target = document.getElementById(row.card);
-          if (!target) return;
-          target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-          target.querySelector('[data-entry-action="edit"]')?.focus({ preventScroll: true });
-        });
+        change.addEventListener('click', () => openProfileCard(row.card));
         dd.appendChild(change);
         item.append(dt, dd);
         list.appendChild(item);
       });
 
       box.append(title, list);
+      return true;
     }
 
     // ---- From what the seller writes (no website) -------------------------------------------
@@ -2259,14 +2391,36 @@
       );
     }
 
+    const recsSubtitle = document.getElementById('wkRecsSubtitle');
+    const recsSubtitleText = recsSubtitle?.textContent || '';
     function renderRecsScreen() {
       const list = document.getElementById('wkRecsList');
       const guestBox = document.getElementById('wkGuestSaveNote');
       if (guestBox) guestBox.hidden = Boolean(currentUser);
+      // A seller who just finished setup has a post of their own to open, not our sample shop.
+      const sampleLink = document.getElementById('wkRecsSampleLink');
+      if (sampleLink) sampleLink.hidden = Boolean(currentUser);
       if (!list) return;
       list.textContent = '';
 
-      const recs = Array.isArray(profileData?.recommendations) ? profileData.recommendations.slice(0, 3) : [];
+      // The post they already made is their first post; the one we would draft steps aside.
+      const ownPost = currentUser ? waitingStarter(currentUser.id, server.doc) : null;
+      const picked = (Array.isArray(profileData?.recommendations) ? profileData.recommendations : []).filter(
+        (rec) => rec && !(ownPost && rec.kind === 'first_post')
+      );
+      const recs = (ownPost
+        ? [{ kind: 'first_post', title: 'The post you made is ready', post: starterPostText(ownPost), action: { href: '/today?from=starter', label: 'Open your post' } }, ...picked]
+        : picked
+      ).slice(0, 3);
+      if (recsSubtitle) {
+        recsSubtitle.textContent = ownPost
+          ? 'Start with the post you already made. The rest comes from your profile.'
+          : recsSubtitleText;
+      }
+      const recsTitle = document.getElementById('wkRecsTitle');
+      if (recsTitle && recs.length) {
+        recsTitle.textContent = `${['One thing', 'Two things', 'Three things'][recs.length - 1]} to start with`;
+      }
       recs.forEach((rec, idx) => {
         const card = document.createElement('article');
         card.className = `wk-rec-card${idx === 0 || rec.kind === 'first_post' ? ' is-first-post' : ''}`;
@@ -2280,9 +2434,9 @@
         title.className = 'wk-rec-title';
         title.textContent = rec.title || '';
 
-        const detail = document.createElement('p');
-        detail.className = 'wk-rec-detail';
-        detail.textContent = rec.detail || '';
+        const detail = document.createElement(rec.post ? 'div' : 'p');
+        detail.className = rec.post ? 'wk-starter-post' : 'wk-rec-detail';
+        detail.textContent = rec.post || rec.detail || '';
 
         const ctaWrap = document.createElement('div');
         ctaWrap.className = 'wk-rec-cta';
@@ -2297,7 +2451,9 @@
       });
     }
 
-    async function runProfileScan(rawInput, { extraUrls = [] } = {}) {
+    const readingSubtitle = document.getElementById('wkReadingSubtitle');
+    const readingSubtitleText = readingSubtitle?.textContent || '';
+    async function runProfileScan(rawInput, { extraUrls = [], fromStarter = false } = {}) {
       const linkErr = document.getElementById('wkLinkError');
       if (linkErr) linkErr.hidden = true;
       const url = normalizeWorkLink(rawInput);
@@ -2330,6 +2486,11 @@
           li.textContent = msg;
           linesEl.appendChild(li);
         });
+      }
+      if (readingSubtitle) {
+        readingSubtitle.textContent = fromStarter
+          ? `We are reading ${siteName(url)} again so your account keeps what we found. It's free.`
+          : readingSubtitleText;
       }
       showScreen('reading');
 
@@ -2388,6 +2549,13 @@
             li.textContent = line;
             linesEl.appendChild(li);
           });
+        }
+
+        // They made a post without this site, so their own answers carry on from here.
+        if (data.blocked && fromStarter) {
+          renderGapsScreen();
+          showScreen('gaps');
+          return;
         }
 
         if (data.blocked) {
@@ -4100,7 +4268,10 @@
         typeof savedResearchMeta === 'object' &&
         (savedResearchMeta.market_completed_at || savedResearchMeta.posts_completed_at)
     );
-    if (currentUser && (editParam || hasSavedResearchInDoc)) {
+    // A post or a demo picked up on this visit can be about another site than the one read before.
+    const pickedSite = starterSite || adoptedDemoHandoff?.website_url || '';
+    const otherSite = Boolean(pickedSite && siteName(pickedSite) !== siteName(savedSite));
+    if (currentUser && (editParam || hasSavedResearchInDoc || (savedRead && !pendingStarter && !otherSite))) {
       try {
         const resp = await fetch('/api/v1/profile', {
           credentials: 'same-origin',
@@ -4133,6 +4304,13 @@
         }
         renderProfileScreen();
         showScreen('profile', { focus: false });
+        // "Add your story" and the other suggestions link to one card.
+        openProfileCard(window.location.hash.slice(1));
+        return;
+      }
+      if (savedRead && !hasSavedResearchInDoc && profileData) {
+        renderProfileScreen();
+        showScreen('profile', { focus: false });
         return;
       }
     }
@@ -4153,6 +4331,14 @@
         await window.museSetupResearch?.startStep2?.(currentUser);
       }
       return;
+    }
+
+    if (!hasSavedResearchInDoc) {
+      const reading = readStarterSite();
+      if (reading) {
+        await reading;
+        return;
+      }
     }
 
     showScreen('link', { focus: false });
@@ -4959,15 +5145,13 @@
       return a;
     };
 
-    // 1. Changed: what competitors did since the last free check, plus the paid analysis.
-    const compLink = link('', own('/profile#competitors'));
-    compLink.id = 'firstMoveCompetitorBtn';
-    let changedText;
-    let changedAction = null;
-    if (!first) {
-      changedText = ['Add a competitor so we can watch what changes.'];
-      compLink.textContent = 'Add a competitor';
-    } else {
+    // 1. Changed: what competitors did since the last free check, plus the paid analysis. With no
+    // site to watch there is nothing to report: the card below asks for the first one, once.
+    if (first) {
+      const compLink = link('', own('/profile#competitors'));
+      compLink.id = 'firstMoveCompetitorBtn';
+      let changedText;
+      let changedAction = null;
       const done = checks.filter((c) => ['first_check', 'changed', 'unchanged'].includes(c.status));
       const latest = done.map((c) => c.checked_at).filter(Boolean).sort().pop();
       const changed = done.filter((c) => c.status === 'changed').map((c) => c.name || c.url);
@@ -4988,16 +5172,16 @@
         changedText.push(`Analyzing ${name} compares what they offer and charge with yours. Uses 1 run${runsLeft === null ? '' : ` (you have ${runsLeft} left)`}.`);
         compLink.textContent = `Analyze ${name} · 1 run`;
       }
+      row('changed', 'Changed', changedText.filter(Boolean), changedAction, compLink);
     }
-    row('changed', 'Changed', changedText.filter(Boolean), changedAction, compLink);
 
-    // 2. Move and 3. Post: the top ranked move, and the one filled button.
+    // 2. Move and 3. Post: the top ranked move that ends in a post, and the one filled button.
+    // (A task on the seller's own pages stays in their context panel: there is nothing to post.)
     const memory = window.museSellerMemory?.getState?.() || null;
-    const top = memory?.recommendResult?.recommendations?.[0] || null;
+    const top = window.museSellerMemory?.topPostMove?.() || memory?.recommendResult?.recommendations?.[0] || null;
     const moveText = top
       ? [top.title || 'Your next move', top.action || '', `About ${top.estimated_minutes || 15} minutes.${top.over_budget ? ' Heads up: more than your weekly time.' : ''}`].filter(Boolean)
       : ['We are picking this week’s move.', 'We rank moves by your goal and your time.'];
-    row('move', 'Move', moveText, link('Review profile', own('/profile'), 'first-move-btn tw-quiet'));
 
     const firstPosts = Array.isArray(prefs.profile_meta?.research?.first_posts)
       ? prefs.profile_meta.research.first_posts.filter((p) => p && typeof p === 'object' && p.id)
@@ -5015,7 +5199,23 @@
     const reviewFocus = focus
       ? null
       : campaignOrder(campaignViews).find((v) => v.next_action.kind === 'review' && sameSiteHref(v.next_action.href)) || null;
+    // The post they made before signing up, while it waits to be posted (Dec 26). It leads the
+    // card, and the ranked move becomes the other choice. Its words are read from this browser.
+    const ownPost = focus || reviewFocus || nextSetupPost ? null : waitingStarter(user?.id, doc);
+    // The ranked move in the editor, only where a button below opens it.
+    const moveHref = top && !(focus || reviewFocus || nextSetupPost) && typeof window.museSellerMemory?.topMoveHref === 'function'
+      ? window.museSellerMemory.topMoveHref()
+      : '';
     let postRowHasButton = true;
+
+    row(
+      'move',
+      'Move',
+      moveText,
+      ownPost && moveHref
+        ? link('Make this one instead', moveHref, 'first-move-btn tw-quiet')
+        : link('Change your goal or time', own('/profile#pfContextSection'), 'first-move-btn tw-quiet')
+    );
 
     if (focus && focusAction.kind === 'log_result') {
       postRowHasButton = false;
@@ -5051,10 +5251,17 @@
         ],
         post
       );
+    } else if (ownPost) {
+      const post = link('Open your post', own('/today?from=starter'), 'first-move-btn primary');
+      post.id = 'thisWeekPostBtn';
+      const words = ownPost.opening.replace(/\s+/g, ' ').trim();
+      const shown = words.length > 160 ? `${words.slice(0, 160).replace(/\s+\S*$/, '')}…` : words;
+      const li = row('post', 'Post', ['Your post is ready', `"${shown}"`, 'Check it, copy it, then post it yourself.'], post);
+      li.dataset.starter = '';
+      rows.prepend(li);
     } else {
-      const href = top && typeof window.museSellerMemory?.topMoveHref === 'function' ? window.museSellerMemory.topMoveHref() : '';
-      postOpensMove = Boolean(href);
-      const post = link(top ? 'Make this post' : "Make this week's post", href || own('/today'), 'first-move-btn primary');
+      postOpensMove = Boolean(moveHref);
+      const post = link(top ? 'Make this post' : "Make this week's post", moveHref || own('/today'), 'first-move-btn primary');
       post.id = 'thisWeekPostBtn';
       row('post', 'Post', [top ? 'We draft it from this move and your website.' : 'We draft it from your website.', 'Free. You review it and post it yourself.'], post);
     }
@@ -5078,6 +5285,7 @@
     // The same words as the campaign cards and Create (Dec 24).
     const resultLinkLabel = 'Log how it did';
     let resultHref = own('/progress');
+    let resultClass = postRowHasButton ? 'first-move-btn' : 'first-move-btn primary';
     // A campaign's posted post still waiting for its result: the link carries its post and
     // campaign ids, so the result moves that campaign on (as in the Monday email).
     const logView = campaignOrder(campaignViews).find((v) => sameSiteHref(v.log_href)) || null;
@@ -5145,9 +5353,11 @@
         resultText = [`Last logged: ${newest.title}${bits.length ? ` (${bits.join(', ')})` : ''}.`, newest.date ? `On ${shortDate(newest.date)}.` : ''];
       }
     } else {
-      resultText = ['No results logged yet.', 'Posted something? Logging how it did takes 30 seconds.'];
+      // Nothing posted that we know of: the step after posting, not a second thing to do now.
+      resultText = ['No results logged yet.', 'After you post, logging how it did takes 30 seconds.'];
+      if (postRowHasButton) resultClass = 'first-move-btn tw-quiet';
     }
-    row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref, postRowHasButton ? 'first-move-btn' : 'first-move-btn primary'));
+    row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref, resultClass));
 
     // Campaign next change (Dec 22): show the server's why, keep, change, and wait check_after
     // date (never for other kinds). For measure_next_time, offer the safe log link.
@@ -5210,8 +5420,8 @@
     // Activation funnel (Nov 30): which row the seller acts on. No names, text or links.
     // `from_move` on the Post row: its button opened the ranked move (a setup post is not a
     // move). On the other rows: a ranked move was on the card. Since Dec 4 the Move row has a
-    // link too ("Review profile"); it had no name here, so its clicks went out as an event
-    // called "undefined" (Dec 9 audit).
+    // link too; it had no name here, so its clicks went out as an event called "undefined"
+    // (Dec 9 audit).
     const tracked = {
       changed: 'this_week_changes_opened',
       move: 'this_week_move_opened',

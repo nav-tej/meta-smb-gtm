@@ -118,7 +118,7 @@ def copy_current_text(page):
     page.select_option("#format", "text")
     page.check("#reviewed")
     page.evaluate("window.copiedCaption = null")
-    page.click("#copyOnly")
+    page.click("#getPost")  # on a text post the main button copies the words
     page.wait_for_function("window.copiedCaption !== null", timeout=5000)
     return page.evaluate("window.copiedCaption")
 

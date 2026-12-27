@@ -271,6 +271,16 @@ with sync_playwright() as p:
         expect(page.locator("#msBriefTitle")).to_have_text(title, timeout=15000)
         expect(page.locator("#msBrief")).not_to_have_class(re.compile("ms-loading"), timeout=15000)
 
+    def show_brief():
+        # Folded in a seller's own workspace (Dec 27): the post they came for is above it.
+        toggle = page.locator("#msBrief .ms-brief-toggle")
+        if toggle.get_attribute("aria-expanded") == "false":
+            assert toggle.inner_text() == "Show brief"
+            expect(page.locator("#msBriefBody")).to_be_hidden()
+            expect(page.locator("#msBrief .ms-brief-peek")).to_be_visible()
+            toggle.click()
+        expect(page.locator("#msBriefBody")).to_be_visible()
+
     def private_brief():
         text = page.locator("#msBrief").inner_text()
         assert not BAD.search(text), text
@@ -330,6 +340,7 @@ with sync_playwright() as p:
                 settled("Products Meadow Business · today’s brief")
                 assert len(navigations) == 2, navigations
                 assert len(own_requests()) == 2, own_requests()
+                show_brief()
                 assert "products private result" in page.locator("#msBrief").inner_text()
             assert "Delayed Meadow Business" not in page.locator("#msBrief").text_content()
             assert "delayed rival" not in page.locator("#msBrief").text_content()
@@ -366,6 +377,7 @@ with sync_playwright() as p:
             page.goto(BASE + "/today?workspace=own", wait_until="networkidle")
             if SCENARIO == "failure":
                 settled("Your brief is not built yet")
+                show_brief()
                 expect(page.locator("#msBrief .ms-brief-retry")).to_be_visible()
                 assert "Could not load your brief" in page.locator("#msBrief").inner_text()
                 private_brief()
@@ -373,6 +385,7 @@ with sync_playwright() as p:
                 capture("failed")
                 page.locator("#msBrief .ms-brief-retry").click()
             settled(NAME + " · today’s brief")
+            show_brief()
             text = private_brief()
             expected_reads = 2 if SCENARIO == "failure" else 1
             assert len(own_requests()) == expected_reads, own_requests()

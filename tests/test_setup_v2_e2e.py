@@ -412,6 +412,14 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 href = links.first.get_attribute("href") or ""
                 assert href.startswith("http"), f"Card {{i}} invalid source href {{href!r}} on {{label}}"
 
+        def open_everything_we_read(page):
+            # Folded on a first setup (Dec 27): the summary is the step, one tap opens every card.
+            fold = page.locator("#wkProfileDetails")
+            assert fold.evaluate("el => el.open") is False, "the cards must start folded"
+            assert not page.locator("#wkProfileCards").is_visible()
+            page.click("#wkProfileDetails > summary")
+            page.wait_for_selector("#wkProfileCards .wk-profile-card", state="visible")
+
         def attach_offline_guard(ctx):
             ctx.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"), lambda r: r.abort())
 
@@ -452,6 +460,9 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 assert page.locator("input[name='wkKind'][value='art']").is_checked()
                 check_no_banned_on_setup(page, f"art-profile-{{width}}")
                 check_no_overflow(page, f"art-profile-{{width}}")
+                open_everything_we_read(page)
+                check_no_banned_on_setup(page, f"art-profile-open-{{width}}")
+                check_no_overflow(page, f"art-profile-open-{{width}}")
                 check_every_card_has_source_link(page, f"art-profile-{{width}}")
 
                 # Goal chip present; What people say visible with 2 quotes; Who it's for labelled as a guess.
@@ -542,6 +553,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 pc.click("#wkReadPagesBtn")
                 pc.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
                 assert pc.locator("#wkKindGuess").inner_text().startswith("You offer services."), pc.locator("#wkKindGuess").inner_text()
+                open_everything_we_read(pc)
                 check_no_banned_on_setup(pc, f"consultant-profile-{{width}}")
                 check_every_card_has_source_link(pc, f"consultant-profile-{{width}}")
                 assert pc.locator("#wkProfileCards [data-card-id='what_people_say']").count() == 0
@@ -565,6 +577,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 pa.locator("input[name='wkKind'][value='books']").check(force=True)
                 pa.click("#wkReadPagesBtn")
                 pa.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+                open_everything_we_read(pa)
                 check_no_banned_on_setup(pa, f"author-profile-{{width}}")
                 check_every_card_has_source_link(pa, f"author-profile-{{width}}")
                 assert "Your books" in pa.locator("#wkProfileCards").inner_text()
@@ -625,9 +638,13 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
             check_no_banned_on_setup(ps, "sparse-gaps-375")
             if SHOTS:
                 ps.screenshot(path=os.path.join(SHOTS, "screen3a-gaps-375.png"), full_page=True)
+            # The questions a first post needs come first. The rest wait in one fold (Dec 27).
+            assert not ps.locator("[data-gap-other='story.about']").is_visible()
+            ps.click("#wkGapsMore > summary")
             ps.fill("[data-gap-other='story.about']", "Small-batch stoneware fired in a wood kiln.")
             ps.click("#wkSaveGapsBtn")
             ps.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
+            open_everything_we_read(ps)
             assert "wood kiln" in ps.locator("#wkProfileCards").inner_text()
             assert ps.locator("#wkKindGuess").inner_text().startswith("You offer services.")
             # Guest with RESEARCH_RUN_LIVE off: no sign-up gate for steps that don't exist yet.

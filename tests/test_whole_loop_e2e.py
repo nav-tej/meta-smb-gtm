@@ -350,13 +350,13 @@ def test_whole_loop_version_pins() -> None:
     today_html = (REPO_ROOT / "src/api/static/today.html").read_text(encoding="utf-8")
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
 
-    assert "/static/demo-run.css?v=20261223-wl1" in index_html
-    assert "/static/demo-run.js?v=20261226-tl1" in index_html
-    assert "/static/welcome.js?v=20261226-uf1" in index_html
-    assert "/static/welcome.css?v=20261223-wl1" in welcome_html
-    assert "/static/welcome.js?v=20261226-uf1" in welcome_html
-    assert "/static/today.css?v=20261223-wl1" in today_html
-    assert "/static/today.js?v=20261226-tl1" in today_html
+    assert "/static/demo-run.css?v=20261227-fp1" in index_html
+    assert "/static/demo-run.js?v=20261227-fp1" in index_html
+    assert "/static/welcome.js?v=20261227-fp1" in index_html
+    assert "/static/welcome.css?v=20261227-fp1" in welcome_html
+    assert "/static/welcome.js?v=20261227-fp1" in welcome_html
+    assert "/static/today.css?v=20261227-fp1" in today_html
+    assert "/static/today.js?v=20261227-fp1" in today_html
     assert "/static/campaign-workspace.js?v=20261226-recheck1" in profile_html
     assert ">Log how it did<" in today_html
 
@@ -513,7 +513,7 @@ def audit_view(page, label, width, *, max_filled=1, scope=None, expected_filled=
         assert allowed, f"{{label}} used Muse as actor: {{line!r}}"
 
     # Every page offers at least one visible clickable next step (no dead end).
-    has_next = page.evaluate('''() => Array.from(document.querySelectorAll('main a, main button')).some((el) => {{
+    has_next = page.evaluate('''() => Array.from(document.querySelectorAll(':is(main, [role=main]) :is(a, button)')).some((el) => {{
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
       return !el.disabled && r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none';
@@ -526,6 +526,11 @@ def audit_view(page, label, width, *, max_filled=1, scope=None, expected_filled=
     elif max_filled is not None:
         assert len(filled) <= max_filled, f"{{label}} has {{len(filled)}} filled buttons (max {{max_filled}}): {{filled}}"
     return filled
+
+def copy_words(page):
+    # A text post has one button for its words, the main one. The others also offer "Copy text".
+    copy = page.locator("#copyOnly")
+    (copy if copy.is_visible() else page.locator("#getPost")).click()
 
 def assert_no_uncounted_zeros(text, label, reported_field):
     forbidden = []
@@ -601,15 +606,19 @@ with sync_playwright() as p:
             confirm_text = page.locator("#wkStarterPanel").inner_text()
             assert "Did you make a starter post in this browser?" in confirm_text, confirm_text
             assert case["edited_opening"] not in confirm_text, "Starter words leaked before confirmation"
-            audit_view(page, f"{{slug}}:2a-welcome-confirm", width, expected_filled=["wkReadPagesBtn"])
+            audit_view(page, f"{{slug}}:2a-welcome-confirm", width, expected_filled=["wkStarterYes"])
 
-            page.click("#wkStarterYes")
+            # Yes is the whole answer: setup reads the site their post came from without asking again.
+            with page.expect_response(lambda r: r.url.endswith("/api/v1/profile/scan"), timeout=15000) as read:
+                page.click("#wkStarterYes")
+            assert urlsplit(read.value.request.post_data_json["website_url"]).hostname == urlsplit(case["site"]).hostname
+            page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
             page.wait_for_selector("#wkStarterPanel[data-state=review]", state="visible", timeout=10000)
             review_text = page.locator("#wkStarterPanel").inner_text()
             assert case["edited_opening"] in review_text, review_text
             checked_kind = page.evaluate("() => document.querySelector('input[name=wkKind]:checked')?.value || null")
             assert checked_kind == case["expected_kind"], (slug, checked_kind, case["expected_kind"])
-            audit_view(page, f"{{slug}}:2b-welcome-review", width, expected_filled=["wkReadPagesBtn"])
+            audit_view(page, f"{{slug}}:2b-welcome-review", width, expected_filled=["wkStartMarketBtn"])
             page.screenshot(path=f"{{SHOT_DIR}}/{{slug}}-2-welcome-review.png")
 
             # ---- STEP 4a: Open starter in Create -> Copy -> I posted this ----
@@ -625,12 +634,12 @@ with sync_playwright() as p:
             audit_view(page, f"{{slug}}:4a-starter-in-create", width, expected_filled=["getPost"])
 
             page.check("#reviewed")
-            page.click("#copyOnly")
+            copy_words(page)
             page.wait_for_function(
                 "() => document.getElementById('postedStatus')?.dataset?.postState === 'copied'",
                 timeout=10000,
             )
-            assert "Post copied." in page.locator("#notice").inner_text()
+            assert re.search("Post copied|Text ready", page.locator("#notice").inner_text())
 
             with page.expect_response(lambda r: r.url.endswith("/api/v1/starter-posts") and r.status == 200, timeout=15000) as starter_saved:
                 page.click("#markPosted")
@@ -651,8 +660,7 @@ with sync_playwright() as p:
 
             # ---- STEP 3: Setup research (/welcome) -> Market -> Campaign ----
             page.goto(BASE + "/welcome", wait_until="networkidle", timeout=20000)
-            page.wait_for_selector("#wkReadPagesBtn", state="visible", timeout=15000)
-            page.click("#wkReadPagesBtn")
+            # Coming back opens what we read, not the link box.
             page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
             goal_banner = page.locator("#wkProfileGoalBanner").inner_text()
             assert case["expected_goal_text"] in goal_banner, (slug, goal_banner)
@@ -707,7 +715,7 @@ with sync_playwright() as p:
             audit_view(page, f"{{slug}}:4b-campaign-post1-create", width, expected_filled=["getPost"])
 
             page.check("#reviewed")
-            page.click("#copyOnly")
+            copy_words(page)
             page.wait_for_function(
                 "() => document.getElementById('postedStatus')?.dataset?.postState === 'copied'",
                 timeout=10000,

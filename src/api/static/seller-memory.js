@@ -1963,6 +1963,9 @@
     });
   }
 
+  // Moves on the seller's own pages ("Tighten the services page") are tasks: nothing to post.
+  const makesPost = (rec) => rec?.makes_post !== false;
+
   function createStudioHandoff(rec, fallbackDef = {}) {
     const moveDef = rec?.editor_defaults || fallbackDef || {};
     const ns = ownerNamespace();
@@ -1977,7 +1980,10 @@
       created_at: new Date().toISOString(),
       recommendation_id: rec?.id || moveDef.recommendation_id || '',
       title: rec?.title || moveDef.recommendation_title || '',
+      // Advice to the seller. The editors show it beside the draft, never in the post.
       action: rec?.action || moveDef.recommendation_action || '',
+      // The words a buyer reads, written by the server from saved facts (move_posts.py).
+      post: rec?.post || null,
       why_this_fits: rec?.why_this_fits || moveDef.why_this_fits || '',
       // More minutes than the seller has this week: /create says "Heads up", not "Why this fits".
       over_budget: Boolean(rec?.over_budget),
@@ -1996,6 +2002,7 @@
       cta: moveDef.cta || rec?.cta || '',
       business_name: moveDef.business_name || state.businessName || '',
       product_name: moveDef.product_name || '',
+      product_description: moveDef.product_description || '',
       destination: moveDef.destination || state.draftOverride?.destination || '',
       destination_url: moveDef.destination_url || moveDef.product_link || rec?.destination_url || '',
       product_link: moveDef.product_link || moveDef.destination_url || rec?.destination_url || '',
@@ -2204,7 +2211,7 @@
       const li = el('li', { 'data-sm-reco-id': rec.id },
         el('div', { style: 'font-weight:700;' }, `${rec.title} · about ${rec.estimated_minutes || 15} minutes`),
         el('div', { style: 'margin-top:4px;font-size:0.9rem;' }, rec.action || ''),
-        el('div', { class: 'sm-btn-row', style: 'margin-top:6px;' }, makePostLink),
+        makesPost(rec) ? el('div', { class: 'sm-btn-row', style: 'margin-top:6px;' }, makePostLink) : null,
         metaBox
       );
       listEl.appendChild(li);
@@ -3207,9 +3214,10 @@
       (state.onboardingEntries || []).filter((e) => e.status !== 'dismissed'),
     openMemoryModal,
     createStudioHandoff,
-    // The editor link for the top ranked move, built exactly like the ranked list's links.
+    // The first ranked move that ends in a post, and its editor link, built like the list's links.
+    topPostMove: () => (state.recommendResult?.recommendations || []).find(makesPost) || null,
     topMoveHref: () => {
-      const rec = state.recommendResult?.recommendations?.[0];
+      const rec = (state.recommendResult?.recommendations || []).find(makesPost);
       if (!rec) return '';
       const qs = new URLSearchParams();
       qs.set('sm_handoff', createStudioHandoff(rec, state.recommendResult.editor_defaults || {}));

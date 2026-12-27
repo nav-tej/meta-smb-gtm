@@ -105,6 +105,12 @@
     };
   }
 
+  // "Your business" and the like fill an empty name field. Never print one on the picture.
+  const realName = (value) => {
+    const clean = String(value || '').trim();
+    return /^(your (business|shop|studio|author name)|my shop)$/i.test(clean) ? '' : clean;
+  };
+
   let currentOwnerId = null;
   let ownBusinessType = null;
   let ownCreatorKind = null;
@@ -303,7 +309,7 @@
         ctx.fillText((state.headline || state.productName || 'Your offer').slice(0, 44), 48, targetHeight - barH + 74);
         ctx.font = '28px -apple-system, BlinkMacSystemFont, sans-serif';
         ctx.fillStyle = '#dce8e1';
-        ctx.fillText((state.businessName || 'Your business').slice(0, 48), 48, targetHeight - barH + 128);
+        ctx.fillText(realName(state.businessName).slice(0, 48), 48, targetHeight - barH + 128);
         resolve(canvasEl);
       };
 
@@ -470,7 +476,7 @@
     if ($('faContextStatus')) {
       $('faContextStatus').textContent = sample
         ? 'Sample mode (Art of Sarabjit Singh) · Separate from your account drafts.'
-        : `Signed-in workspace (${state.businessName || 'Your business'}) · Saved per account on this device.`;
+        : `${realName(state.businessName) ? `Signed-in workspace (${realName(state.businessName)})` : 'Your workspace'} · Saved per account on this device.`;
     }
 
     document.querySelectorAll('[data-fa-outcome]').forEach((btn) => {
@@ -596,7 +602,7 @@
           const sm = await resp.json();
           ownBusinessType = ['products', 'services', 'both'].includes(sm?.business_type) ? sm.business_type : null;
           ownCreatorKind = ['art', 'books', 'services', 'mix'].includes(sm?.creator_kind) ? sm.creator_kind : null;
-          if (sm?.business_name && (state.businessName === 'Your business' || state.businessName === 'Your Studio')) state.businessName = sm.business_name;
+          if (realName(sm?.business_name) && !realName(state.businessName)) state.businessName = sm.business_name;
           if (Array.isArray(sm?.shop_urls) && sm.shop_urls[0] && $('faShopUrl') && !$('faShopUrl').value) {
             $('faShopUrl').value = sm.shop_urls[0];
           }

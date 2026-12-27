@@ -309,10 +309,12 @@ with sync_playwright() as p:
                 "() => document.body.innerText.includes('n Plus Alpha Ventures')",
                 timeout=15000,
             )
+            page.click("#msBrief.is-folded .ms-brief-toggle")  # one tap opens the brief
             brief_text = page.locator("#msBrief").inner_text()
             assert "Built from n Plus Alpha Ventures' saved setup." in brief_text, brief_text
             assert "Ventures's" not in brief_text, brief_text
 
+            page.click("#todayMore > summary")  # results, sources and the paid switch wait here
             page.evaluate("document.getElementById('resultsDetails').open = true")
             page.evaluate("document.querySelector('.sources').open = true")
             results_text = page.locator("#resultsDetails").inner_text()
