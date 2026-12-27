@@ -309,9 +309,9 @@
   - **The checker** has two more checks: `starter_posts` (401) and `cross_site_starter_posts` (403).
 - **Dec 26 night, release candidate (Claude, coordinator; branch `claude/rc-dec26`), not released:**
   - **One line for everything since `15bda31`:** Codex's combined commit `1d0e74e` (its Results
-    commit `23f8915`, PR #79's starter posts and Codex's fixes on top), plus three Claude branches
-    from independent reviews of it. PR #80 and Claude's Dec 24 follow-up branches are superseded:
-    their work is in `1d0e74e`.
+    commit `23f8915`, PR #79's starter posts and Codex's fixes on top), three Claude branches from
+    independent reviews of it, and Codex's PR #81 follow-up `475c8d1` (built on `adf50bf`). PR #80
+    and Claude's Dec 24 follow-up branches are superseded: their work is in `1d0e74e`.
   - **Server review fixes (`adf50bf`, `tests/test_review_fixes_dec26.py`):**
     - a campaign's re-check link opens only a post Results can correct. A legacy or title-matched
       result has no correction, and opening its post again saved a second record;
@@ -328,7 +328,19 @@
       again, and a form with no number typed follows the new goal.
     - "Update result" sends an emptied note, so clearing the note clears it.
     - Profile's channel table and Home's "Last logged" use Results' words ("Copies sold", "New
-      subscribers"). `campaign-workspace.js` and `welcome.js` are `20261226-uf1`.
+      subscribers"). `welcome.js` is `20261226-uf1`; the table's words ship in Codex's
+      `campaign-workspace.js` `20261226-recheck1`, which carries the same change.
+  - **Codex's PR #81 follow-up (`475c8d1`; `tests/test_attributed_results.py`,
+    `test_channel_actions.py`, `test_campaign_recheck_links_e2e.py`):**
+    - Profile's campaign rows follow the server's `result_actions` (`log`, `update` or
+      `recorded`): "Update result" only where Results can correct the typed result saved with that
+      post's id, and no more "Log another result".
+    - **Rule:** a new keyed save for a post whose counted result is legacy or matched by title
+      answers 409 "This post already has a result. You can find it in your Results history." It
+      runs after the retry check, so a retry still gets `already_saved`.
+    - The channel table links one overdue missing count per channel (`channel_followups`), after
+      the same wait as Home. The re-check link shows only when the result didn't answer the post's
+      own question.
   - **Typed links (`f2af57c`, `CLAUDE_TYPED_LINKS_DEC26.md`; Nav, Dec 26: avoid friction):**
     - **Rule:** a link the seller types is always kept, a social or community page included: on the
       home preview, in Create (starter and campaign posts) and on later drafts. Only a link we pick
