@@ -83,8 +83,8 @@ def test_a_starter_post_reaches_its_result_and_next_step(monkeypatch: pytest.Mon
         monkeypatch,
         """
     CASES = {
-        "services": {"question": "How many people asked about working with you?", "count": "2", "why": "It brought in 2 inquiries.", "where": "Your starter post on LinkedIn", "row": "2 inquiries"},
-        "author": {"question": "How many copies sold?", "count": "0", "clicks": "7", "why": "7 people clicked and nobody bought a copy.", "where": "Your starter post on your newsletter", "row": "0 orders, 7 clicks"},
+        "services": {"question": "How many calls did people book?", "metric": "bookings", "count": "2", "why": "It brought in 2 bookings.", "where": "Your starter post on LinkedIn", "row": "2 bookings"},
+        "author": {"question": "How many copies sold?", "metric": "orders", "count": "0", "clicks": "7", "why": "7 people clicked and nobody bought a copy.", "where": "Your starter post on your newsletter", "row": "0 copies sold, 7 clicks"},
     }
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -99,8 +99,9 @@ def test_a_starter_post_reaches_its_result_and_next_step(monkeypatch: pytest.Mon
 
                 mark_posted(page, "Marked posted. Log how it did when results come in.")
                 sent = starter_calls(log)
-                assert sent == [{"flow_id": STARTERS[key]["flow_id"], "title": title, "channel": EXPECT[key]["channel"], "expected_owner": owner}], sent
+                assert sent == [{"flow_id": STARTERS[key]["flow_id"], "title": title, "channel": EXPECT[key]["channel"], "starter_goal": STARTERS[key]["goal"], "expected_owner": owner}], sent
                 assert f"post={pid}" in log_href(page), log_href(page)
+                assert "from=starter" not in log_href(page)
                 assert f"post={pid}" in page.get_attribute("#notice a", "href")
                 # A second tap is the same post, counted once.
                 mark_posted(page, "Marked posted. Log how it did when results come in.")
@@ -128,6 +129,9 @@ def test_a_starter_post_reaches_its_result_and_next_step(monkeypatch: pytest.Mon
                 page.wait_for_url("**/progress**", timeout=15000)
                 page.wait_for_selector("#pgTypedGoalBox", state="visible", timeout=15000)
                 page.wait_for_function("(q) => document.getElementById('pgGoalQuestion').textContent.trim() === q", arg=case["question"], timeout=15000)
+                assert page.get_attribute("#pgGoalCount", "data-goal-field") == case["metric"]
+                if key == "services":
+                    assert page.input_value("#pgFormInquiries") == ""
                 page.fill("#pgGoalCount", case["count"])
                 if case.get("clicks"):
                     page.fill("#pgFormClicks", case["clicks"])
@@ -135,6 +139,12 @@ def test_a_starter_post_reaches_its_result_and_next_step(monkeypatch: pytest.Mon
                     page.click("#pgSubmitBtn")
                 body = saved.value.json()
                 assert saved.value.status == 200 and body["outcome"]["post_id"] == pid and body["link_note"] is None, body
+                assert "starter_goal" not in saved.value.request.post_data_json
+                assert body["outcome"]["starter_goal"] == STARTERS[key]["goal"]
+                assert body["outcome"][case["metric"]] == int(case["count"])
+                if key == "services":
+                    assert body["outcome"]["measured"] == ["bookings"]
+                    assert body["outcome"]["inquiries"] is None
 
                 # Home: what to change next, and it stops asking for the result.
                 card = home(page)
@@ -147,6 +157,25 @@ def test_a_starter_post_reaches_its_result_and_next_step(monkeypatch: pytest.Mon
                     assert no_overflow(page)
                 page.screenshot(path=f"{SHOTS}/starter-home-next-{key}-{width}.png")
 
+                # The account alone can reopen the result after the device starter is gone.
+                page.evaluate("() => localStorage.clear()")
+                go(page, BASE + "/progress")
+                page.locator(f'.pg-update-result[href*="post={pid}"]').click()
+                page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]')
+                assert page.locator("#pgGoalQuestion").inner_text().strip() == case["question"]
+                assert page.get_attribute("#pgGoalCount", "data-goal-field") == case["metric"]
+                assert page.input_value("#pgGoalCount") == case["count"]
+                page.fill("#pgGoalCount", "4")
+                with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/outcomes")) as changed:
+                    page.click("#pgSubmitBtn")
+                corrected = changed.value.json()["outcome"]
+                assert corrected["id"] == body["outcome"]["id"] and corrected["post_id"] == pid
+                assert corrected[case["metric"]] == 4 and corrected.get("campaign_id") is None
+                assert corrected["starter_goal"] == STARTERS[key]["goal"]
+                if key == "services":
+                    assert corrected["inquiries"] is None
+                expected_total = "4 copies sold" if key == "author" else "4 bookings"
+                assert expected_total in home(page).inner_text()
                 # The words of the post were never sent anywhere.
                 for method, url, body in log["requests"]:
                     for text in (EXPECT[key]["hook"][-24:], EXPECT[key]["caption"][:24]):
@@ -160,7 +189,54 @@ def test_a_starter_post_reaches_its_result_and_next_step(monkeypatch: pytest.Mon
     )
     for uid, slot in stores.items():
         (post,) = slot["document"]["starter_posts"]
-        assert set(post) == {"id", "offer_ref", "channel", "posted", "posted_at"}, (uid, post)
+        assert len(slot["document"]["outcomes"]) == 1
+        assert set(post) == {"id", "offer_ref", "channel", "posted", "posted_at", "starter_goal"}, (
+            uid,
+            post,
+        )
+        assert post["starter_goal"] == ("call" if "services" in uid else "book_sales")
+
+
+def test_starter_order_wording_survives_setup_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A saved sale or book sale keeps its own wording even if setup now says otherwise."""
+    _journey(
+        monkeypatch,
+        """
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        for owner, key, goal, question, expected, excluded in (
+            ("sp-author-375", "art", "sale", "How many orders?", "Orders: 3", "copies sold"),
+            ("sp-services-375", "author", "book_sales", "How many copies sold?", "3 copies sold", "Orders:"),
+        ):
+            ctx, page, log = new_page(browser, 375, owner)
+            ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(BASE + "/") else r.abort())
+            seed(page, owner, STARTERS[key])
+            go(page)
+            wait_opened(page)
+            mark_posted(page, "Marked posted. Log how it did when results come in.")
+            go(page, BASE + log_href(page))
+            page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]')
+            page.fill("#pgGoalCount", "3")
+            with page.expect_response(lambda r: r.request.method == "POST" and r.url.endswith("/api/v1/outcomes")) as saved:
+                page.click("#pgSubmitBtn")
+            result = saved.value.json()["outcome"]
+            assert result["starter_goal"] == goal and result["orders"] == 3
+            page.evaluate("() => localStorage.clear()")
+            go(page, BASE + "/progress")
+            row = page.locator(f'.pg-timeline-item[data-outcome-id="{result["id"]}"]')
+            metrics = row.locator(".pg-item-metrics").inner_text()
+            assert expected in metrics and excluded not in metrics, metrics
+            row.locator(".pg-update-result").click()
+            page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]')
+            assert page.inner_text("#pgGoalQuestion").strip() == question
+            assert page.input_value("#pgGoalCount") == "3"
+            assert not log["errors"], log["errors"]
+            ctx.close()
+        browser.close()
+    print("STARTER_WORDING_OK")
+        """,
+        "STARTER_WORDING_OK",
+    )
 
 
 def test_only_the_starters_own_post_is_saved(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,6 +284,7 @@ def test_only_the_starters_own_post_is_saved(monkeypatch: pytest.MonkeyPatch) ->
         page.route("**/api/v1/starter-posts", lambda r: r.fulfill(status=503, body="{}"))
         mark_posted(page, ON_DEVICE)
         assert len(starter_calls(log)) == 1 and "post=" not in log_href(page)
+        assert "from=starter" in log_href(page)
         # Tapping again once it works saves it.
         page.unroute("**/api/v1/starter-posts")
         mark_posted(page, "Marked posted. Log how it did when results come in.")

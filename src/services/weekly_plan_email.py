@@ -47,6 +47,8 @@ def _result_numbers(outcome: dict[str, Any]) -> str:
         value = reading[key]
         if value is None or (reading["legacy"] and not value):
             continue
+        if key == "orders" and outcome.get("starter_goal") == "book_sales":
+            one, many = "copy sold", "copies sold"
         whole = int(value) if float(value).is_integer() else value
         text += f" · {whole} {one if whole == 1 else many}"
     return text
@@ -195,14 +197,35 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         if isinstance(outcomes, list)
         else []
     )
-    newest = max(
-        outcomes, key=lambda o: str(o.get("created_at") or o.get("date") or ""), default=None
-    )
+    newest = max(reversed(outcomes), key=starter_posts.logged_at, default=None)
     if not views:
-        posted = [p for p in first_posts(document) if p.get("posted")]
-        latest = max(posted, key=lambda p: str(p.get("posted_at") or ""), default=None)
-        newest_time = str((newest or {}).get("created_at") or (newest or {}).get("date") or "")
-        if latest and (not newest or str(latest.get("posted_at") or "") > newest_time):
+        latest = campaigns._latest_posted(first_posts(document))
+        latest_time = campaigns._when((latest or {}).get("posted_at")) or campaigns._EARLIEST
+        # Match Home. Correcting an older answer updates the recap without hiding
+        # an unrelated setup post that still needs its first report.
+        last_created = max(
+            (
+                campaigns._when(o.get("created_at"))
+                or campaigns._when(o.get("date"))
+                or campaigns._EARLIEST
+                for o in outcomes
+            ),
+            default=campaigns._EARLIEST,
+        )
+        # Home already suppresses a starter when a later post or unrelated result exists.
+        starter = starter_posts.safe_view(document)
+        if starter and (target := starter.recheck_href or starter.log_href):
+            result_link = app + target
+        elif (
+            latest
+            and (not newest or latest_time > last_created)
+            and not any(
+                latest.get("id")
+                and o.get("post_id") == latest["id"]
+                and starter_posts.logged_at(o) >= latest_time
+                for o in outcomes
+            )
+        ):
             title = campaigns._link_title(
                 str(latest.get("offer_ref") or latest.get("hook") or "your post").strip()
             )
@@ -212,10 +235,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
             if post_id := campaigns._safe_id(latest.get("id")):
                 params["post"] = post_id
             result_link += "?" + urlencode(params)
-        elif (starter := starter_posts.safe_view(document)) and starter.log_href:
-            # Home's link for a starter post still waiting for its result.
-            result_link = app + starter.log_href
-    result = "No results logged yet. Log a result after you post."
+    result = "No results logged yet. Log how it did after you post."
     if newest:
         result = "Last logged: " + str(newest["title"])
         if newest.get("date"):
@@ -225,7 +245,7 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         ("Changed", change_text, "Review sites", app + "/profile#competitors"),
         ("Move", move_text, "Review profile", app + "/profile"),
         post_row,
-        ("Result", result, "Log a result", result_link),
+        ("Result", result, "Log how it did", result_link),
     ]
 
 

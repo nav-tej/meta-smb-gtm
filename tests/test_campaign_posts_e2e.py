@@ -534,6 +534,17 @@ with sync_playwright() as p:
                 edited_hook = f"Week 2 {{spec['key']}} hook {{width}}"
                 edited_caption = f"Week 2 {{spec['key']}} edited body for width {{width}}."
                 edited_dest = "https://example.test/week2-offer"
+                if spec["key"] == "author":
+                    # A partially edited newsletter can still carry its subject prompt.
+                    assert cpost1["structure_steps"][0].startswith("subject")
+                    page.fill("#postHook", "This week: [Subject]")
+                    page.fill("#postCaption", edited_caption)
+                    page.check("#reviewed")
+                    page.click("#copyOnly")
+                    assert "Replace the prompt in brackets" in page.locator("#notice").inner_text()
+                    assert page.evaluate("document.activeElement.id") == "postHook"
+                    assert page.evaluate("window.museDailySnapshot().campaignPostStatus") == "draft"
+                    edited_hook += " [preview]"
                 page.fill("#postHook", edited_hook)
                 page.fill("#postCaption", edited_caption)
                 page.fill("#campaignPostDestUrl", edited_dest)

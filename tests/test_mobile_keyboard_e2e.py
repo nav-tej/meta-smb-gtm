@@ -50,7 +50,7 @@ def test_mobile_keyboard_versions_and_css_guards() -> None:
         assert "account.js?v=20261207-cp2" in html, page
         assert "analytics.js?v=20261209-ea1" in html, page
         assert "muse-shell.css?v=20261210-cw2" in html, page
-        assert "muse-shell.js?v=20261222-tr1" in html, page
+        assert "muse-shell.js?v=20261225-brief1" in html, page
 
     assert "today.css?v=20261223-wl1" in (REPO_ROOT / "src/api/static/today.html").read_text(
         encoding="utf-8"

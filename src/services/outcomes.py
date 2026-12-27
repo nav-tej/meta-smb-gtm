@@ -5,8 +5,8 @@ docs/launch/CLAUDE_RESULT_GUARANTEES_DEC23.md.
 - A retry with the same `request_id` and the same content returns the saved result and writes
   nothing; the same key with other content is refused. Keys are looked up in the verified owner's
   own workspace only.
-- Every new result carries the count the Results page asked for (`primary_metric`, from
-  `primary_count` of the saved onboarding).
+- A result keeps its original question through corrections. The device starter, linked draft
+  or campaign sets that question, with saved onboarding as the fallback.
 - Net ROI needs revenue from every result.
 - A link that doesn't name the owner's records is left off with a plain note. The save is refused
   instead when the request named a post we can't keep and the result would then be credited to
@@ -22,18 +22,23 @@ import hashlib
 import json
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
 from src.models.outcome import (
     COUNT_FIELDS,
+    PRIMARY_METRICS,
+    STARTER_METRICS,
     ChannelHistory,
     ChannelPost,
     Outcome,
     OutcomeCount,
     OutcomeSummary,
+    StarterGoal,
     decided_counts,
+    is_typed,
     primary_count,
     result_goal_count,
 )
@@ -49,6 +54,7 @@ PRIOR_UNREADABLE = (
     "We couldn't read the result this form already saved. Reload the page before saving again."
 )
 KEY_REUSED = "This form already saved a different result. Reload the page to log another one."
+STALE_RESULT = "This result changed. Reload before saving your numbers."
 LINK_REFUSED = (
     "We couldn't tell which post this result is for, so we didn't save it. "
     "Open the post from Home or its campaign, then log it."
@@ -95,6 +101,9 @@ class LinkCheck:
     campaign_id: str | None
     note: str | None = None
     post_dropped: bool = False
+    post: dict[str, Any] | None = None
+    written_at: datetime | None = None
+    starter_goal: StarterGoal | None = None
 
 
 @dataclass
@@ -112,13 +121,18 @@ def channel_history(
     (0 included), and the latest two distinct posts that reported it, newest first.
 
     Read-only context for later channel advice, never compared across campaigns. Only results
-    with both a post and a campaign id count (links are checked when a result is saved). Stored
-    order is logging order, so a post's later report replaces its earlier one. A result is judged
+    with both a post and a campaign id count (links are checked when a result is saved). A
+    correction brings that observation forward without duplicating it. A result is judged
     by its stored `primary_metric`, else `current_count`, the count the page asks for now. A
     legacy 0 reports nothing, because the old form saved a blank as 0.
     """
     groups: dict[tuple[str, str, OutcomeCount], _Group] = {}
-    for outcome in outcomes:
+    for outcome in sorted(
+        outcomes,
+        key=lambda item: campaigns.result_time(
+            {"created_at": item.created_at, "updated_at": item.updated_at}
+        ),
+    ):
         channel = outcome.channel.strip().lower()
         metric = result_goal_count(outcome, current_count)
         if not (outcome.post_id and outcome.campaign_id and channel and metric):
@@ -268,37 +282,101 @@ def check_links(
         note = CAMPAIGN_NOT_FOUND
     else:
         note = None
+    post = None
+    written_at = None
+    starter_goal = None
+    if kept_post:
+        post = campaign_post or next(
+            (p for p in campaigns.first_posts(document) if p.get("id") == kept_post), None
+        )
+        if post:
+            setup_time = campaigns._when(campaigns.research(document).get("posts_completed_at"))
+            written_at = campaigns.written_time(post, setup_time)
+        else:
+            # A starter can predate setup. Regenerating setup posts must never make its
+            # own result look stale or let another tab save a second result for it.
+            post = next(
+                (p for p in campaigns.starter_posts(document) if p.get("id") == kept_post), None
+            )
+            if post:
+                written_at = campaigns._when(post.get("posted_at"))
+                goal = post.get("starter_goal")
+                if isinstance(goal, str) and goal in STARTER_METRICS:
+                    starter_goal = goal
     return LinkCheck(
         post_id=kept_post,
         campaign_id=kept_campaign,
         note=note,
         post_dropped=asked_post is not None and kept_post is None,
+        post=post,
+        written_at=written_at,
+        starter_goal=starter_goal,
     )
 
 
-def request_fingerprint(outcome: Outcome) -> str:
+def request_fingerprint(
+    outcome: Outcome,
+    *,
+    previous_result_id: str | None = None,
+    previous_updated_at: str | None = None,
+) -> str:
     """What a retry must repeat to be the same request: everything the page sent, with the links
     as sent (before `check_links`) and the date only when the page sent one, since a retry can
     cross midnight. Stored beside `request_id` as `request_hash`."""
-    skip = {"id", "created_at", "legacy", "primary_metric", "request_id"}
+    skip = {
+        "id",
+        "created_at",
+        "updated_at",
+        "first_goal_counted_at",
+        "legacy",
+        "primary_metric",
+        "request_id",
+    }
+    # Keep existing retry hashes valid for requests made before corrections.
+    if outcome.starter_goal is None:
+        skip.add("starter_goal")
     if "date" not in outcome.model_fields_set:
         skip.add("date")
     content = outcome.model_dump(mode="json", exclude=skip)
+    if previous_result_id is not None or previous_updated_at is not None:
+        content.update(
+            previous_result_id=previous_result_id, previous_updated_at=previous_updated_at
+        )
     text = json.dumps(content, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _prior(rows: list[Any], request_id: str, fingerprint: str) -> Outcome | None:
+_LINK_NOTES = {
+    "post_missing": POST_NOT_FOUND,
+    "campaign_missing": CAMPAIGN_NOT_FOUND,
+    "both_missing": NEITHER_FOUND,
+    "unrelated": NOT_IN_CAMPAIGN,
+    "other_campaign": OTHER_CAMPAIGN,
+}
+
+
+def _prior(rows: list[Any], request_id: str, fingerprint: str) -> tuple[Outcome, str | None] | None:
     """The result an earlier attempt of this request saved in this workspace, if any."""
     for row in rows:
-        if not isinstance(row, dict) or row.get("request_id") != request_id:
+        if not isinstance(row, dict):
             continue
-        if row.get("request_hash") != fingerprint:
+        if row.get("request_id") == request_id:
+            saved_hash = row.get("request_hash")
+        else:
+            # An old tab may retry the original save after another tab corrected its count.
+            earlier = row.get("prior_requests")
+            if not isinstance(earlier, dict) or request_id not in earlier:
+                continue
+            saved_hash = earlier[request_id]
+        if saved_hash != fingerprint:
             raise OutcomeError(409, KEY_REUSED)
         prior = _parse(row)
         if prior is None:
             raise OutcomeError(409, PRIOR_UNREADABLE)
-        return prior
+        # A setup refresh may have removed or restored a post since the first save.
+        warnings = row.get("link_warnings")
+        code = warnings.get(request_id) if isinstance(warnings, dict) else None
+        return prior, _LINK_NOTES.get(code) if isinstance(code, str) else None
     return None
 
 
@@ -311,18 +389,96 @@ def _credited_by_title(
     return any(result is candidate for result in campaigns.logged_for(probe).values())
 
 
-async def save_account_outcome(account: AccountSession, outcome: Outcome) -> SavedOutcome:
-    """Append a logged result to the owner's workspace: one read and one version-checked write.
+def _correct_result(
+    rows: list[Any],
+    outcome: Outcome,
+    previous_result_id: str | None,
+    previous_updated_at: str | None,
+    written_at: datetime | None,
+) -> tuple[int, Outcome] | None:
+    """Update only the current typed result on this link, as seen by the seller."""
+    editing = previous_result_id is not None or previous_updated_at is not None
+    if not editing:
+        # Older clients log separate observations without a retry key. A new keyed form
+        # opened before another tab saved this post must reload and explicitly correct it.
+        if outcome.legacy or not outcome.post_id or not outcome.request_id:
+            return None
+    elif outcome.legacy or not (outcome.post_id or outcome.starter_goal):
+        raise OutcomeError(409, STALE_RESULT)
+
+    # A setup post can be opened directly from Create or through its campaign.
+    # A missing campaign id on a stale form must not allow a duplicate save.
+    matches = [
+        (index, row)
+        for index, row in enumerate(rows)
+        if isinstance(row, dict)
+        and is_typed(row)
+        and row.get("post_id") == outcome.post_id
+        and (outcome.post_id or row.get("id") == previous_result_id)
+        and (not written_at or (campaigns._when(row.get("created_at")) or written_at) >= written_at)
+    ]
+    if not matches and not editing:
+        return None
+    if not matches or not previous_result_id or not previous_updated_at:
+        raise OutcomeError(409, STALE_RESULT)
+    index, prior = max(matches, key=lambda pair: (campaigns.result_time(pair[1]), pair[0]))
+    if (
+        prior.get("id") != previous_result_id
+        or prior.get("campaign_id") != outcome.campaign_id
+        or not isinstance(prior.get("created_at"), str)
+        or (prior.get("updated_at") or prior["created_at"]) != previous_updated_at
+        or prior.get("starter_goal") != outcome.starter_goal
+    ):
+        raise OutcomeError(409, STALE_RESULT)
+    previous = _parse(prior)
+    if previous is None:
+        raise OutcomeError(409, PRIOR_UNREADABLE)
+    if previous.measured and outcome.status == "unknown":
+        raise OutcomeError(422, "Keep the numbers you saved or enter an updated count.")
+
+    # Keep the original post details and any counts the current form doesn't show.
+    numbers = {key: getattr(previous, key) for key in previous.measured or []}
+    numbers.update({key: getattr(outcome, key) for key in outcome.measured or []})
+    metric = result_goal_count(previous, outcome.primary_metric)
+    first_counted = previous.first_goal_counted_at
+    if not first_counted and metric in numbers:
+        first_counted = (
+            previous.created_at if metric in (previous.measured or []) else outcome.created_at
+        )
+    corrected = previous.model_copy(
+        update={
+            **numbers,
+            "measured": [key for key in COUNT_FIELDS if key in numbers],
+            "status": outcome.status,
+            "notes": previous.notes if outcome.notes is None else outcome.notes,
+            "updated_at": outcome.created_at,
+            "primary_metric": previous.primary_metric or outcome.primary_metric,
+            "first_goal_counted_at": first_counted,
+            "request_id": outcome.request_id,
+        }
+    )
+    return index, corrected
+
+
+async def save_account_outcome(
+    account: AccountSession,
+    outcome: Outcome,
+    *,
+    previous_result_id: str | None = None,
+    previous_updated_at: str | None = None,
+) -> SavedOutcome:
+    """Save or correct a result in the owner's workspace with one read and one checked write.
 
     - A retry of a saved request returns that result and writes nothing (`already_saved`).
-    - The count the Results page asks for, from this same read, is stamped as
-      `primary_metric` (`primary_count`).
+    - The count the Results page asks for is frozen on the first save.
     - Links go through `check_links`. When the request named a post we can't keep and the
       result would then be credited to another post by its title, nothing is saved: that post
       would count a result its link didn't name, and its own result would count it again.
     - An unreadable document or results list is never replaced.
     """
-    fingerprint = request_fingerprint(outcome)
+    fingerprint = request_fingerprint(
+        outcome, previous_result_id=previous_result_id, previous_updated_at=previous_updated_at
+    )
     ws = await load_workspace(account)
     stored = ws.get("document")
     if stored is not None and not isinstance(stored, dict):
@@ -333,23 +489,40 @@ async def save_account_outcome(account: AccountSession, outcome: Outcome) -> Sav
         raise OutcomeError(409, UNREADABLE)
     rows = list(raw or [])
     asked = _asked(doc)
-    links = check_links(doc, outcome.post_id, outcome.campaign_id)
 
     if outcome.request_id:
         prior = _prior(rows, outcome.request_id, fingerprint)
         if prior is not None:
+            saved, note = prior
             history = AccountResults(outcomes=readable_outcomes(rows), current_count=asked)
-            return SavedOutcome(
-                outcome=prior, results=history, link_note=links.note, already_saved=True
-            )
+            return SavedOutcome(outcome=saved, results=history, link_note=note, already_saved=True)
 
+    links = check_links(doc, outcome.post_id, outcome.campaign_id)
+    if links.note and (previous_result_id is not None or previous_updated_at is not None):
+        raise OutcomeError(409, STALE_RESULT)
+    # Only an owner-checked saved starter can set the goal of a linked answer.
+    # For a device-only starter the API already validated the unlinked goal.
+    starter_goal = links.starter_goal or outcome.starter_goal
+    if starter_goal:
+        metric = STARTER_METRICS[starter_goal]
+    else:
+        metric = campaigns.post_metric(doc, links.campaign_id, links.post) or asked
     outcome = outcome.model_copy(
         update={
             "post_id": links.post_id,
             "campaign_id": links.campaign_id,
-            "primary_metric": asked,
+            "starter_goal": starter_goal,
+            "primary_metric": metric if metric in PRIMARY_METRICS else None,
+            "first_goal_counted_at": (
+                outcome.created_at if metric in (outcome.measured or []) else None
+            ),
         }
     )
+    correction = _correct_result(
+        rows, outcome, previous_result_id, previous_updated_at, links.written_at
+    )
+    if correction:
+        index, outcome = correction
     # Unmeasured counts are left out, never stored as 0. `legacy` is derived on every read.
     row = outcome.model_dump(mode="json", exclude_none=True, exclude={"legacy"})
     if outcome.legacy:
@@ -359,9 +532,24 @@ async def save_account_outcome(account: AccountSession, outcome: Outcome) -> Sav
     row.setdefault("notes", None)
     if outcome.request_id:
         row["request_hash"] = fingerprint
+        if links.note:
+            # Edits reuse the result row, but only the original request lost this link.
+            code = next(k for k, v in _LINK_NOTES.items() if v == links.note)
+            row["link_warnings"] = {outcome.request_id: code}
     if links.post_dropped and _credited_by_title(doc, rows, row):
         raise OutcomeError(409, LINK_REFUSED)
-    rows.append(row)
+    if correction:
+        old = rows[index]
+        if outcome.request_id and isinstance(old.get("request_id"), str):
+            earlier = old.get("prior_requests")
+            row["prior_requests"] = {
+                **(earlier if isinstance(earlier, dict) else {}),
+                old["request_id"]: old.get("request_hash"),
+            }
+        row = {**old, **row}
+        rows[index] = row
+    else:
+        rows.append(row)
     doc["outcomes"] = rows
 
     await save_workspace(

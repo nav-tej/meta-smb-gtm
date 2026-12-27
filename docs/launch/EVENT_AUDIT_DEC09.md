@@ -76,6 +76,7 @@ changed in this branch.
 | Event | Fires when | Properties | Proves | Does not prove |
 |---|---|---|---|---|
 | `result_logged` *(fixed)* | A logged result was saved: to the account (signed in, server said OK) or to this device (guest or sample). Never fires on "Check later". | `page: progress`, `workspace: own \| sample`, `channel` (form id, 40 chars), `has_orders`, `counted: yes \| no \| unknown`, `saved_to: account \| device` | The seller reported a result, whether the goal count (or orders on the legacy form) was counted (`yes`, 0 included; `no`, left blank; `unknown`, "I don't know"), and where it is kept. | That the numbers are true, that the result belongs to a post (ids are kept by the server only for the owner's own posts), or that a device result ever reaches an account. |
+| `result_updated` (Dec 24) | The server accepted a correction to a saved post or starter result. Replayed saves (`already_saved`), refused edits and failed requests emit neither save event. | Same fields as `result_logged`, account only. No IDs, titles or raw counts. | The creator revisited an answer. An explicit zero is counted. | A new post, a new customer or a second conversion. |
 
 **Typed results (Dec 22; `CLAUDE_TYPED_RESULTS_DEC22.md`, `ANTIGRAVITY_TYPED_RESULTS_UI_DEC22.md`):**
 - `has_orders` stays for backward compatibility, and `counted: yes | no | unknown` sits beside

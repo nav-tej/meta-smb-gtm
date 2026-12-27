@@ -29,6 +29,8 @@ from scripts.creator_test_report import (  # noqa: E402
     mapping,
     outside_repo,
     records,
+    result_in_window,
+    starter_publications,
     timestamp,
 )
 
@@ -90,10 +92,17 @@ def useful_week2(
     start, end = anchor + timedelta(days=7), min(anchor + timedelta(days=14), now)
     if start >= end:
         return False
-    # Campaign posts can establish either publication, never the setup delivery date.
-    published = campaign_publications(document) + [
-        at for p in all_posts if p.get("posted") is True and (at := timestamp(p.get("posted_at")))
-    ]
+    # A campaign or starter publication is evidence of posting, never of setup delivery.
+    starters = starter_publications(document)
+    published = (
+        campaign_publications(document)
+        + list(starters.values())
+        + [
+            at
+            for p in all_posts
+            if p.get("posted") is True and (at := timestamp(p.get("posted_at")))
+        ]
+    )
     published_before = any(at < start for at in published)
     posted_in_week2 = any(start <= at < end for at in published) or any(
         in_window(e.get("timestamp"), start, end) for e in post_events or []
@@ -104,12 +113,17 @@ def useful_week2(
         p for p in records(document.get("campaign_posts")) if p.get("status") != "skipped"
     ]
     known = {p["id"] for p in linked if isinstance(p.get("id"), str) and p["id"]}
-    return any(
-        isinstance(x.get("post_id"), str)
-        and x["post_id"] in known
-        and in_window(x.get("created_at"), start, end)
-        for x in records(document.get("outcomes"))
-    )
+    for outcome in records(document.get("outcomes")):
+        pid = outcome.get("post_id")
+        if not isinstance(pid, str) or not result_in_window(outcome, start, end):
+            continue
+        if pid in starters:
+            created = timestamp(outcome.get("created_at"))
+            if not outcome.get("campaign_id") and created and starters[pid] <= created:
+                return True
+        elif pid in known:
+            return True
+    return False
 
 
 class CohortBackend(OperatorBackend):
@@ -205,13 +219,15 @@ async def build_report(
         if sample(document):
             continue
         all_posts = posts(document)
-        goal = goal_result(document)
-        cohorts[week_start(timestamp(account["created_at"]))].append(
+        signup = timestamp(account["created_at"])
+        goal = goal_result(document, start=signup, end=now)
+        cohorts[week_start(signup)].append(
             {
                 "signed_up": True,
                 "finished_setup": timestamp(mapping(document.get("onboarding")).get("completed_at"))
                 is not None,
-                "first_post_published": any(p.get("posted") is True for p in all_posts),
+                "first_post_published": any(p.get("posted") is True for p in all_posts)
+                or any(signup <= at < now for at in starter_publications(document).values()),
                 "useful_week2_return": useful_week2(document, now, post_events[owner]),
                 "checkout_started": "checkout_started" in events[owner],
                 "settled_payment": "subscription_paid" in events[owner],
@@ -247,15 +263,15 @@ async def build_report(
     summary.extend(
         (
             "",
+            "A saved starter marked posted counts toward first publication. "
             "Week 2 is days 7–14 after first posts were delivered. It counts another marked "
-            "post or a saved post-linked result. Copies, downloads, page views and email opens "
+            "post or a save or correction to a linked result. Copies, downloads, views and opens "
             "do not establish a reviewed export. Payment means a recorded paid invoice; "
             "refunds are not represented by these events.",
             "",
-            "Goal counted means a logged result reported the goal's number (orders for sales, "
-            "signups for subscribers, inquiries for leads), 0 included. Goal not counted means "
-            'results were logged without it: "I don\'t know", other numbers, a goal without one '
-            "number, or an older result whose 0 may have been a blank.",
+            "Goal counted means the creator reported the goal's number by the report date, "
+            "including an explicit 0. Goal not counted means they logged a result without that "
+            "number. A zero saved by the old form may have been blank.",
             "",
         )
     )

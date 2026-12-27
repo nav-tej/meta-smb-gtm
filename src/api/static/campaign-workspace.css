@@ -459,6 +459,43 @@
   padding: 4px 2px;
 }
 
+.cw-channel-history {
+  font-size: var(--gs-text-14);
+  line-height: 1.45;
+  color: var(--gs-color-ink);
+  overflow-wrap: anywhere;
+}
+
+.cw-channel-history table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+
+.cw-channel-history caption {
+  text-align: start;
+  font-weight: 700;
+  color: var(--gs-color-primary);
+}
+
+.cw-channel-history :is(th, td) {
+  padding: var(--gs-space-2) 0;
+  padding-inline-start: var(--gs-space-2);
+  border-bottom: 1px solid var(--gs-color-line);
+  text-align: end;
+}
+
+.cw-channel-history th:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.cw-channel-history p {
+  margin: var(--gs-space-2) 0 0;
+  color: var(--gs-color-muted);
+}
+
 .cw-drafts-list,
 .cw-dest-list {
   list-style: none;

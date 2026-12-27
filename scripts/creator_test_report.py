@@ -12,6 +12,7 @@ import asyncio
 import csv
 import io
 import os
+import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,7 +25,12 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from src.config import Settings, get_operator_settings  # noqa: E402
-from src.models.outcome import decided_counts, primary_count, result_goal_count  # noqa: E402
+from src.models.outcome import (  # noqa: E402
+    decided_counts,
+    goal_count,
+    primary_count,
+    result_goal_count,
+)
 
 
 class ReportError(Exception):
@@ -94,28 +100,86 @@ def campaign_publications(document: dict[str, Any]) -> list[datetime]:
     ]
 
 
+def starter_publications(document: dict[str, Any]) -> dict[str, datetime]:
+    """Each saved starter's first publication, independent of setup delivery."""
+    posted: dict[str, datetime] = {}
+    for post in records(document.get("starter_posts")):
+        pid = post.get("id")
+        at = timestamp(post.get("posted_at"))
+        if (
+            isinstance(pid, str)
+            and re.fullmatch(r"starter_[0-9a-f]{12}", pid)
+            and post.get("posted") is True
+            and not post.get("campaign_id")
+            and at
+        ):
+            posted[pid] = min(at, posted.get(pid, at))
+    return posted
+
+
 def choice(value: Any, allowed: set[str]) -> str:
     return value if isinstance(value, str) and value in allowed else "unknown"
+
+
+def _result_metric(document: dict[str, Any], result: dict[str, Any]) -> str | None:
+    """Prefer the goal saved with the result, then resolve older links within this workspace."""
+    metric = result_goal_count(result)
+    if metric:
+        return metric
+
+    fallback = primary_count(document.get("onboarding"))
+    pid, cid = result.get("post_id"), result.get("campaign_id")
+    if not isinstance(pid, str) or not pid:
+        return fallback
+    post = next((p for p in records(document.get("campaign_posts")) if p.get("id") == pid), None)
+    if not post:
+        return fallback  # Setup drafts were judged by the workspace goal.
+    if post.get("status") != "posted" or (cid and post.get("campaign_id") != cid):
+        return None
+    if post.get("goal"):
+        return goal_count(post["goal"]) or fallback
+    owner = post.get("campaign_id")
+    campaign = next(
+        (c for c in records(document.get("campaigns")) if owner and c.get("id") == owner), None
+    )
+    return goal_count(mapping(campaign).get("goal")) or fallback
+
+
+def result_in_window(result: dict[str, Any], start: datetime, end: datetime) -> bool:
+    """A save or correction is one return, even when several timestamps fall in the window."""
+    created = timestamp(result.get("created_at"))
+    if created is None:
+        return False
+    times = (timestamp(result.get("updated_at")), timestamp(result.get("first_goal_counted_at")))
+    return start <= created < end or any(
+        at is not None and created <= at and start <= at < end for at in times
+    )
 
 
 def goal_result(
     document: dict[str, Any], start: datetime | None = None, end: datetime | None = None
 ) -> str:
-    """Whether results logged in [start, end) reported the count they were asked for (each
-    result's stored `primary_metric`, else what Results asks now): `counted` (a number, 0
-    included), `not_counted` (results, but none reported it: "I don't know", other counts, or an
-    older result whose 0 may be a blank the old form saved) or `no_result`."""
-    results = [
-        x
-        for x in records(document.get("outcomes"))
-        if start is None or end is None or in_window(x.get("created_at"), start, end)
-    ]
-    if not results:
-        return "no_result"
-    asked = primary_count(document.get("onboarding"))
-    if any(result_goal_count(x, asked) in decided_counts(x) for x in results):
-        return "counted"
-    return "not_counted"
+    """Credit the first measured goal count in [start, end), including a measured zero."""
+    start = start or datetime.min.replace(tzinfo=UTC)
+    end = end or datetime.now(UTC)
+    status = "no_result"
+    for result in records(document.get("outcomes")):
+        if not result_in_window(result, start, end):
+            continue
+        status = "not_counted"
+        metric = _result_metric(document, result)
+        if not metric or metric not in decided_counts(result):
+            continue
+        # An unknown answer can acquire its first number weeks after it was logged.
+        # For older rows with no such timestamp, use the latest recorded save.
+        first = result.get("first_goal_counted_at")
+        if first is None:
+            first = result.get("updated_at") or result.get("created_at")
+        at = timestamp(first)
+        created = timestamp(result.get("created_at"))
+        if at and created and created <= at and start <= at < end:
+            return "counted"
+    return status
 
 
 def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime) -> CreatorRow:
@@ -238,20 +302,22 @@ def score_creator(label: str, evidence: Evidence, start: datetime, end: datetime
             "edited_and_posted",
         }:
             posts.append({})
-    if posts or published or row.campaign_posts_week1:
+    starters = starter_publications(doc).values()
+    if (
+        posts
+        or published
+        or row.campaign_posts_week1
+        or any(w1_start <= at < w1 for at in starters)
+    ):
         row.published_week1 = True
-    # A result counts by when it was logged (created_at), never by the date the seller typed.
-    # One logged from a post's link carries that post's id (Dec 9); one without still counts,
-    # as the approved week-2 bar always did.
-    result = any(
-        in_window(x.get("created_at"), w2_start, w2_end) for x in records(doc.get("outcomes"))
-    )
+    # Both the original save and a correction can establish a return. A link is optional.
+    result = any(result_in_window(x, w2_start, w2_end) for x in records(doc.get("outcomes")))
     engagement = (
         result
         or any(in_window(x.get("answered_at"), w2_start, w2_end) for x in day3)
         or any(in_window(x.get("timestamp"), w2_start, w2_end) for x in own)
     )
-    if engagement or row.campaign_posts_week2:
+    if engagement or row.campaign_posts_week2 or any(w2_start <= at < w2_end for at in starters):
         row.engaged_week2 = True
     return row
 
@@ -446,6 +512,10 @@ async def build_report(backend: Backend, emails: list[str], start: datetime, end
         "Weeks start at first-post completion; timestamps use UTC and the end is exclusive."
     )
     notes.append(
+        "A saved starter marked posted can establish publication or a return. "
+        "It leaves campaign counts and edit share unchanged."
+    )
+    notes.append(
         "Unknown is not failure. Missing/opted-out analytics cannot prove no real-world activity."
     )
     notes.append(
@@ -456,8 +526,8 @@ async def build_report(backend: Backend, emails: list[str], start: datetime, end
         "Billing state is current context only; checkout clicks require dated PostHog events."
     )
     notes.append(
-        "goal_result counted means a result reported the goal's number, 0 included; "
-        "an older result's 0 may be a blank and never counts."
+        "goal_result counted means a result first reported the goal's number in this window. "
+        "An explicit 0 counts. A zero saved by the old form may have been blank."
     )
     return render(rows, notes)
 

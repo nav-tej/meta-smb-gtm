@@ -372,15 +372,17 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
                 assert page.locator("#pgNetReturn").inner_text() == "-"
 
                 # Open Log Result modal and log an outcome for Account A
-                page.evaluate(
-                    "window.dispatchEvent(new CustomEvent('muse:account-change', {{"
-                    "  detail: {{ user: {{ id: 'usr_prog_a', email: 'a@prog.test' }} }}"
-                    "}}))"
-                )
-                page.wait_for_function(
-                    "() => document.querySelector('#pgNetReturn')?.textContent === '-'",
-                    timeout=10000,
-                )
+                # Refresh the real account client so both the event and the owner
+                # snapshot agree, as they do in a signed-in tab.
+                account = {{"id": "usr_prog_a", "email": "a@prog.test", "email_verified": True}}
+                page.route("**/api/v1/account/me", lambda r: r.fulfill(
+                    json={{"configured": True, "user": account, "usage": None}}
+                ))
+                page.route("**/api/v1/account/workspace", lambda r: r.fulfill(
+                    json={{"owner_id": account["id"], "document": {{}}, "version": 1}}
+                ))
+                page.evaluate("() => window.museAccount.refresh()")
+                page.wait_for_selector('#pgLogForm[data-workspace-loaded="1"]', state="attached")
 
                 open_modal_btn = page.locator("#pgOpenLogBtn")
                 open_modal_btn.click()
@@ -407,8 +409,10 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
                 # Signed in for real, the account accepts it and the result counts.
                 def accept_outcome(route):
                     if route.request.method == "POST":
+                        result = {{**route.request.post_data_json, "id": "saved-vase",
+                                  "created_at": "2026-12-25T00:00:00Z"}}
                         route.fulfill(
-                            status=200, content_type="application/json", body='{{"ok": true}}'
+                            json={{"outcome": result, "summary": {{"plan_cost_usd": 12}}}}
                         )
                     else:
                         route.continue_()
@@ -430,11 +434,8 @@ def test_steer_voice_progress_ui(live_server_url: str) -> None:
                 assert page.locator("#pgMovesCount").inner_text() == "1"
 
                 # Switch to Account B: must be isolated, no results shown
-                page.evaluate(
-                    "window.dispatchEvent(new CustomEvent('muse:account-change', {{"
-                    "  detail: {{ user: {{ id: 'usr_prog_b', email: 'b@prog.test' }} }}"
-                    "}}))"
-                )
+                account.update(id="usr_prog_b", email="b@prog.test")
+                page.evaluate("() => window.museAccount.refresh()")
                 page.wait_for_function(
                     "() => document.querySelector('#pgNetReturn')?.textContent === '-' && "
                     "document.querySelector('#pgMovesCount')?.textContent === '0'",

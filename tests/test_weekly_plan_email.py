@@ -138,7 +138,8 @@ def test_no_checks_no_outcomes_and_all_posted() -> None:
     rows = plan.plan_rows(doc)
     assert "No completed checks" in rows[0][1]
     assert rows[2][3] == "https://app.invalid/today"
-    assert "Log a result" in rows[3][1]
+    assert "Log how it did" in rows[3][1]
+    assert rows[3][2] == "Log how it did"
 
 
 def test_wrong_root_research_is_not_used() -> None:
@@ -334,8 +335,8 @@ def test_result_link_names_the_posted_post_still_without_a_result() -> None:
     doc = campaign_document([posted(1), draft(2), draft(3)])
     rows = plan.plan_rows(doc)
     assert "Finish post 2 of 3" in rows[2][1]
-    assert rows[3][2:] == ("Log a result", log_link(1))
-    assert rows[3][1] == "No results logged yet. Log a result after you post."
+    assert rows[3][2:] == ("Log how it did", log_link(1))
+    assert rows[3][1] == "No results logged yet. Log how it did after you post."
     doc["outcomes"] = [logged(1)]
     assert plan.plan_rows(doc)[3][3] == APP + "/progress"
     # The log row itself names its post too.
@@ -357,6 +358,8 @@ def test_without_campaign_only_a_newer_post_gets_a_named_result_link() -> None:
     )
     row = plan.plan_rows(doc)[3]
     assert row[3] == APP + "/progress?title=A+useful+result&channel=linkedin&post=already"
+    doc["outcomes"][0]["updated_at"] = "2026-12-05T12:00:00Z"
+    assert plan.plan_rows(doc)[3][3] == row[3]
     doc["outcomes"][0]["created_at"] = "2026-12-04T12:00:00Z"
     assert plan.plan_rows(doc)[3][3] == APP + "/progress"
     doc["outcomes"][0]["orders"] = 1

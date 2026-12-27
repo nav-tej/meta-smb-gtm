@@ -354,8 +354,10 @@ def test_clicks_without_the_goal_check_the_path(goal: str, count: str, nobody: s
         ("leads", {"bookings": 2}, "repeat_with_one_change", "It brought in 2 bookings."),
         ("leads", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
         ("subscribers", {"orders": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
-        # A goal without a count of its own is judged by the question Results asks (Dec 26).
+        # Dec 24: a goal without one count takes the Results page's question, "How many
+        # orders?" for this art shop, so its orders decide and another count still doesn't.
         ("readers", {"orders": 2}, "repeat_with_one_change", "It brought in 2 orders."),
+        ("readers", {"signups": 2}, "measure_next_time", service.NO_NUMBERS_WHY),
     ],
 )
 def test_the_goal_decides_which_count_is_read(
@@ -370,9 +372,16 @@ def test_the_goal_comes_from_onboarding_not_the_campaign() -> None:
     assert doc["campaigns"][0]["goal"] == "sales"
     assert change(doc).why == "2 people signed up."
     doc["onboarding"].pop("goal")
-    # No goal: Results asks a shop for orders, so that is the count to bring next time.
-    assert change(doc).why == service.NO_NUMBERS_WHY
-    assert change(doc).change == "Count orders on your next post"
+    # Dec 24: without a goal the Results page asks this art shop "How many orders?", so a result
+    # logged without the count it answered is judged by orders...
+    unstamped = change(doc)
+    assert (unstamped.why, unstamped.change) == (
+        service.NO_NUMBERS_WHY,
+        "Count orders on your next post",
+    )
+    # ...and one that kept it (`primary_metric`, stamped when it was logged) still by signups.
+    doc["outcomes"][0]["primary_metric"] = "signups"
+    assert change(doc).why == "2 people signed up."
 
 
 @pytest.mark.parametrize(

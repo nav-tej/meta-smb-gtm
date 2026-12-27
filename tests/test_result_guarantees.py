@@ -814,3 +814,23 @@ def test_channel_history_reads_only_reported_counts() -> None:
     assert channel_history(rows, None) == []
     stamped = [r.model_copy(update={"primary_metric": "orders"}) for r in rows]
     assert len(channel_history(stamped, None)) == 1
+
+
+@pytest.mark.parametrize("initially_present", [True, False])
+def test_retry_preserves_original_link_decision_after_setup_changes(
+    server, client, initially_present
+) -> None:
+    research = doc(server)["preferences"]["profile_meta"]["research"]
+    posts = research["first_posts"]
+    if not initially_present:
+        research["first_posts"] = []
+    body = {**typed(orders=2), "post_id": "art-post-2", "request_id": "form-link-0001"}
+    first = post(client, body).json()
+    assert first["link_note"] == (None if initially_present else service.POST_NOT_FOUND)
+    doc(server)["preferences"]["profile_meta"]["research"]["first_posts"] = (
+        [] if initially_present else posts
+    )
+    retry = post(client, body).json()
+    assert retry["already_saved"] is True and server["saves"] == 1
+    assert retry["outcome"] == first["outcome"]
+    assert retry["link_note"] == first["link_note"]

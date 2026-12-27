@@ -8,8 +8,8 @@ it `legacy`. Nothing reads an unmeasured count as 0, and a missing count is neve
 0. Contract: docs/launch/CAMPAIGN_CONTRACT_DEC09.md.
 
 Result guarantees (Dec 23): a result keeps the count the Results page asked for when it was logged
-(`primary_metric`, stamped by the server from `primary_count`), so changing the goal later never
-re-judges it, and the page's retry key
+(`primary_metric`, stamped by the server), so changing the goal later never re-judges it, and
+the page's retry key
 (`request_id`, never the result's id). Both read leniently: a stored value that isn't valid reads
 as none instead of hiding the result. Report: docs/launch/CLAUDE_RESULT_GUARANTEES_DEC23.md.
 """
@@ -28,6 +28,15 @@ from src.models.campaigns import REQUEST_ID_PATTERN
 
 OutcomeCount = Literal["reach", "clicks", "orders", "revenue", "signups", "inquiries", "bookings"]
 OutcomeStatus = Literal["reported", "unknown"]
+StarterGoal = Literal["subscribers", "book_sales", "sale", "reply", "message", "call"]
+STARTER_METRICS: dict[StarterGoal, OutcomeCount] = {
+    "subscribers": "signups",
+    "book_sales": "orders",
+    "sale": "orders",
+    "reply": "inquiries",
+    "message": "inquiries",
+    "call": "bookings",
+}
 COUNT_FIELDS: tuple[OutcomeCount, ...] = (
     "reach",
     "clicks",
@@ -77,6 +86,11 @@ def is_typed(raw: dict[str, Any]) -> bool:
     return raw.get("measured") is not None or raw.get("status") == "unknown"
 
 
+def goal_count(goal: Any) -> OutcomeCount | None:
+    """Return a goal's explicit count. Broad goals get a fallback only on Results."""
+    return GOAL_COUNTS.get(goal) if isinstance(goal, str) else None
+
+
 def _setting(value: Any) -> str:
     """A saved onboarding setting as the Results page reads it: trimmed, lowercased text."""
     return value.strip().lower() if isinstance(value, str) else ""
@@ -108,11 +122,15 @@ def result_goal_count(raw: Any, current: OutcomeCount | None = None) -> OutcomeC
     """The count a result is judged by: the one stored when it was logged (`primary_metric`),
     else `current`, the count the page asks for now (`primary_count`). The stored one wins, so
     changing the goal never re-judges a result that has one. Takes a stored row or an
-    `Outcome`."""
+    `Outcome`. A device starter carries its own question, including booked calls."""
     if isinstance(raw, dict):
         stored = raw.get("primary_metric")
+        starter = raw.get("starter_goal")
     else:
         stored = getattr(raw, "primary_metric", None)
+        starter = getattr(raw, "starter_goal", None)
+    if isinstance(starter, str) and starter in STARTER_METRICS:
+        return STARTER_METRICS[cast(StarterGoal, starter)]
     if isinstance(stored, str) and stored in PRIMARY_METRICS:
         return cast(OutcomeCount, stored)
     return current
@@ -173,13 +191,27 @@ class Outcome(BaseModel):
     # their links. Kept only when they name the owner's own records.
     post_id: str | None = Field(default=None, max_length=120)
     campaign_id: str | None = Field(default=None, max_length=20)
-    # Dec 23: the count the Results page asked for when the result was logged, stamped by the
-    # server (`primary_count` of the saved onboarding); a client never sets it. None: logged
-    # before Dec 23, so readers use the current one.
+    # The server freezes the linked draft, campaign or setup question on the first save.
+    # A device starter has no workspace post. Its goal also covers calls (bookings), which
+    # are separate from the setup goal counts allowed in primary_metric.
+    starter_goal: StarterGoal | None = None
     primary_metric: OutcomeCount | None = None
     # Dec 23: the page's retry key for this submission. Never the result's id.
     request_id: str | None = None
     created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    updated_at: str | None = None
+    first_goal_counted_at: str | None = None
+
+    @field_validator("starter_goal", mode="before")
+    @classmethod
+    def _a_starter_goal_or_none(cls, value: Any) -> Any:
+        """A stored goal this version does not recognize must not hide the result."""
+        return value if isinstance(value, str) and value in STARTER_METRICS else None
+
+    @field_validator("updated_at", "first_goal_counted_at", mode="before")
+    @classmethod
+    def _a_timestamp_or_none(cls, value: Any) -> Any:
+        return value if isinstance(value, str) and value else None
 
     @field_validator("primary_metric", mode="before")
     @classmethod

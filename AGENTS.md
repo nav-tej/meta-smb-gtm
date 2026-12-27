@@ -293,11 +293,11 @@
   - **Next change:** a result is judged by the question the seller answered, so every goal has a
     count. An author who wants readers is judged by copies sold.
   - **Profile:** only a campaign's next step is a filled button.
-  - **Split with Codex:** Codex has `progress.html` and `claude/results-ui-parity-dec23` (not pushed
-    as of Dec 26). Open there: a consultant without a sales, leads or subscribers goal is asked
-    "How many orders or bookings?" while the server's `primary_count` says `inquiries`.
+  - **Combined Dec 26 follow-up:** see [the current handoff](docs/launch/CODEX_RETURN_DEC26.md)
+    on `codex/growth-return-dec26`. It includes the Results parity work. A consultant with
+    no specific sales, leads or subscribers goal now sees the inquiries question.
 - **Dec 26, starter posts (Claude, cloud session; `CLAUDE_STARTER_POSTS_DEC26.md`), not released:**
-  - **"I posted this" on a starter** saves its title, channel and date to the account
+  - **"I posted this" on a starter** saves its title, channel, optional goal and date to the account
     (`POST /api/v1/starter-posts`, `document.starter_posts`), so Results can link to it and Home says
     what to change next.
   - **Rule:** the post's words never leave the browser. Never add them to that route.

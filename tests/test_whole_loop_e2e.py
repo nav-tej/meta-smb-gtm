@@ -352,12 +352,12 @@ def test_whole_loop_version_pins() -> None:
 
     assert "/static/demo-run.css?v=20261223-wl1" in index_html
     assert "/static/demo-run.js?v=20261223-wl1" in index_html
-    assert "/static/welcome.js?v=20261226-st1" in index_html
+    assert "/static/welcome.js?v=20261226-results1" in index_html
     assert "/static/welcome.css?v=20261223-wl1" in welcome_html
-    assert "/static/welcome.js?v=20261226-st1" in welcome_html
+    assert "/static/welcome.js?v=20261226-results1" in welcome_html
     assert "/static/today.css?v=20261223-wl1" in today_html
-    assert "/static/today.js?v=20261226-st1" in today_html
-    assert "/static/campaign-workspace.js?v=20261223-wl1" in profile_html
+    assert "/static/today.js?v=20261226-goal2" in today_html
+    assert "/static/campaign-workspace.js?v=20261224-ch1" in profile_html
     assert ">Log how it did<" in today_html
 
 
@@ -634,6 +634,9 @@ with sync_playwright() as p:
 
             with page.expect_response(lambda r: r.url.endswith("/api/v1/starter-posts") and r.status == 200, timeout=15000) as starter_saved:
                 page.click("#markPosted")
+            starter_body = starter_saved.value.request.post_data_json
+            assert set(starter_body) == {{"flow_id", "title", "channel", "expected_owner", "starter_goal"}}
+            assert starter_body["starter_goal"] == handoff["starter"]["goal"], starter_body
             starter_id = starter_saved.value.json()["post_id"]
             page.wait_for_function(
                 "() => document.getElementById('postedStatus')?.dataset?.postState === 'posted'",
@@ -747,6 +750,8 @@ with sync_playwright() as p:
             assert o1["post_id"] == post1_id, o1
             assert o1["campaign_id"] == cmp_id, o1
             assert o1["status"] == "reported", o1
+            # This later post came from setup. It must keep its own campaign question.
+            assert o1.get("starter_goal") is None, o1
             assert o1["measured"] == [case["result_field"]], o1
             assert o1[case["result_field"]] == case["result_count"], o1
             for other_field in ("orders", "inquiries", "bookings", "signups", "reach", "clicks", "revenue"):
@@ -858,8 +863,7 @@ with sync_playwright() as p:
             assert not server_5xx, f"{{slug}} had 5xx responses: {{server_5xx}}"
             assert not page_errors, f"{{slug}} had page errors: {{page_errors}}"
             assert not console_errors_post_setup, f"{{slug}} had console errors after setup: {{console_errors_post_setup}}"
-            for msg in console_errors_pre_setup:
-                assert "status of 409" in msg, f"{{slug}} had unexpected pre-setup console error: {{msg}}"
+            assert not console_errors_pre_setup, f"{{slug}} had console errors before setup: {{console_errors_pre_setup}}"
             ctx.close()
     finally:
         browser.close()

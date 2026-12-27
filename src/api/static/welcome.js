@@ -5060,17 +5060,23 @@
     }
 
     // 4. Result: newest logged result, or a pre-filled log nudge for a recently posted setup post.
-    const newest = outcomes.slice().sort((a, b) => String(a.created_at || a.date || '').localeCompare(String(b.created_at || b.date || ''))).pop();
+    const createdTime = item => Date.parse(item?.created_at || item?.date) || 0;
+    const resultTime = item => Date.parse(item?.updated_at) || createdTime(item);
+    const newest = outcomes.slice().sort((a, b) => resultTime(a) - resultTime(b)).pop();
     const postedSetupPosts = firstPosts
       .filter((p) => p.posted)
       .sort((a, b) => String(a.posted_at || '').localeCompare(String(b.posted_at || '')));
     const latestSetupPosted = postedSetupPosts.length ? postedSetupPosts[postedSetupPosts.length - 1] : null;
-    const newestOutcomeTs = String(newest?.created_at || newest?.date || '');
+    // Updating yesterday's numbers must not hide a newer post that still needs a result.
+    const newestOutcomeTs = outcomes.reduce((latest, item) => Math.max(latest, createdTime(item)), 0);
     const setupPostedNewer = Boolean(
-      latestSetupPosted && (!newest || String(latestSetupPosted.posted_at || '') > newestOutcomeTs)
+      latestSetupPosted && (!newest || Date.parse(latestSetupPosted.posted_at) > newestOutcomeTs)
+      && !outcomes.some(item => latestSetupPosted.id && item?.post_id === latestSetupPosted.id
+        && resultTime(item) >= Date.parse(latestSetupPosted.posted_at))
     );
     let resultText;
-    let resultLinkLabel = 'Log a result';
+    // The same words as the campaign cards and Create (Dec 24).
+    const resultLinkLabel = 'Log how it did';
     let resultHref = own('/progress');
     // A campaign's posted post still waiting for its result: the link carries its post and
     // campaign ids, so the result moves that campaign on (as in the Monday email).
@@ -5088,7 +5094,6 @@
         ? `Check again ${waitDate}, or log how it did once you have numbers.`
         : 'Logging how it did takes 30 seconds.';
       resultText = [`You posted "${loggedTitle}". Log how it did`, logNote];
-      resultLinkLabel = 'Log how it did';
       resultHref = own(logHref);
     } else if (starterLogHref) {
       const starterWait = starter.next_change?.kind === 'wait' ? fullDate(starter.next_change.check_after) : '';
@@ -5098,12 +5103,10 @@
           ? `Check again ${starterWait}, or log how it did once you have numbers.`
           : 'Logging how it did takes 30 seconds.',
       ];
-      resultLinkLabel = 'Log how it did';
       resultHref = own(starterLogHref);
     } else if (setupPostedNewer) {
       const postedTitle = String(latestSetupPosted.offer_ref || latestSetupPosted.hook || 'your post').trim().slice(0, 80);
       resultText = [`You posted "${postedTitle}". Log how it did`, 'Logging how it did takes 30 seconds.'];
-      resultLinkLabel = 'Log how it did';
       // The channel picks the right row in Results' log form (a pin is not an Instagram post).
       const postedChannel = String(latestSetupPosted.channel || '').trim().toLowerCase();
       const logParams = new URLSearchParams({ title: postedTitle });
@@ -5121,7 +5124,12 @@
         if (hasNum('signups')) bits.push(`${newest.signups} ${newest.signups === 1 ? 'new subscriber' : 'new subscribers'}`);
         if (hasNum('inquiries')) bits.push(`${newest.inquiries} ${newest.inquiries === 1 ? 'inquiry' : 'inquiries'}`);
         if (hasNum('bookings')) bits.push(`${newest.bookings} ${newest.bookings === 1 ? 'booking' : 'bookings'}`);
-        if (hasNum('orders')) bits.push(`${newest.orders} ${newest.orders === 1 ? 'order' : 'orders'}`);
+        if (hasNum('orders')) {
+          const copies = newest.starter_goal === 'book_sales';
+          const label = copies ? (newest.orders === 1 ? 'copy sold' : 'copies sold')
+            : (newest.orders === 1 ? 'order' : 'orders');
+          bits.push(`${newest.orders} ${label}`);
+        }
         if (hasNum('clicks')) bits.push(`${newest.clicks} ${newest.clicks === 1 ? 'click' : 'clicks'}`);
         if (hasNum('reach')) bits.push(`${newest.reach} reached`);
         if (hasNum('revenue')) {
@@ -5180,11 +5188,12 @@
       if (facts.children.length) nextChangeBox.appendChild(facts);
       if (nc.kind === 'measure_next_time') {
         let ncLogHref = '';
-        if (typeof changeView.log_href === 'string' && changeView.log_href.trim()) {
-          const safe = sameSiteHref(changeView.log_href.trim());
-          if (safe.startsWith('/progress')) ncLogHref = own(safe);
-        } else if (changeView.campaign?.id && /^cmp_[0-9a-f]{12}$/.test(changeView.campaign.id)) {
-          ncLogHref = own(`/progress?campaign=${encodeURIComponent(changeView.campaign.id)}`);
+        const target = changeView.recheck_href ?? changeView.log_href;
+        if (typeof target === 'string' && target.trim()) {
+          const safe = sameSiteHref(target.trim());
+          if (safe.startsWith('/progress?') && new URLSearchParams(safe.split('?')[1]).has('post')) {
+            ncLogHref = own(safe);
+          }
         }
         if (ncLogHref) {
           const ncLink = link('Log how it did', ncLogHref, 'tw-next-change-link');

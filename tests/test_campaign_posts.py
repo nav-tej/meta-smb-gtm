@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from src.services import campaigns
+from src.services import campaigns, playbooks
 
 FIXTURES = Path(__file__).parent / "fixtures" / "campaigns"
 
@@ -276,8 +276,16 @@ def test_the_next_draft_opens_with_a_different_saved_fact(name, campaign_id):
     facts = _saved_facts(doc, campaign_id)
     for post in (first, second):
         assert post["hook"] in {f[:180] for f in facts}, post["hook"]
+        # Dec 24: a caption never repeats the draft before it. With no saved fact left for it,
+        # it is the structure's next step in brackets for the seller to fill in.
+        cell = playbooks.load_cells()[post["cell_id"]]
+        structure = next(s for s in cell.structures if s.id == post["structure_id"])
+        if post["caption"] == playbooks.next_step_asks(structure)[0]:
+            continue
         for part in filter(None, post["caption"].split("\n\n")):
             assert part in facts, part
+    said = {first["hook"], *first["caption"].split("\n\n")}
+    assert set(second["caption"].split("\n\n")).isdisjoint(said)
 
 
 @pytest.mark.parametrize("eligibility", ["not_allowed", "unknown", "allowed"])

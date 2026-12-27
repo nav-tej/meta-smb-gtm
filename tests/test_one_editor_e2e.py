@@ -500,7 +500,12 @@ with sync_playwright() as p:
         page_ev.click("#pgOpenLogBtn")
         page_ev.fill("#pgFormTitle", SECRET_TITLE)
         page_ev.select_option("#pgFormChannel", "instagram_feed")
-        page_ev.fill("#pgFormOrders", "2")
+        # Dec 23: the form is typed with or without a post link, and this seller's question is
+        # orders (no goal saved, products), so the orders count is the question's own box.
+        if page_ev.locator("#pgGoalCount").is_visible():
+            page_ev.fill("#pgGoalCount", "2")
+        else:
+            page_ev.fill("#pgFormOrders", "2")
         page_ev.fill("#pgFormRevenue", "999")
         page_ev.click("#pgSubmitBtn")
         page_ev.wait_for_timeout(200)

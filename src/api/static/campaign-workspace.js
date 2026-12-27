@@ -357,6 +357,8 @@
   }
 
   function resolveMeasureLogHref(view) {
+    // A follow-up can be for a different post than the first one awaiting a result.
+    if (view?.recheck_href != null) return safeLogHref(view.recheck_href);
     if (typeof view?.log_href === 'string' && view.log_href.trim()) {
       return safeLogHref(view.log_href);
     }
@@ -422,6 +424,47 @@
           )
         );
       }
+    }
+    return box;
+  }
+
+  function renderChannelHistory(view) {
+    const history = view.channel_history;
+    if (view.campaign.status !== 'active' || view.needs_review || !history) return null;
+    const { metric, window_days: days, rows } = history;
+    const labels = { orders: 'Orders', signups: 'Signups', inquiries: 'Inquiries' };
+    if (!Object.hasOwn(labels, metric) || !Number.isSafeInteger(days) || days < 1) return null;
+    if (!Array.isArray(rows) || !rows.length) return null;
+
+    const box = el('div', {
+      class: 'cw-channel-history',
+      'data-channel-history': view.campaign.id,
+    });
+    const table = el('table');
+    table.createCaption().textContent = `This offer and audience · Last ${days} days`;
+    const header = table.createTHead().insertRow();
+    for (const label of ['Channel', labels[metric], 'Posts counted']) {
+      header.appendChild(el('th', { scope: 'col' }, label));
+    }
+    const body = table.createTBody();
+    let incomplete = false;
+    for (const item of rows) {
+      if (!item || !CHANNEL_ORDER.includes(item.channel)) return null;
+      const { channel, posted, measured, total } = item;
+      if (!Number.isSafeInteger(posted) || posted < 1) return null;
+      if (!Number.isSafeInteger(measured) || measured < 0 || measured > posted) return null;
+      if (measured > 0 && (!Number.isSafeInteger(total) || total < 0)) return null;
+      if (measured < posted) incomplete = true;
+      const row = body.insertRow();
+      row.appendChild(el('th', { scope: 'row' }, channelLabel(channel)));
+      row.insertCell().textContent = measured ? total.toLocaleString('en-US') : 'Not counted';
+      row.insertCell().textContent = `${measured} of ${posted}`;
+    }
+    box.appendChild(table);
+    if (incomplete) {
+      box.appendChild(el('p', {}, 'Totals include only the posts you counted. Add missing results when you have them.'));
+    } else if (rows.length > 1) {
+      box.appendChild(el('p', {}, 'Compare the same number of posts per channel and give each post the same time to reach people.'));
     }
     return box;
   }
@@ -1844,6 +1887,8 @@
     card.appendChild(renderCampaignLastResult(view));
     const nextChangeBox = renderCampaignNextChange(view);
     if (nextChangeBox) card.appendChild(nextChangeBox);
+    const historyBox = renderChannelHistory(view);
+    if (historyBox) card.appendChild(historyBox);
 
     // Inline Settings editor (channel, goal, weekly_minutes)
     if (openSettingsFor === campaign.id) {

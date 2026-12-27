@@ -1266,6 +1266,7 @@
       statusLine.textContent = message;
       statusLine.hidden = !message;
     };
+    let pendingSetupOwner = null;
     const loadBrief = async (refresh = false) => {
       const own = !isSampleShopMode();
       if (own && !window.museModes?.current?.().isAuthenticated) return false;
@@ -1273,6 +1274,17 @@
       setLoading(true, own ? 'Loading your brief…' : refresh ? 'Rebuilding sample brief…' : 'Loading sample brief…');
       retry.hidden = true;
       try {
+        const owner = own && window.museModes?.current?.().ownerId;
+        pendingSetupOwner = null;
+        if (owner && await ownSetupUnfinished(owner)) {
+          if (guard.isCurrent()) {
+            pendingSetupOwner = owner;
+            showOwnPlaceholder();
+            setLoading(false);
+          }
+          return false;
+        }
+        if (!guard.isCurrent()) return false;
         const response = await museFetch(`/api/v1/daily-brief${own ? '?workspace=own' : refresh ? '?refresh=true' : ''}`, {}, { retries: own ? 0 : 2, timeoutMs: 15000 });
         if (own && response.status === 409 && guard.isCurrent()) {
           showOwnPlaceholder();
@@ -1416,6 +1428,11 @@
       recheck.disabled = true;
       setLoading(false, '');
     };
+    // A seller can finish setup in another tab while Create remains open.
+    window.addEventListener('focus', () => {
+      const cur = window.museModes?.current?.();
+      if (pendingSetupOwner && cur?.isOwnWorkspace && cur.ownerId === pendingSetupOwner) loadBrief(false);
+    });
     retry.addEventListener('click', () => { loadBrief(false); loadWeekly(); });
     recheck.addEventListener('click', async () => {
       if (!isSampleShopMode()) {
@@ -1533,6 +1550,26 @@
     const cur = window.museModes?.current?.();
     return cur?.isOwnWorkspace && cur.ownerId && cur.ownerId === ownBriefOwner ? ownBrief : null;
   }
+  // Before setup finishes the brief route answers 409 and the browser logs it. Skip the read only
+  // when the workspace says setup is unfinished; if that can't be read, ask as before so an
+  // established seller's brief still loads.
+  async function ownSetupUnfinished(ownerId) {
+    if (!ownerId) return false;
+    try {
+      // Share account.js's in-flight workspace GET without changing its editor save version.
+      const response = await museFetch('/api/v1/account/workspace', {
+        headers: { 'X-Muse-Owner': ownerId }, cache: 'no-store'
+      }, { retries: 0, timeoutMs: 15000 });
+      if (!response.ok) return false;
+      const ws = await response.json();
+      if (ws?.owner_id !== ownerId || !Object.hasOwn(ws, 'document')) return false;
+      // Home owns its demo banner. Only editors use the editor-specific notice.
+      if (document.documentElement.dataset.setupCheck === 'editor') {
+        window.museModes?.noteSetup?.(ownerId, ws);
+      }
+      return !ws.document?.onboarding?.completed_at;
+    } catch { return false; }
+  }
   function loadOwnBrief() {
     const cur = window.museModes?.current?.();
     if (!cur?.isOwnWorkspace || !cur.ownerId) return Promise.resolve(null);
@@ -1544,16 +1581,20 @@
     // would); the rows keep today's labels instead.
     const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
-    ownBriefPromise = Promise.resolve()
-      .then(() => fetch('/api/v1/daily-brief?workspace=own', { credentials: 'same-origin', signal: controller?.signal }))
-      .then((response) => (response.ok ? response.json() : null))
+    const guard = window.museModes?.bindAsyncGuard?.() || { isCurrent: () => true };
+    const flight = ownSetupUnfinished(owner)
+      .then((unfinished) => (unfinished || !guard.isCurrent() ? null : fetch('/api/v1/daily-brief?workspace=own', { credentials: 'same-origin', signal: controller?.signal })))
+      .then((response) => (response && response.ok ? response.json() : null))
       .catch(() => null)
       .then((data) => {
         if (timer) clearTimeout(timer);
-        if (ownBriefOwner === owner) ownBrief = data && data.business_name ? data : null;
+        if (ownBriefPromise !== flight) return null;
+        ownBrief = guard.isCurrent() && data?.business_name ? data : null;
+        if (!ownBrief) ownBriefPromise = null;
         return ownBrief;
       });
-    return ownBriefPromise;
+    ownBriefPromise = flight;
+    return flight;
   }
   const repaintSellers = () => sellerPainters.forEach((paint) => paint());
   function decorateSeller(li) {

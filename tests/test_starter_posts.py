@@ -209,6 +209,9 @@ def test_the_monday_email_links_the_starter_post_like_home() -> None:
     doc = saved({"goal": "leads", "business_type": "services", "business_name": "Northside"})
     link = {row[0]: row[3] for row in weekly_plan_email.plan_rows(doc)}["Result"]
     assert link.endswith(f"/progress?title=Pipeline+Review+Session&channel=linkedin&post={PID}")
+    earlier = {"id": "setup-1", "posted": True, "posted_at": later(-1).isoformat()}
+    doc["preferences"] = {"profile_meta": {"research": {"first_posts": [earlier]}}}
+    assert {row[0]: row[3] for row in weekly_plan_email.plan_rows(doc)}["Result"] == link
     doc["outcomes"] = [result(later(4), inquiries=2)]
     link = {row[0]: row[3] for row in weekly_plan_email.plan_rows(doc)}["Result"]
     assert link.endswith("/progress")

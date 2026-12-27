@@ -1,5 +1,8 @@
 # A posted starter gets a result and a next step (Claude, Dec 26)
 
+The [combined follow-up](CODEX_RETURN_DEC26.md) extends this route with an optional
+goal, closes the return visit in Results and records the reporting rules.
+
 ## What was wrong
 
 A visitor writes their first post on our home page, signs up and posts it from Create. "I posted
@@ -19,7 +22,7 @@ the loop stopped at the first post. Round 11 reported it
   - Only the starter itself counts. Another channel's draft, another post of the week's plan or a
     new item is marked on the device, as before.
   - If the save fails, Create says "Marked posted on this device." Tapping again retries.
-- **What is saved:** title, channel and date, in `document.starter_posts` (the newest 12). The
+- **What is saved:** title, channel, optional goal and date, in `document.starter_posts` (the newest 12). The
   post's words stay in the browser. Setup's card now says "Its words stay in this browser."
 - **Results:** a result keeps the starter's id, as it does for a campaign's posts.
 - **Home:** the Result row asks "You posted "…". Log how it did", then the box says what to change
@@ -32,7 +35,7 @@ later result for something else. Advice about a first post shouldn't outlive the
 
 ## The route
 
-`POST /api/v1/starter-posts` `{flow_id, title, channel, expected_owner}` returns
+`POST /api/v1/starter-posts` `{flow_id, title, channel, starter_goal?, expected_owner}` returns
 `{post_id, posted_at, created, version}`.
 
 - Signed in and verified, same-origin (`trusted_mutation`), owner bound, `no-store`.

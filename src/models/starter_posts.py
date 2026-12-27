@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from src.models.campaigns import NextChange
 from src.models.content_plan import Channel
+from src.models.outcome import StarterGoal
 
 
 class StarterPostRequest(BaseModel):
@@ -16,6 +17,7 @@ class StarterPostRequest(BaseModel):
     flow_id: str = Field(pattern=r"^[A-Za-z0-9_-]{8,64}$")
     title: str = Field(min_length=1, max_length=120)
     channel: Channel
+    starter_goal: StarterGoal | None = None
     expected_owner: str | None = Field(default=None, max_length=120)
 
     @field_validator("title", mode="before")
@@ -44,4 +46,6 @@ class StarterNext(BaseModel):
     posted_at: str
     # The results link, while the post has no result.
     log_href: str | None = None
+    # The next-change link can revisit an incomplete answer after the review window.
+    recheck_href: str | None = None
     next_change: NextChange

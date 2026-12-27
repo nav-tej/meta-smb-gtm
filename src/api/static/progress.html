@@ -35,6 +35,7 @@
     .pg-item-date { font-size: 14px; color: #5d584e; }
     .pg-item-campaign { display: inline-flex; align-items: center; gap: 6px; font-size: 13.5px; color: #0f4d2e; background: #eef7ea; padding: 3px 10px; border-radius: 999px; font-weight: 600; text-decoration: none; justify-self: start; }
     .pg-item-campaign:hover { text-decoration: underline; text-underline-offset: 2px; }
+    .pg-update-result { justify-self: start; display: inline-flex; align-items: center; min-height: 44px; color: #0f4d2e; font-size: 14px; font-weight: 700; text-underline-offset: 3px; }
     .pg-campaign-back { margin-bottom: 1.25rem; padding: 0.75rem 1rem; border-radius: 12px; background: #eef7ea; border: 1px solid rgba(15, 77, 46, 0.22); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; font-size: 14px; color: #0f2a1d; }
     .pg-campaign-back[hidden] { display: none !important; }
     .pg-campaign-back a { color: #0f4d2e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; }
@@ -44,29 +45,61 @@
     .pg-modal-campaign { margin: 0 0 0.4rem; padding: 0.45rem 0.75rem; border-radius: 10px; background: #eef7ea; color: #0f4d2e; font-size: 13.5px; font-weight: 600; }
     .pg-modal-campaign[hidden] { display: none !important; }
     .pg-goal-box { padding: 0.9rem 1rem; border-radius: 12px; background: #fff; border: 1.5px solid #2f6f4f; display: grid; gap: 0.65rem; }
-    .pg-goal-box[hidden], .pg-typed-extras[hidden], .pg-typed-extras-label[hidden], .pg-unknown-note[hidden], #pgGoalNumberWrap[hidden], #pgLegacyOrdersWrap[hidden], #pgCheckLaterBtn[hidden], #pgCancelBtn[hidden] { display: none !important; }
+    .pg-goal-box[hidden], .pg-typed-extras[hidden], .pg-typed-extras-label[hidden], .pg-unknown-note[hidden], #pgGoalNumberWrap[hidden], .pg-extras-grid > [hidden], #pgCheckLaterBtn[hidden], #pgCancelBtn[hidden] { display: none !important; }
     .pg-goal-question { margin: 0; font-size: 1rem; font-weight: 700; color: #1e3a29; line-height: 1.35; }
     .pg-answer-choices { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .pg-choice-pill { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.45rem 0.85rem; border-radius: 10px; border: 1.5px solid #cfcabf; background: #faf8f5; font-size: 14px; font-weight: 600; color: #1e3a29; cursor: pointer; }
-    .pg-choice-pill:has(input:checked) { border-color: #1e3a29; background: #eef7f2; }
-    .pg-choice-pill input { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: #1e3a29; }
-    .pg-goal-hint { margin: 0; font-size: 13px; color: #534f46; line-height: 1.4; }
-    .pg-unknown-note { margin: 0; padding: 0.55rem 0.75rem; border-radius: 8px; background: #f6f4ee; font-size: 13.5px; color: #49453e; line-height: 1.45; }
-    .pg-typed-extras { display: grid; gap: 0.65rem; }
+    .pg-form .pg-choice-pill { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 44px; padding: 0.45rem 0.85rem; border-radius: 10px; border: 1.5px solid #cfcabf; background: #faf8f5; font-size: 14px; font-weight: 600; color: #1e3a29; cursor: pointer; }
+    .pg-form .pg-choice-pill:has(input:checked) { border-color: #1e3a29; background: #eef7f2; }
+    .pg-form .pg-choice-pill:focus-within { outline: 2px solid #1e3a29; outline-offset: 2px; }
+    .pg-form .pg-choice-pill input { width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: #1e3a29; }
+    .pg-goal-number { display: grid; gap: 0.35rem; }
+    .pg-goal-hint { margin: 0; font-size: 14px; color: #534f46; line-height: 1.4; }
+    .pg-unknown-note { margin: 0; padding: 0.55rem 0.75rem; border-radius: 8px; background: #f6f4ee; font-size: 14px; color: #49453e; line-height: 1.45; }
+    .pg-typed-extras, .pg-details-box { display: grid; gap: 0.65rem; }
     .pg-typed-extras-label { margin: 0.15rem 0 0; font-size: 13px; font-weight: 700; color: #534f46; text-transform: uppercase; letter-spacing: 0.04em; }
-    .pg-item-metrics { display: flex; gap: 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+    .pg-extras-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.65rem 0.75rem; }
+    .pg-item-metrics { display: flex; gap: 0.35rem 1rem; font-size: 14px; color: #49453e; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
+    .pg-item-legacy { justify-self: start; display: inline-flex; align-items: center; font-size: 13.5px; color: #4a463e; background: #f2efe8; padding: 3px 10px; border-radius: 999px; font-weight: 600; }
+    .pg-item-unasked { color: #5d584e; font-style: italic; }
+    .pg-item-notes { margin: 0; font-size: 14px; color: #49453e; line-height: 1.45; overflow-wrap: anywhere; }
+    .pg-timeline-item.is-legacy { border-left-color: #8c8577; }
+    .pg-saved-note { margin: 0 0 1.25rem; padding: 0.7rem 1rem; border-radius: 12px; background: #eef7f2; border: 1px solid rgba(47, 111, 79, 0.25); font-size: 14px; line-height: 1.45; color: #1e3a29; display: grid; gap: 0.2rem; }
+    .pg-saved-note[hidden] { display: none !important; }
+    .pg-counted { margin: -0.5rem 0 1.5rem; padding: 0.9rem 1.1rem; border-radius: 14px; background: #fff; border: 1px solid #e5dfd3; display: grid; gap: 0.6rem; }
+    .pg-counted[hidden] { display: none !important; }
+    .pg-counted-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0.3rem 1rem; }
+    .pg-counted-title { margin: 0; font-size: 0.82rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #534f46; }
+    .pg-counted-note { font-size: 14px; color: #5d584e; }
+    .pg-counted-pills { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .pg-counted-pill { display: inline-block; padding: 0.4rem 0.75rem; border-radius: 10px; background: #f6f4ee; border: 1px solid #e5dfd3; font-size: 14px; color: #1e3a29; font-variant-numeric: tabular-nums; }
+    .pg-counted-pill small { font-size: 13px; color: #5d584e; }
+    .pg-next-step { margin-bottom: 1.5rem; padding: 1rem 1.2rem; border-radius: 14px; background: #eef7f2; border: 1.5px solid rgba(47, 111, 79, 0.35); color: #1e3a29; display: grid; gap: 0.45rem; }
+    .pg-next-step[hidden] { display: none !important; }
+    .pg-next-step-label { margin: 0; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #1b5c3b; }
+    .pg-next-step p { margin: 0; font-size: 14.5px; line-height: 1.5; color: #1e3a29; }
+    .pg-next-step .pg-next-step-why { font-size: 1rem; font-weight: 700; }
+    .pg-next-step a { color: #0f4d2e; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; display: inline-flex; align-items: center; justify-self: start; }
     .pg-empty { padding: 2.5rem 1.5rem; text-align: center; border-radius: 16px; background: #fff; border: 1px dashed #cfcabf; color: #534f46; }
     .pg-empty strong { display: block; font-size: 1.05rem; margin-bottom: 0.4rem; color: #1e3a29; }
 
     /* Modal dialog */
-    .pg-dialog { max-width: 480px; width: 92%; border: none; border-radius: 18px; padding: 1.5rem; background: #faf8f5; box-shadow: 0 10px 40px rgba(0,0,0,0.2); overscroll-behavior: contain; }
+    /* The one question leads; the actions stay in view while the form scrolls (375 px phones). */
+    .pg-dialog { max-width: 500px; width: 92%; box-sizing: border-box; overflow-y: auto; border: none; border-radius: 18px; padding: 1.35rem 1.35rem 0; background: #faf8f5; box-shadow: 0 10px 40px rgba(0,0,0,0.2); overscroll-behavior: contain; }
     .pg-dialog::backdrop { background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); overflow: hidden; overscroll-behavior: contain; }
-    .pg-form { display: grid; gap: 0.85rem; margin-top: 1rem; }
-    .pg-form label { display: grid; gap: 0.3rem; font-size: 14px; font-weight: 600; color: #2e2a23; }
-    .pg-form input, .pg-form select { min-height: 44px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #cfcabf; background: #fff; font: inherit; }
+    .pg-form { display: grid; gap: 0.85rem; margin-top: 0.25rem; }
+    .pg-modal-title { margin: 0; color: #1e3a29; }
+    .pg-modal-intro { margin: 0; font-size: 14px; color: #534f46; line-height: 1.45; }
+    .pg-form label { display: grid; gap: 0.3rem; font-size: 14px; font-weight: 600; color: #2e2a23; min-width: 0; }
+    .pg-form input, .pg-form select, .pg-form textarea { min-height: 44px; width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid #cfcabf; background: #fff; font: inherit; color: #1e3a29; }
+    .pg-form textarea { min-height: 64px; resize: vertical; }
     .pg-form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-    .pg-actions { display: flex; justify-content: flex-end; gap: 0.75rem; margin-top: 0.5rem; }
-    @media (max-width: 480px) { .pg-form-row { grid-template-columns: 1fr; } }
+    .pg-dialog-footer { position: sticky; bottom: 0; z-index: 2; display: grid; gap: 0.6rem; margin-top: 0.15rem; padding: 0.75rem 0 1.15rem; background: #faf8f5; border-top: 1px solid #e5dfd3; }
+    .pg-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.6rem; }
+    @media (max-width: 480px) {
+      .pg-dialog { padding: 1rem 1rem 0; }
+      .pg-form-row { grid-template-columns: 1fr; }
+      .pg-actions button { flex: 1 1 auto; }
+    }
 
     /* Nav D3: Ad results on /progress (own CSV path; hidden until uploaded) */
     html[data-muse-mode="account_own"] [data-sample-only] { display: none !important; }
@@ -102,7 +135,7 @@
   <script src="/static/analytics.js?v=20261209-ea1" defer></script>
   <script src="/static/account.js?v=20261207-cp2" defer></script>
   <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
-  <script src="/static/muse-shell.js?v=20261222-tr1" defer></script>
+  <script src="/static/muse-shell.js?v=20261225-brief1" defer></script>
 </head>
 <body>
   <header class="topbar ms-topbar" data-shell-header="app" data-shell-page="progress"></header>
@@ -123,6 +156,10 @@
       </div>
       <button type="button" class="jr-btn-primary" id="pgOpenLogBtn">+ Log a result (30s)</button>
     </div>
+
+    <p class="pg-saved-note" id="pgSavedNote" role="status" aria-live="polite" hidden></p>
+
+    <section class="pg-next-step" id="pgNextStepCard" aria-live="polite" hidden></section>
 
     <section class="pg-kpi-grid" aria-label="Monthly performance metrics">
       <div class="pg-kpi-card">
@@ -150,6 +187,14 @@
         <span class="pg-kpi-val" id="pgHoursSaved">0.0h</span>
         <span class="pg-kpi-sub">Actual time logged across moves</span>
       </div>
+    </section>
+
+    <section class="pg-counted" id="pgReportedSummary" aria-labelledby="pgReportedTitle" hidden>
+      <div class="pg-counted-head">
+        <h2 id="pgReportedTitle" class="pg-counted-title">Counted so far</h2>
+        <span class="pg-counted-note" id="pgReportedNote"></span>
+      </div>
+      <div class="pg-counted-pills" id="pgReportedPills"></div>
     </section>
 
     <section class="pg-timeline-sec" aria-labelledby="pgTimelineTitle">
@@ -234,40 +279,15 @@
 
     <!-- Modal for 30s Result Logging -->
     <dialog class="pg-dialog" id="pgLogModal" aria-labelledby="pgModalTitle">
-      <form id="pgLogForm" class="pg-form" method="dialog">
-        <h3 id="pgModalTitle" style="margin:0 0 0.25rem;color:#1e3a29;">Log a result</h3>
-        <p style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">Record what really happened after a post, a website change or a promotion.</p>
+      <!-- novalidate: every check runs in the submit handler, so a refusal is one plain sentence
+           in #pgFormError, and a hidden field can never block a save without saying why. -->
+      <form id="pgLogForm" class="pg-form" method="dialog" novalidate>
+        <h3 id="pgModalTitle" class="pg-modal-title">Log a result</h3>
+        <p class="pg-modal-intro">Record what really happened after a post, a website change or a promotion.</p>
         <p id="pgModalCampaignNote" class="pg-modal-campaign" hidden></p>
-        <p id="pgSignInNote" hidden style="margin:0 0 0.5rem;font-size:14px;color:#534f46;">You're signed out, so this result stays on this device. <button type="button" class="jr-btn-secondary" id="pgSignInBtn" style="min-height:44px;">Sign in to save it to your account</button></p>
+        <p id="pgSignInNote" hidden style="margin:0;font-size:14px;color:#534f46;"><span id="pgSignInReason">You're signed out, so this result stays on this device.</span> <button type="button" class="jr-btn-secondary" id="pgSignInBtn" style="min-height:44px;">Sign in to save it to your account</button></p>
 
-        <label>
-          Move / Idea
-          <input type="text" name="title" id="pgFormTitle" required placeholder="e.g. Instagram post about my newest offer" maxlength="120">
-        </label>
-
-        <div class="pg-form-row">
-          <label>
-            Channel
-            <select name="channel" id="pgFormChannel">
-              <option value="instagram_feed">Instagram Feed</option>
-              <option value="instagram_story">Instagram Story</option>
-              <option value="facebook_feed">Facebook Feed</option>
-              <option value="linkedin">LinkedIn</option>
-              <option value="tiktok">TikTok</option>
-              <option value="x">X</option>
-              <option value="email">Email or newsletter</option>
-              <option value="pinterest">Pinterest</option>
-              <option value="google_business">Google Business Profile</option>
-              <option value="shop_direct">Website or direct</option>
-            </select>
-          </label>
-          <label>
-            Minutes spent
-            <input type="number" name="minutes" id="pgFormMinutes" min="0" max="600" value="15">
-          </label>
-        </div>
-
-        <div class="pg-goal-box" id="pgTypedGoalBox" hidden>
+        <div class="pg-goal-box" id="pgTypedGoalBox">
           <label for="pgGoalCount" id="pgGoalQuestion" class="pg-goal-question">How many orders?</label>
           <div class="pg-answer-choices" role="radiogroup" aria-labelledby="pgGoalQuestion">
             <label class="pg-choice-pill">
@@ -279,44 +299,85 @@
               <span>I don't know</span>
             </label>
           </div>
-          <div id="pgGoalNumberWrap">
-            <input type="number" name="goal_count" id="pgGoalCount" min="0" step="1" inputmode="numeric" placeholder="e.g. 0">
-            <p class="pg-goal-hint">0 is a real answer. Leave blank if you only counted one of the extras below.</p>
+          <div id="pgGoalNumberWrap" class="pg-goal-number">
+            <input type="number" name="goal_count" id="pgGoalCount" min="0" step="1" inputmode="numeric" placeholder="Not counted" aria-describedby="pgGoalHint">
+            <p class="pg-goal-hint" id="pgGoalHint">0 is a real answer. Leave blank if you only counted one of the extras below.</p>
           </div>
           <p id="pgUnknownNote" class="pg-unknown-note" hidden>We'll save this post as numbers not known yet, with no numbers filled in.</p>
         </div>
 
         <div id="pgExtrasWrap" class="pg-typed-extras">
-          <p id="pgExtrasHeading" class="pg-typed-extras-label" hidden>Optional extras (leave blank if you didn't count them)</p>
-          <div class="pg-form-row">
-            <label>
+          <p id="pgExtrasHeading" class="pg-typed-extras-label">Optional extras (leave blank if you didn't count them)</p>
+          <div class="pg-extras-grid">
+            <label id="pgReachWrap">
               <span id="pgFormReachLabel">Reach / Views</span>
-              <input type="number" name="reach" id="pgFormReach" min="0" placeholder="0">
+              <input type="number" name="reach" id="pgFormReach" min="0" step="1" inputmode="numeric" placeholder="Not counted">
             </label>
-            <label>
-              <span id="pgFormClicksLabel">Clicks / Inquiries</span>
-              <input type="number" name="clicks" id="pgFormClicks" min="0" placeholder="0">
+            <label id="pgClicksWrap">
+              <span id="pgFormClicksLabel">Clicks</span>
+              <input type="number" name="clicks" id="pgFormClicks" min="0" step="1" inputmode="numeric" placeholder="Not counted">
             </label>
-          </div>
-
-          <div class="pg-form-row">
-            <label id="pgLegacyOrdersWrap">
-              <span id="pgFormOrdersLabel">Orders / bookings</span>
-              <input type="number" name="orders" id="pgFormOrders" min="0" placeholder="0">
+            <label id="pgInquiriesWrap" hidden>
+              <span>Inquiries</span>
+              <input type="number" name="inquiries" id="pgFormInquiries" min="0" step="1" inputmode="numeric" placeholder="Not counted">
             </label>
-            <label>
+            <label id="pgOrdersWrap" hidden>
+              <span id="pgFormOrdersLabel">Orders</span>
+              <input type="number" name="orders" id="pgFormOrders" min="0" step="1" inputmode="numeric" placeholder="Not counted">
+            </label>
+            <label id="pgBookingsWrap" hidden>
+              <span>Bookings</span>
+              <input type="number" name="bookings" id="pgFormBookings" min="0" step="1" inputmode="numeric" placeholder="Not counted">
+            </label>
+            <label id="pgRevenueWrap">
               <span>Revenue ($)</span>
-              <input type="number" step="0.01" name="revenue" id="pgFormRevenue" min="0" placeholder="0.00">
+              <input type="number" step="0.01" name="revenue" id="pgFormRevenue" min="0" inputmode="decimal" placeholder="Not counted">
             </label>
           </div>
         </div>
 
-        <p id="pgFormError" class="pg-form-error" role="alert" hidden></p>
+        <div class="pg-details-box">
+          <p class="pg-typed-extras-label">About this post</p>
+          <label>
+            Move / Idea
+            <input type="text" name="title" id="pgFormTitle" required placeholder="e.g. Instagram post about my newest offer" maxlength="120">
+          </label>
 
-        <div class="pg-actions">
-          <button type="button" class="jr-btn-secondary" id="pgCheckLaterBtn" hidden>Check later</button>
-          <button type="button" class="jr-btn-secondary" id="pgCancelBtn">Cancel</button>
-          <button type="submit" class="jr-btn-primary" id="pgSubmitBtn">Save Result</button>
+          <div class="pg-form-row">
+            <label>
+              Channel
+              <select name="channel" id="pgFormChannel">
+                <option value="instagram_feed">Instagram Feed</option>
+                <option value="instagram_story">Instagram Story</option>
+                <option value="facebook_feed">Facebook Feed</option>
+                <option value="linkedin">LinkedIn</option>
+                <option value="tiktok">TikTok</option>
+                <option value="x">X</option>
+                <option value="email">Email or newsletter</option>
+                <option value="pinterest">Pinterest</option>
+                <option value="google_business">Google Business Profile</option>
+                <option value="shop_direct">Website or direct</option>
+              </select>
+            </label>
+            <label>
+              Minutes spent
+              <input type="number" name="minutes" id="pgFormMinutes" min="0" max="600" step="1" inputmode="numeric" value="15">
+            </label>
+          </div>
+
+          <label>
+            Notes (optional)
+            <textarea name="notes" id="pgFormNotes" maxlength="500" rows="2" placeholder="What you noticed, or anything to remember next time"></textarea>
+          </label>
+        </div>
+
+        <div class="pg-dialog-footer">
+          <p id="pgFormError" class="pg-form-error" role="alert" hidden></p>
+          <div class="pg-actions">
+            <button type="button" class="jr-btn-secondary" id="pgCheckLaterBtn" hidden>Check later</button>
+            <button type="button" class="jr-btn-secondary" id="pgCancelBtn">Cancel</button>
+            <button type="submit" class="jr-btn-primary" id="pgSubmitBtn">Save Result</button>
+          </div>
         </div>
       </form>
     </dialog>
@@ -331,15 +392,77 @@
       let ownGoal = null;
       let ownBusinessName = '';
       let ownCampaigns = [];
+      let ownCampaignPosts = [];
+      let ownStarterPosts = [];
       let ownResearchPosts = [];
+      let ownBusinessType = null;
+      let setupPostsCompletedAt = null;
+      // The saved post or starter result this page's link points at, checked against the owner's
+      // own workspace (Dec 24): its goal, its channel and any result being corrected.
+      let resultLink = null;
       let checkLaterActive = false;
+      // What the open form asks, frozen at the seller's first number: the request then carries
+      // exactly the counts the seller saw labelled, even if the workspace finishes loading later.
+      let formSpec = null;
+      // The retry key of the submission still waiting for a confirmed save (Dec 23). A retry of the
+      // same submission by the same owner reuses it; any change to the form makes a new one.
+      let pendingSubmission = null;
+      let nextChangeSeq = 0;
+      // Result ids this page has sent `result_logged` for: a reply that says the result was
+      // already saved never sends a second one (Dec 23, PR #74's `already_saved`).
+      const loggedResultIds = new Set();
       const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
       const POST_ID_RE = /^[A-Za-z0-9_.:-]{1,120}$/;
+      const RESULT_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const STARTER_GOALS = new Set(['subscribers', 'book_sales', 'sale', 'call', 'reply', 'message']);
+      const METRIC_GOALS = { orders: 'sales', signups: 'subscribers', inquiries: 'leads', bookings: 'bookings' };
       const COUNT_FIELDS = ['reach', 'clicks', 'orders', 'revenue', 'signups', 'inquiries', 'bookings'];
+      const EXTRA_FIELDS = ['reach', 'clicks', 'inquiries', 'orders', 'bookings', 'revenue'];
+      const EXTRA_INPUTS = {
+        reach: { wrap: 'pgReachWrap', input: 'pgFormReach' },
+        clicks: { wrap: 'pgClicksWrap', input: 'pgFormClicks' },
+        inquiries: { wrap: 'pgInquiriesWrap', input: 'pgFormInquiries' },
+        orders: { wrap: 'pgOrdersWrap', input: 'pgFormOrders' },
+        bookings: { wrap: 'pgBookingsWrap', input: 'pgFormBookings' },
+        revenue: { wrap: 'pgRevenueWrap', input: 'pgFormRevenue' },
+      };
       const GOAL_QUESTIONS = {
+        sale: { field: 'orders', question: 'How many orders?' },
         subscribers: { field: 'signups', question: 'How many new subscribers?' },
         sales: { field: 'orders', question: 'How many orders?' },
         leads: { field: 'inquiries', question: 'How many people asked about working with you?' },
+        book_sales: { field: 'orders', question: 'How many copies sold?' },
+        call: { field: 'bookings', question: 'How many calls did people book?' },
+        bookings: { field: 'bookings', question: 'How many bookings?' },
+        reply: { field: 'inquiries', question: 'How many qualified replies did you get?' },
+        message: { field: 'inquiries', question: 'How many buyers sent a message?' },
+      };
+      // A save that hangs is stopped here, so the seller can retry with the same key.
+      const SAVE_TIMEOUT_MS = 20000;
+      const NEXT_CHANGE_KINDS = new Set([
+        'finish_post',
+        'wait',
+        'measure_next_time',
+        'change_opening',
+        'check_path',
+        'repeat_with_one_change',
+      ]);
+      const MSG = {
+        offline: 'We could not reach the server, so this result is not saved yet. Check your connection and try again.',
+        timeout: 'Saving is taking too long, so we stopped waiting. Your numbers are still here. Try again in a moment.',
+        signIn: 'Sign in again to save this result to your account.',
+        accountChanged: "Your account changed while we were saving, so we didn't add this result here. Reload to check your results before you log it again.",
+        unconfirmed: "We couldn't confirm your numbers were saved the way you typed them. Reload the page and check this result before you log it again.",
+        checkNumbers: "Check the numbers: use whole numbers 0 or higher, and leave a box blank if you didn't count it.",
+        serverDown: 'We could not save this result just now. Your numbers are still here, so try again in a moment.',
+        notSaved: 'We could not save this result to your account. Your numbers are still here, so try again.',
+        title: 'Add a short name for this post, like its title, before you save.',
+        minutes: 'Minutes spent must be a whole number from 0 to 600.',
+        counts: 'Use whole numbers 0 or higher for counts, and 0 or higher for revenue.',
+        nothing: "Add a number you counted, or choose I don't know.",
+        savedAccount: 'Saved to your account.',
+        savedDevice: 'Saved on this device.',
+        alreadySaved: "Already saved: this is the result you logged before, so we didn't add it again.",
       };
       const isBooks = () => !window.museModes?.isSampleMode?.() && ownCreatorKind === 'books';
 
@@ -350,31 +473,120 @@
         } catch (_) { return ''; }
       }
 
-      function isTypedPostMode() {
-        return Boolean(requestedPostId()) && !window.museModes?.isSampleMode?.();
+      function starterLink() {
+        return new URLSearchParams(location.search).getAll('from').includes('starter');
       }
 
-      function currentGoalSpec() {
-        if (ownGoal && Object.prototype.hasOwnProperty.call(GOAL_QUESTIONS, ownGoal)) {
-          return GOAL_QUESTIONS[ownGoal];
+      function requestedResult() {
+        return new URLSearchParams(location.search).get('result');
+      }
+
+      function isStarterResult(item) {
+        return Boolean(item && !item.post_id && !item.campaign_id && RESULT_ID_RE.test(item.id)
+          && isTypedOutcome(item) && STARTER_GOALS.has(item.starter_goal));
+      }
+
+      function starterGoal(owner) {
+        // Create uses the first 80 characters of this owner's adopted offer in the link.
+        try {
+          const starter = JSON.parse(localStorage.getItem('muse.starter.v1:' + owner) || 'null');
+          const title = new URLSearchParams(location.search).get('title');
+          const offerTitle = String(starter?.offer?.title || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+          if (starter?.v !== 1 || !title || title !== offerTitle.slice(0, 80)) return null;
+          return STARTER_GOALS.has(starter.goal) ? starter.goal : null;
+        } catch (_) {
+          return null;
         }
-        if (isBooks()) {
-          return { field: 'orders', question: 'How many copies sold?' };
+      }
+
+      // The owner must load before a post, campaign, starter or result can supply a question.
+      function isTypedPostMode() {
+        return Boolean(requestedPostId() || requestedCampaignId() || requestedResult() !== null || starterLink())
+          && !window.museModes?.isSampleMode?.();
+      }
+
+      // True while this page cannot yet say whose form it is: a signed-out page still showing the
+      // last account, or a link whose post and goal are not yet read from this owner's workspace.
+      // A plain form (no link) is never held back.
+      function waitingForAccount() {
+        if (window.museModes?.isSampleMode?.()) return false;
+        const snap = window.museAccount?.getSnapshot?.();
+        if (snap?.auth_status === 'signed_out') return Boolean(currentUser?.id);
+        if (!snap || !isTypedPostMode()) return false;
+        if (snap.auth_status !== 'authenticated' || !currentUser?.id || currentUser.id !== snap.user?.id) return true;
+        return resultLink?.ownerId !== currentUser.id;
+      }
+
+      function requestedTitle() {
+        try {
+          return String(new URLSearchParams(location.search).get('title') || '').trim().slice(0, 120);
+        } catch (_) { return ''; }
+      }
+
+      // A post's log link (Create, Home, a campaign, an email) adds "Check later", including
+      // Create's link for the setup starter, which names the post by title only. With or without
+      // a link, the form is the same typed form: a blank stays unknown and 0 stays 0 (Dec 23).
+      function isLinkedPostMode() {
+        return Boolean(requestedPostId() || requestedTitle() || starterLink() || requestedResult() !== null)
+          && !window.museModes?.isSampleMode?.();
+      }
+
+      // The question comes from `onboarding.goal` in the owner's own workspace, never from the
+      // address. A goal without a count of its own asks for the business's own count: copies sold
+      // for an author, inquiries for services, orders otherwise. Bookings never fold into orders.
+      // A saved post or result keeps the question it was logged under (`resultLink.goal`).
+      function currentGoalSpec(goal = resultLink?.goal || ownGoal) {
+        const books = isBooks();
+        if (goal === 'sales') {
+          return { field: 'orders', question: books ? 'How many copies sold?' : 'How many orders?' };
         }
-        return { field: 'orders', question: 'How many orders or bookings?' };
+        if (goal && Object.prototype.hasOwnProperty.call(GOAL_QUESTIONS, goal)) {
+          return GOAL_QUESTIONS[goal];
+        }
+        if (books) return { field: 'orders', question: 'How many copies sold?' };
+        if (ownBusinessType === 'services') return GOAL_QUESTIONS.leads;
+        return { field: 'orders', question: 'How many orders?' };
+      }
+
+      // The optional counts beside the question: every count the old form held, split apart
+      // (clicks apart from inquiries, orders apart from bookings), minus the question's own.
+      function extraFieldsFor(field, previous = resultLink?.previous) {
+        const books = isBooks();
+        return EXTRA_FIELDS.filter((key) => {
+          if (key === field) return false;
+          // Keep a measured count editable even if today's business type would hide it.
+          if (hasCountedField(previous, key)) return true;
+          if (key === 'inquiries') return !books;
+          if (key === 'orders') return ownBusinessType !== 'services';
+          if (key === 'bookings') return !books && ownBusinessType !== 'products';
+          return true;
+        });
+      }
+
+      function activeSpec() {
+        if (formSpec) return formSpec;
+        const spec = currentGoalSpec();
+        return { ...spec, extras: extraFieldsFor(spec.field), books: isBooks() };
+      }
+
+      function formHasNumbers() {
+        const ids = ['pgGoalCount', ...Object.values(EXTRA_INPUTS).map((ids) => ids.input)];
+        return ids.some((id) => String($(id)?.value || '').trim() !== '');
       }
 
       function buildKeptLogHref() {
         try {
           const q = new URLSearchParams(location.search);
           const pid = requestedPostId();
-          if (!pid) return '';
-          const params = new URLSearchParams();
+          if (requestedResult() !== null) return resultLink?.previous ? '/progress?result=' + resultLink.previous.id : '';
           const title = String(q.get('title') || $('pgFormTitle')?.value || '').trim().slice(0, 120);
+          if (!pid && !requestedTitle() && !starterLink()) return '';
+          const params = new URLSearchParams();
           if (title) params.set('title', title);
           const ch = String(q.get('channel') || '').trim().toLowerCase();
           if (ch) params.set('channel', ch);
-          params.set('post', pid);
+          if (pid) params.set('post', pid);
+          else if (starterLink()) params.set('from', 'starter');
           const cid = requestedCampaignId();
           if (cid) params.set('campaign', cid);
           return `/progress?${params.toString()}`;
@@ -386,21 +598,23 @@
       function syncCheckLaterBanner() {
         const banner = $('pgCheckLaterBanner');
         if (!banner) return;
-        const href = isTypedPostMode() ? buildKeptLogHref() : '';
+        const href = isLinkedPostMode() ? buildKeptLogHref() : '';
         if (!checkLaterActive || !href) {
           banner.textContent = '';
           banner.hidden = true;
           return;
         }
         const q = new URLSearchParams(location.search);
-        const title = String(q.get('title') || $('pgFormTitle')?.value || 'your post').trim().slice(0, 80);
+        const title = String($('pgFormTitle')?.value || q.get('title') || 'your post').trim().slice(0, 80);
         banner.textContent = '';
         const span = document.createElement('span');
-        span.textContent = `Check later: we didn't save a result yet for "${title}".`;
+        span.textContent = resultLink?.previous
+          ? `We kept your previous result for "${title}".`
+          : `Check later: we didn't save a result yet for "${title}".`;
         const link = document.createElement('a');
         link.id = 'pgCheckLaterLink';
         link.href = href;
-        link.textContent = 'Log how it did';
+        link.textContent = resultLink?.previous ? 'Update result' : 'Log how it did';
         link.addEventListener('click', (ev) => {
           ev.preventDefault();
           openLogModal();
@@ -410,52 +624,97 @@
       }
 
       function syncLogFormMode() {
-        const typed = isTypedPostMode();
+        const linked = isLinkedPostMode();
+        const spec = activeSpec();
+        const isUnknown = Boolean($('pgChoiceUnknown')?.checked);
         const formEl = $('pgLogForm');
-        const goalBox = $('pgTypedGoalBox');
-        const questionEl = $('pgGoalQuestion');
-        const goalInput = $('pgGoalCount');
         const unknownChoice = $('pgChoiceUnknown');
-        const numberWrap = $('pgGoalNumberWrap');
-        const unknownNote = $('pgUnknownNote');
-        const extrasWrap = $('pgExtrasWrap');
-        const extrasHeading = $('pgExtrasHeading');
-        const legacyOrdersWrap = $('pgLegacyOrdersWrap');
-        const clicksLabel = $('pgFormClicksLabel');
-        const reachInput = $('pgFormReach');
-        const clicksInput = $('pgFormClicks');
-        const revenueInput = $('pgFormRevenue');
-        const checkLaterBtn = $('pgCheckLaterBtn');
-        const cancelBtn = $('pgCancelBtn');
-        const spec = currentGoalSpec();
-        const isUnknown = typed && Boolean(unknownChoice?.checked);
-
+        // A link that cannot be matched to this account is refused, never filed under a guess.
+        const previous = resultLink?.previous || null;
+        const blockedLink = Boolean(resultLink?.error || (requestedResult() !== null && !previous)
+          || (starterLink() && !resultLink?.starterGoal));
+        const disabled = waitingForAccount() || blockedLink || logBusy;
+        const hasNumbers = Boolean(previous && previous.status !== 'unknown' && previous.measured?.length);
         if (formEl) {
-          formEl.dataset.formMode = typed ? 'typed' : 'legacy';
+          for (const input of formEl.querySelectorAll('input, select, textarea')) input.disabled = disabled;
+        }
+        const titleInput = $('pgFormTitle');
+        if (titleInput) titleInput.readOnly = Boolean(previous);
+        const minutesInput = $('pgFormMinutes');
+        if (minutesInput) minutesInput.readOnly = Boolean(previous);
+        if (unknownChoice) {
+          unknownChoice.disabled = disabled || hasNumbers;
+          if (hasNumbers && $('pgChoiceNumber')) $('pgChoiceNumber').checked = true;
+        }
+        const channels = $('pgFormChannel');
+        if (channels) {
+          const allowStory = !previous && resultLink?.channel === 'instagram';
+          for (const option of channels.options) {
+            option.disabled = Boolean(resultLink?.channel && option.value !== channelChoice(resultLink.channel)
+              && !(allowStory && option.value === 'instagram_story'));
+          }
+          channels.disabled = disabled || (Boolean(resultLink?.channel) && !allowStory);
+        }
+        const hint = $('pgGoalHint');
+        if (hint) {
+          hint.textContent = hasNumbers
+            ? 'A blank keeps your saved number. Enter 0 to change it to zero.'
+            : '0 is a real answer. Leave blank if you only counted one of the extras below.';
+        }
+        const submitBtn = $('pgSubmitBtn');
+        if (submitBtn) {
+          submitBtn.textContent = previous ? 'Update result' : 'Save Result';
+          submitBtn.disabled = disabled;
+        }
+        const modalTitle = $('pgModalTitle');
+        if (modalTitle) modalTitle.textContent = previous ? 'Update your result' : 'Log a result';
+        if (formEl) {
+          formEl.dataset.formMode = 'typed';
+          formEl.dataset.linked = linked ? '1' : '0';
           formEl.dataset.goalField = spec.field;
-          if (ownGoal) formEl.dataset.goal = ownGoal;
+          if (resultLink?.goal || ownGoal) formEl.dataset.goal = resultLink?.goal || ownGoal;
           else delete formEl.dataset.goal;
         }
-        if (goalBox) goalBox.hidden = !typed;
+        const questionEl = $('pgGoalQuestion');
         if (questionEl) questionEl.textContent = spec.question;
-        if (goalInput) goalInput.dataset.goalField = spec.field;
+        const goalInput = $('pgGoalCount');
+        if (goalInput) {
+          goalInput.dataset.goalField = spec.field;
+          goalInput.disabled = disabled || isUnknown;
+        }
+        const numberWrap = $('pgGoalNumberWrap');
         if (numberWrap) numberWrap.hidden = isUnknown;
+        const unknownNote = $('pgUnknownNote');
         if (unknownNote) unknownNote.hidden = !isUnknown;
+        const extrasWrap = $('pgExtrasWrap');
         if (extrasWrap) extrasWrap.hidden = isUnknown;
-        if (extrasHeading) extrasHeading.hidden = !typed;
-        if (legacyOrdersWrap) legacyOrdersWrap.hidden = typed;
-        if (clicksLabel) clicksLabel.textContent = typed ? 'Clicks' : 'Clicks / Inquiries';
-        if (reachInput) reachInput.placeholder = typed ? 'Not counted' : '0';
-        if (clicksInput) clicksInput.placeholder = typed ? 'Not counted' : '0';
-        if (revenueInput) revenueInput.placeholder = typed ? 'Not counted' : '0.00';
-        if (checkLaterBtn) checkLaterBtn.hidden = !typed;
-        if (cancelBtn) cancelBtn.hidden = typed;
+        Object.entries(EXTRA_INPUTS).forEach(([key, ids]) => {
+          const shown = spec.extras.includes(key);
+          const wrap = $(ids.wrap);
+          if (wrap) wrap.hidden = !shown;
+          // A count that isn't on screen is never sent, so it can't be typed into either.
+          const input = $(ids.input);
+          if (input) input.disabled = disabled || !shown || isUnknown;
+        });
+        const ordersLabel = $('pgFormOrdersLabel');
+        if (ordersLabel) ordersLabel.textContent = spec.books ? 'Copies sold' : 'Orders';
+        const checkLaterBtn = $('pgCheckLaterBtn');
+        if (checkLaterBtn) {
+          checkLaterBtn.hidden = !linked || blockedLink;
+          checkLaterBtn.disabled = logBusy;
+        }
+        const cancelBtn = $('pgCancelBtn');
+        if (cancelBtn) {
+          cancelBtn.hidden = linked && !blockedLink;
+          cancelBtn.disabled = logBusy;
+        }
       }
 
       function isTypedOutcome(item) {
         return Boolean(item && typeof item === 'object' && (Array.isArray(item.measured) || item.status === 'unknown'));
       }
 
+      // A count the seller entered on a typed result (a 0 included); an older result's 0 is not.
       function hasCountedField(item, field) {
         if (!item || typeof item !== 'object') return false;
         const val = item[field];
@@ -465,6 +724,20 @@
           return Array.isArray(item.measured) && item.measured.includes(field);
         }
         return true;
+      }
+
+      // Revenue the seller counted: a typed result that lists it, or an older result above 0. The
+      // old form saved a blank as 0, so an older 0 decides nothing (the server's reading rule for
+      // decisions). Anything else is unknown, never $0.
+      function countedRevenue(item) {
+        if (!item || typeof item !== 'object') return null;
+        const val = item.revenue;
+        if (typeof val !== 'number' || !Number.isFinite(val) || val < 0) return null;
+        if (isTypedOutcome(item)) {
+          if (item.status === 'unknown') return null;
+          return Array.isArray(item.measured) && item.measured.includes('revenue') ? val : null;
+        }
+        return val > 0 ? val : null;
       }
 
       function formatSignedDollars(amount) {
@@ -489,8 +762,184 @@
         return ownCampaigns.find((c) => c && typeof c === 'object' && c.id === cid) || null;
       }
 
+      function channelChoice(channel) {
+        const raw = String(channel || '').trim().toLowerCase();
+        return { instagram: 'instagram_feed', facebook: 'facebook_feed', site: 'shop_direct' }[raw] || raw;
+      }
+
+      function prefillChannel(channel) {
+        const value = channelChoice(channel);
+        const select = $('pgFormChannel');
+        if (![...select.options].some((option) => option.value === value)) return false;
+        select.value = value;
+        return true;
+      }
+
+      // Mirror campaigns.campaign_drafts, including retained setup posts and the 12-draft limit.
+      function setupPostBelongsTo(campaign, pid) {
+        const posts = new Map();
+        for (const post of ownResearchPosts) {
+          if (post?.id && POST_ID_RE.test(post.id) && !posts.has(post.id)) posts.set(post.id, post);
+        }
+        const ids = new Set();
+        for (const id of Array.isArray(campaign.draft_ids) ? campaign.draft_ids : []) {
+          if (posts.has(id)) ids.add(id);
+        }
+        for (const post of posts.values()) {
+          if (post.audience_id && post.audience_id === campaign.audience_id) ids.add(post.id);
+        }
+        return [...ids].slice(0, 12).includes(pid);
+      }
+
+      function latestTypedResults(rows) {
+        const latest = new Map();
+        const drafts = new Map();
+        for (const post of ownResearchPosts) {
+          if (post?.id && !drafts.has(post.id)) drafts.set(post.id, post);
+        }
+        const timestamp = (item) => Date.parse(item.updated_at || item.created_at) || 0;
+        for (const item of Array.isArray(rows) ? rows : []) {
+          if (!item?.post_id || !isTypedOutcome(item)) continue;
+          // Setup may reuse a post id. A later edit to an older result still belongs to the old draft.
+          const post = drafts.get(item.post_id);
+          if (post) {
+            const written = Date.parse(post.written_at) || Date.parse(post.created_at) || Date.parse(setupPostsCompletedAt);
+            if (Date.parse(item.created_at) < written) continue;
+          }
+          const prior = latest.get(item.post_id);
+          if (!prior || timestamp(item) >= timestamp(prior)) latest.set(item.post_id, item);
+        }
+        return latest;
+      }
+
+      function resolveResultLink(doc) {
+        const pid = requestedPostId();
+        const query = new URLSearchParams(location.search);
+        if (requestedResult() !== null) {
+          const rows = Array.isArray(doc.outcomes) ? doc.outcomes : [];
+          const matches = rows.filter((item) => item?.id === requestedResult());
+          if (query.has('post') || query.has('campaign') || query.has('from') || query.getAll('result').length !== 1
+              || matches.length !== 1 || !isStarterResult(matches[0])) {
+            return { error: 'We could not find that starter result in this account. Open it from your results.' };
+          }
+          const previous = matches[0];
+          return { previous, starterGoal: previous.starter_goal, channel: previous.channel };
+        }
+        // Without a post the server uses the saved campaign goal, then the setup question.
+        // A link to a setup post follows setup even when it also names a campaign.
+        function campaignOnly() {
+          const campaign = findCampaignById(requestedCampaignId());
+          const goal = ['sales', 'leads', 'subscribers'].includes(campaign?.goal) ? campaign.goal : ownGoal;
+          return { campaign, goal };
+        }
+        if (!pid && !starterLink() && requestedCampaignId()) {
+          if (query.has('post') || query.getAll('campaign').length !== 1) {
+            return { error: 'This result link is unclear. Open the campaign again from your account.' };
+          }
+          return campaignOnly();
+        }
+        if (!pid) {
+          const goal = starterLink() && !query.has('post') && !query.has('campaign')
+            && query.getAll('from').length === 1 && query.getAll('title').length === 1 && starterGoal(currentUser.id);
+          return goal ? { starterGoal: goal }
+            : { error: 'We could not match this starter to your account in this browser. Open your starter again from Create.' };
+        }
+        if (query.getAll('post').length !== 1 || query.getAll('campaign').length > 1
+            || (query.has('campaign') && !requestedCampaignId()) || starterLink()) {
+          return { error: 'This result link is unclear. Open the post again from your account.' };
+        }
+        const campaignPost = ownCampaignPosts.find((post) => post?.id === pid);
+        const starterPost = ownStarterPosts.find((post) => post?.id === pid);
+        const post = campaignPost || starterPost || ownResearchPosts.find((p) => p?.id === pid);
+        const previous = latestTypedResults(doc.outcomes).get(pid);
+        if (!post) {
+          if (previous || pid.startsWith('cpost_') || pid.startsWith('starter_')) {
+            return { error: 'We could not find this post in your account. Open it from your campaigns.' };
+          }
+          // Older log links can outlive their post. The server explains any omitted links.
+          return campaignOnly();
+        }
+        const cid = requestedCampaignId() || campaignPost?.campaign_id || previous?.campaign_id;
+        const campaign = findCampaignById(cid);
+        if ((starterPost && cid) || (campaignPost && (!cid || (previous && previous.campaign_id !== cid)))
+            || (cid && (!campaign || (campaignPost ? campaignPost.campaign_id !== cid : !setupPostBelongsTo(campaign, pid))
+            || (previous?.campaign_id && previous.campaign_id !== cid)))) {
+          return { error: 'This post belongs to a different campaign. Open it from your campaigns to log a result.' };
+        }
+        // A saved starter keeps its own question even if setup later changes.
+        // The server resolves the saved post. Only device starters send a goal.
+        const starterQuestion = previous ? previous.starter_goal : starterPost?.starter_goal;
+        if (starterPost && STARTER_GOALS.has(starterQuestion)) {
+          return { goal: starterQuestion,
+            previous, channel: previous?.channel || starterPost.channel };
+        }
+        // Setup drafts use setup, even when opened from a campaign.
+        const originalCampaign = previous && !previous.campaign_id ? null : campaign;
+        const metric = previous?.primary_metric;
+        const postGoal = campaignPost && (campaignPost.goal || originalCampaign?.goal);
+        const goal = Object.hasOwn(METRIC_GOALS, metric) ? METRIC_GOALS[metric]
+          : ['sales', 'leads', 'subscribers'].includes(postGoal) ? postGoal : ownGoal;
+        return { campaign: originalCampaign, goal, previous, channel: previous?.channel || post.channel || campaign?.channel };
+      }
+
+      // Use one owner-checked workspace and keep the original revision throughout the edit.
+      function loadResultLink(doc) {
+        const link = resolveResultLink(doc);
+        const { previous, channel, starterGoal } = link;
+        if (link.error) return link;
+        if (previous && (!previous.id || !previous.created_at || !Number.isFinite(Date.parse(previous.updated_at || previous.created_at)))) {
+          return { error: 'We could not open the saved result. Reload before updating it.' };
+        }
+        const goal = starterGoal || link.goal || ownGoal;
+        if (channel && !prefillChannel(channel)) {
+          return { error: 'We could not match the saved channel. Reopen the post to check where you shared it.' };
+        }
+        if (previous) {
+          const { field } = currentGoalSpec(goal);
+          if (hasCountedField(previous, field)) $('pgGoalCount').value = previous[field];
+          for (const key of extraFieldsFor(field, previous)) {
+            if (hasCountedField(previous, key)) $(EXTRA_INPUTS[key].input).value = previous[key];
+          }
+          if (typeof previous.notes === 'string') $('pgFormNotes').value = previous.notes;
+          if (Number.isInteger(previous.minutes)) $('pgFormMinutes').value = previous.minutes;
+          if (typeof previous.title === 'string' && previous.title) $('pgFormTitle').value = previous.title.slice(0, 120);
+        }
+        return { ...link, goal };
+      }
+
+      function correctionParams(item) {
+        if (isStarterResult(item)) return new URLSearchParams({ result: item.id });
+        if (!item.post_id || !POST_ID_RE.test(item.post_id)) return null;
+        const campaignPost = ownCampaignPosts.find((post) => post?.id === item.post_id);
+        if (ownStarterPosts.some((p) => p?.id === item.post_id)) {
+          return item.campaign_id ? null : new URLSearchParams({ post: item.post_id });
+        }
+        if (!campaignPost && !ownResearchPosts.some((p) => p?.id === item.post_id)) return null;
+        if (campaignPost && campaignPost.campaign_id !== item.campaign_id) return null;
+        const params = new URLSearchParams({ post: item.post_id });
+        if (item.campaign_id) {
+          const campaign = findCampaignById(item.campaign_id);
+          if (!campaign || (!campaignPost && !setupPostBelongsTo(campaign, item.post_id))) return null;
+          params.set('campaign', item.campaign_id);
+        }
+        return params;
+      }
+
+      function correctionLink(item, titleId) {
+        if (!currentUser?.id || !isTypedOutcome(item)) return null;
+        const params = correctionParams(item);
+        if (!params) return null;
+        const link = document.createElement('a');
+        link.className = 'pg-update-result';
+        link.href = '/progress?' + params;
+        link.textContent = 'Update result';
+        link.setAttribute('aria-describedby', titleId);
+        return link;
+      }
+
       function findCampaignForOutcome(item) {
         if (!item || typeof item !== 'object' || !Array.isArray(ownCampaigns) || !ownCampaigns.length) return null;
+        if (isTypedOutcome(item)) return findCampaignById(item.campaign_id);
         if (item.campaign_id) {
           const direct = findCampaignById(item.campaign_id);
           if (direct) return direct;
@@ -512,7 +961,7 @@
         const note = $('pgModalCampaignNote');
         if (!note) return;
         const cid = requestedCampaignId();
-        const cmp = cid ? findCampaignById(cid) : null;
+        const cmp = requestedPostId() ? resultLink?.campaign : findCampaignById(cid);
         if (!cmp || window.museModes?.isSampleMode?.()) {
           note.textContent = '';
           note.hidden = true;
@@ -523,7 +972,8 @@
           linkedin: 'LinkedIn', email: 'Newsletter', pinterest: 'Pinterest',
           google_business: 'Google Business Profile',
         };
-        const ch = chLabels[cmp.channel] || cmp.channel || '';
+        const channel = resultLink?.channel || cmp.channel;
+        const ch = chLabels[channel] || channel || '';
         note.textContent = `Campaign: ${cmp.audience_name || 'Your campaign'}${ch ? ` · ${ch}` : ''}`;
         note.hidden = false;
       }
@@ -733,21 +1183,80 @@
         return currentUser && currentUser.id ? 'muse.outcomes.' + currentUser.id : 'muse.outcomes.anon';
       }
 
+      // One row per result id: a retried save that the server answers with the result it already
+      // kept replaces that row instead of adding a second one.
+      function dedupeOutcomes(list) {
+        if (!Array.isArray(list)) return [];
+        const out = [];
+        const at = new Map();
+        list.forEach((item) => {
+          if (!item || typeof item !== 'object') return;
+          const id = typeof item.id === 'string' && item.id ? item.id : '';
+          if (id && at.has(id)) {
+            out[at.get(id)] = item;
+            return;
+          }
+          if (id) at.set(id, out.length);
+          out.push(item);
+        });
+        return out;
+      }
+
       function getOutcomes() {
         try {
           const raw = localStorage.getItem(storageKey());
-          return raw ? JSON.parse(raw) : [];
+          return raw ? dedupeOutcomes(JSON.parse(raw)) : [];
         } catch (_) { return []; }
       }
 
       function saveOutcomes(list) {
         try {
-          localStorage.setItem(storageKey(), JSON.stringify(list));
+          localStorage.setItem(storageKey(), JSON.stringify(dedupeOutcomes(list)));
         } catch (_) {}
+      }
+
+      function upsertOutcome(list, record) {
+        const clean = dedupeOutcomes(list);
+        const idx = record && record.id ? clean.findIndex((o) => o && o.id === record.id) : -1;
+        if (idx >= 0) clean[idx] = record;
+        else clean.push(record);
+        return clean;
       }
 
       let serverSummary = null;
       let syncSeq = 0;
+
+      function setResultOwner(user) {
+        const owner = resultLink?.ownerId || currentUser?.id;
+        if (owner && owner !== user?.id) {
+          // Another account: its form asks its own question, and nothing about the last one
+          // (its link, its retry key, its next change, its confirmation) carries over.
+          resultLink = null;
+          formSpec = null;
+          pendingSubmission = null;
+          hideNextStep();
+          hideSavedNote();
+          checkLaterActive = false;
+          form.reset();
+          setLogError('');
+          clearLogLink();
+          if (modal.open) modal.close();
+          else if (typeof modal.close !== 'function') modal.hidden = true;
+        }
+        currentUser = user;
+      }
+
+      function clearAccountContext() {
+        ownCreatorKind = null;
+        ownBusinessType = null;
+        ownGoal = null;
+        ownBusinessName = '';
+        ownCampaigns = [];
+        ownCampaignPosts = [];
+        ownStarterPosts = [];
+        ownResearchPosts = [];
+        setupPostsCompletedAt = null;
+      }
 
       async function syncAccount() {
         const seq = ++syncSeq;
@@ -756,17 +1265,9 @@
         try {
           const modeState = window.museModes?.resolve ? await window.museModes.resolve() : null;
           if (seq !== syncSeq) return;
-          if (modeState && (modeState.isLoading || modeState.isError || modeState.isExpired)) {
-            currentUser = null;
-            return;
-          }
-          if (modeState && modeState.isSample) {
-            currentUser = null;
-            ownCreatorKind = null;
-            ownGoal = null;
-            ownBusinessName = '';
-            ownCampaigns = [];
-            ownResearchPosts = [];
+          if (modeState && (modeState.isLoading || modeState.isError || modeState.isExpired || modeState.isSample)) {
+            setResultOwner(null);
+            clearAccountContext();
             clearAdResults();
             render();
             return;
@@ -775,7 +1276,7 @@
             if (!modeState && window.museAccount.ready) await window.museAccount.ready();
             const snap = window.museAccount.getSnapshot();
             if (seq !== syncSeq || !guard.isCurrent()) return;
-            currentUser = snap?.user || null;
+            setResultOwner(snap?.user || null);
           }
           if (currentUser && currentUser.id) {
             const ownerAtStart = currentUser.id;
@@ -786,19 +1287,38 @@
             const wsPromise = typeof window.museAccount?.loadWorkspace === 'function'
               ? window.museAccount.loadWorkspace(ownerAtStart).catch(() => null)
               : Promise.resolve(null);
-            const [res, ws] = await Promise.all([outcomesPromise, wsPromise]);
+            const [res, workspace] = await Promise.all([outcomesPromise, wsPromise]);
             if (seq !== syncSeq || !guard.isCurrent()) return;
             if (!currentUser || currentUser.id !== ownerAtStart) return;
-            ownCreatorKind = ws?.document?.onboarding?.creator_kind === 'books' ? 'books' : null;
-            const rawGoal = String(ws?.document?.onboarding?.goal || '').trim().toLowerCase();
+            // A workspace that names another owner is not this account's (Dec 24).
+            const ws = workspace?.owner_id === undefined || workspace.owner_id === ownerAtStart ? workspace : null;
+            const setup = ws?.document?.onboarding || {};
+            ownCreatorKind = setup.creator_kind === 'books' ? 'books' : null;
+            const rawGoal = String(setup.goal || '').trim().toLowerCase();
             ownGoal = rawGoal || null;
-            ownBusinessName = String(ws?.document?.onboarding?.business_name || '').trim();
+            const rawType = String(setup.business_type || '').trim().toLowerCase();
+            const rawKind = String(setup.creator_kind || '').trim().toLowerCase();
+            ownBusinessType = ['products', 'services', 'both'].includes(rawType)
+              ? rawType
+              : (rawKind === 'services' ? 'services' : null);
+            ownBusinessName = String(setup.business_name || '').trim();
             ownCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
+            ownCampaignPosts = Array.isArray(ws?.document?.campaign_posts) ? ws.document.campaign_posts : [];
+            ownStarterPosts = Array.isArray(ws?.document?.starter_posts) ? ws.document.starter_posts : [];
             const resMeta = ws?.document?.preferences?.profile_meta?.research || {};
+            setupPostsCompletedAt = resMeta.posts_completed_at;
             ownResearchPosts = [
               ...(Array.isArray(resMeta.first_posts) ? resMeta.first_posts : []),
               ...(Array.isArray(resMeta.past_posts) ? resMeta.past_posts : []),
             ];
+            if (isTypedPostMode() && !resultLink) {
+              if (ws && Object.prototype.hasOwnProperty.call(ws, 'document')) {
+                resultLink = { ...loadResultLink(ws.document || {}), ownerId: ownerAtStart, search: location.search };
+              } else {
+                resultLink = { ownerId: ownerAtStart, error: 'We could not load your saved post and goal. Reload before saving this result.' };
+              }
+              setLogError(resultLink.error);
+            }
             const reqCmp = findCampaignById(requestedCampaignId());
             const stageCmp = reqCmp || ownCampaigns.find((c) => c && c.status === 'active') || ownCampaigns[0] || null;
             window.museShell?.setStageContext?.({
@@ -812,38 +1332,47 @@
               const data = await res.json();
               if (seq !== syncSeq || !guard.isCurrent()) return;
               if (data.summary) serverSummary = data.summary;
-              if (Array.isArray(data.outcomes) && data.outcomes.length > 0) {
-                saveOutcomes(data.outcomes);
+              if (Array.isArray(data.outcomes)) {
+                if (data.outcomes.length) saveOutcomes(data.outcomes);
+                else try { localStorage.removeItem(storageKey()); } catch (_) {}
               }
             }
           } else {
-            ownCreatorKind = null;
-            ownGoal = null;
-            ownBusinessName = '';
-            ownCampaigns = [];
-            ownResearchPosts = [];
+            resultLink = null;
+            clearAccountContext();
           }
-        } catch (_) {}
+        } catch (_) {
+          if (seq === syncSeq && guard.isCurrent() && isTypedPostMode() && !resultLink && currentUser?.id) {
+            resultLink = { ownerId: currentUser.id, error: 'We could not load your results. Reload before saving.' };
+            setLogError(resultLink.error);
+          }
+        }
         if (seq === syncSeq) {
           render();
           const formEl = $('pgLogForm');
           const authSettled = Boolean(window.museModes || window.museAccount)
             && window.museAccount?.getSnapshot?.()?.auth_status !== 'loading';
-          if (formEl && authSettled) formEl.dataset.workspaceLoaded = '1';
+          if (formEl && authSettled) {
+            // A linked form opens before the owner check enables its fields.
+            // Finish the initial focus once, without moving it on later refreshes.
+            if (modal.open && !formEl.dataset.workspaceLoaded && !resultLink?.error
+                && !$('pgGoalCount').disabled && !formHasNumbers()) {
+              $('pgGoalCount').focus();
+            }
+            formEl.dataset.workspaceLoaded = '1';
+          }
         }
       }
 
       window.addEventListener('muse:account-change', (ev) => {
         syncSeq += 1;
         serverSummary = null;
-        ownCreatorKind = null;
-        ownGoal = null;
-        ownBusinessName = '';
-        ownCampaigns = [];
-        ownResearchPosts = [];
+        const snap = ev?.detail;
+        const signedIn = snap?.auth_status === 'authenticated' || (!snap?.auth_status && snap?.user?.id);
+        setResultOwner(signedIn && !window.museModes?.isSampleMode?.() ? snap.user : null);
+        clearAccountContext();
         const formEl = $('pgLogForm');
         if (formEl) delete formEl.dataset.workspaceLoaded;
-        currentUser = ev?.detail?.user || null;
         clearAdResults();
         render();
         const snapUser = window.museAccount?.getSnapshot?.()?.user || null;
@@ -854,8 +1383,6 @@
 
       function syncBooksCopy() {
         const books = isBooks();
-        const ordersLabel = $('pgFormOrdersLabel');
-        if (ordersLabel) ordersLabel.textContent = books ? 'Copies sold' : 'Orders / bookings';
         const titleInput = $('pgFormTitle');
         if (titleInput) {
           titleInput.placeholder = books
@@ -870,12 +1397,82 @@
         }
       }
 
+      // Each count added up across typed results, a 0 included when it was entered, and how many
+      // results counted it. Older results are left out: their clicks held inquiries too and their
+      // orders held bookings, and a blank there was saved as 0.
+      const SUMMARY_FIELDS = ['signups', 'inquiries', 'bookings', 'orders', 'clicks', 'reach'];
+      const SUMMARY_LABELS = {
+        signups: 'New subscribers',
+        inquiries: 'Inquiries',
+        bookings: 'Bookings',
+        orders: 'Orders',
+        clicks: 'Clicks',
+        reach: 'Reach',
+      };
+
+      function countedCopies(item, books) {
+        return item.starter_goal === 'book_sales' || (books && item.starter_goal !== 'sale');
+      }
+
+      function renderCountedSummary(outcomes, books) {
+        const box = $('pgReportedSummary');
+        const pills = $('pgReportedPills');
+        const note = $('pgReportedNote');
+        if (!box || !pills) return;
+        const totals = {};
+        const reports = {};
+        let onlyCopies = true;
+        let older = 0;
+        outcomes.forEach((o) => {
+          if (!isTypedOutcome(o)) {
+            older += 1;
+            return;
+          }
+          if (o.status === 'unknown' || !Array.isArray(o.measured)) return;
+          SUMMARY_FIELDS.forEach((key) => {
+            const val = o[key];
+            if (!o.measured.includes(key) || typeof val !== 'number' || !Number.isFinite(val)) return;
+            totals[key] = (totals[key] || 0) + val;
+            if (key === 'orders' && !countedCopies(o, books)) onlyCopies = false;
+            reports[key] = (reports[key] || 0) + 1;
+          });
+        });
+        pills.textContent = '';
+        SUMMARY_FIELDS.forEach((key) => {
+          if (!reports[key]) return;
+          const pill = document.createElement('span');
+          pill.className = 'pg-counted-pill';
+          pill.dataset.count = key;
+          const strong = document.createElement('strong');
+          const total = totals[key];
+          if (key === 'orders' && onlyCopies) {
+            strong.textContent = `${total} ${total === 1 ? 'copy sold' : 'copies sold'}`;
+            pill.appendChild(strong);
+          } else {
+            pill.appendChild(document.createTextNode(`${SUMMARY_LABELS[key]}: `));
+            strong.textContent = String(total);
+            pill.appendChild(strong);
+          }
+          const small = document.createElement('small');
+          small.textContent = ` · ${reports[key]} ${reports[key] === 1 ? 'result' : 'results'}`;
+          pill.appendChild(small);
+          pills.appendChild(pill);
+        });
+        if (note) {
+          note.textContent = older
+            ? 'Older results (combined counts) are not in these totals.'
+            : "0 means you counted none. A blank isn't counted.";
+        }
+        box.hidden = !pills.childNodes.length;
+      }
+
       function render() {
         const pageTitle = $('pgPageTitle');
         if (pageTitle) {
           pageTitle.textContent = document.documentElement.dataset.museMode === 'account_own' ? 'Results' : 'Progress';
         }
         syncBooksCopy();
+        syncSignInNote();
         syncLogFormMode();
         syncCampaignBackBar();
         syncCheckLaterBanner();
@@ -889,26 +1486,23 @@
         const netEl = $('pgNetReturn');
         const hoursEl = $('pgHoursSaved');
 
+        // Revenue is added up from the results that counted it, and the tile says how many did.
         let totalRev = 0;
         let revenueCounted = 0;
         let totalMinutes = 0;
 
         outcomes.forEach((o) => {
-          if (hasCountedField(o, 'revenue')) {
-            totalRev += Number(o.revenue);
+          const rev = countedRevenue(o);
+          if (rev !== null) {
+            totalRev += rev;
             revenueCounted += 1;
           }
           totalMinutes += Number(o.minutes) || 0;
         });
-
-        if (serverSummary && serverSummary.counted && typeof serverSummary.counted.revenue === 'number') {
-          revenueCounted = serverSummary.counted.revenue;
-          if (typeof serverSummary.total_revenue_usd === 'number') {
-            totalRev = serverSummary.total_revenue_usd;
-          }
-        }
+        totalRev = Math.round(totalRev * 100) / 100;
 
         const count = outcomes.length;
+        const fullCoverage = count > 0 && revenueCounted === count;
         movesEl.textContent = count;
         if (revenueCounted > 0) {
           revEl.textContent = formatDollars(totalRev);
@@ -919,10 +1513,16 @@
         }
         const revSub = $('pgRevenueSub');
         if (revSub) {
-          revSub.textContent = (currentUser && currentUser.id && serverSummary)
+          const source = (currentUser && currentUser.id && serverSummary)
             ? 'Saved to your account'
             : 'Logged on this device';
+          revSub.textContent = revenueCounted > 0 && !fullCoverage
+            ? `Counted on ${revenueCounted} of ${count} results · ${source}`
+            : source;
         }
+        const countLabel = $('pgTimelineCount');
+        if (countLabel) countLabel.textContent = count ? `${count} ${count === 1 ? 'result' : 'results'}` : '';
+        renderCountedSummary(outcomes, books);
         const planCost = (serverSummary && typeof serverSummary.plan_cost_usd === 'number')
           ? serverSummary.plan_cost_usd
           : 12;
@@ -951,15 +1551,21 @@
           emptyEl.hidden = true;
           listEl.hidden = false;
           listEl.textContent = '';
+          // Net return needs revenue on every result: with any revenue unknown, the plan's cost
+          // is never shown as a loss (or a gain). A server's null always stands.
           const serverExplicitNullRoi = Boolean(
             serverSummary && Object.prototype.hasOwnProperty.call(serverSummary, 'net_roi_usd') && serverSummary.net_roi_usd === null
           );
           const netSub = $('pgNetReturnSub');
-          if (serverExplicitNullRoi || revenueCounted === 0) {
+          if (serverExplicitNullRoi || !fullCoverage) {
             netEl.textContent = 'Not counted yet';
             netEl.classList.add('is-uncounted');
             netEl.style.color = '#5d584e';
-            if (netSub) netSub.textContent = 'Log revenue on a result to see net return';
+            if (netSub) {
+              netSub.textContent = revenueCounted === 0
+                ? 'Log revenue on a result to see net return'
+                : `Needs revenue on all ${count} results (${revenueCounted} counted)`;
+            }
           } else {
             const net = (serverSummary && typeof serverSummary.net_roi_usd === 'number')
               ? serverSummary.net_roi_usd
@@ -974,17 +1580,24 @@
 
           const hoursLogged = (totalMinutes / 60).toFixed(1);
           hoursEl.textContent = `${hoursLogged}h`;
-          outcomes.slice().reverse().forEach((item) => {
+          const latest = latestTypedResults(outcomes);
+          const savedAt = item => Date.parse(item.updated_at || item.created_at || item.at) || 0;
+          outcomes.slice().reverse().sort((a, b) => savedAt(b) - savedAt(a)).forEach((item, index) => {
+            const typedRow = isTypedOutcome(item);
             const li = document.createElement('li');
-            li.className = 'pg-timeline-item';
+            li.className = typedRow ? 'pg-timeline-item' : 'pg-timeline-item is-legacy';
+            li.dataset.resultFormat = typedRow ? 'typed' : 'older';
+            if (typeof item.id === 'string' && item.id) li.dataset.outcomeId = item.id;
             const top = document.createElement('div');
             top.className = 'pg-item-top';
             const title = document.createElement('span');
             title.className = 'pg-item-title';
+            title.id = 'pgResultTitle' + index;
             title.textContent = item.title;
             const date = document.createElement('span');
             date.className = 'pg-item-date';
-            date.textContent = new Date(item.at || item.created_at || Date.now()).toLocaleDateString();
+            const day = new Date(savedAt(item) || Date.now()).toLocaleDateString();
+            date.textContent = item.updated_at ? 'Updated ' + day : day;
             top.appendChild(title);
             top.appendChild(date);
 
@@ -1009,6 +1622,7 @@
 
             addMetric('Channel', CHANNEL_LABELS[item.channel] || item.channel || 'Website or direct');
             if (isTypedOutcome(item)) {
+              const copies = countedCopies(item, books);
               if (item.status === 'unknown') {
                 const span = document.createElement('span');
                 span.textContent = 'Numbers not known yet';
@@ -1025,7 +1639,7 @@
                   addMetric('Bookings', item.bookings);
                 }
                 if (measuredList.includes('orders') && typeof item.orders === 'number') {
-                  if (books) {
+                  if (copies) {
                     const n = Number(item.orders);
                     const span = document.createElement('span');
                     const strong = document.createElement('strong');
@@ -1044,6 +1658,16 @@
                 }
                 if (measuredList.includes('revenue') && typeof item.revenue === 'number') {
                   addMetric('Revenue', '$' + Number(item.revenue).toFixed(2));
+                }
+                // The count the question asked (PR #74 stamps it when the result is logged), left
+                // blank: it reads "not counted", never 0.
+                const asked = item.starter_goal === 'call' ? 'bookings' : item.primary_metric;
+                if (asked && Object.prototype.hasOwnProperty.call(SUMMARY_LABELS, asked) && !measuredList.includes(asked)) {
+                  const span = document.createElement('span');
+                  span.className = 'pg-item-unasked';
+                  span.dataset.notCounted = asked;
+                  span.textContent = `${asked === 'orders' && copies ? 'Copies sold' : SUMMARY_LABELS[asked]}: not counted`;
+                  metrics.appendChild(span);
                 }
               }
             } else {
@@ -1066,6 +1690,14 @@
             addMetric('Time', (item.minutes ?? 15) + 'm');
 
             li.appendChild(top);
+            if (!typedRow) {
+              // Logged with the older form: clicks and inquiries shared one box, orders and
+              // bookings another, and a blank was saved as 0 (so its zeros stay hidden).
+              const older = document.createElement('span');
+              older.className = 'pg-item-legacy';
+              older.textContent = 'Older result (combined counts)';
+              li.appendChild(older);
+            }
             const matchedCmp = !window.museModes?.isSampleMode?.() ? findCampaignForOutcome(item) : null;
             if (matchedCmp) {
               const cmpLink = document.createElement('a');
@@ -1076,6 +1708,14 @@
               li.appendChild(cmpLink);
             }
             li.appendChild(metrics);
+            if (typeof item.notes === 'string' && item.notes.trim()) {
+              const notesEl = document.createElement('p');
+              notesEl.className = 'pg-item-notes';
+              notesEl.textContent = `Notes: ${item.notes.trim()}`;
+              li.appendChild(notesEl);
+            }
+            const update = (!item.post_id || latest.get(item.post_id) === item) && correctionLink(item, title.id);
+            if (update) li.appendChild(update);
             listEl.appendChild(li);
           });
         }
@@ -1090,6 +1730,16 @@
         if (!note) return;
         const snap = window.museAccount?.getSnapshot?.() || null;
         const sample = Boolean(window.museModes?.isSampleMode?.());
+        if (requestedResult() !== null) {
+          $('pgSignInReason').textContent = 'Your saved starter result is in your account.';
+          $('pgSignInBtn').textContent = 'Sign in to update it';
+        } else if (starterLink()) {
+          $('pgSignInReason').textContent = 'Sign in on the device where you opened your starter.';
+          $('pgSignInBtn').textContent = 'Sign in to log your result';
+        } else {
+          $('pgSignInReason').textContent = "You're signed out, so this result stays on this device.";
+          $('pgSignInBtn').textContent = 'Sign in to save it to your account';
+        }
         note.hidden = !(snap?.configured === true && snap.auth_status !== 'loading' && !snap.user && !sample);
       }
       $('pgSignInBtn')?.addEventListener('click', () => {
@@ -1108,7 +1758,8 @@
       function clearLogLink() {
         try {
           const q = new URLSearchParams(location.search);
-          const keys = ['post', 'campaign', 'title', 'channel'].filter((key) => q.has(key));
+          const keys = ['post', 'campaign', 'title', 'channel', 'result'].filter((key) => q.has(key));
+          if (q.get('from') === 'starter') keys.push('from');
           if (!keys.length) return;
           keys.forEach((key) => q.delete(key));
           const rest = q.toString();
@@ -1116,15 +1767,138 @@
         } catch (_) {}
       }
       function openLogModal() {
+        // A form with no numbers in it follows the workspace again (its goal may have loaded).
+        if (!formHasNumbers()) formSpec = null;
+        // The last confirmation was for the last result, not this one.
+        hideSavedNote();
         syncSignInNote();
         syncModalCampaignNote();
         syncLogFormMode();
-        setLogError('');
+        setLogError(resultLink?.error);
         if (typeof modal.showModal === 'function') {
           if (!modal.open) modal.showModal();
         } else {
           modal.hidden = false;
         }
+        // The one question takes the focus, so the keyboard starts where the answer goes.
+        const first = $('pgChoiceUnknown')?.checked ? $('pgChoiceUnknown') : $('pgGoalCount');
+        try { first?.focus(); } catch (_) {}
+      }
+
+      // The saved confirmation, with the server's `link_note` beside it when part of the link
+      // was left off ("Saved, but not linked to that post: ..."). Text only.
+      function plainSentence(value) {
+        const text = typeof value === 'string' ? value.trim() : '';
+        return text && text.length <= 300 && !/[<>{}]|traceback|exception|error:/i.test(text) ? text : '';
+      }
+
+      function hideSavedNote() {
+        const el = $('pgSavedNote');
+        if (!el) return;
+        el.textContent = '';
+        el.hidden = true;
+      }
+
+      function showSavedNote(savedTo, alreadySaved, linkNote) {
+        const el = $('pgSavedNote');
+        if (!el) return;
+        el.textContent = '';
+        const status = document.createElement('strong');
+        status.dataset.savedStatus = alreadySaved ? 'already' : savedTo;
+        status.textContent = alreadySaved
+          ? MSG.alreadySaved
+          : (savedTo === 'account' ? MSG.savedAccount : MSG.savedDevice);
+        el.appendChild(status);
+        const note = plainSentence(linkNote);
+        if (note) {
+          const span = document.createElement('span');
+          span.dataset.linkNote = '';
+          span.textContent = note;
+          el.appendChild(span);
+        }
+        el.hidden = false;
+      }
+
+      function hideNextStep() {
+        nextChangeSeq += 1;
+        const card = $('pgNextStepCard');
+        if (!card) return;
+        card.textContent = '';
+        card.hidden = true;
+        delete card.dataset.nextChangeKind;
+        delete card.dataset.campaignId;
+      }
+
+      function shortDate(value) {
+        if (typeof value !== 'string' || !value) return '';
+        const d = new Date(value);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+
+      // After a saved result that belongs to a campaign: the campaign's next change, exactly as
+      // the server words it (`CampaignView.next_change`, the same one the campaign card and Home
+      // show). One read after the save, never on page load; text only.
+      function renderNextStep(view) {
+        const card = $('pgNextStepCard');
+        const nc = view && typeof view === 'object' ? view.next_change : null;
+        const cmp = view && typeof view === 'object' ? view.campaign : null;
+        if (!card || !nc || typeof nc !== 'object' || !NEXT_CHANGE_KINDS.has(nc.kind)) {
+          hideNextStep();
+          return;
+        }
+        card.textContent = '';
+        card.dataset.nextChangeKind = nc.kind;
+        const cid = cmp && CMP_ID_RE.test(String(cmp.id || '')) ? cmp.id : '';
+        if (cid) card.dataset.campaignId = cid;
+        const label = document.createElement('p');
+        label.className = 'pg-next-step-label';
+        label.textContent = 'Suggested next change';
+        card.appendChild(label);
+        const add = (attr, lead, text, cls) => {
+          if (typeof text !== 'string' || !text.trim()) return;
+          const p = document.createElement('p');
+          if (cls) p.className = cls;
+          p.setAttribute(attr, '');
+          if (lead) {
+            const strong = document.createElement('strong');
+            strong.textContent = lead;
+            p.appendChild(strong);
+          }
+          p.appendChild(document.createTextNode(text.trim()));
+          card.appendChild(p);
+        };
+        add('data-next-change-why', '', nc.why, 'pg-next-step-why');
+        add('data-next-change-keep', 'Keep: ', nc.keep);
+        add('data-next-change-change', 'Change: ', nc.change);
+        // Only `wait` has a review date; it is never shown for any other kind.
+        if (nc.kind === 'wait') add('data-next-change-check-after', 'Check again: ', shortDate(nc.check_after));
+        if (cid) {
+          const link = document.createElement('a');
+          link.id = 'pgNextStepCampaignLink';
+          link.href = `/profile?campaign=${encodeURIComponent(cid)}#campaigns`;
+          link.textContent = `Open your campaign${cmp.audience_name ? `: ${String(cmp.audience_name).slice(0, 80)}` : ''}`;
+          card.appendChild(link);
+        }
+        card.hidden = false;
+      }
+
+      async function showNextStep(campaignId, owner) {
+        hideNextStep();
+        if (!CMP_ID_RE.test(String(campaignId || '')) || !owner) return;
+        const seq = nextChangeSeq;
+        try {
+          const resp = await fetch('/api/v1/campaigns', {
+            credentials: 'same-origin',
+            cache: 'no-store',
+            headers: { 'x-muse-owner': owner },
+          });
+          if (!resp.ok) return;
+          const data = await resp.json();
+          if (seq !== nextChangeSeq || currentUser?.id !== owner) return;
+          const views = Array.isArray(data?.campaigns) ? data.campaigns : [];
+          renderNextStep(views.find((v) => v && v.campaign && v.campaign.id === campaignId) || null);
+        } catch (_) {}
       }
 
       function dismissForLater() {
@@ -1143,29 +1917,50 @@
       });
       $('pgCancelBtn')?.addEventListener('click', () => {
         setLogError('');
+        if (requestedResult() !== null || starterLink() || resultLink?.error) {
+          resultLink = null;
+          clearLogLink();
+          form.reset();
+          render();
+        }
         if (typeof modal.close === 'function') modal.close();
         else modal.hidden = true;
       });
       $('pgCheckLaterBtn')?.addEventListener('click', () => {
         dismissForLater();
       });
-      modal?.addEventListener('cancel', () => {
-        if (isTypedPostMode()) {
+      modal?.addEventListener('cancel', (ev) => {
+        if (logBusy) {
+          ev.preventDefault();
+        } else if ((requestedResult() !== null && !resultLink?.previous) || (starterLink() && !resultLink?.starterGoal) || resultLink?.error) {
+          $('pgCancelBtn').click();
+        } else if (isLinkedPostMode()) {
           checkLaterActive = true;
           syncCheckLaterBanner();
         }
       });
       $('pgChoiceNumber')?.addEventListener('change', () => {
         setLogError('');
+        if (!formSpec) formSpec = activeSpec();
         syncLogFormMode();
       });
       $('pgChoiceUnknown')?.addEventListener('change', () => {
         setLogError('');
+        if (!formSpec) formSpec = activeSpec();
         syncLogFormMode();
       });
+      // The first number freezes the question and extras the seller is looking at.
+      form?.addEventListener('input', (ev) => {
+        const target = ev.target;
+        if (!target || target.type !== 'number' || target.id === 'pgFormMinutes') return;
+        if (!formSpec) formSpec = activeSpec();
+      });
 
-      function parseOptionalInt(raw) {
-        const text = String(raw ?? '').trim();
+      // Blank is "not counted". A value the browser can't read as a number is refused, never
+      // read as blank.
+      function parseOptionalInt(el) {
+        if (el && el.validity && el.validity.badInput) return { present: true, value: null, valid: false };
+        const text = String(el?.value ?? '').trim();
         if (!text) return { present: false, value: null, valid: true };
         if (!/^\d+$/.test(text)) return { present: true, value: null, valid: false };
         const n = Number(text);
@@ -1173,12 +1968,42 @@
         return { present: true, value: n, valid: true };
       }
 
-      function parseOptionalMoney(raw) {
-        const text = String(raw ?? '').trim();
+      function parseOptionalMoney(el) {
+        if (el && el.validity && el.validity.badInput) return { present: true, value: null, valid: false };
+        const text = String(el?.value ?? '').trim();
         if (!text) return { present: false, value: null, valid: true };
         const n = Number(text);
         if (!Number.isFinite(n) || n < 0) return { present: true, value: null, valid: false };
-        return { present: true, value: n, valid: true };
+        return { present: true, value: Math.round(n * 100) / 100, valid: true };
+      }
+
+      // An opaque retry key: 24 random hex digits after "res_" (28 characters of [A-Za-z0-9_]).
+      function newRequestId() {
+        const bytes = new Uint8Array(12);
+        try {
+          window.crypto.getRandomValues(bytes);
+        } catch (_) {
+          for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        return `res_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+      }
+
+      // The same submission by the same owner keeps its key until a save is confirmed; a changed
+      // form (or another account) gets a new one.
+      function requestIdFor(fingerprint, owner) {
+        if (!pendingSubmission || pendingSubmission.fingerprint !== fingerprint || pendingSubmission.owner !== owner) {
+          pendingSubmission = { fingerprint, owner, requestId: newRequestId() };
+        }
+        return pendingSubmission.requestId;
+      }
+
+      function refusalMessage(status, body) {
+        if (status === 401) return MSG.signIn;
+        const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
+        if (detail && detail.length <= 300 && !/[<>{}]|traceback|exception|error:/i.test(detail)) return detail;
+        if (status === 422) return MSG.checkNumbers;
+        if (status >= 500) return MSG.serverDown;
+        return MSG.notSaved;
       }
 
       let logBusy = false;
@@ -1186,11 +2011,43 @@
         e.preventDefault();
         if (logBusy) return;
         setLogError('');
-        const title = $('pgFormTitle').value.trim();
-        const channel = $('pgFormChannel').value;
-        const minutesRaw = parseInt($('pgFormMinutes').value || '15', 10);
-        const minutes = Number.isFinite(minutesRaw) && minutesRaw >= 0 ? minutesRaw : 15;
+        if (waitingForAccount()) {
+          setLogError('Your account and goal have not loaded. Wait a moment or reload this page.');
+          return;
+        }
+        if (resultLink?.error || (resultLink && resultLink.search !== location.search)) {
+          setLogError(resultLink.error || 'This link changed. Reopen the post to log your result.');
+          return;
+        }
+        const titleInput = $('pgFormTitle');
+        const title = String(titleInput?.value || '').trim().slice(0, 120);
+        if (!title) {
+          setLogError(MSG.title);
+          try { titleInput?.focus(); } catch (_) {}
+          return;
+        }
+        const channel = resultLink?.previous?.channel || $('pgFormChannel')?.value || 'shop_direct';
+        if (resultLink?.channel && channelChoice(channel) !== channelChoice(resultLink.channel)
+            && !(resultLink.channel === 'instagram' && channel === 'instagram_story')) {
+          setLogError('Choose the channel where you shared this post.');
+          return;
+        }
+        const minutesParsed = parseOptionalInt($('pgFormMinutes'));
+        if (!minutesParsed.valid || (minutesParsed.present && minutesParsed.value > 600)) {
+          setLogError(MSG.minutes);
+          return;
+        }
+        const minutes = minutesParsed.present ? minutesParsed.value : 15;
+        const notes = String($('pgFormNotes')?.value || '').trim().slice(0, 500);
         const typedMode = isTypedPostMode();
+        if (starterLink() && (!typedMode || !resultLink?.starterGoal)) {
+          setLogError('Open your starter from Create with the same account to log your result.');
+          return;
+        }
+        if (requestedResult() !== null && (!typedMode || !resultLink?.previous || resultLink.previous.id !== requestedResult())) {
+          setLogError(resultLink?.error || 'Open the saved result from your account to update it.');
+          return;
+        }
 
         // A link from Create, Home or a campaign names the post (and campaign) this result is
         // for; the server keeps them only when they are the seller's own (Dec 9).
@@ -1200,196 +2057,197 @@
             const ok = (v, re) => (typeof v === 'string' && re.test(v) ? v : null);
             return {
               post_id: ok(q.get('post'), POST_ID_RE),
-              campaign_id: ok(q.get('campaign'), CMP_ID_RE),
+              campaign_id: ok(resultLink?.previous
+                ? resultLink.previous.campaign_id
+                : resultLink?.campaign?.id || q.get('campaign'), CMP_ID_RE),
             };
           } catch (_) {
             return { post_id: null, campaign_id: null };
           }
         })();
 
-        let requestPayload;
-        let outcome;
-        let hasOrdersProp = false;
-        let countedProp = 'no';
-
-        if (typedMode) {
-          const isUnknown = Boolean($('pgChoiceUnknown')?.checked);
-          const spec = currentGoalSpec();
-          if (isUnknown) {
-            requestPayload = {
-              title,
-              channel,
-              minutes,
-              status: 'unknown',
-              measured: [],
-              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-            };
-            outcome = {
-              id: 'out_' + Date.now(),
-              title,
-              channel,
-              minutes,
-              status: 'unknown',
-              measured: [],
-              legacy: false,
-              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-              at: new Date().toISOString(),
-            };
-            hasOrdersProp = false;
-            countedProp = 'unknown';
-          } else {
-            const parsedGoal = parseOptionalInt($('pgGoalCount')?.value);
-            const parsedReach = parseOptionalInt($('pgFormReach')?.value);
-            const parsedClicks = parseOptionalInt($('pgFormClicks')?.value);
-            const parsedRevenue = parseOptionalMoney($('pgFormRevenue')?.value);
-            if (!parsedGoal.valid || !parsedReach.valid || !parsedClicks.valid || !parsedRevenue.valid) {
-              setLogError('Use whole numbers 0 or higher for counts, and 0 or higher for revenue.');
-              return;
-            }
-            const counts = {};
-            if (parsedGoal.present) counts[spec.field] = parsedGoal.value;
-            if (parsedReach.present) counts.reach = parsedReach.value;
-            if (parsedClicks.present) counts.clicks = parsedClicks.value;
-            if (parsedRevenue.present) counts.revenue = parsedRevenue.value;
-            const measured = COUNT_FIELDS.filter((k) => Object.prototype.hasOwnProperty.call(counts, k));
-            if (!measured.length) {
-              setLogError("Add a number you counted, or choose I don't know.");
-              return;
-            }
-            requestPayload = {
-              title,
-              channel,
-              minutes,
-              status: 'reported',
-              measured,
-              ...counts,
-              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-            };
-            outcome = {
-              id: 'out_' + Date.now(),
-              title,
-              channel,
-              minutes,
-              status: 'reported',
-              measured,
-              legacy: false,
-              ...counts,
-              ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-              ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-              at: new Date().toISOString(),
-            };
-            hasOrdersProp = typeof counts.orders === 'number' && counts.orders > 0;
-            countedProp = Object.prototype.hasOwnProperty.call(counts, spec.field) ? 'yes' : 'no';
-          }
-        } else {
-          const rawOrders = String($('pgFormOrders').value ?? '').trim();
-          const reach = parseInt($('pgFormReach').value || '0', 10) || 0;
-          const clicks = parseInt($('pgFormClicks').value || '0', 10) || 0;
-          const orders = parseInt(rawOrders || '0', 10) || 0;
-          const revenue = parseFloat($('pgFormRevenue').value || '0') || 0;
-          requestPayload = {
-            title,
-            channel,
-            minutes,
-            reach,
-            clicks,
-            orders,
-            revenue,
-            ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-            ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-          };
-          outcome = {
-            id: 'out_' + Date.now(),
-            title, channel, minutes, reach, clicks, orders, revenue,
-            ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
-            ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
-            at: new Date().toISOString(),
-          };
-          hasOrdersProp = orders > 0;
-          countedProp = rawOrders !== '' ? 'yes' : 'no';
+        // Every result is typed (Dec 23): only the counts the seller filled in are sent and listed
+        // in `measured`, so a blank stays unknown and 0 stays 0, with or without a post link.
+        const spec = activeSpec();
+        const isUnknown = Boolean($('pgChoiceUnknown')?.checked);
+        if (isUnknown && resultLink?.previous?.measured?.length) {
+          setLogError('This post already has saved numbers. Choose Check later to keep them.');
+          return;
         }
+        const counts = {};
+        if (!isUnknown) {
+          const fields = [[spec.field, $('pgGoalCount')]];
+          spec.extras.forEach((key) => fields.push([key, $(EXTRA_INPUTS[key].input)]));
+          for (const [key, el] of fields) {
+            const parsed = key === 'revenue' ? parseOptionalMoney(el) : parseOptionalInt(el);
+            if (!parsed.valid) {
+              setLogError(MSG.counts);
+              try { el?.focus(); } catch (_) {}
+              return;
+            }
+            if (parsed.present) counts[key] = parsed.value;
+          }
+        }
+        const measured = COUNT_FIELDS.filter((k) => Object.prototype.hasOwnProperty.call(counts, k));
+        if (!isUnknown && !measured.length) {
+          setLogError(resultLink?.previous?.measured?.length
+            ? 'Enter a number to update your result, or choose Check later to keep it.'
+            : MSG.nothing);
+          try { $('pgGoalCount')?.focus(); } catch (_) {}
+          return;
+        }
+        const ordered = {};
+        measured.forEach((k) => { ordered[k] = counts[k]; });
+        const payload = {
+          title,
+          channel,
+          minutes,
+          status: isUnknown ? 'unknown' : 'reported',
+          measured,
+          ...ordered,
+          ...(notes ? { notes } : {}),
+          ...(linkIds.post_id ? { post_id: linkIds.post_id } : {}),
+          ...(linkIds.campaign_id ? { campaign_id: linkIds.campaign_id } : {}),
+          ...(currentUser?.id && resultLink?.starterGoal ? { starter_goal: resultLink.starterGoal } : {}),
+          ...(resultLink?.previous ? {
+            previous_result_id: resultLink.previous.id,
+            previous_updated_at: resultLink.previous.updated_at || resultLink.previous.created_at,
+          } : {}),
+        };
+        let outcome = {
+          id: 'out_' + Date.now(),
+          ...payload,
+          legacy: false,
+          at: new Date().toISOString(),
+        };
+        const hasOrdersProp = typeof ordered.orders === 'number' && ordered.orders > 0;
+        const countedProp = isUnknown ? 'unknown' : (Object.prototype.hasOwnProperty.call(ordered, spec.field) ? 'yes' : 'no');
 
         // Signed in, the result belongs to the account: it is kept and counted only once the
-        // server has saved it, and a refusal shows the server's plain reason with the form still
-        // filled in. Signed out (or the sample), this device holds the only copy, and the event
-        // says so with saved_to (Dec 9 audit).
+        // server has saved it for this same owner, and a refusal shows a plain reason with the
+        // form still filled in. Signed out (or the sample), this device holds the only copy, and
+        // the event says so with saved_to (Dec 9 audit).
         let savedTo = 'device';
+        let savedOwner = '';
+        let alreadySaved = false;
+        let linkNote = '';
         if (currentUser && currentUser.id) {
-          const submitBtn = $('pgSubmitBtn');
+          const owner = currentUser.id;
+          const requestId = requestIdFor(JSON.stringify(payload), owner);
+          const guard = window.museModes?.bindAsyncGuard?.();
+          const stillOwner = () => currentUser?.id === owner && window.museAccount?.getSnapshot?.()?.user?.id === owner
+            && (!guard || guard.isCurrent());
           logBusy = true;
-          if (submitBtn) submitBtn.disabled = true;
+          syncLogFormMode();
           try {
-            let saved;
+            let saved = null;
+            let timedOut = false;
+            const controller = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = controller
+              ? setTimeout(() => { timedOut = true; controller.abort(); }, SAVE_TIMEOUT_MS)
+              : null;
             try {
               saved = await fetch('/api/v1/outcomes', {
                 method: 'POST',
                 credentials: 'same-origin',
                 headers: {
                   'Content-Type': 'application/json',
-                  'x-muse-owner': currentUser.id,
+                  'x-muse-owner': owner,
                 },
-                body: JSON.stringify(requestPayload),
+                body: JSON.stringify({ ...payload, request_id: requestId }),
+                ...(controller ? { signal: controller.signal } : {}),
               });
             } catch (_) {
-              setLogError('We could not reach the server, so this result is not saved yet. Check your connection and try again.');
+              saved = null;
+            } finally {
+              if (timer) clearTimeout(timer);
+            }
+            // The account changed while this was in flight: this page now shows another account,
+            // so the result is neither added here nor counted.
+            if (!stillOwner()) {
+              setLogError(MSG.accountChanged);
+              return;
+            }
+            if (!saved) {
+              setLogError(timedOut ? MSG.timeout : MSG.offline);
               return;
             }
             if (!saved.ok) {
-              const body = await saved.json().catch(() => ({}));
-              const detail = typeof body?.detail === 'string' ? body.detail.trim() : '';
               // A 401 here is a session that ended while the page was open; the server's own
-              // sentence ("Create an account…") would mislead someone who has one.
-              setLogError(
-                saved.status === 401
-                  ? 'Sign in again to save this result to your account.'
-                  : detail && detail.length <= 300 && !/<html|traceback/i.test(detail)
-                    ? detail
-                    : 'We could not save this result to your account. Check the numbers and try again.'
-              );
+              // sentence ("Create an account...") would mislead someone who has one.
+              const body = await saved.json().catch(() => ({}));
+              setLogError(refusalMessage(saved.status, body));
               return;
             }
             const savedBody = await saved.json().catch(() => null);
-            if (savedBody && savedBody.summary) serverSummary = savedBody.summary;
-            if (savedBody && savedBody.outcome && typeof savedBody.outcome === 'object') {
-              if (savedBody.outcome.id) {
-                outcome = { ...outcome, ...savedBody.outcome };
-              } else {
-                if (savedBody.outcome.post_id) outcome.post_id = savedBody.outcome.post_id;
-                else delete outcome.post_id;
-                if (savedBody.outcome.campaign_id) outcome.campaign_id = savedBody.outcome.campaign_id;
-                else delete outcome.campaign_id;
-              }
+            if (!stillOwner()) {
+              setLogError(MSG.accountChanged);
+              return;
             }
+            const respOut = savedBody && savedBody.outcome && typeof savedBody.outcome === 'object'
+              ? savedBody.outcome
+              : null;
+            // A saved result that doesn't say what was measured (a server from before typed
+            // results) may hold a blank as 0, so it is not shown as saved the way it was typed.
+            if (!respOut?.id || !isTypedOutcome(respOut)) {
+              setLogError(MSG.unconfirmed);
+              return;
+            }
+            if (payload.previous_result_id && respOut?.id !== payload.previous_result_id) {
+              setLogError('We could not confirm the update. Reload to see the latest result.');
+              return;
+            }
+            if (savedBody && savedBody.summary && typeof savedBody.summary === 'object') {
+              serverSummary = savedBody.summary;
+            }
+            syncSeq += 1; // A delayed list refresh must not overwrite this save.
+            // Only the server decides which links survived its ownership checks.
+            outcome = { ...respOut, at: respOut.created_at || outcome.at };
+            // PR #74: a retry the server had already saved returns that result (nothing new was
+            // written or counted), and `link_note` says why part of a link was left off.
+            alreadySaved = savedBody?.already_saved === true;
+            linkNote = plainSentence(savedBody?.link_note);
             savedTo = 'account';
+            savedOwner = owner;
           } finally {
             logBusy = false;
-            if (submitBtn) submitBtn.disabled = false;
+            syncLogFormMode();
           }
         }
 
-        const list = getOutcomes();
-        list.push(outcome);
-        saveOutcomes(list);
+        saveOutcomes(upsertOutcome(getOutcomes(), outcome));
+        pendingSubmission = null;
+        formSpec = null;
+        resultLink = null;
         checkLaterActive = false;
         clearLogLink();
 
-        window.museTrack?.('result_logged', {
-          page: 'progress',
-          workspace: window.museModes?.isSampleMode?.() ? 'sample' : 'own',
-          channel: String(channel || 'other').slice(0, 40),
-          has_orders: hasOrdersProp,
-          counted: countedProp,
-          saved_to: savedTo,
-        });
+        // One event per result: an `already_saved` reply for a result this page has already
+        // counted sends nothing more.
+        const resultId = typeof outcome.id === 'string' ? outcome.id : '';
+        if (!(alreadySaved && resultId && loggedResultIds.has(resultId))) {
+          if (resultId) loggedResultIds.add(resultId);
+          window.museTrack?.(payload.previous_result_id ? 'result_updated' : 'result_logged', {
+            page: 'progress',
+            workspace: window.museModes?.isSampleMode?.() ? 'sample' : 'own',
+            channel: String(channel || 'other').slice(0, 40),
+            has_orders: hasOrdersProp,
+            counted: countedProp,
+            saved_to: savedTo,
+          });
+        }
 
         if (typeof modal.close === 'function') modal.close();
         else modal.hidden = true;
         form.reset();
         if ($('pgChoiceNumber')) $('pgChoiceNumber').checked = true;
         render();
+        showSavedNote(savedTo, alreadySaved, linkNote);
+        if (savedOwner && CMP_ID_RE.test(String(outcome.campaign_id || ''))) {
+          showNextStep(outcome.campaign_id, savedOwner);
+        } else {
+          hideNextStep();
+        }
       });
 
       $('csvFileInput')?.addEventListener('change', async (e) => {
@@ -1471,19 +2329,11 @@
         const prefill = new URLSearchParams(location.search);
         const prefillTitle = prefill.get('title');
         const titleInput = $('pgFormTitle');
-        if ((prefillTitle || requestedPostId()) && titleInput) {
-          if (prefillTitle && !titleInput.value.trim()) {
+        if ((prefillTitle || requestedPostId() || starterLink() || requestedResult() !== null) && titleInput) {
+          if (requestedResult() === null && prefillTitle && !titleInput.value.trim()) {
             titleInput.value = prefillTitle.trim().slice(0, 120);
           }
-          // Create's channel ids (from "I posted this" and Home's "Log how it did") name the
-          // form's choices; Instagram and Facebook posts are feed posts.
-          const FROM_CREATE = { instagram: 'instagram_feed', facebook: 'facebook_feed' };
-          const rawChannel = String(prefill.get('channel') || '').trim().toLowerCase();
-          const channelValue = FROM_CREATE[rawChannel] || rawChannel;
-          const channelSelect = $('pgFormChannel');
-          if (channelValue && channelSelect && [...channelSelect.options].some((o) => o.value === channelValue)) {
-            channelSelect.value = channelValue;
-          }
+          if (requestedResult() === null) prefillChannel(prefill.get('channel'));
           openLogModal();
         }
       } catch (_) {}

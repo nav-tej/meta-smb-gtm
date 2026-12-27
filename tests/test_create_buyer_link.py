@@ -37,6 +37,13 @@ def test_create_never_uses_a_place_to_share_as_the_buyer_link() -> None:
     assert "destinations?.[0]?.url" not in js
     assert "destinations[0].url" not in js
     assert "audCard?.source_url" not in js
+    assert "matchedSetupPost.offer_source_url ||" not in js
+    assert "safeURL(offerPage" not in js
+    assert (
+        "const destUrl = fallbackBuyerLink([matchedSetupPost.offer_source_url, ...shopLinks], "
+        "placesToShare);" in js
+    )
+    assert "const destUrl = fallbackBuyerLink([offerPage, ...shopLinks], placesToShare);" in js
 
 
 def _workspace(
@@ -106,6 +113,11 @@ CASES: dict[str, tuple[str, dict[str, Any], str]] = {
         SHOP,
     ),
     "campaign-saved-place": (CAMPAIGN, _workspace(offer_link=FORUM, place=FORUM), SHOP),
+    "profile-equivalent-place": (
+        PROFILE,
+        _workspace(item={"url": "https://forum.test:443/a/../rules"}, place=FORUM),
+        SHOP,
+    ),
     "profile-instagram": (
         PROFILE,
         _workspace(

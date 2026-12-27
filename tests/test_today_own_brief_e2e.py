@@ -350,8 +350,7 @@ with sync_playwright() as p:
                 expect(page.locator("#museSetupNotice")).to_be_visible()
                 expect(page.locator("#msBrief .ms-brief-columns")).not_to_be_visible()
                 assert page.locator("#msBrief .ms-triage").count() == 0
-                assert len(own_requests()) == 1
-                assert replies[-1].status == 409
+                assert not own_requests(), own_requests()
                 assert "setup private result" not in page.locator("#msBrief").text_content()
             else:
                 settled("See what a daily brief looks like")

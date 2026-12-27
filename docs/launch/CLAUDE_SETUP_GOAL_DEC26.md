@@ -47,9 +47,9 @@ author. Tests that pinned the old behaviour were changed on purpose:
 - `test_any_business_home_e2e.py`: expected "Goal: Share what you do" for a seller whose goal is
   "More client inquiries".
 
-## Open
+## Results follow-up on the local Dec 26 branch
 
-- **Results page (Codex has `progress.html`):** a consultant without a goal, or with a goal such as
-  `audience`, is asked "How many orders or bookings?" and the page saves `orders`. The server's
-  `primary_count` says `inquiries` for them. The stored answer still wins, so nothing is misjudged,
-  but the page and the server should ask for the same thing.
+The form now asks a consultant with no goal or an `audience` goal about inquiries,
+matching `primary_count`. An order entered on the earlier form stays visible and
+editable when correcting that result. See [the integration notes](CODEX_CHANNEL_LEARNING_DEC22.md)
+for the browser tests and release status.

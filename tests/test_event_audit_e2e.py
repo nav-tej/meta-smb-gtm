@@ -131,7 +131,7 @@ with sync_playwright() as p:
         #     post, and the next result does not.
         ctx, page, errors = new_page(browser, TRACK, user="lls-trial")
         posts = []
-        replies = ["refuse", "offline", "ok", "ok"]
+        replies = ["refuse", "offline", "empty", "ok", "ok"]
 
         def outcomes(route):
             if route.request.method != "POST":
@@ -143,8 +143,11 @@ with sync_playwright() as p:
                     {"detail": "Your workspace changed in another tab. Reload and try again."}))
             if reply == "offline":
                 return route.abort("failed")
+            result = {} if reply == "empty" else {
+                **posts[-1], "id": f"saved-{len(posts)}", "created_at": "2026-12-25T01:00:00Z"
+            }
             return route.fulfill(status=200, content_type="application/json",
-                                 body=json.dumps({"outcome": {}, "summary": {}}))
+                                 body=json.dumps({"outcome": result, "summary": {}}))
 
         page.route("**/api/v1/outcomes", outcomes)
         page.goto(BASE + LINK, wait_until="networkidle", timeout=20000)
@@ -162,6 +165,12 @@ with sync_playwright() as p:
         assert "post=post_1" in page.url, page.url
         assert tracked(page, "result_logged") == []
         assert page.evaluate(KEPT) == before
+        # An HTTP success without a saved result is not evidence for an event.
+        log_result(page, "Spring mug post")
+        page.wait_for_function(
+            "() => document.getElementById('pgFormError').innerText.includes('confirm your')",
+            timeout=5000)
+        assert tracked(page, "result_logged") == [] and page.evaluate(KEPT) == before
         log_result(page, "Spring mug post")
         page.wait_for_function("() => !document.getElementById('pgLogModal').open", timeout=5000)
         assert page.locator("#pgFormError").is_hidden()
@@ -170,9 +179,9 @@ with sync_playwright() as p:
         page.wait_for_function(
             "() => (window.__tracked || []).filter(e => e[0] === 'result_logged').length === 2",
             timeout=5000)
-        assert [b["title"] for b in posts] == ["Spring mug post"] * 3 + ["Second result"], posts
-        assert posts[2]["post_id"] == "post_1" and posts[2]["campaign_id"] == "cmp_0123456789ab"
-        assert "post_id" not in posts[3] and "campaign_id" not in posts[3], posts[3]
+        assert [b["title"] for b in posts] == ["Spring mug post"] * 4 + ["Second result"], posts
+        assert posts[3]["post_id"] == "post_1" and posts[3]["campaign_id"] == "cmp_0123456789ab"
+        assert "post_id" not in posts[4] and "campaign_id" not in posts[4], posts[4]
         assert [e[1]["saved_to"] for e in tracked(page, "result_logged")] == ["account", "account"]
         assert errors == [], errors
 

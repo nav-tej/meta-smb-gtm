@@ -1,8 +1,8 @@
 """Starter posts: the post a visitor wrote on our home page, once they mark it posted.
 
-The words stay in the seller's browser. Marking the post posted saves only its title, channel
-and date in the workspace (`document.starter_posts`), so a result can name the post and Home can
-say what to change next. A starter post belongs to no campaign.
+The words stay in the seller's browser. Marking the post posted saves its title, channel,
+goal and date in the workspace (`document.starter_posts`). Results links to the post and
+Home suggests what to change next. A starter post belongs to no campaign.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException
 
+from src.models.outcome import decided_counts, is_typed, primary_count, result_goal_count
 from src.models.starter_posts import StarterNext, StarterPostRequest, StarterPostResponse
 from src.services import campaigns
 from src.services.accounts import AccountSession, load_workspace, save_workspace
@@ -44,6 +45,7 @@ def with_post(
         "id": pid,
         "offer_ref": body.title,
         "channel": body.channel,
+        **({"starter_goal": body.starter_goal} if body.starter_goal else {}),
         "posted": True,
         "posted_at": now.astimezone(UTC).isoformat(),
     }
@@ -79,9 +81,14 @@ async def mark_posted(account: AccountSession, body: StarterPostRequest) -> Star
     raise AssertionError("unreachable")
 
 
-def _logged_at(result: dict[str, Any]) -> datetime:
-    when = campaigns._when(result.get("created_at")) or campaigns._when(result.get("date"))
-    return when or campaigns._EARLIEST
+def logged_at(result: dict[str, Any]) -> datetime:
+    """Use the most recent correction, with the date alone for older saved results."""
+    return (
+        campaigns._when(result.get("updated_at"))
+        or campaigns._when(result.get("created_at"))
+        or campaigns._when(result.get("date"))
+        or campaigns._EARLIEST
+    )
 
 
 def view(document: dict[str, Any], *, now: datetime | None = None) -> StarterNext | None:
@@ -105,23 +112,43 @@ def view(document: dict[str, Any], *, now: datetime | None = None) -> StarterNex
         return None
     results = campaigns.outcomes(document)
     own = [r for r in results if r.get("post_id") == pid]
-    result = max(own, key=_logged_at, default=None)
-    since = max(posted_at, _logged_at(result)) if result else posted_at
-    if any(_logged_at(r) > since for r in results if r.get("post_id") != pid):
+    result = max(reversed(own), key=logged_at, default=None)
+    since = max(posted_at, logged_at(result)) if result else posted_at
+    if any(logged_at(r) > since for r in results if r.get("post_id") != pid):
         return None
     channel = campaigns._channel_id(post.get("channel"), "")
     href = "/progress?" + urlencode(
         {"title": campaigns._link_title(title), "channel": channel, "post": pid}
     )
+    change = campaigns.posted_change(post, result, document, channel, now=now or datetime.now(UTC))
+    recheck = None
+    if (
+        change.kind == "measure_next_time"
+        and result
+        and is_typed(result)
+        and result.get("id")
+        and campaigns._when(result.get("created_at"))
+        and not result.get("campaign_id")
+    ):
+        # A measured zero is a complete answer. Leave edits available in Results,
+        # but only prompt here if the original question still needs an answer.
+        setup = campaigns._dict(document.get("onboarding"))
+        current = primary_count(setup)
+        metric = result_goal_count(result, result_goal_count(post, current))
+        if metric and metric not in decided_counts(result):
+            recheck = href
+            original = campaigns._goal_words(metric, setup, result.get("starter_goal"))
+            if original != campaigns._goal_words(current, setup):
+                label = original.to_count
+                change.why = f"{change.why} You can still add {label} for that post."
     return StarterNext(
         post_id=pid,
         title=title,
         channel=channel,
         posted_at=posted_at.isoformat(),
         log_href=None if result else href,
-        next_change=campaigns.posted_change(
-            post, result, document, channel, now=now or datetime.now(UTC)
-        ),
+        recheck_href=recheck,
+        next_change=change,
     )
 
 

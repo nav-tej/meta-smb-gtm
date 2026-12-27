@@ -185,7 +185,7 @@
     } catch (_) { /* Not remembered: the seller's edits still win on the next open. */ }
   }
   function isVenueHost(host) {
-    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    const h = String(host || '').toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
     return VENUE_HOSTS.some(v => h === v || h.endsWith(`.${v}`));
   }
   // The buyer's link: a public http(s) page, never a place to share (buyerLink in demo-run.js).
@@ -197,25 +197,36 @@
     if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
     return isVenueHost(host) ? '' : href;
   }
-  // An address as a page: "www.", a trailing slash and the scheme don't make another page
-  // (_page in campaigns.py).
-  function pageKey(href) {
-    const url = new URL(href);
-    return `${url.host.replace(/^www\./, '')}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+  // A saved place as a page: its host (and port) without "www.", its path without a trailing
+  // slash, and its query; the scheme doesn't make another page (_page in campaigns.py).
+  function placePage(raw) {
+    const href = safeURL(String(raw || ''));
+    if (!href) return '';
+    const u = new URL(href);
+    return `${u.host.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
   }
-  // The first link buyers can act on, or '' (the server's rule, _buyer_url in campaigns.py):
-  // never a venue host, nor a place to share the seller saved on any campaign.
-  function firstBuyerLink(candidates, saved) {
-    const places = new Set();
-    for (const campaign of Array.isArray(saved?.campaigns) ? saved.campaigns : []) {
-      for (const place of Array.isArray(campaign?.destinations) ? campaign.destinations : []) {
-        const href = safeURL(place?.url);
-        if (href) places.add(pageKey(href));
+  // Every place the seller saved on any campaign (a community, event or submission page),
+  // whatever its eligibility.
+  function savedPlacePages(campaigns) {
+    const pages = new Set();
+    for (const c of Array.isArray(campaigns) ? campaigns : []) {
+      for (const d of Array.isArray(c?.destinations) ? c.destinations : []) {
+        const page = placePage(d?.url);
+        if (page) pages.add(page);
       }
     }
-    for (const candidate of candidates) {
-      const link = starterBuyerLink(candidate);
-      if (link && !places.has(pageKey(link))) return link;
+    return pages;
+  }
+  // The saved shop links a draft tries for its buyer link, in order (MAX_SHOP_LINKS on the server).
+  const MAX_SHOP_LINKS = 10;
+  // Create's campaign fallbacks (a setup post's offer page, the saved offer page, the shop
+  // links): the first candidate buyers can act on. An address on a venue host or a place the
+  // seller saved on a campaign is a place to share, never the buyer's link (Dec 24, as the
+  // server's create_post since Dec 23).
+  function fallbackBuyerLink(candidates, places) {
+    for (const raw of candidates) {
+      const href = starterBuyerLink(String(raw || ''));
+      if (href && !places.has(placePage(href))) return href;
     }
     return '';
   }
@@ -429,7 +440,15 @@
   function extractCampaignEvidence(view) {
     const rawResult =
       view?.last_result && typeof view.last_result === 'object' ? view.last_result : null;
+    const channel = view?.channel_history?.experiment_channel;
+    const advice = view?.next_change;
+    const experiment = channel && view?.campaign?.status === 'active' && !view.needs_review
+      && channel === view.campaign.channel && advice?.kind === 'repeat_with_one_change'
+      && typeof advice.why === 'string' && typeof advice.change === 'string'
+      ? { channel, goal: view.campaign.goal, why: advice.why, change: advice.change }
+      : null;
     return {
+      experiment,
       researchCheckedAt:
         typeof view?.research_checked_at === 'string' ? view.research_checked_at : null,
       lastResult: rawResult
@@ -758,12 +777,16 @@
     }
   }
 
-  function renderCampaignPostEvidence(container, evidence) {
+  function renderCampaignPostEvidence(container, evidence, draft) {
     if (!container || typeof document.createElement !== 'function') return;
     const researchDate = formatMonthDay(evidence?.researchCheckedAt);
     const lastResult = evidence?.lastResult || null;
     const logHref = safeLogHref(evidence?.logHref);
-    const key = JSON.stringify({ researchDate, lastResult, logHref });
+    const experiment = draft?.status === 'draft' && evidence?.experiment
+      && evidence.experiment.channel === draft.channel && draft.channel === state.channel
+      && (!draft.goal || draft.goal === evidence.experiment.goal)
+      ? evidence.experiment : null;
+    const key = JSON.stringify({ researchDate, lastResult, logHref, experiment });
     if (!container.hidden && container.dataset?.evidenceKey === key) return;
 
     container.hidden = false;
@@ -821,6 +844,15 @@
       }
       container.append(emptyRow);
     }
+    if (experiment) {
+      const line = document.createElement('p');
+      line.className = 'today-cpost-evidence-line';
+      line.setAttribute('data-evidence-experiment', '');
+      const suggestion = document.createElement('strong');
+      suggestion.textContent = experiment.change;
+      line.append(experiment.why + ' ', suggestion);
+      container.append(line);
+    }
   }
 
   function renderCampaignPostUi() {
@@ -856,9 +888,8 @@
       return;
     }
 
-    renderCampaignPostEvidence(evidenceBox, campaignPostState.evidence);
-
     const post = campaignPostState.serverPost || {};
+    renderCampaignPostEvidence(evidenceBox, campaignPostState.evidence, post);
     const status = String(post.status || 'draft').toLowerCase();
     const postedDate = status === 'posted' ? shortDate(post.posted_at || '') : '';
     const match = String(post.cell_match || 'none');
@@ -1534,14 +1565,20 @@
   }
 
   function buildLogResultHref() {
-    const titleHint = String(state.setupPostTitle || state.product?.title || '').trim().slice(0, 80);
+    const postId = state.campaignPostId || state.setupPostId || (isStarterPost() ? state.starterPost.postId : '');
+    const titleHint = String((postId && state.setupPostTitle) || state.product?.title || '').trim().slice(0, 80);
     if (!titleHint) return state.campaignId ? `/progress?campaign=${encodeURIComponent(state.campaignId)}` : '/progress';
     const parts = [
       `title=${encodeURIComponent(titleHint)}`,
       `channel=${encodeURIComponent(state.channel || '')}`,
     ];
-    const postId = state.campaignPostId || state.setupPostId || (isStarterPost() ? state.starterPost.postId : '');
     if (postId) parts.push(`post=${encodeURIComponent(postId)}`);
+    if (!postId && isStarterPost() && draftOwner && !isEffectiveSample()) {
+      const starter = readOwnStarter(draftOwner);
+      if (starter && starterFlow(starter) === state.starterPost.flow && starter.title === state.product.title) {
+        parts.push('from=starter');
+      }
+    }
     if (state.campaignId && CMP_ID_RE.test(state.campaignId)) parts.push(`campaign=${encodeURIComponent(state.campaignId)}`);
     return `/progress?${parts.join('&')}`;
   }
@@ -1880,7 +1917,10 @@
       state.handoff = null;
       state.setupPostId = null;
       state.setupPostTitle = starter.title;
-      state.starterPost = { flow: starterFlow(starter), title: starter.title, channel: state.channel, postId: '' };
+      state.starterPost = {
+        flow: starterFlow(starter), title: starter.title, channel: state.channel,
+        goal: starter.goal, postId: '',
+      };
       state.campaignId = null;
       state.campaignName = '';
       state.campaignOfferRef = '';
@@ -2200,6 +2240,28 @@
     }
     if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
+    const steps = campaignPostState?.serverPost?.structure_steps;
+    if (!isCampaignPostReadOnly() && Array.isArray(steps)) {
+      // Match playbooks.opening_ask and next_step_asks. The last step is the CTA,
+      // and brackets in the seller's own writing are fine.
+      const prompts = steps.slice(0, -1).map((step, index) => {
+        const text = typeof step === 'string' ? step.trim() : '';
+        const ask = index === 0 ? text.replace(/^hook:\s*/i, '') : text;
+        return ask ? `[${ask[0].toUpperCase()}${ask.slice(1)}]` : '';
+      }).filter(Boolean);
+      // Newsletter prompts can be shortened to their field labels during editing.
+      for (const label of ['Subject', 'Preheader']) {
+        if (prompts.some(prompt => prompt.startsWith(`[${label}:`))) prompts.push(`[${label}]`);
+      }
+      const words = currentCampaignPostWords();
+      for (const [field, id] of [['hook', 'postHook'], ['caption', 'postCaption'], ['cta', 'campaignPostCta']]) {
+        if (prompts.some(prompt => words[field].includes(prompt))) {
+          notice('Replace the prompt in brackets with your own words first.', true);
+          $(id)?.focus();
+          return false;
+        }
+      }
+    }
     if (state.channel === 'x' && captionText().length > 280) { notice('Shorten your X post to 280 characters including the link.', true); return false; }
     return true;
   }
@@ -2336,6 +2398,7 @@
     const url = $('productLink').value.trim(); if (url && !safeURL(url)) { notice('Use a complete http or https listing link.', true); return; }
     const product = { title: $('productName').value.trim(), seller: $('sellerName').value.trim(), description: $('productDescription').value.trim(), price: $('price').value.trim(), destination_url: safeURL(url), destination: $('destination').value, collection: $('collection').value.trim() };
     if (!product.title) return;
+    if (product.title !== state.product.title) state.starterPost = null;
     if (campaignPostState && !isCampaignPostReadOnly()) {
       state.product = { ...state.product, ...product, placeholder: false };
       if ($('campaignPostDestUrl')) $('campaignPostDestUrl').value = product.destination_url || '';
@@ -3118,7 +3181,11 @@
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': owner },
-        body: JSON.stringify({ flow_id: from.flow, title: from.title, channel: from.channel, expected_owner: owner }),
+        body: JSON.stringify({
+          flow_id: from.flow, title: from.title, channel: from.channel, expected_owner: owner,
+          starter_goal: ['subscribers', 'book_sales', 'sale', 'call', 'reply', 'message'].includes(from.goal)
+            ? from.goal : undefined,
+        }),
         ...(ctrl ? { signal: ctrl.signal } : {}),
       });
       if (!resp.ok) return false;
@@ -3619,6 +3686,8 @@
           ...(Array.isArray(researchMeta.past_posts) ? researchMeta.past_posts : []),
         ];
         const workspaceCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
+        const placesToShare = savedPlacePages(workspaceCampaigns);
+        const shopLinks = shopUrls.slice(0, MAX_SHOP_LINKS);
         let matchedSetupPost = requestedSetupPostId
           ? setupFirstPosts.find(p => p && typeof p === 'object' && String(p.id || '') === requestedSetupPostId) || null
           : null;
@@ -3826,9 +3895,10 @@
               state.setupPostId = String(matchedSetupPost.id);
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
-              // The buyer's link: the post's offer page, else a shop link. A place to share is
-              // never the buyer's link, whichever of these it comes through.
-              const destUrl = firstBuyerLink([matchedSetupPost.offer_source_url, ...shopUrls], ws?.document);
+              // The buyer's link: the post's offer page, else the first usable shop link. A place
+              // to share (a venue host, or a community or event saved on a campaign) is never
+              // the buyer's link (Dec 22 growth review; Dec 24 for these fallbacks).
+              const destUrl = fallbackBuyerLink([matchedSetupPost.offer_source_url, ...shopLinks], placesToShare);
               state.product = {
                 title: setupTitle,
                 description: setupCaption.slice(0, 1500),
@@ -3901,13 +3971,14 @@
                 audCard?.why_they_buy || `Share ${cmpTitle} with ${state.campaignName || 'your buyers'}.`
               ).trim();
               state.draftBaselineText = `${draftHook}\n${draftCaption}`.trim();
-              // The buyer's link: this offer's own page, else a shop link. Never a place to share
-              // or the page an audience was seen on (Dec 22 growth review).
+              // The buyer's link: this offer's own page, else the first usable shop link. Never
+              // the page an audience was seen on, or a place to share: a venue host, or a
+              // community or event saved on a campaign (Dec 22 growth review; Dec 24 here).
               const savedOffer = researchMeta.offer && typeof researchMeta.offer === 'object' ? researchMeta.offer : {};
               const offerPage = String(savedOffer.title || '').trim() === String(matchedCampaign.offer_ref || '').trim()
                 ? savedOffer.source_url
                 : '';
-              const destUrl = firstBuyerLink([offerPage, ...shopUrls], ws?.document);
+              const destUrl = fallbackBuyerLink([offerPage, ...shopLinks], placesToShare);
               state.product = {
                 title: cmpTitle,
                 description: draftCaption.slice(0, 1500),
@@ -3955,7 +4026,7 @@
                 seller: shopName || state.product.seller || '',
                 collection: '',
                 price: String(chosenProfileItem.price || '').trim().slice(0, 40),
-                destination_url: firstBuyerLink([chosenProfileItem.url, chosenProfileItem.source_url, ...shopUrls], ws?.document),
+                destination_url: fallbackBuyerLink([chosenProfileItem.url, chosenProfileItem.source_url, ...shopLinks], placesToShare),
                 destination: 'website',
                 placeholder: false,
               };

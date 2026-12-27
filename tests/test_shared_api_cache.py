@@ -11,6 +11,7 @@ guest. Account routes, a seller's own brief and an explicit rebuild stay uncache
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -57,6 +58,17 @@ def test_shared_responses_are_cacheable_and_never_read_the_account(
     client: TestClient, monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     _never_read_the_account(monkeypatch)
+    if path.startswith("/api/v1/daily-brief"):
+        # The test suite disables the disk cache. Both requests rebuild the sample,
+        # so hold generated_at constant even if they straddle a second boundary.
+        instant = datetime.now(UTC)
+
+        class BriefClock(datetime):
+            @classmethod
+            def now(cls, tz: Any = None) -> datetime:
+                return instant.astimezone(tz) if tz else instant.astimezone().replace(tzinfo=None)
+
+        monkeypatch.setattr("src.services.daily_brief.datetime", BriefClock)
     guest = client.get(path)
     signed_in = TestClient(app, cookies={"muse_access": "someone-elses-session"}).get(path)
     assert guest.status_code == 200, (path, guest.text[:200])

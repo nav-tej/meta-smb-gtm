@@ -13,7 +13,7 @@ Covers:
    - 0 vs "I don't know" (status: unknown, measured: [], no numbers) vs "Check later"
      (saves nothing, keeps log link on /progress and on Home);
    - optional extras (reach, clicks, revenue) sent only when filled and listed in measured;
-   - legacy form preserved when opened without a post link;
+   - without a post link the same typed form runs (Dec 23; the legacy form saved a blank as 0);
    - result_logged carries counted: yes | no | unknown beside has_orders.
 2. Nothing reads a missing number as 0:
    - /progress shows "Not counted yet" for uncounted revenue and null net_roi_usd;
@@ -62,15 +62,15 @@ def test_typed_results_ui_static_versions_and_safety_contracts() -> None:
     )
     for page in shell_pages:
         html = (REPO_ROOT / "src/api/static" / page).read_text(encoding="utf-8")
-        assert "muse-shell.js?v=20261222-tr1" in html, page
+        assert "muse-shell.js?v=20261225-brief1" in html, page
 
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
-    assert "campaign-workspace.css?v=20261222-tr1" in profile_html
-    assert "campaign-workspace.js?v=20261223-wl1" in profile_html
+    assert "campaign-workspace.css?v=20261224-ch1" in profile_html
+    assert "campaign-workspace.js?v=20261224-ch1" in profile_html
 
     for page in ("index.html", "welcome.html"):
         html = (REPO_ROOT / "src/api/static" / page).read_text(encoding="utf-8")
-        assert "welcome.js?v=20261226-st1" in html, page
+        assert "welcome.js?v=20261226-results1" in html, page
 
     for asset in ("progress.html", "campaign-workspace.js"):
         src = (REPO_ROOT / "src/api/static" / asset).read_text(encoding="utf-8")
@@ -198,7 +198,11 @@ with sync_playwright() as p:
             assert page.locator("#pgLogModal").evaluate("d => d.open") is True
             assert page.locator("#pgGoalQuestion").inner_text().strip() == "How many new subscribers?"
             assert page.locator("#pgGoalCount").get_attribute("data-goal-field") == "signups"
-            assert page.locator("#pgLegacyOrdersWrap").is_hidden()
+            # Dec 23: copies sold stay countable beside the subscribers question, split apart
+            # from bookings (the old combined "Orders / bookings" box is gone).
+            assert page.locator("#pgOrdersWrap").is_visible()
+            assert page.locator("#pgFormOrdersLabel").inner_text().strip() == "Copies sold"
+            assert page.locator("#pgBookingsWrap").is_hidden()
             assert page.locator("#pgCheckLaterBtn").is_visible()
             min_target_44(page.locator("#pgCheckLaterBtn"), "check later btn", width)
             no_overflow(page, "sub modal", width)
@@ -313,15 +317,17 @@ with sync_playwright() as p:
             ev = [e[1] for e in page.evaluate("() => window.__tracked || []") if e[0] == "result_logged"]
             assert ev[-1]["has_orders"] is False and ev[-1]["counted"] == "no", ev[-1]
 
-            # Without a post link: legacy form stays intact.
+            # Without a post link (Dec 23): the same typed form, with Cancel instead of Check later,
+            # so a blank is never saved as 0 here either.
             page.click("#pgOpenLogBtn")
             page.wait_for_function("() => document.getElementById('pgLogModal').open", timeout=5000)
-            assert page.locator("#pgTypedGoalBox").is_hidden()
-            assert page.locator("#pgFormOrders").is_visible()
+            assert page.locator("#pgTypedGoalBox").is_visible()
+            assert page.locator("#pgGoalQuestion").inner_text().strip() == "How many orders?"
+            assert page.locator("#pgOrdersWrap").is_hidden()
             assert page.locator("#pgCheckLaterBtn").is_hidden()
             assert page.locator("#pgCancelBtn").is_visible()
             page.fill("#pgFormTitle", "Offline market stall")
-            page.fill("#pgFormOrders", "2")
+            page.fill("#pgGoalCount", "2")
             page.fill("#pgFormRevenue", "96")
             with page.expect_response(
                 lambda r: r.url.split("?")[0].endswith("/api/v1/outcomes") and r.request.method == "POST",
@@ -329,8 +335,11 @@ with sync_playwright() as p:
             ) as resp:
                 page.click("#pgSubmitBtn")
             assert resp.value.status == 200, resp.value.text()
-            assert "measured" not in posts[-1] and "status" not in posts[-1], posts[-1]
+            assert posts[-1]["status"] == "reported", posts[-1]
+            assert posts[-1]["measured"] == ["orders", "revenue"], posts[-1]
             assert posts[-1]["orders"] == 2 and posts[-1]["revenue"] == 96
+            for omitted in ("reach", "clicks", "inquiries", "bookings", "signups"):
+                assert omitted not in posts[-1], (omitted, posts[-1])
             no_overflow(page, "sales results", width)
             assert errors == [], errors
             ctx.close()
@@ -434,7 +443,8 @@ print("GOALS_AND_ANSWERS_OK")
             assert "reach" not in sales_saved[0] and "revenue" not in sales_saved[0]
             assert sales_saved[1]["measured"] == ["reach"] and sales_saved[1]["reach"] == 45
             assert "orders" not in sales_saved[1]
-            assert "measured" not in sales_saved[2] and sales_saved[2]["orders"] == 2
+            assert sales_saved[2]["measured"] == ["orders", "revenue"], sales_saved[2]
+            assert sales_saved[2]["orders"] == 2 and sales_saved[2]["revenue"] == 96
 
             leads_saved = stores[f"u-leads-{suffix}"]["document"]["outcomes"]
             assert len(leads_saved) == 2, leads_saved

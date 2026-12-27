@@ -17,6 +17,7 @@ from src.models.outcome import (
     OutcomeCount,
     OutcomeStatus,
     OutcomeSummary,
+    StarterGoal,
 )
 from src.services.accounts import AccountSession, resolve_account, verify_workspace_owner
 from src.services.outcomes import (
@@ -49,8 +50,8 @@ class OutcomeCreateRequest(BaseModel):
 
     `request_id` (Dec 23) is the page's retry key: the same key and content return the saved
     result without a second save; the same key with other content gets 409. There is no
-    `primary_metric` here: the server stamps the count the page asks for (`primary_count`), and
-    a client's value is ignored like any other field this request doesn't define."""
+    `primary_metric` here: the server stamps the count the page asks for. To correct a typed
+    result send its id and latest updated_at (created_at before the first correction)."""
 
     title: str = Field(min_length=1, max_length=150)
     date: str | None = None
@@ -69,6 +70,9 @@ class OutcomeCreateRequest(BaseModel):
     post_id: str | None = Field(default=None, max_length=120)
     campaign_id: str | None = Field(default=None, max_length=20)
     request_id: str | None = Field(default=None, pattern=REQUEST_ID_PATTERN)
+    previous_result_id: str | None = Field(default=None, min_length=1, max_length=120)
+    previous_updated_at: str | None = Field(default=None, min_length=1, max_length=64)
+    starter_goal: StarterGoal | None = None
 
 
 def _counts(body: OutcomeCreateRequest) -> dict[str, Any]:
@@ -178,12 +182,20 @@ async def create_outcome(
         "post_id": body.post_id,
         "campaign_id": body.campaign_id,
         "request_id": body.request_id,
+        "starter_goal": body.starter_goal,
     }
     if body.date:
         kwargs["date"] = body.date
     outcome = Outcome(**kwargs)
+    if body.starter_goal and (outcome.legacy or body.campaign_id or body.post_id):
+        raise HTTPException(422, "Open your starter separately to log its result.")
     try:
-        saved = await save_account_outcome(account, outcome)
+        saved = await save_account_outcome(
+            account,
+            outcome,
+            previous_result_id=body.previous_result_id,
+            previous_updated_at=body.previous_updated_at,
+        )
     except OutcomeError as err:
         raise HTTPException(status_code=err.status_code, detail=err.detail) from None
     # The summary comes from the history the save wrote: no second read that could fail after

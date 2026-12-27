@@ -113,6 +113,16 @@ def opening_ask(structure: PlaybookStructure) -> str:
     return f"[{step[:1].upper()}{step[1:]}]" if step else ""
 
 
+def next_step_asks(structure: PlaybookStructure) -> list[str]:
+    """The structure's steps after the opening, each in brackets for the seller to fill in, the
+    next step first: "description: why this piece fits it" reads "[Description: why this piece
+    fits it]". The last step is left out: in every reviewed structure it is the call to action,
+    button or link, which a draft carries on its own. Only the cell's own reviewed words, never a
+    claim."""
+    steps = (step.strip() for step in structure.steps[1:-1])
+    return [f"[{step[:1].upper()}{step[1:]}]" for step in steps if step]
+
+
 def lineage_tag(cell: PlaybookCell, structure_id: str, model_id: str) -> dict[str, str]:
     """The five fields every draft records (plan v2: built from day one)."""
     if structure_id not in {s.id for s in cell.structures}:

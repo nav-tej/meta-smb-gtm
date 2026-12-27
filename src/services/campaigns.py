@@ -44,11 +44,14 @@ from src.models.outcome import (
     COUNT_FIELDS,
     OutcomeCount,
     decided_counts,
+    goal_count,
+    is_typed,
     primary_count,
     read_result,
     result_goal_count,
 )
 from src.services import playbooks
+from src.services.channel_learning import channel_history, repeat_suggestion
 from src.services.competitor_checks import normalize_competitor_url
 
 logger = logging.getLogger(__name__)
@@ -247,6 +250,16 @@ def _platform(value: Any) -> str:
     return "" if text == "other" else text
 
 
+def result_time(result: dict[str, Any]) -> datetime:
+    """A correction changes which observation is current, while keeping its original log date."""
+    return _when(result.get("updated_at")) or _when(result.get("created_at")) or _EARLIEST
+
+
+def written_time(post: dict[str, Any], fallback: datetime | None = None) -> datetime | None:
+    """A regenerated setup post can reuse an old id. Only its own results belong to it."""
+    return _when(post.get("written_at")) or _when(post.get("created_at")) or fallback
+
+
 def logged_posts(
     posts: Iterable[dict[str, Any]],
     results: Iterable[dict[str, Any]],
@@ -263,6 +276,10 @@ def logged_posts(
     `written_at` is the fallback for older drafts without their own timestamp. A campaign post
     matches by id only: its log links always carry the id, and a campaign's posts share the
     offer's title, so a title can't tell them apart (Codex review, Dec 22).
+
+    A title credits a post only when both times are known (Dec 24): a post marked posted without
+    a readable `posted_at` may have gone out after the result, and a result without a readable
+    `created_at` can't show it came after the post, so either matches by its id only.
     """
     posted = sorted(
         (p for p in posts if _safe_id(p.get("id")) and (p.get("posted") or p.get("posted_at"))),
@@ -271,24 +288,43 @@ def logged_posts(
     by_id = {_safe_id(p.get("id")): p for p in posted}
     ordered = sorted(
         (r for r in results if isinstance(r, dict)),
-        key=lambda r: _when(r.get("created_at")) or _EARLIEST,
+        key=result_time,
     )
 
     def after_writing(result: dict[str, Any], post: dict[str, Any]) -> bool:
         created = _when(result.get("created_at"))
-        boundary = _when(post.get("written_at")) or _when(post.get("created_at")) or written_at
+        boundary = written_time(post, written_at)
         return boundary is None or created is None or created >= boundary
 
     matched: dict[str, dict[str, Any]] = {}
     for result in ordered:
         post_id = _safe_id(result.get("post_id"))
-        if post_id in by_id and post_id not in matched and after_writing(result, by_id[post_id]):
-            matched[post_id] = result
+        post = by_id.get(post_id)
+        if not post or not after_writing(result, post) or result.get("starter_goal"):
+            continue
+        # Older clients could append a second answer after an unknown one. Use
+        # the latest explicit typed answer and keep legacy matching one-to-one.
+        if is_typed(result):
+            published = _when(post.get("posted_at"))
+            if published and published > result_time(result):
+                continue
+            platform = _platform(result.get("channel"))
+            if platform in CHANNELS and platform != _platform(post.get("channel")):
+                continue
+            if (
+                result.get("campaign_id")
+                and post.get("campaign_id")
+                and result["campaign_id"] != post["campaign_id"]
+            ):
+                continue
+        elif post_id in matched:
+            continue
+        matched[post_id] = result
     for result in ordered:
         title = _norm(result.get("title"))
-        if result.get("post_id") or not title:
-            continue
         created = _when(result.get("created_at"))
+        if result.get("post_id") or result.get("starter_goal") or not title or created is None:
+            continue
         platform = _platform(result.get("channel"))
         for post in posted:
             pid = _safe_id(post.get("id"))
@@ -299,8 +335,10 @@ def logged_posts(
                 continue
             if platform and platform != _platform(post.get("channel")):
                 continue
+            # Only a post that went out before the result was logged; without a posting time we
+            # can't tell, so its own link is the only way to credit it.
             posted_at = _when(post.get("posted_at"))
-            if posted_at and created and posted_at > created:
+            if posted_at is None or posted_at > created:
                 continue
             matched[pid] = result
             break
@@ -353,13 +391,13 @@ def _is_posted(post: dict[str, Any]) -> bool:
     return bool(post.get("posted") or post.get("posted_at"))
 
 
-def _result_href(campaign: Campaign, post: dict[str, Any]) -> str:
+def _result_href(campaign: Campaign, post: dict[str, Any], *, standalone: bool = False) -> str:
     return "/progress?" + urlencode(
         {
             "title": _link_title(_post_title(post)),
             "channel": _channel_id(post.get("channel"), campaign.channel),
             "post": _safe_id(post.get("id")),
-            "campaign": campaign.id,
+            **({} if standalone else {"campaign": campaign.id}),
         }
     )
 
@@ -385,7 +423,7 @@ def _last_result(
 
     def recency(result: dict[str, Any]) -> tuple[datetime, datetime]:
         date = _when(result.get("date")) or _EARLIEST
-        return _when(result.get("created_at")) or date, date
+        return _when(result.get("updated_at")) or _when(result.get("created_at")) or date, date
 
     newest = max(candidates, key=recency)
     # Only project scalar fields, read from the stored record: a typed result's unmeasured
@@ -441,6 +479,9 @@ class _GoalWords(NamedTuple):
 
 
 _GOAL_WORDS: dict[str, _GoalWords] = {
+    "bookings": _GoalWords(
+        "nobody booked", "we don't know how many booked", "bookings", "booking", "bookings"
+    ),
     "orders": _GoalWords(
         "nobody ordered", "we don't know how many ordered", "orders", "order", "orders"
     ),
@@ -471,9 +512,14 @@ _COPIES = _GoalWords(
 )
 
 
-def _goal_words(goal: OutcomeCount, onboarding: dict[str, Any]) -> _GoalWords:
-    if goal == "orders" and onboarding.get("creator_kind") == "books":
-        return _COPIES
+def _goal_words(
+    goal: OutcomeCount, onboarding: dict[str, Any], starter_goal: str | None = None
+) -> _GoalWords:
+    if goal == "orders":
+        if starter_goal == "sale":
+            return _GOAL_WORDS["orders"]
+        if starter_goal == "book_sales" or onboarding.get("creator_kind") == "books":
+            return _COPIES
     return _GOAL_WORDS[goal]
 
 
@@ -524,33 +570,48 @@ def _undecided_why(known: dict[str, int | float], goal: OutcomeCount, words: _Go
     return f"{text[0].upper()}{text[1:]}, but {ask}."
 
 
+def post_metric(
+    document: dict[str, Any], campaign_id: str | None, post: dict[str, Any] | None
+) -> OutcomeCount | None:
+    """Resolve a verified link using the draft's original goal, then the campaign or setup."""
+    if campaign_id and (post is None or post.get("campaign_id") == campaign_id):
+        if post and _text(post.get("goal"), 40) in GOALS:
+            return goal_count(post["goal"])
+        campaign = next((c for c in campaigns(document) if c.id == campaign_id), None)
+        return goal_count(campaign.goal) if campaign else None
+    return goal_count(_dict(document.get("onboarding")).get("goal"))
+
+
+def _latest_posted(drafts: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Latest publication, with stored order breaking ties."""
+    posted = [(i, post) for i, post in enumerate(drafts) if _is_posted(post)]
+    if not posted:
+        return None
+    return max(posted, key=lambda pair: (_when(pair[1].get("posted_at")) or _EARLIEST, pair[0]))[1]
+
+
 def next_change(
     campaign: Campaign,
     document: dict[str, Any],
-    drafts: list[dict[str, Any]],
-    logged: dict[str, dict[str, Any]],
+    post: dict[str, Any] | None,
+    result: dict[str, Any] | None,
     *,
     now: datetime,
 ) -> NextChange:
     """One explainable change for an active campaign, from its latest posted post and the result
-    matched to that post (the contract's table, first row that applies). A result is judged by the
-    question the seller answered when they logged it (its stored `primary_metric`), else by the
-    one Results asks now (`primary_count`), so every goal has a count: an author who wants readers
-    is asked for copies sold. What to count next always follows the current question. For
-    inquiries, bookings are the separate step after one (setup saves "a booked call" as leads).
-    Only measured counts decide (`decided_counts`): an unmeasured count, or a legacy 0, never
-    does."""
-    posted = [(index, post) for index, post in enumerate(drafts) if _is_posted(post)]
-    if not posted:
+    matched to that post (the contract's table, first row that applies).
+
+    Use the recorded question, then the linked draft's goal, then the Results page's
+    current question. For the next post ask for the current count. Only measured counts
+    decide, and bookings are a separate step after inquiries.
+    """
+    if post is None:
         return NextChange(
             kind="finish_post",
             why=FINISH_WHY,
             keep=KEEP_OFFER,
             change="Finish and post your draft",
         )
-    # The post that went out last (stored order breaks ties), as the buyer link picks it.
-    _, post = max(posted, key=lambda pair: (_when(pair[1].get("posted_at")) or _EARLIEST, pair[0]))
-    result = logged.get(_safe_id(post.get("id")))
     return posted_change(post, result, document, campaign.channel, now=now)
 
 
@@ -562,11 +623,20 @@ def posted_change(
     *,
     now: datetime,
 ) -> NextChange:
-    """What one posted post's result says to change next: the rule for a campaign's latest post
-    and for a starter post. `channel` is used when the post names none we know."""
+    """Apply the same rules to a campaign's latest post and an account starter.
+
+    Campaign drafts and saved starters keep their original question. For older posts
+    fall back to setup. A saved result's question takes precedence in either case.
+    """
     onboarding = _dict(document.get("onboarding"))
     asked = primary_count(onboarding)
-    measure_next = _measure_change(_goal_words(asked, onboarding))
+    starter_metric = result_goal_count(post) if post.get("starter_goal") else None
+    # Before the first report, name the question Results will open. After a report,
+    # the correction keeps that question but the next post follows today's setup.
+    measure_goal = starter_metric if result is None and starter_metric else asked
+    measure_next = _measure_change(
+        _goal_words(measure_goal, onboarding, post.get("starter_goal") if result is None else None)
+    )
     if result is None or read_result(result)["status"] == "unknown":
         posted_at = _when(post.get("posted_at"))
         posted_on = _channel_id(post.get("channel"), channel)
@@ -580,14 +650,16 @@ def posted_change(
                 change="Nothing yet",
                 check_after=due.astimezone(UTC).isoformat(),
             )
+        # No numbers to judge: ask for the count the page asks for now.
         return NextChange(
             kind="measure_next_time",
             why=UNKNOWN_WHY if result is not None else NO_RESULT_WHY,
             keep=KEEP_OFFER,
             change=measure_next,
         )
-    goal = result_goal_count(result, asked) or asked
-    words = _goal_words(goal, onboarding)
+    linked = post_metric(document, post.get("campaign_id"), post)
+    goal = result_goal_count(result, starter_metric or linked) or asked
+    words = _goal_words(goal, onboarding, result.get("starter_goal"))
     known = decided_counts(result)
     if known.get("reach") == 0:
         # Nobody saw it, so the words weren't tested. An unmeasured reach never gets here.
@@ -603,22 +675,23 @@ def posted_change(
         known = {key: value for key, value in known.items() if key != "reach"}
     reach, clicks = known.get("reach"), known.get("clicks")
     done = known.get(goal)
-    booked = known.get("bookings") if goal == "inquiries" else None
+    booked = known.get("bookings") if goal in ("inquiries", "bookings") else None
+    inquiries = known.get("inquiries")
     if booked:
         return NextChange(
             kind="repeat_with_one_change",
-            why=_booked_why(done, booked),
+            why=_booked_why(inquiries, booked),
             keep=KEEP_WORKED,
             change=REPEAT_CHANGE,
         )
-    if booked == 0 and (done or clicks):
+    if booked == 0 and (inquiries or clicks):
         # People asked and nobody booked: the reply. People clicked and nobody booked: the page.
-        step = REPLY_STEP if done else BOOKING_PAGE_STEP
+        step = REPLY_STEP if inquiries else BOOKING_PAGE_STEP
         return NextChange(
             kind="check_path",
             why=(
-                f"{_amount(done, 'inquiry', 'inquiries')} came in and nobody booked."
-                if done
+                f"{_amount(inquiries, 'inquiry', 'inquiries')} came in and nobody booked."
+                if inquiries
                 else f"{_people(clicks)} clicked and nobody booked."
             ),
             keep="Your post",
@@ -671,7 +744,11 @@ def view(
         logged = logged_for(document)
     ids = [_safe_id(p.get("id")) for p in drafts]
     posted = [i for i, post in enumerate(drafts) if _is_posted(post)]
-    matched = [logged[pid] for pid in ids if pid in logged]
+    matched = [
+        logged[pid]
+        for pid in ids
+        if pid in logged and logged[pid].get("campaign_id") in (None, campaign.id)
+    ]
     checked_at = research(document).get("market_completed_at")
     counts: dict[str, Any] = {
         "drafts_total": len(drafts),
@@ -688,9 +765,28 @@ def view(
     total = len(drafts)
     # Paused, archived and review-only campaigns propose no change.
     if campaign.status == "active" and campaign.audience_id in audiences(document):
-        counts["next_change"] = next_change(
-            campaign, document, drafts, logged, now=now or datetime.now(UTC)
+        current = now or datetime.now(UTC)
+        counts["channel_history"] = channel_history(campaign, document, now=current)
+        # A shared setup post may already have been credited to a different campaign.
+        latest = _latest_posted(
+            [
+                draft
+                for draft, pid in zip(drafts, ids, strict=True)
+                if logged.get(pid, {}).get("campaign_id") in (None, campaign.id)
+            ]
         )
+        result = logged.get(_safe_id(latest.get("id"))) if latest else None
+        change = next_change(campaign, document, latest, result, now=current)
+        counts["next_change"] = repeat_suggestion(
+            counts["channel_history"], campaign, latest, change
+        )
+        if latest and change.kind == "measure_next_time":
+            if result and is_typed(result) and result.get("post_id") == latest.get("id"):
+                counts["recheck_href"] = _result_href(
+                    campaign, latest, standalone=not result.get("campaign_id")
+                )
+            elif result is not None or (unlogged is not None and latest is not drafts[unlogged]):
+                counts["recheck_href"] = _result_href(campaign, latest)
 
     if campaign.status != "active":
         label = "Paused" if campaign.status == "paused" else "Archived"
@@ -952,12 +1048,22 @@ def is_venue_host(host: str) -> bool:
 
 
 def _page(url: str) -> tuple[str, str, str]:
-    """A clean address as a page: its host (and port) without "www.", its path without a
-    trailing slash, and its query. The scheme doesn't make another page."""
+    """Compare clean addresses without the scheme, www, default port or trailing slash."""
     parts = urlsplit(url)
-    netloc = parts.netloc.lower()
-    netloc = netloc[4:] if netloc.startswith("www.") else netloc
-    return netloc, parts.path.rstrip("/"), parts.query
+    netloc = (parts.hostname or "").removeprefix("www.")
+    if parts.port is not None and parts.port != (443 if parts.scheme == "https" else 80):
+        netloc += f":{parts.port}"
+    # Browsers resolve dot segments, including encoded dots. Keep other escapes and
+    # interior empty segments intact, since those can refer to different pages.
+    path: list[str] = []
+    for segment in parts.path.removeprefix("/").split("/"):
+        dots = segment.lower().replace("%2e", ".")
+        if dots == "..":
+            if path:
+                path.pop()
+        elif dots != ".":
+            path.append(segment)
+    return netloc, ("/" + "/".join(path)).rstrip("/"), parts.query
 
 
 def _places_to_share(document: dict[str, Any]) -> set[tuple[str, str, str]]:
@@ -1015,7 +1121,7 @@ def _draft_words(
     by post count alone repeated draft 1's words on draft 4, on draft 2 with one saved fact, and
     across two cells). With no fact left for its angle, a draft asks for its structure's first
     step in brackets, for the seller to fill in; without a cell it opens with nothing. The
-    caption holds up to two more facts, in order after the hook.
+    caption never repeats the previous draft's words (`_caption`).
     """
     hooks = [_text(fact, 180) for fact in facts]
     owner: dict[str, str] = {}
@@ -1032,9 +1138,56 @@ def _draft_words(
             lead = min(mine, key=lambda i: last[hooks[i]])
     if lead is None:
         ask = playbooks.opening_ask(structure) if structure else ""
-        return _text(ask, 180), _text("\n\n".join(facts[:2]), 1200), ""
-    rest = [facts[(lead + step) % len(facts)] for step in range(1, min(3, len(facts)))]
-    return hooks[lead], _text("\n\n".join(rest), 1200), hooks[lead]
+        hook, opened_with = _text(ask, 180), ""
+    else:
+        hook = opened_with = hooks[lead]
+    previous = earlier[-1] if earlier else None
+    return hook, _caption(facts, lead, previous, structure), opened_with
+
+
+def _said(post: dict[str, Any] | None) -> list[str]:
+    """A draft's words as saved, spacing and case aside: the fact it opened with, its opening line
+    and its caption, a seller's edits included."""
+    if post is None:
+        return []
+    texts = (post.get("opened_with"), post.get("hook"), post.get("caption"))
+    return [_norm(text) for text in texts if isinstance(text, str) and text.strip()]
+
+
+def _repeats(text: str, said: list[str]) -> bool:
+    """`text` appears word for word in words already said (spacing and case aside), alone or
+    inside a longer sentence, never inside another word. Its first 180 characters count too:
+    that much of a fact is what an opening line holds."""
+    for form in {_norm(text), _norm(_text(text, 180))}:
+        pattern = re.compile(r"(?<!\w)" + re.escape(form) + r"(?!\w)")
+        if form and any(pattern.search(words) for words in said):
+            return True
+    return False
+
+
+def _caption(
+    facts: list[str],
+    lead: int | None,
+    previous: dict[str, Any] | None,
+    structure: playbooks.PlaybookStructure | None,
+) -> str:
+    """A new draft's caption: up to two saved facts after its opening, in order, that the
+    previous draft for this audience and offer didn't say word for word (Dec 24: with two saved
+    facts, the second draft was the first one's two sentences swapped). With none left, it asks
+    for the structure's next step in brackets (`playbooks.next_step_asks`), passing over a step
+    the previous draft already asked for, so the caption never repeats; without a cell it stays
+    empty. Never a claim the saved facts don't hold."""
+    said = _said(previous)
+    order = (
+        range(len(facts))
+        if lead is None
+        else [(lead + i) % len(facts) for i in range(1, len(facts))]
+    )
+    kept = [facts[i] for i in order if not _repeats(facts[i], said)][:2]
+    if kept:
+        return _text("\n\n".join(kept), 1200)
+    asks = playbooks.next_step_asks(structure) if structure else []
+    return next((ask for ask in asks if not _repeats(ask, said)), "")
 
 
 def create_post(
@@ -1159,6 +1312,7 @@ def create_post(
         "audience_id": campaign.audience_id,
         "offer_ref": offer,
         "channel": campaign.channel,
+        "goal": campaign.goal,
         "format": cell.format if cell else "",
         "source": "playbook",
         "cell_match": ("exact" if kind in cell.kinds else "other_kind") if cell else "none",

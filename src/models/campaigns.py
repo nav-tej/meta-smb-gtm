@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from src.models.content_plan import Channel
 
@@ -100,12 +100,35 @@ class NextChange(BaseModel):
     check_after: str | None = Field(default=None, max_length=64)
 
 
+class ChannelRow(BaseModel):
+    """Distinct posts on one channel and the subset with an explicit goal count."""
+
+    channel: Channel
+    posted: int = Field(ge=1)
+    measured: int = Field(ge=0)
+    positive_posts: int = Field(ge=0)
+    total: int | None = Field(ge=0)
+
+
+class ChannelHistory(BaseModel):
+    metric: Literal["orders", "signups", "inquiries"]
+    window_days: int = Field(ge=1)
+    rows: list[ChannelRow]
+    # Set only when this history supplied next_change, so Create can show the same
+    # experiment beside the matching draft without recomputing the decision.
+    experiment_channel: Channel | None = None
+    # For the current read only. Advice needs to know if this exact post contributed.
+    _positive_posts: dict[str, str] = PrivateAttr(default_factory=dict)
+
+
 class CampaignView(BaseModel):
     """A campaign as the pages read it: the record plus what to do next, derived on read."""
 
     campaign: Campaign
     next_action: NextAction
     next_change: NextChange = Field(default_factory=NextChange)
+    channel_history: ChannelHistory | None = None
+    recheck_href: str | None = None
     blocked_by: list[BlockReason] = Field(default_factory=list)
     needs_review: bool = False
     drafts_total: int = 0

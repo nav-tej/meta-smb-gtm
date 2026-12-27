@@ -290,12 +290,14 @@ def test_bookings_decide_only_after_inquiries() -> None:
     )
     readers = change(seller("author", "readers", typed(bookings=1)))
     assert (readers.kind, readers.why) == ("measure_next_time", service.NO_NUMBERS_WHY)
-    no_goal = change(seller("services", None, typed(clicks=4, bookings=0)))
-    assert (no_goal.kind, no_goal.why, no_goal.change) == (
-        "check_path",
-        "4 people clicked and nobody booked.",
-        BOOKING_PAGE,
-    )
+    for goal in (None, "audience"):
+        consultant = change(seller("services", goal, typed(clicks=4, bookings=0)))
+        assert consultant == NextChange(
+            kind="check_path",
+            why="4 people clicked and nobody booked.",
+            keep="Your post",
+            change=BOOKING_PAGE,
+        ), goal
 
 
 @pytest.mark.parametrize(
