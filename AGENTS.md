@@ -357,7 +357,15 @@
     - **The quality check** (`scripts/research_quality_check.py`, coordinator's fix on the
       candidate) reports a `seller` or `edited` link as info, a saved place included. Only a link we
       picked can fail.
-  - **Checks:** pending on the final tip.
+  - **Checks, on `f34ec54` (the next commit adds only this note):**
+    - gate 2,551 passed, 0 failed, nothing skipped. The same gate on `ad2f38a`, before #81's
+      follow-up, passed 2,528;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations 82/82, each set rerun on this commit: Codex's follow-up 7/7, server fixes 16/16,
+      Results page 16/16, typed links 23/23, quality check 4/4, and the combined `1d0e74e` set
+      16/16;
+    - preview 28/28 (`meta-smb-l5ael2s46`), cron off.
   - **Open, not in this candidate:**
     - the server doesn't know which question the page asked, so a first save typed before the goal
       changed in another tab is filed under the new goal;
