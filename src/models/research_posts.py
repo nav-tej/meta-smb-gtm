@@ -4,7 +4,37 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+MAX_RAW_SUGGESTIONS = 40
+
+
+class PostSuggestionLLM(BaseModel):
+    """One suggested line for one playbook step (Dec 27). The service checks every one before
+    it is kept (`post_suggestions.validate`); this only reads its shape."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    structure_id: str = Field(min_length=1, max_length=80)
+    step: int = Field(ge=0, le=7)
+    text: str | None = Field(default=None, max_length=2000)
+    inspired_by: list[str] = Field(default_factory=list)
+
+    @field_validator("step", mode="before")
+    @classmethod
+    def _no_bool_step(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("step is an index")
+        return value
+
+    @field_validator("inspired_by", mode="before")
+    @classmethod
+    def _ids(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list):
+            return []
+        return [v[:100] for v in value if isinstance(v, str)][:8]
 
 
 class PostDraftLLM(BaseModel):
@@ -24,6 +54,22 @@ class FirstPostsLLMOutput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     drafts: list[PostDraftLLM] = Field(min_length=1, max_length=3)
+    # Optional and lenient: an answer without suggestions, or with a malformed one, still
+    # saves its drafts. A bad item is dropped here; the rest are checked by the service.
+    suggestions: list[PostSuggestionLLM] = Field(default_factory=list)
+
+    @field_validator("suggestions", mode="before")
+    @classmethod
+    def _keep_readable(cls, value: Any) -> list[PostSuggestionLLM]:
+        if not isinstance(value, list):
+            return []
+        kept: list[PostSuggestionLLM] = []
+        for item in value[:MAX_RAW_SUGGESTIONS]:
+            try:
+                kept.append(PostSuggestionLLM.model_validate(item))
+            except ValidationError:
+                continue
+        return kept
 
 
 class VerifiedPostDraft(BaseModel):

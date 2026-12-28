@@ -42,6 +42,13 @@
         "a personal opener (one or two sentences)",
         "an excerpt the author chose, quoted",
         "one link"
+      ],
+      "asks": [
+        "A short, specific subject line",
+        "A short preview line that adds to the subject",
+        "A personal note from you, one or two sentences",
+        "A short passage from your book, in quotes",
+        "One link for readers to follow"
       ]
     },
     {
@@ -52,6 +59,12 @@
         "preheader",
         "where the idea came from",
         "one link"
+      ],
+      "asks": [
+        "A subject line about where the book came from",
+        "A short preview line that adds to the subject",
+        "Where the idea for the book came from",
+        "One link for readers to follow"
       ]
     }
   ],
@@ -95,7 +108,7 @@
       "confidence": "secondary"
     }
   ],
-  "version": 1,
+  "version": 2,
   "reviewed_at": "2026-12-03",
   "confidence": "curated-v1"
 }

@@ -38,6 +38,12 @@
         "what changed, with no invented numbers (only results the seller gave)",
         "one lesson others can use",
         "soft call to action"
+      ],
+      "asks": [
+        "A problem a client came to you with, in one line",
+        "What changed for them, using only real results you can share",
+        "One lesson others can use",
+        "A low-pressure invitation to get in touch"
       ]
     },
     {
@@ -48,6 +54,12 @@
         "what the seller sees instead, from their own work",
         "one practical step",
         "soft call to action"
+      ],
+      "asks": [
+        "Something people in your field often believe",
+        "What you see instead, from your own work",
+        "One practical step readers can take",
+        "A low-pressure invitation to get in touch"
       ]
     }
   ],
@@ -81,7 +93,7 @@
       "confidence": "secondary"
     }
   ],
-  "version": 1,
+  "version": 2,
   "reviewed_at": "2026-12-03",
   "confidence": "curated-v1"
 }

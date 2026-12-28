@@ -1,5 +1,6 @@
-"""The curated channel playbook (plan v2, playbook v1): strategy, calls to action, lengths and
-structures per channel x format x goal, with the kinds of seller each cell fits.
+"""The curated channel playbook (plan v2, playbook v2): strategy, calls to action, lengths and
+structures per channel x format x goal, with the kinds of seller each cell fits. Since v2 (Dec 27)
+every structure step has a seller-facing ask beside the reviewers' step (``CHANGELOG.md``).
 
 Cells live in ``data/playbooks/*.json`` and change only through reviewed PRs; nothing here learns.
 Every draft built from a cell records ``lineage_tag(...)`` so outcomes can be traced to the cell,
@@ -9,15 +10,15 @@ structure and version later.
 from __future__ import annotations
 
 import json
-import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 PLAYBOOK_DIR = Path(__file__).resolve().parents[2] / "data" / "playbooks"
 PROMPT_VERSION = "posts-v1"
+ASK_MAX_CHARS = 80
 
 
 class PlaybookCTA(BaseModel):
@@ -29,7 +30,25 @@ class PlaybookCTA(BaseModel):
 class PlaybookStructure(BaseModel):
     id: str = Field(min_length=1, max_length=60)
     name: str = Field(min_length=1, max_length=80)
+    # The reviewers' words: the paid model and the lineage tag read these.
     steps: list[str] = Field(min_length=2, max_length=8)
+    # What the seller sees for each step, in the same order (playbook v2, Dec 27). Create asks
+    # with them in brackets and lists them in the campaign guide.
+    asks: list[str]
+
+    @model_validator(mode="after")
+    def _one_seller_ask_per_step(self) -> PlaybookStructure:
+        if len(self.asks) != len(self.steps):
+            raise ValueError(f"{self.id}: {len(self.asks)} asks for {len(self.steps)} steps")
+        for ask in self.asks:
+            text = ask.strip()
+            if not 1 <= len(text) <= ASK_MAX_CHARS:
+                raise ValueError(f"{self.id}: an ask must be 1 to {ASK_MAX_CHARS} characters")
+            if not text[0].isupper():
+                raise ValueError(f"{self.id}: an ask starts with a capital letter: {text!r}")
+            if "[" in text or "]" in text:
+                raise ValueError(f"{self.id}: Create adds the brackets, not the ask: {text!r}")
+        return self
 
 
 class PlaybookExample(BaseModel):
@@ -107,20 +126,18 @@ def default_cta(cell: PlaybookCell) -> PlaybookCTA:
 
 
 def opening_ask(structure: PlaybookStructure) -> str:
-    """The structure's first step in brackets, for the seller to fill in: "hook: a belief in the
-    field" reads "[A belief in the field]". Only the cell's own reviewed words, never a claim."""
-    step = re.sub(r"(?i)^hook:\s*", "", structure.steps[0].strip())
-    return f"[{step[:1].upper()}{step[1:]}]" if step else ""
+    """The structure's first seller-facing ask in brackets, for the seller to replace with their
+    own words: myth-reality opens with "[Something people in your field often believe]". It asks;
+    it never claims anything about the seller."""
+    return f"[{structure.asks[0].strip()}]"
 
 
 def next_step_asks(structure: PlaybookStructure) -> list[str]:
-    """The structure's steps after the opening, each in brackets for the seller to fill in, the
-    next step first: "description: why this piece fits it" reads "[Description: why this piece
-    fits it]". The last step is left out: in every reviewed structure it is the call to action,
-    button or link, which a draft carries on its own. Only the cell's own reviewed words, never a
-    claim."""
-    steps = (step.strip() for step in structure.steps[1:-1])
-    return [f"[{step[:1].upper()}{step[1:]}]" for step in steps if step]
+    """The structure's seller-facing asks after the opening, each in brackets for the seller to
+    replace, the next step first: room-idea's caption asks "[Why this piece fits that idea]". The
+    last ask is left out: in every reviewed structure it is the call to action, button or link,
+    which a draft carries on its own. They ask; they never claim anything about the seller."""
+    return [f"[{ask.strip()}]" for ask in structure.asks[1:-1]]
 
 
 def lineage_tag(cell: PlaybookCell, structure_id: str, model_id: str) -> dict[str, str]:

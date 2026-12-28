@@ -37,6 +37,11 @@
         "hook: a line the author chose from the book, quoted",
         "why the author wrote it, one or two sentences",
         "call to action"
+      ],
+      "asks": [
+        "A line from your book, in quotes",
+        "Why you wrote it, in a sentence or two",
+        "What you'd like readers to do next"
       ]
     },
     {
@@ -46,6 +51,11 @@
         "hook: a question readers of the genre care about",
         "how the book answers it, without spoilers",
         "call to action"
+      ],
+      "asks": [
+        "A question readers of your genre care about",
+        "How your book answers it, without spoilers",
+        "What you'd like readers to do next"
       ]
     }
   ],
@@ -84,7 +94,7 @@
       "confidence": "unverified"
     }
   ],
-  "version": 1,
+  "version": 2,
   "reviewed_at": "2026-12-03",
   "confidence": "curated-v1"
 }

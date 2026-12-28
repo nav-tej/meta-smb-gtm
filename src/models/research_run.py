@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from src.models.seller import SellerMemoryEntry
 
 BusinessTypeChoice = Literal["products", "services", "both"]
+ExampleLine = Annotated[str, StringConstraints(min_length=1, max_length=160)]
 
 
 class CitedLine(BaseModel):
@@ -123,6 +124,9 @@ class VerifiedSimilarBusiness(BaseModel):
     why_similar: str = Field(default="", max_length=240)
     page_title: str = Field(default="", max_length=200)
     page_description: str = Field(default="", max_length=300)
+    # Up to 3 of the site's own headings, read by the same free fetch (Dec 27). Untrusted
+    # third-party text: setup's second call may borrow their shape, never their words.
+    example_lines: list[ExampleLine] = Field(default_factory=list, max_length=3)
     verified: bool = True
 
 

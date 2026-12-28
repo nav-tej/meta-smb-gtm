@@ -1,5 +1,17 @@
 # Return visits and result accuracy
 
+## Dec 28 resume checkpoint
+
+Nav requested an integration refresh of [#85](https://github.com/nav-tej/meta-smb-gtm/pull/85)
+before the report and weekly checks in [the handoff](HANDOFF_DEC28.md). Claude released
+#83 at `5418ad8`. This branch now includes integration `071b6f8`. All eight conflicts
+were the same script version. The HTML and seven tests now use `20261228-return1`.
+The campaign and quality checks merged without manual edits. Rerun all pytest
+files, both launch audits, eight Node contracts, mutations and the preview before
+marking ready. The PR will carry the exact commit and results. Local evidence lives
+under `/Users/nav/muse-worktrees/.coordinator/logs/codex-dec28/`.
+The notes below are the original Dec 27 record.
+
 ## Where to resume
 
 Use `codex/return-results-dec27` in `/Users/nav/muse-worktrees/return-goals-dec27`.

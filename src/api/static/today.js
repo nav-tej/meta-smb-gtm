@@ -937,6 +937,16 @@
       }
       guide.append(origin);
 
+      // Setup suggested some of these words (Dec 27): say so, and ask the seller to check them.
+      if (post.hook_source === 'suggestion' || post.caption_source === 'suggestion') {
+        const suggested = document.createElement('p');
+        suggested.className = 'today-cpost-suggested';
+        suggested.setAttribute('data-cpost-suggested', 'true');
+        const offerName = String(post.offer_ref || '').trim() || 'your offer';
+        suggested.textContent = `We suggested some of these words for ${offerName}, from your profile and how similar businesses describe their work. Make sure they're true for you before you post.`;
+        guide.append(suggested);
+      }
+
       if (isRevisit) {
         const rev = document.createElement('p');
         rev.className = 'today-cpost-revisit';
@@ -946,7 +956,12 @@
       }
 
       const sName = String(post.structure_name || '').trim();
-      const steps = Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : [];
+      // The seller-facing asks (playbook v2, Dec 27); a draft made before then has only the
+      // playbook's steps, which it lists as before.
+      const asks = Array.isArray(post.structure_asks) ? post.structure_asks.filter(Boolean) : [];
+      const steps = asks.length
+        ? asks
+        : (Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : []);
       if (sName) {
         const titleP = document.createElement('p');
         const strong = document.createElement('strong');
@@ -2317,8 +2332,10 @@
     btn.hidden = !canShareCurrentFormat();
   }
   // `prompts: false` skips the bracketed playbook prompts: "I posted this" comes after the post
-  // is already out, so it never stops there (Dec 26). Copy text, Get post and Share keep it.
-  function reviewed({ needPhoto = true, prompts: checkPrompts = true } = {}) {
+  // is already out, so it never stops there (Dec 26). Copy text, Get post and Share keep the
+  // check, and its notice offers `anyway` (Dec 27, Nav: avoid friction): "Copy anyway" accepts
+  // the prompts for this post and runs the action again, which then skips only that check.
+  function reviewed({ needPhoto = true, prompts: checkPrompts = true, anyway = null } = {}) {
     if (needPhoto && state.format !== 'text' && !state.image) {
       const msg = isBooks()
         ? 'Add a cover or photo first.'
@@ -2330,23 +2347,13 @@
     }
     if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
-    const steps = campaignPostState?.serverPost?.structure_steps;
-    if (checkPrompts && !isCampaignPostReadOnly() && Array.isArray(steps)) {
-      // Match playbooks.opening_ask and next_step_asks. The last step is the CTA,
-      // and brackets in the seller's own writing are fine.
-      const prompts = steps.slice(0, -1).map((step, index) => {
-        const text = typeof step === 'string' ? step.trim() : '';
-        const ask = index === 0 ? text.replace(/^hook:\s*/i, '') : text;
-        return ask ? `[${ask[0].toUpperCase()}${ask.slice(1)}]` : '';
-      }).filter(Boolean);
-      // Newsletter prompts can be shortened to their field labels during editing.
-      for (const label of ['Subject', 'Preheader']) {
-        if (prompts.some(prompt => prompt.startsWith(`[${label}:`))) prompts.push(`[${label}]`);
-      }
+    if (checkPrompts && campaignPostState && !campaignPostState.promptsAccepted && !isCampaignPostReadOnly()) {
+      // Only the playbook's own prompts stop here: brackets in the seller's writing are fine.
+      const prompts = campaignPostPrompts(campaignPostState.serverPost);
       const words = currentCampaignPostWords();
       for (const [field, id] of [['hook', 'postHook'], ['caption', 'postCaption'], ['cta', 'campaignPostCta']]) {
         if (prompts.some(prompt => words[field].includes(prompt))) {
-          notice('Replace the prompt in brackets with your own words first.', true);
+          notice('Replace the prompt in brackets with your own words first.', true, false, anywayAction(anyway));
           $(id)?.focus();
           return false;
         }
@@ -2354,6 +2361,46 @@
     }
     if (state.channel === 'x' && captionText().length > 280) { notice('Shorten your X post to 280 characters including the link.', true); return false; }
     return true;
+  }
+  // The prompts in brackets a campaign draft can hold, exactly as the server writes them
+  // (playbooks.opening_ask and next_step_asks): every seller-facing ask but the last, which is
+  // the call to action (`structure_asks`, playbook v2, Dec 27). A draft made before then holds
+  // the v1 prompts built from the playbook's steps, so those are matched as well.
+  function campaignPostPrompts(post) {
+    const asks = Array.isArray(post?.structure_asks) ? post.structure_asks : [];
+    const steps = Array.isArray(post?.structure_steps) ? post.structure_steps : [];
+    const prompts = asks.slice(0, -1).map(ask => {
+      const text = typeof ask === 'string' ? ask.trim() : '';
+      return text ? `[${text}]` : '';
+    }).filter(Boolean);
+    const older = steps.slice(0, -1).map((step, index) => {
+      const text = typeof step === 'string' ? step.trim() : '';
+      const ask = index === 0 ? text.replace(/^hook:\s*/i, '') : text;
+      return ask ? `[${ask[0].toUpperCase()}${ask.slice(1)}]` : '';
+    }).filter(Boolean);
+    // Newsletter prompts can be shortened to their field labels during editing.
+    for (const label of ['Subject', 'Preheader']) {
+      if (older.some(prompt => prompt.startsWith(`[${label}:`))) older.push(`[${label}]`);
+    }
+    return [...prompts, ...older];
+  }
+  // The prompt notice's "… anyway" button (secondary, like every notice action). Pressing it
+  // accepts the prompts for the post on screen, a flag on its campaignPostState that is never
+  // saved, so opening another post (or reloading) asks again, and runs the action once. A busy
+  // page, or a press after another post opened, runs nothing.
+  function anywayAction(anyway) {
+    const post = campaignPostState;
+    if (!post || !anyway || typeof anyway.run !== 'function') return null;
+    let pressed = false;
+    return {
+      text: anyway.text,
+      onClick: () => {
+        if (pressed || state.busy || campaignPostState !== post) return;
+        pressed = true;
+        post.promptsAccepted = true;
+        anyway.run();
+      },
+    };
   }
   async function makeClip() {
     if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') throw new Error('Video export is unavailable in this browser. Download a photo or follow the video direction in your plan.');
@@ -2371,7 +2418,7 @@
     });
   }
   async function getPost() {
-    if (state.busy || !reviewed()) return; lock(true, 'getPost');
+    if (state.busy || !reviewed({ anyway: { text: 'Get post anyway', run: getPost } })) return; lock(true, 'getPost');
     try {
       if (campaignPostState && !isCampaignPostReadOnly()) {
         const dirty = campaignPostDirtyChanges();
@@ -2391,7 +2438,7 @@
     } catch (error) { notice(error.message, true); } finally { lock(false); }
   }
   async function sharePost() {
-    if (state.busy || !reviewed() || !canShareCurrentFormat()) return;
+    if (state.busy || !reviewed({ anyway: { text: 'Share anyway', run: sharePost } }) || !canShareCurrentFormat()) return;
     lock(true, 'sharePost');
     let captionCopied = false;
     const fmt = state.format || 'image';
@@ -3226,8 +3273,9 @@
   }
   $('getPost').addEventListener('click', getPost);
   if ($('sharePost')) $('sharePost').addEventListener('click', sharePost);
-  $('copyOnly').addEventListener('click', async () => {
-    if (state.busy || !reviewed({ needPhoto: false })) return;
+  // Copy text. A named function, so the prompt notice's "Copy anyway" can run it again.
+  async function copyPost() {
+    if (state.busy || !reviewed({ needPhoto: false, anyway: { text: 'Copy anyway', run: copyPost } })) return;
     if (campaignPostState && !isCampaignPostReadOnly()) {
       const dirty = campaignPostDirtyChanges();
       if (Object.keys(dirty).length) {
@@ -3246,7 +3294,8 @@
     render();
     trackActivation(copied ? 'post_copied' : 'post_downloaded');
     notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.');
-  });
+  }
+  $('copyOnly').addEventListener('click', copyPost);
   // "I posted this" waits for this call with the page locked, so a request that never answers
   // gives up here and Create keeps the device's posted state ("on this device").
   const MARK_POSTED_TIMEOUT_MS = 8000;
