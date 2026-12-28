@@ -10,7 +10,6 @@ structure and version later.
 from __future__ import annotations
 
 import json
-import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -127,20 +126,18 @@ def default_cta(cell: PlaybookCell) -> PlaybookCTA:
 
 
 def opening_ask(structure: PlaybookStructure) -> str:
-    """The structure's first step in brackets, for the seller to fill in: "hook: a belief in the
-    field" reads "[A belief in the field]". Only the cell's own reviewed words, never a claim."""
-    step = re.sub(r"(?i)^hook:\s*", "", structure.steps[0].strip())
-    return f"[{step[:1].upper()}{step[1:]}]" if step else ""
+    """The structure's first seller-facing ask in brackets, for the seller to replace with their
+    own words: myth-reality opens with "[Something people in your field often believe]". It asks;
+    it never claims anything about the seller."""
+    return f"[{structure.asks[0].strip()}]"
 
 
 def next_step_asks(structure: PlaybookStructure) -> list[str]:
-    """The structure's steps after the opening, each in brackets for the seller to fill in, the
-    next step first: "description: why this piece fits it" reads "[Description: why this piece
-    fits it]". The last step is left out: in every reviewed structure it is the call to action,
-    button or link, which a draft carries on its own. Only the cell's own reviewed words, never a
-    claim."""
-    steps = (step.strip() for step in structure.steps[1:-1])
-    return [f"[{step[:1].upper()}{step[1:]}]" for step in steps if step]
+    """The structure's seller-facing asks after the opening, each in brackets for the seller to
+    replace, the next step first: room-idea's caption asks "[Why this piece fits that idea]". The
+    last ask is left out: in every reviewed structure it is the call to action, button or link,
+    which a draft carries on its own. They ask; they never claim anything about the seller."""
+    return [f"[{ask.strip()}]" for ask in structure.asks[1:-1]]
 
 
 def lineage_tag(cell: PlaybookCell, structure_id: str, model_id: str) -> dict[str, str]:

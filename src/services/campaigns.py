@@ -1414,6 +1414,9 @@ def create_post(
         "structure_id": structure.id if structure else None,
         "structure_name": structure.name if structure else "",
         "structure_steps": structure.steps if structure else [],
+        # What Create's guide lists for the seller, one per step (playbook v2, Dec 27). The
+        # prompts in brackets come from these too; posts made before then carry only the steps.
+        "structure_asks": structure.asks if structure else [],
         "revisit": revisit,
         "hook": hook,
         "caption": caption,

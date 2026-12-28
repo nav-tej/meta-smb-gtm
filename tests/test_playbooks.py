@@ -61,6 +61,18 @@ def test_every_step_has_one_ask_in_the_sellers_words() -> None:
             assert not BANNED.search(ask), (where, ask)
 
 
+def test_the_bracket_prompts_are_the_asks_and_the_last_one_is_never_asked() -> None:
+    """`opening_ask` and `next_step_asks` read the asks, never the reviewers' steps. The last ask
+    is the call to action: Create lists it, a draft never asks for it in brackets."""
+    for cell_id, structure in structures():
+        opening, later = playbooks.opening_ask(structure), playbooks.next_step_asks(structure)
+        assert opening == f"[{structure.asks[0]}]", (cell_id, structure.id)
+        assert later == [f"[{ask}]" for ask in structure.asks[1:-1]], (cell_id, structure.id)
+        assert f"[{structure.asks[-1]}]" not in [opening, *later], (cell_id, structure.id)
+    myth = next(s for c, s in structures() if (c, s.id) == ("linkedin.post.leads", "myth-reality"))
+    assert playbooks.opening_ask(myth) == "[Something people in your field often believe]"
+
+
 @pytest.mark.parametrize(
     "change",
     [

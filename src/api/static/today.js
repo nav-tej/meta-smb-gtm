@@ -941,7 +941,12 @@
       }
 
       const sName = String(post.structure_name || '').trim();
-      const steps = Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : [];
+      // The seller-facing asks (playbook v2, Dec 27); a draft made before then has only the
+      // playbook's steps, which it lists as before.
+      const asks = Array.isArray(post.structure_asks) ? post.structure_asks.filter(Boolean) : [];
+      const steps = asks.length
+        ? asks
+        : (Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : []);
       if (sName) {
         const titleP = document.createElement('p');
         const strong = document.createElement('strong');
@@ -2257,19 +2262,9 @@
     }
     if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
-    const steps = campaignPostState?.serverPost?.structure_steps;
-    if (checkPrompts && !isCampaignPostReadOnly() && Array.isArray(steps)) {
-      // Match playbooks.opening_ask and next_step_asks. The last step is the CTA,
-      // and brackets in the seller's own writing are fine.
-      const prompts = steps.slice(0, -1).map((step, index) => {
-        const text = typeof step === 'string' ? step.trim() : '';
-        const ask = index === 0 ? text.replace(/^hook:\s*/i, '') : text;
-        return ask ? `[${ask[0].toUpperCase()}${ask.slice(1)}]` : '';
-      }).filter(Boolean);
-      // Newsletter prompts can be shortened to their field labels during editing.
-      for (const label of ['Subject', 'Preheader']) {
-        if (prompts.some(prompt => prompt.startsWith(`[${label}:`))) prompts.push(`[${label}]`);
-      }
+    if (checkPrompts && campaignPostState && !isCampaignPostReadOnly()) {
+      // Only the playbook's own prompts stop here: brackets in the seller's writing are fine.
+      const prompts = campaignPostPrompts(campaignPostState.serverPost);
       const words = currentCampaignPostWords();
       for (const [field, id] of [['hook', 'postHook'], ['caption', 'postCaption'], ['cta', 'campaignPostCta']]) {
         if (prompts.some(prompt => words[field].includes(prompt))) {
@@ -2281,6 +2276,28 @@
     }
     if (state.channel === 'x' && captionText().length > 280) { notice('Shorten your X post to 280 characters including the link.', true); return false; }
     return true;
+  }
+  // The prompts in brackets a campaign draft can hold, exactly as the server writes them
+  // (playbooks.opening_ask and next_step_asks): every seller-facing ask but the last, which is
+  // the call to action (`structure_asks`, playbook v2, Dec 27). A draft made before then holds
+  // the v1 prompts built from the playbook's steps, so those are matched as well.
+  function campaignPostPrompts(post) {
+    const asks = Array.isArray(post?.structure_asks) ? post.structure_asks : [];
+    const steps = Array.isArray(post?.structure_steps) ? post.structure_steps : [];
+    const prompts = asks.slice(0, -1).map(ask => {
+      const text = typeof ask === 'string' ? ask.trim() : '';
+      return text ? `[${text}]` : '';
+    }).filter(Boolean);
+    const older = steps.slice(0, -1).map((step, index) => {
+      const text = typeof step === 'string' ? step.trim() : '';
+      const ask = index === 0 ? text.replace(/^hook:\s*/i, '') : text;
+      return ask ? `[${ask[0].toUpperCase()}${ask.slice(1)}]` : '';
+    }).filter(Boolean);
+    // Newsletter prompts can be shortened to their field labels during editing.
+    for (const label of ['Subject', 'Preheader']) {
+      if (older.some(prompt => prompt.startsWith(`[${label}:`))) older.push(`[${label}]`);
+    }
+    return [...prompts, ...older];
   }
   async function makeClip() {
     if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') throw new Error('Video export is unavailable in this browser. Download a photo or follow the video direction in your plan.');

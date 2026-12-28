@@ -7,9 +7,9 @@ stops on a bracketed playbook prompt.
   link sends nothing for it, not even the same page spelled another way (a trailing slash), so a
   link we picked never passes as the seller's. The server's next draft keeps the seller's link as
   is, an Instagram profile included (tests/test_typed_links.py has the rules).
-- "I posted this" works while a prompt such as "[The client's problem in the first 140
-  characters]" is still in the draft: the seller has already posted. Copy text and Get post still
-  stop and ask for the seller's own words.
+- "I posted this" works while a prompt such as "[A problem a client came to you with, in one
+  line]" (the structure's first ask, playbook v2) is still in the draft: the seller has already
+  posted. Copy text and Get post still stop and ask for the seller's own words.
 
 Local 127.0.0.1 server only (the campaign workspace server), the services fixture, no model call.
 """
@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from src.services import campaigns
+from src.services import campaigns, playbooks
 from tests.test_api_calls_per_page_e2e import _find_playwright_python
 from tests.test_campaign_workspace_e2e import _start_campaign_server
 
@@ -36,6 +36,14 @@ CID = "cmp_b1c2d3e4f5a6"
 INSTAGRAM = "https://www.instagram.com/northsideadvice"
 FACEBOOK = "https://www.facebook.com/northsideadvice"
 PROMPT_WIDTHS = (375, 1440)
+# The services draft without saved facts opens with its structure's first ask in brackets.
+OPENING_ASK = playbooks.opening_ask(
+    next(
+        s
+        for s in playbooks.load_cells()["linkedin.post.leads"].structures
+        if s.id == "problem-change-lesson"
+    )
+)
 
 
 def _services() -> dict[str, Any]:
@@ -249,7 +257,7 @@ def test_i_posted_this_works_with_a_bracketed_prompt_and_copy_still_stops(
             ctx, page, log = new_page(browser, width, owner)
             open_post(page, post_id)
             hook = page.input_value("#postHook")
-            assert hook == "[The client's problem in the first 140 characters]", hook
+            assert hook == {OPENING_ASK!r}, hook
             page.check("#reviewed")
 
             # Copy text and Get post still stop on the prompt, and send nothing.

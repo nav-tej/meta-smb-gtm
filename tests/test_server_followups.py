@@ -21,6 +21,7 @@ import json
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import permutations
 from pathlib import Path
 from typing import Any
 
@@ -449,6 +450,13 @@ def next_steps(post: dict[str, Any]) -> list[str]:
     return playbooks.next_step_asks(structure)
 
 
+def ask(cell_id: str, structure_id: str, step: int) -> str:
+    """A step's seller-facing ask in brackets, as a draft shows it (playbook v2, Dec 27). Read
+    from the cell, so Nav can still reword a line; tests/test_playbooks.py pins one example."""
+    cell = playbooks.load_cells()[cell_id]
+    return f"[{next(s for s in cell.structures if s.id == structure_id).asks[step]}]"
+
+
 def parts(text: str) -> list[str]:
     return [part for part in text.split("\n\n") if part]
 
@@ -471,10 +479,11 @@ def test_a_new_caption_never_repeats_the_previous_drafts_words(name: str, how_ma
             assert parts(draft["caption"]) and set(parts(draft["caption"])) <= set(facts), draft
 
 
+# The second structure of each fixture's cell, and the step its caption asks for.
 SECOND_ASKS = {
-    "art": "[Description: why this piece fits it]",
-    "services": "[What the seller sees instead, from their own work]",
-    "author": "[Preheader]",
+    "art": ("pinterest.pin.sales", "room-idea", 1),
+    "services": ("linkedin.post.leads", "myth-reality", 1),
+    "author": ("email.newsletter.readers", "behind-the-book", 1),
 }
 
 
@@ -487,7 +496,7 @@ def test_with_two_saved_facts_the_second_draft_asks_instead_of_swapping_them(nam
     facts = facts_of(doc, CAMPAIGN[name])
     assert len(facts) == 2
     assert (first["hook"], first["caption"]) == (facts[0], facts[1])
-    assert (second["hook"], second["caption"]) == (facts[1], SECOND_ASKS[name])
+    assert (second["hook"], second["caption"]) == (facts[1], ask(*SECOND_ASKS[name]))
     assert second["caption"] == next_steps(second)[0]
 
 
@@ -497,7 +506,7 @@ def test_a_caption_keeps_saved_facts_whenever_they_can_make_a_different_one() ->
     say, fills its caption."""
     doc, made = make_drafts(fixture("art"), CAMPAIGN["art"], 5)
     a, b, c = facts_of(doc, CAMPAIGN["art"])
-    room = "[Description: why this piece fits it]"
+    room = ask("pinterest.pin.sales", "room-idea", 1)
     assert [(d["hook"], d["caption"]) for d in made] == [
         (a, f"{b}\n\n{c}"),
         (b, room),
@@ -535,10 +544,8 @@ def test_a_caption_ask_never_repeats_the_ask_just_before_it() -> None:
     doc["campaigns"].append(again)
     _, second, _ = service.create_post(doc, again["id"], "request001")
     assert first["structure_id"] == second["structure_id"] == "problem-change-lesson"
-    assert first["caption"] == (
-        "[What changed, with no invented numbers (only results the seller gave)]"
-    )
-    assert second["caption"] == "[One lesson others can use]"
+    assert first["caption"] == ask("linkedin.post.leads", "problem-change-lesson", 1)
+    assert second["caption"] == ask("linkedin.post.leads", "problem-change-lesson", 2)
 
 
 def test_without_a_cell_a_caption_that_would_repeat_stays_empty() -> None:
@@ -552,22 +559,27 @@ def test_without_a_cell_a_caption_that_would_repeat_stays_empty() -> None:
 
 
 def test_each_structure_asks_its_own_next_steps() -> None:
-    """Captions ask with the cells' reviewed words. Two structures of one cell never ask alike,
-    so two drafts in a row never ask alike, and the last step (the call to action, button or
-    link the draft carries on its own) is never asked for."""
+    """Captions ask with the cells' seller-facing asks (playbook v2, Dec 27). Whatever one
+    structure's caption asked, another structure of the same cell still has another step to ask
+    for, so two drafts in a row never ask alike (`_caption` passes over the ask just before it;
+    the newsletter's two structures share their preview line). The last step (the call to
+    action, button or link the draft carries on its own) is never asked for."""
     for cell in playbooks.load_cells().values():
-        nexts = [playbooks.next_step_asks(s)[0] for s in cell.structures]
-        assert len(set(nexts)) == len(nexts), cell.id
+        for one, other in permutations(cell.structures, 2):
+            for asked in playbooks.next_step_asks(one):
+                left = [a for a in playbooks.next_step_asks(other) if a != asked]
+                assert left, (cell.id, one.id, other.id, asked)
         for structure in cell.structures:
             assert re.search(r"call to action|button|link", structure.steps[-1]), structure.id
             asks = playbooks.next_step_asks(structure)
             assert asks and all(re.fullmatch(r"\[[^\[\]]{3,178}\]", a) for a in asks), asks
-            assert not any("call to action" in a.casefold() for a in asks), asks
+            assert asks == [f"[{a}]" for a in structure.asks[1:-1]], structure.id
+            assert f"[{structure.asks[-1]}]" not in asks, asks
+    # The reviewers' wording is gone from what a seller reads.
     linkedin = playbooks.load_cells()["linkedin.post.leads"].structures
-    assert playbooks.next_step_asks(linkedin[1]) == [
-        "[What the seller sees instead, from their own work]",
-        "[One practical step]",
-    ]
+    assert "[What the seller sees instead, from their own work]" not in playbooks.next_step_asks(
+        linkedin[1]
+    )
 
 
 def test_a_repeat_is_word_for_word_never_part_of_another_word() -> None:
