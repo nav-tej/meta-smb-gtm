@@ -6,7 +6,8 @@ Built on top of Setup v2's deterministic profile scan:
 - Uses a 6,000 output-token cap so Muse Spark has room for reasoning without returning empty.
 - Drops any preset, offer bullet, or audience card whose source_url isn't in the scanned pages.
 - Verifies every similar business with a free robots- and SSRF-guarded crawl, dropping
-  marketplaces, directories, and the seller's own domain, keeping at most 8 live sites.
+  marketplaces, directories, and the seller's own domain, keeping at most 8 live sites, each
+  with up to 3 example lines from the headings that fetch already read (Dec 27; untrusted).
 - Enforces the 2-call / $0.25 onboarding cap and logs cost per run.
 """
 
@@ -45,7 +46,7 @@ from src.models.research_run import (
     VerifiedSimilarBusiness,
 )
 from src.models.seller import SellerMemoryEntry
-from src.services import usage_meter
+from src.services import post_suggestions, usage_meter
 from src.services.seller_memory import _slugify, _today_iso
 from src.services.seller_profile import VALID_GOALS
 from src.utils.sitemap import (
@@ -591,6 +592,10 @@ async def verify_similar_businesses(
                 why_similar=_clean_text(cand.why_similar, 240),
                 page_title=title,
                 page_description=desc,
+                # The same fetch, no new one: how this site words its work (Dec 27).
+                example_lines=post_suggestions.example_lines_from_headings(
+                    meta.headings, title=meta.title or "", site_name=meta.site_name or ""
+                ),
                 verified=True,
             )
 
