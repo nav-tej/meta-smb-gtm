@@ -83,6 +83,13 @@ def next_asks() -> dict[tuple[str, str], list[str]]:
     }
 
 
+def ask(cell_id: str, structure_id: str, step: int) -> str:
+    """A step's seller-facing ask in brackets, as a draft shows it (playbook v2, Dec 27). Read
+    from the cell, so Nav can still reword a line; tests/test_playbooks.py pins one example."""
+    cell = playbooks.load_cells()[cell_id]
+    return f"[{next(s for s in cell.structures if s.id == structure_id).asks[step]}]"
+
+
 def only_facts(doc: dict, cid: str) -> dict:
     """The fixture with only the audience's content idea saved: no reason, no offer bullets."""
     audience = campaigns.research(doc)["audiences"][0]
@@ -133,11 +140,11 @@ def test_one_saved_fact_makes_the_next_structure_ask_for_its_first_step() -> Non
     _, (first, second) = drafts(doc, CAMPAIGN["art"], 2)
     assert (first["structure_id"], second["structure_id"]) == ("what-style-use", "room-idea")
     assert first["hook"] == "A pin of the mug in morning light"
-    assert second["hook"] == "[Title: the idea (e.g. a reading nook print)]"
+    assert second["hook"] == ask("pinterest.pin.sales", "room-idea", 0)
     # Dec 24: one fact can't fill a caption as well, so each caption asks for its structure's
     # next step; the second draft no longer repeats the first one's sentence as its caption.
-    assert first["caption"] == "[Description: two natural keywords, the use case, size or material]"
-    assert second["caption"] == "[Description: why this piece fits it]"
+    assert first["caption"] == ask("pinterest.pin.sales", "what-style-use", 1)
+    assert second["caption"] == ask("pinterest.pin.sales", "room-idea", 1)
     assert second["opened_with"] == ""
     assert words(first) != words(second)
 
@@ -210,9 +217,7 @@ def test_a_revisit_comes_back_to_its_own_opening_only() -> None:
     # Dec 24: a caption never repeats the draft just before it. Post 2 opened with the fact
     # post 1's caption held, so post 3 asks for its structure's next step instead.
     assert made[0]["caption"] == made[1]["hook"]
-    assert made[2]["caption"] == (
-        "[What changed, with no invented numbers (only results the seller gave)]"
-    )
+    assert made[2]["caption"] == ask("linkedin.post.leads", "problem-change-lesson", 1)
     assert words(made[3]) == words(made[1])
 
 
@@ -248,7 +253,12 @@ def test_every_reviewed_structure_asks_for_a_different_first_step() -> None:
     found = asks()
     assert all(re.fullmatch(r"\[[^\[\]]{3,178}\]", ask) for ask in found.values()), found
     assert len(set(found.values())) == len(found)
-    assert found[("linkedin.post.leads", "myth-reality")] == "[A belief in the field]"
+    # Playbook v2 (Dec 27): the seller-facing ask, not the reviewers' step ("[A belief in the
+    # field]"). tests/test_playbooks.py pins its wording.
+    assert found[("linkedin.post.leads", "myth-reality")] == ask(
+        "linkedin.post.leads", "myth-reality", 0
+    )
+    assert found[("linkedin.post.leads", "myth-reality")] != "[A belief in the field]"
 
 
 # ---------- the call to action: the cell's default only ----------

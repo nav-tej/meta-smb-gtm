@@ -105,6 +105,33 @@ def test_missing_cell_never_borrows_other_goal(monkeypatch):
     doc, post, _ = campaigns.create_post(doc, "cmp_a1b2c3d4e5f6", "request001")
     assert post["cell_match"] == "none"
     assert post["structure_steps"] == [] and post["cta"] == ""
+    assert post["structure_asks"] == []
+
+
+@pytest.mark.parametrize(
+    "name,campaign_id",
+    [
+        ("art", "cmp_a1b2c3d4e5f6"),
+        ("services", "cmp_b1c2d3e4f5a6"),
+        ("author", "cmp_d1e2f3a4b5c6"),
+    ],
+)
+def test_a_new_post_stores_its_structures_seller_asks(name, campaign_id):
+    """Playbook v2 (Dec 27): Create's guide lists `structure_asks`, one per step, and the prompts
+    in brackets come from them. The reviewers' steps stay on the post too."""
+    doc = fixture(name)
+    for request_id in ("request001", "request002", "request003"):
+        doc, post, _ = campaigns.create_post(doc, campaign_id, request_id)
+        cell = playbooks.load_cells()[post["cell_id"]]
+        structure = next(s for s in cell.structures if s.id == post["structure_id"])
+        assert post["structure_asks"] == structure.asks
+        assert post["structure_steps"] == structure.steps
+        assert len(post["structure_asks"]) == len(post["structure_steps"])
+    stored = campaigns.campaign_posts(json.loads(json.dumps(doc)), campaign_id)
+    assert all(p["structure_asks"] for p in stored)
+    # An edit keeps them: the post is copied, never rebuilt.
+    doc, edited, _ = campaigns.update_post(doc, campaign_id, post["id"], {"hook": "My own words"})
+    assert edited["structure_asks"] == structure.asks
 
 
 def test_total_cap_and_safe_photo():

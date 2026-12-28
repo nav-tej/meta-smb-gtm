@@ -42,6 +42,11 @@
         "what the service is and who it's for",
         "one concrete detail (time, area, what's included)",
         "the matching button"
+      ],
+      "asks": [
+        "What you offer and who it's for",
+        "One detail people ask about: hours, area or what's included",
+        "The button that fits, like Book or Call now"
       ]
     },
     {
@@ -51,6 +56,11 @@
         "what's new this season",
         "why it matters to nearby customers",
         "the matching button"
+      ],
+      "asks": [
+        "What's new this season",
+        "Why it matters to people nearby",
+        "The button that fits, like Book or Call now"
       ]
     }
   ],
@@ -83,7 +93,7 @@
       "confidence": "official"
     }
   ],
-  "version": 1,
+  "version": 2,
   "reviewed_at": "2026-12-03",
   "confidence": "curated-v1"
 }
