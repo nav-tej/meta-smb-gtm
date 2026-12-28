@@ -51,7 +51,7 @@ from src.models.outcome import (
     read_result,
     result_goal_count,
 )
-from src.services import playbooks
+from src.services import playbooks, post_suggestions
 from src.services.channel_learning import channel_history, repeat_suggestion
 from src.services.competitor_checks import normalize_competitor_url
 
@@ -1194,21 +1194,33 @@ def _opening(post: dict[str, Any]) -> str:
     return opened if isinstance(opened, str) else ""
 
 
+def _suggestion_used(suggestion: dict[str, Any], used: tuple[set[str], set[str]] | None) -> bool:
+    """An earlier post in this campaign already opened with this suggestion: by its id, or by
+    the same words under a new id after "Run again"."""
+    ids, hooks = used or (set(), set())
+    return suggestion["id"] in ids or _norm(suggestion["text"]) in hooks
+
+
 def _draft_words(
     facts: list[str],
     earlier: list[dict[str, Any]],
     angle: str,
     structure: playbooks.PlaybookStructure | None,
-) -> tuple[str, str, str]:
-    """(hook, caption, opened_with) for a new draft, from saved facts only, with no model call.
+    suggested: dict[int, dict[str, Any]] | None = None,
+    used: tuple[set[str], set[str]] | None = None,
+) -> tuple[str, str, str, dict[str, Any]]:
+    """(hook, caption, opened_with, sources) for a new draft, with no model call.
 
     The hook is a fact no earlier post for this audience and offer opened with, else (a revisit)
     the one this angle opened with longest ago. A fact another angle opened with is never
     reused, so two drafts with another structure or cell never open alike (Dec 23: the rotation
     by post count alone repeated draft 1's words on draft 4, on draft 2 with one saved fact, and
-    across two cells). With no fact left for its angle, a draft asks for its structure's first
+    across two cells). With no fact left for its angle, a draft opens with setup's suggestion
+    for its structure's first step (Dec 27, `suggested`: written for this audience, offer,
+    channel and cell) unless an earlier post in this campaign used it, else it asks for that
     step in brackets, for the seller to fill in; without a cell it opens with nothing. The
-    caption never repeats the previous draft's words (`_caption`).
+    caption never repeats the previous draft's words (`_caption`). `sources` records where the
+    words came from (`fact`, `suggestion`, `ask` or `none`) and the suggestions used.
     """
     hooks = [_text(fact, 180) for fact in facts]
     owner: dict[str, str] = {}
@@ -1223,13 +1235,28 @@ def _draft_words(
         mine = [i for i, hook in enumerate(hooks) if owner.get(hook) == angle]
         if mine:
             lead = min(mine, key=lambda i: last[hooks[i]])
-    if lead is None:
+    suggested = suggested or {}
+    ids: list[str] = []
+    opening = suggested.get(0)
+    if lead is not None:
+        hook = opened_with = hooks[lead]
+        hook_source = "fact"
+    elif opening is not None and not _suggestion_used(opening, used):
+        # A suggestion isn't a saved fact, so it frees no fact and `opened_with` stays "".
+        hook, opened_with, hook_source = _text(opening["text"], 180), "", "suggestion"
+        ids.append(opening["id"])
+    else:
         ask = playbooks.opening_ask(structure) if structure else ""
         hook, opened_with = _text(ask, 180), ""
-    else:
-        hook = opened_with = hooks[lead]
+        hook_source = "ask" if hook else "none"
     previous = earlier[-1] if earlier else None
-    return hook, _caption(facts, lead, previous, structure), opened_with
+    caption, caption_source, caption_ids = _caption(facts, lead, previous, structure, suggested)
+    sources = {
+        "hook_source": hook_source,
+        "caption_source": caption_source,
+        "suggestion_ids": ids + caption_ids,
+    }
+    return hook, caption, opened_with, sources
 
 
 def _said(post: dict[str, Any] | None) -> list[str]:
@@ -1257,13 +1284,17 @@ def _caption(
     lead: int | None,
     previous: dict[str, Any] | None,
     structure: playbooks.PlaybookStructure | None,
-) -> str:
-    """A new draft's caption: up to two saved facts after its opening, in order, that the
-    previous draft for this audience and offer didn't say word for word (Dec 24: with two saved
-    facts, the second draft was the first one's two sentences swapped). With none left, it asks
-    for the structure's next step in brackets (`playbooks.next_step_asks`), passing over a step
-    the previous draft already asked for, so the caption never repeats; without a cell it stays
-    empty. Never a claim the saved facts don't hold."""
+    suggested: dict[int, dict[str, Any]] | None = None,
+) -> tuple[str, str, list[str]]:
+    """(caption, source, suggestion ids) for a new draft: up to two saved facts after its
+    opening, in order, that the previous draft for this audience and offer didn't say word for
+    word (Dec 24: with two saved facts, the second draft was the first one's two sentences
+    swapped). With none left and setup's suggestions for the structure's middle steps (Dec 27),
+    each middle step in order is its suggestion, or where it has none (or the previous draft
+    already said it) the step's bracketed ask, joined by blank lines. With no new suggestion
+    either, it asks for the structure's next step in brackets (`playbooks.next_step_asks`),
+    passing over a step the previous draft already asked for, so the caption never repeats;
+    without a cell it stays empty. Never a claim the saved facts don't hold."""
     said = _said(previous)
     order = (
         range(len(facts))
@@ -1272,9 +1303,26 @@ def _caption(
     )
     kept = [facts[i] for i in order if not _repeats(facts[i], said)][:2]
     if kept:
-        return _text("\n\n".join(kept), 1200)
+        return _text("\n\n".join(kept), 1200), "fact", []
     asks = playbooks.next_step_asks(structure) if structure else []
-    return next((ask for ask in asks if not _repeats(ask, said)), "")
+    middle = range(1, len(structure.steps) - 1) if structure else range(0)
+    fresh = {
+        step: item
+        for step, item in (suggested or {}).items()
+        if step in middle and not _repeats(item["text"], said)
+    }
+    if fresh:
+        parts: list[str] = []
+        ids: list[str] = []
+        for step in middle:
+            if step in fresh:
+                parts.append(fresh[step]["text"])
+                ids.append(fresh[step]["id"])
+            elif step - 1 < len(asks):
+                parts.append(asks[step - 1])
+        return _text("\n\n".join(p for p in parts if p), 1200), "suggestion", ids
+    ask = next((ask for ask in asks if not _repeats(ask, said)), "")
+    return ask, ("ask" if ask else "none"), []
 
 
 def create_post(
@@ -1335,7 +1383,27 @@ def create_post(
         if p.get("audience_id") == campaign.audience_id and p.get("offer_ref") == offer
     ]
     angle = _angle(cell.id if cell else None, structure.id if structure else None)
-    hook, caption, opened_with = _draft_words(facts, earlier, angle, structure)
+    # Setup's checked suggestions (Dec 27), only for this audience, offer, channel and cell, and
+    # only where saved facts run out. One an earlier post in this campaign opened with is used.
+    suggested = post_suggestions.for_draft(
+        document,
+        audience_id=campaign.audience_id,
+        offer_ref=offer,
+        channel=campaign.channel,
+        cell_id=cell.id if cell else None,
+        structure_id=structure.id if structure else None,
+    )
+    mine = campaign_posts(document, campaign_id)
+    used_ids = {
+        i
+        for p in mine
+        for i in (p["suggestion_ids"] if isinstance(p.get("suggestion_ids"), list) else [])
+        if isinstance(i, str)
+    }
+    used_hooks = {_norm(p.get("hook")) for p in mine if isinstance(p.get("hook"), str)}
+    hook, caption, opened_with, sources = _draft_words(
+        facts, earlier, angle, structure, suggested, (used_ids, used_hooks)
+    )
     # The cell's default call to action only: the others hold only when a fact we may not have
     # is true ("DM me to order or ask about commissions", "Call now"), and one is advice to the
     # seller rather than words to post (Dec 23).
@@ -1421,6 +1489,11 @@ def create_post(
         # The saved fact the draft opened with ("" when it asked for its first step). Not
         # editable, so a seller's edit never frees the fact for another angle.
         "opened_with": opened_with,
+        # Where the words came from (Dec 27): `fact`, `suggestion`, `ask` or `none`, and which
+        # of setup's suggestions they used. Not editable; Create says when we suggested words.
+        "hook_source": sources["hook_source"],
+        "caption_source": sources["caption_source"],
+        "suggestion_ids": sources["suggestion_ids"],
         "destination_url": destination,
         "destination_source": destination_source,
         "photo_url": photo,
