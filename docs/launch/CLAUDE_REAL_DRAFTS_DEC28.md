@@ -60,9 +60,16 @@ says which (`channel_source`) and marks a guess (`guess`).
 
 ## Next steps (for whoever picks this up)
 
-1. Implement the service changes above, then the tests.
-2. Rewrite the old draft tests that encode "saved facts first".
-3. Mutation script `/Users/nav/muse-worktrees/.coordinator/mutations/real_drafts_mutations.py`.
+1. **Done (WIP commit):** fixes 3, 4 and 8b in `src/services/campaigns.py`: `pick_structure`,
+   `own_lines`, `step_kinds`, `draft_lines`, `draft_evidence`, and `create_post` now stores
+   `line_sources`, `own_word_ids`, `evidence` and `angle_reason` (no more `opened_with`).
+2. **Next:** rewrite the 19 old tests that encode "saved facts first" (they fail on the WIP
+   commit, by design): in `tests/test_campaign_draft_variety.py` (8), `tests/test_campaign_posts.py`
+   (7) and section 5 of `tests/test_post_suggestions.py` (4). Keep the Dec 23 and 24
+   guarantees: no identical drafts with different structures, no line another angle used.
+3. **Next:** new tests in `tests/test_real_drafts.py` for fixes 3, 4 and 8b.
+4. **Next:** mutation script `/Users/nav/muse-worktrees/.coordinator/mutations/real_drafts_mutations.py`
+   (argv[1] = worktree, restore from memory, at least 12 mutations).
 
 ## Commands
 

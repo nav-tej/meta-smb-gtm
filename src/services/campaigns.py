@@ -1254,155 +1254,530 @@ def _buyer_url(raw: Any, places: set[tuple[str, str, str]]) -> str | None:
     return url
 
 
-def _angle(cell_id: Any, structure_id: Any) -> str:
-    """A draft's angle: its playbook cell and structure, or "none" without a cell."""
-    if isinstance(cell_id, str) and cell_id and isinstance(structure_id, str) and structure_id:
-        return f"{cell_id}/{structure_id}"
-    return "none"
+# ---------- what a campaign draft says (Dec 28: posts, not research notes) ----------
+
+# The two-seller eval (MAKE_IT_REAL_DEC28.md, fixes 3 and 4): drafts pasted the audience's
+# `what_to_make` (an instruction to us), `why_they_buy` (third person) and the offer's bullets
+# (fragments) into posts, and setup's suggestions were used only once those ran out, which
+# never happened. A draft is now built step by step from setup's suggestion for the step, else
+# one line in the seller's own words, else the step's ask. Research is the evidence beside it.
+MAX_EVIDENCE = 8
+EVIDENCE_CHARS = 160
+CAPTION_CHARS = 1200  # what `CampaignPostUpdateRequest` takes back from Create
+OPENING_CHARS = 180
+# Profile entries for the seller's items, services and books (`seller_memory`).
+OWN_ITEM_KEYS = ("offer.item.", "services.", "books.")
+# Profile entries that are our reading or a sample, never the seller's own words.
+_NOT_OWN_SOURCES = frozenset({"setup_run", "sample_snapshot", "feedback_suggestion"})
+# Which of the seller's own lines a structure step can take, read from the reviewers' words
+# for the step (data/playbooks). A step that needs a quote, proof, result or price never takes
+# one; nor does one that needs a new idea (a belief, a problem, a question, where a piece lives),
+# which waits for the seller's ask. tests/test_real_drafts.py lists every reviewed step.
+_OWN_NEVER = re.compile(r"(?i)\b(?:quotes?|quoted|excerpts?|proof|results?|prices?|shipping)\b")
+_OWN_SLOTS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
+    (re.compile(r"(?i)^\s*subject\b|\bwhat it is\b"), ("title",)),
+    (re.compile(r"(?i)\bwhat the service is\b"), ("detail", "title")),
+    (
+        re.compile(
+            r"(?i)\bconcrete detail\b|\bthe detail\b|^\s*preheader\b"
+            r"|^\s*description\b.*\b(?:size|material)\b"
+        ),
+        ("detail",),
+    ),
+    (
+        re.compile(
+            r"(?i)\bpersonal opener\b|\bwhere the idea came from\b|\bwhy the author wrote\b"
+            r"|\babout making it\b|\bwhy it matters to the maker\b"
+        ),
+        ("story",),
+    ),
+)
+# Without a playbook cell there are no steps: an opening, then up to two caption lines.
+_FREE_SLOTS: tuple[tuple[str, ...], ...] = (("title", "story"), ("detail",), ("story",))
+_THIRD_PERSON = re.compile(
+    r"(?i)\b(?:he|she|they|him|her|them|his|hers|their|theirs|himself|herself|themselves)\b"
+)
+_FIRST_PERSON = re.compile(r"(?i)\b(?:i|me|my|mine|myself|we|us|our|ours|ourselves)\b")
+_WEB_ADDRESS = re.compile(
+    r"(?i)\bhttps?://|\bwww\.|\b[a-z0-9-]+\.(?:com|net|org|io|co|shop|store|art|studio|app)\b"
+)
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+_SEARCH_WORD = re.compile(r"[^\W\d_]{3,}")
 
 
-def _opening(post: dict[str, Any]) -> str:
-    """The saved fact an earlier campaign post opened with: recorded when it was made, else its
-    hook (posts made before Dec 23). A seller's edit never frees a fact for another angle."""
-    opened = post["opened_with"] if "opened_with" in post else post.get("hook")
-    return opened if isinstance(opened, str) else ""
+class _OwnLine(NamedTuple):
+    """One line in the seller's own words, from one accepted profile entry."""
+
+    id: str  # "<entry id>:<kind>"; a shorter form of the same words keeps the id
+    kind: str  # title, detail or story
+    text: str
+    source_url: str
 
 
-def _suggestion_used(suggestion: dict[str, Any], used: tuple[set[str], set[str]] | None) -> bool:
-    """An earlier post in this campaign already opened with this suggestion: by its id, or by
-    the same words under a new id after "Run again"."""
-    ids, hooks = used or (set(), set())
-    return suggestion["id"] in ids or _norm(suggestion["text"]) in hooks
+class _Line(NamedTuple):
+    text: str
+    source: str  # suggestion, own_words or ask
+    ref: str = ""  # the suggestion's or the own line's id
+    evidence: tuple[dict[str, str], ...] = ()
 
 
-def _draft_words(
-    facts: list[str],
-    earlier: list[dict[str, Any]],
-    angle: str,
-    structure: playbooks.PlaybookStructure | None,
-    suggested: dict[int, dict[str, Any]] | None = None,
-    used: tuple[set[str], set[str]] | None = None,
-) -> tuple[str, str, str, dict[str, Any]]:
-    """(hook, caption, opened_with, sources) for a new draft, with no model call.
+class _Used(NamedTuple):
+    """What earlier posts for this audience and offer already said."""
 
-    The hook is a fact no earlier post for this audience and offer opened with, else (a revisit)
-    the one this angle opened with longest ago. A fact another angle opened with is never
-    reused, so two drafts with another structure or cell never open alike (Dec 23: the rotation
-    by post count alone repeated draft 1's words on draft 4, on draft 2 with one saved fact, and
-    across two cells). With no fact left for its angle, a draft opens with setup's suggestion
-    for its structure's first step (Dec 27, `suggested`: written for this audience, offer,
-    channel and cell) unless an earlier post in this campaign used it, else it asks for that
-    step in brackets, for the seller to fill in; without a cell it opens with nothing. The
-    caption never repeats the previous draft's words (`_caption`). `sources` records where the
-    words came from (`fact`, `suggestion`, `ask` or `none`) and the suggestions used.
-    """
-    hooks = [_text(fact, 180) for fact in facts]
-    owner: dict[str, str] = {}
-    last: dict[str, int] = {}
-    for index, post in enumerate(earlier):
-        opened = _opening(post)
-        if opened in hooks:
-            owner.setdefault(opened, _angle(post.get("cell_id"), post.get("structure_id")))
-            last[opened] = index
-    lead = next((i for i, hook in enumerate(hooks) if hook not in owner), None)
-    if lead is None:
-        mine = [i for i, hook in enumerate(hooks) if owner.get(hook) == angle]
-        if mine:
-            lead = min(mine, key=lambda i: last[hooks[i]])
-    suggested = suggested or {}
-    ids: list[str] = []
-    opening = suggested.get(0)
-    if lead is not None:
-        hook = opened_with = hooks[lead]
-        hook_source = "fact"
-    elif opening is not None and not _suggestion_used(opening, used):
-        # A suggestion isn't a saved fact, so it frees no fact and `opened_with` stays "".
-        hook, opened_with, hook_source = _text(opening["text"], 180), "", "suggestion"
-        ids.append(opening["id"])
-    else:
-        ask = playbooks.opening_ask(structure) if structure else ""
-        hook, opened_with = _text(ask, 180), ""
-        hook_source = "ask" if hook else "none"
-    previous = earlier[-1] if earlier else None
-    caption, caption_source, caption_ids = _caption(facts, lead, previous, structure, suggested)
-    sources = {
-        "hook_source": hook_source,
-        "caption_source": caption_source,
-        "suggestion_ids": ids + caption_ids,
-    }
-    return hook, caption, opened_with, sources
+    keys: set[str]
+    suggestion_ids: set[str]
+    own_ids: set[str]
 
 
-def _said(post: dict[str, Any] | None) -> list[str]:
-    """A draft's words as saved, spacing and case aside: the fact it opened with, its opening line
-    and its caption, a seller's edits included."""
-    if post is None:
-        return []
-    texts = (post.get("opened_with"), post.get("hook"), post.get("caption"))
-    return [_norm(text) for text in texts if isinstance(text, str) and text.strip()]
+def _one_line(value: Any) -> str:
+    return " ".join(value.split()) if isinstance(value, str) else ""
 
 
-def _repeats(text: str, said: list[str]) -> bool:
-    """`text` appears word for word in words already said (spacing and case aside), alone or
-    inside a longer sentence, never inside another word. Its first 180 characters count too:
-    that much of a fact is what an opening line holds."""
-    for form in {_norm(text), _norm(_text(text, 180))}:
-        pattern = re.compile(r"(?<!\w)" + re.escape(form) + r"(?!\w)")
-        if form and any(pattern.search(words) for words in said):
-            return True
-    return False
+def _line_key(text: Any) -> str:
+    """A line compared the way a reader would: case, spacing and closing punctuation aside."""
+    return _norm(text).rstrip(" .!?;:,")
 
 
-def _caption(
-    facts: list[str],
-    lead: int | None,
-    previous: dict[str, Any] | None,
-    structure: playbooks.PlaybookStructure | None,
-    suggested: dict[int, dict[str, Any]] | None = None,
-) -> tuple[str, str, list[str]]:
-    """(caption, source, suggestion ids) for a new draft: up to two saved facts after its
-    opening, in order, that the previous draft for this audience and offer didn't say word for
-    word (Dec 24: with two saved facts, the second draft was the first one's two sentences
-    swapped). With none left and setup's suggestions for the structure's middle steps (Dec 27),
-    each middle step in order is its suggestion, or where it has none (or the previous draft
-    already said it) the step's bracketed ask, joined by blank lines. With no new suggestion
-    either, it asks for the structure's next step in brackets (`playbooks.next_step_asks`),
-    passing over a step the previous draft already asked for, so the caption never repeats;
-    without a cell it stays empty. Never a claim the saved facts don't hold."""
-    said = _said(previous)
-    order = (
-        range(len(facts))
-        if lead is None
-        else [(lead + i) % len(facts) for i in range(1, len(facts))]
+def _first_sentence(text: str) -> str:
+    match = _SENTENCE_END.search(text)
+    return text[: match.end()] if match else text
+
+
+def _clip(text: str, limit: int) -> str:
+    """Evidence shown beside a draft: whole words, marked when cut."""
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 3].rsplit(" ", 1)[0]
+    return cut.rstrip(" ,;:") + "..."
+
+
+def _own_entry(entry: dict[str, Any]) -> bool:
+    """An accepted profile entry in the seller's own words: read from their pages or typed by
+    them, never our reading of them."""
+    return (
+        entry.get("status") == "accepted"
+        and entry.get("kind") != "interpretation"
+        and entry.get("source") not in _NOT_OWN_SOURCES
     )
-    kept = [facts[i] for i in order if not _repeats(facts[i], said)][:2]
-    if kept:
-        return _text("\n\n".join(kept), 1200), "fact", []
-    asks = playbooks.next_step_asks(structure) if structure else []
-    middle = range(1, len(structure.steps) - 1) if structure else range(0)
-    fresh = {
-        step: item
-        for step, item in (suggested or {}).items()
-        if step in middle and not _repeats(item["text"], said)
+
+
+def _offer_names(document: dict[str, Any], offer: str) -> list[str]:
+    """The campaign's offer, plus the saved offer's other name when it is the same offer: the
+    scanned name and, from Dec 28, our paraphrase of it (`reading`)."""
+    saved = _dict(research(document).get("offer"))
+    names = [_text(saved.get("title"), 200), _text(saved.get("reading"), 200)]
+    found = [offer]
+    if offer in names:
+        found += [name for name in names if name and name not in found]
+    return found
+
+
+def _names_match(name: str, want: str) -> bool:
+    """The same name, or one name holding the other as whole words (a size or price after it)."""
+    if not name or not want:
+        return False
+    if name == want:
+        return True
+    short, long = sorted((name, want), key=len)
+    return (
+        len(short) >= 8 and re.search(r"(?<!\w)" + re.escape(short) + r"(?!\w)", long) is not None
+    )
+
+
+def _offer_entry(document: dict[str, Any], offer: str) -> dict[str, Any] | None:
+    """The accepted item, service or book entry that names this offer. Another item's words never
+    go into this offer's post."""
+    entries = [
+        e
+        for e in _records(_dict(document.get("preferences")).get("memory_entries"))
+        if isinstance(e.get("key"), str) and e["key"].startswith(OWN_ITEM_KEYS) and _own_entry(e)
+    ]
+    for want in (_line_key(name) for name in _offer_names(document, offer)):
+        named = [(e, _line_key(e.get("title") or e.get("value"))) for e in entries]
+        found = next((e for e, name in named if name == want), None) or next(
+            (e for e, name in named if _names_match(name, want)), None
+        )
+        if found:
+            return found
+    return None
+
+
+def _safe_own(line: _OwnLine) -> bool:
+    """A line we may post as the seller: one line, no web address (a caption's link isn't
+    clickable, and the post carries its own) or brackets (those are asks). A description or a
+    story never speaks of anyone as he, she or they, and a story is in the first person."""
+    text = line.text
+    if not text or _WEB_ADDRESS.search(text) or "[" in text or "]" in text:
+        return False
+    if line.kind == "title":
+        return len(text) >= 3
+    if len(text.split()) < 4 or _THIRD_PERSON.search(text):
+        return False
+    return line.kind != "story" or _FIRST_PERSON.search(text) is not None
+
+
+def own_lines(document: dict[str, Any], offer: str) -> list[_OwnLine]:
+    """The seller's own words a draft for this offer may use: the offer's title and description
+    from its accepted profile entry, then the About story's first sentence. A description too long
+    for a step offers its first sentence too, under the same id."""
+    found: list[_OwnLine] = []
+    item = _offer_entry(document, offer)
+    if item:
+        entry_id = _text(item.get("id"), 100) or _text(item.get("key"), 80)
+        url = _http_url(item.get("url")) or _http_url(item.get("source_url")) or ""
+        found.append(_OwnLine(f"{entry_id}:title", "title", _one_line(item.get("title")), url))
+        description = _one_line(_dict(item.get("data")).get("description"))
+        for text in dict.fromkeys((description, _first_sentence(description))):
+            found.append(_OwnLine(f"{entry_id}:detail", "detail", text, url))
+    about = next(
+        (
+            e
+            for e in _records(_dict(document.get("preferences")).get("memory_entries"))
+            if e.get("key") == "story.about" and _own_entry(e)
+        ),
+        None,
+    )
+    if about:
+        entry_id = _text(about.get("id"), 100) or "story.about"
+        url = _http_url(about.get("url")) or _http_url(about.get("source_url")) or ""
+        story = _first_sentence(_one_line(about.get("value")))
+        found.append(_OwnLine(f"{entry_id}:story", "story", story, url))
+    return [line for line in found if _safe_own(line)]
+
+
+def step_kinds(step: str) -> tuple[str, ...]:
+    """The kinds of the seller's own lines a structure step takes, from the step's words."""
+    if _OWN_NEVER.search(step):
+        return ()
+    return next((kinds for pattern, kinds in _OWN_SLOTS if pattern.search(step)), ())
+
+
+def _used_lines(posts: Iterable[dict[str, Any]], document: dict[str, Any]) -> _Used:
+    """Every line earlier posts said, as first written and as they read now (a seller's edits
+    included), and the suggestions and own lines they used, by id. Asks may repeat."""
+    stored = {s["id"]: s["text"] for s in post_suggestions.stored(document)}
+    keys: set[str] = set()
+    suggestion_ids: set[str] = set()
+    own_ids: set[str] = set()
+    for post in posts:
+        generated = _dict(post.get("generated"))
+        texts = [post.get("hook"), post.get("caption"), post.get("opened_with")]
+        texts += [generated.get("hook"), generated.get("caption")]
+        for ref in (
+            post.get("suggestion_ids") if isinstance(post.get("suggestion_ids"), list) else []
+        ):
+            if isinstance(ref, str):
+                suggestion_ids.add(ref)
+                texts.append(stored.get(ref))
+        for ref in post.get("own_word_ids") if isinstance(post.get("own_word_ids"), list) else []:
+            if isinstance(ref, str):
+                own_ids.add(ref)
+        for text in texts:
+            for line in text.splitlines() if isinstance(text, str) else []:
+                if line.strip() and not line.strip().startswith("["):
+                    keys.add(_line_key(line))
+    return _Used(keys, suggestion_ids, own_ids)
+
+
+def _competitors(document: dict[str, Any], item: dict[str, Any]) -> tuple[dict[str, str], ...]:
+    """The similar businesses a suggestion drew on (`inspired_by`), as evidence: name and page."""
+    sites = {
+        _text(s.get("id"), 120): s
+        for s in _records(research(document).get("similar_businesses"))
+        if s.get("verified") is not False
     }
-    if fresh:
-        parts: list[str] = []
-        ids: list[str] = []
-        for step in middle:
-            if step in fresh:
-                parts.append(fresh[step]["text"])
-                ids.append(fresh[step]["id"])
-            elif step - 1 < len(asks):
-                parts.append(asks[step - 1])
-        return _text("\n\n".join(p for p in parts if p), 1200), "suggestion", ids
-    ask = next((ask for ask in asks if not _repeats(ask, said)), "")
-    return ask, ("ask" if ask else "none"), []
+    found: list[dict[str, str]] = []
+    refs = item.get("inspired_by") if isinstance(item.get("inspired_by"), list) else []
+    for ref in refs[:3]:
+        site = sites.get(ref) if isinstance(ref, str) else None
+        name = _text(site.get("name"), 140) or _text(site.get("domain"), 140) if site else ""
+        if name:
+            url = _http_url(site.get("url")) if site else None
+            found.append(
+                {"kind": "competitor", "text": name, **({"source_url": url} if url else {})}
+            )
+    return tuple(found)
+
+
+def _place(candidates: Iterable[_OwnLine], limit: int, taken: _Used) -> _OwnLine | None:
+    """The first own line that fits `limit` and that no earlier post or line used."""
+    return next(
+        (
+            line
+            for line in candidates
+            if len(line.text) <= limit
+            and line.id not in taken.own_ids
+            and _line_key(line.text) not in taken.keys
+        ),
+        None,
+    )
+
+
+def _take(taken: _Used, line: _Line) -> None:
+    taken.keys.add(_line_key(line.text))
+    (taken.suggestion_ids if line.source == "suggestion" else taken.own_ids).add(line.ref)
+
+
+def _own(line: _OwnLine) -> _Line:
+    fact = {
+        "kind": "fact",
+        "text": line.text,
+        **({"source_url": line.source_url} if line.source_url else {}),
+    }
+    return _Line(line.text, "own_words", line.id, (fact,))
+
+
+def draft_lines(
+    document: dict[str, Any],
+    cell: playbooks.PlaybookCell | None,
+    structure: playbooks.PlaybookStructure | None,
+    suggested: dict[int, dict[str, Any]],
+    own: list[_OwnLine],
+    used: _Used,
+) -> list[_Line]:
+    """A draft's lines, the opening first, with no model call. Each fillable step of the
+    structure (all but the last, the call to action the draft carries itself) is setup's
+    suggestion for it, else a line in the seller's own words that fits the step, else the step's
+    ask in brackets. No suggestion or own line an earlier post for this audience and offer used
+    (by id, or the same words) comes back, so a revisit gets what is left or the asks. Without a
+    cell: up to three of the seller's own lines and no asks."""
+    taken = _Used(set(used.keys), set(used.suggestion_ids), set(used.own_ids))
+    lines: list[_Line] = []
+    if cell is None or structure is None:
+        for kinds in _FREE_SLOTS:
+            limit = OPENING_CHARS if not lines else post_suggestions.LINE_MAX
+            placed = _place((o for k in kinds for o in own if o.kind == k), limit, taken)
+            if placed:
+                lines.append(_own(placed))
+                _take(taken, lines[-1])
+        return lines
+    for step, ask in enumerate(structure.asks[:-1]):
+        limit = min(
+            post_suggestions.step_limit(cell, structure, step),
+            OPENING_CHARS if step == 0 else CAPTION_CHARS,
+        )
+        line: _Line | None = None
+        item = suggested.get(step)
+        text = _one_line(item["text"]) if item else ""
+        if (
+            item is not None
+            and text
+            and len(text) <= limit
+            and item["id"] not in taken.suggestion_ids
+            and _line_key(text) not in taken.keys
+            and "[" not in text
+            and "]" not in text
+        ):
+            line = _Line(text, "suggestion", item["id"], _competitors(document, item))
+        else:
+            kinds = step_kinds(structure.steps[step])
+            placed = _place((o for k in kinds for o in own if o.kind == k), limit, taken)
+            if placed:
+                line = _own(placed)
+        if line is None:
+            lines.append(_Line(f"[{ask.strip()}]", "ask"))
+        else:
+            lines.append(line)
+            _take(taken, line)
+    # A caption Create can save back: never cut inside a line.
+    while len("\n\n".join(line.text for line in lines[1:])) > CAPTION_CHARS:
+        lines.pop()
+    return lines
+
+
+def _combined(sources: list[str]) -> str:
+    """One source for a caption's lines: a suggestion if any, else the seller's own words, else
+    an ask, else none."""
+    return next((s for s in ("suggestion", "own_words", "ask") if s in sources), "none")
+
+
+def draft_evidence(
+    document: dict[str, Any],
+    audience: dict[str, Any],
+    lines: list[_Line],
+    offer_bullets: list[Any],
+) -> list[dict[str, str]]:
+    """What a draft rests on, for Create to show beside it (Dec 28): the page each own line came
+    from and the similar businesses a suggestion drew on, then the offer page's facts, why the
+    audience buys, the buyer searches closest to the draft's words, and research's idea for the
+    audience. Research's words are evidence here and never post text."""
+    found: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(kind: str, raw: Any, url: Any = None) -> None:
+        text = _clip(_one_line(raw), EVIDENCE_CHARS)
+        key = (kind, _line_key(text))
+        if text and key not in seen and len(found) < MAX_EVIDENCE:
+            seen.add(key)
+            link = _http_url(url)
+            found.append({"kind": kind, "text": text, **({"source_url": link} if link else {})})
+
+    for line in lines:
+        for item in line.evidence:
+            add(item["kind"], item["text"], item.get("source_url"))
+    for bullet in offer_bullets:
+        if isinstance(bullet, dict):
+            add("fact", bullet.get("text"), bullet.get("source_url"))
+        else:
+            add("fact", bullet)
+    page = audience.get("source_url")
+    add("audience", audience.get("why_they_buy"), page)
+    said = {
+        w.casefold()
+        for line in lines
+        if line.source != "ask"
+        for w in _SEARCH_WORD.findall(line.text)
+    }
+    searches = [
+        _text(s.get("phrase"), 200)
+        for s in _records(research(document).get("buyer_searches"))
+        if _text(s.get("phrase"), 200)
+    ]
+    ranked = sorted(
+        enumerate(searches),
+        key=lambda pair: (
+            -len(said & {w.casefold() for w in _SEARCH_WORD.findall(pair[1])}),
+            pair[0],
+        ),
+    )
+    for _, phrase in ranked[:2]:
+        add("buyer_search", phrase)
+    add("audience", audience.get("what_to_make"), page)
+    return found
+
+
+# ---------- personal curation: the next angle, from this campaign's own posts (Dec 28) ----------
+
+# The growth memory's P0 rules (GROWTH_MEMORY_PLAN_DEC28.md, "Personal curation"). Words-free:
+# structure ids, statuses, skip reasons, `edited_share` and logged counts only.
+DEPRIORITIZING_SKIPS = frozenset({"not_my_voice", "not_true"})
+HEAVY_REWRITE = 0.6
+HEAVY_REWRITES = 2
+NEW_ANGLE = "A new angle to try."
+BACK_ANGLE = "Back to an angle you've tried before."
+EVERY_ANGLE = "Every angle has had a skip or a big rewrite, so we're trying this one again."
+
+
+class StructurePick(NamedTuple):
+    structure: playbooks.PlaybookStructure | None
+    revisit: bool
+    reason: str
+
+
+def _all_ours(post: dict[str, Any]) -> bool:
+    """Every line of the draft was ours, so a rewrite says the words didn't fit. Filling in an
+    ask is the point of the ask, so a draft with one never counts as rewritten."""
+    sources = post.get("line_sources")
+    return isinstance(sources, list) and bool(sources) and "ask" not in sources
+
+
+def _goal_result(
+    result: dict[str, Any], post: dict[str, Any], document: dict[str, Any], campaign_id: str
+) -> tuple[int | float, OutcomeCount] | None:
+    """The count above 0 a post's result reported for the question it was asked, else None. A
+    booking also answers an inquiries question (`posted_change` keeps bookings a later step)."""
+    metric = result_goal_count(result, post_metric(document, campaign_id, post)) or primary_count(
+        document.get("onboarding")
+    )
+    known = decided_counts(result)
+    if known.get(metric):
+        return known[metric], metric
+    if metric in ("inquiries", "bookings") and known.get("bookings"):
+        return known["bookings"], "bookings"
+    return None
+
+
+def pick_structure(
+    campaign: Campaign, cell: playbooks.PlaybookCell | None, document: dict[str, Any]
+) -> StructurePick:
+    """The next post's structure, by score from this campaign's own posts:
+    - a posted post whose result answered its question with a count above 0 raises its
+      structure;
+    - a skip for `not_my_voice` or `not_true`, or two posts with every line ours rewritten more
+      than 60%, lowers it;
+    - a structure not yet tried comes first, in the cell's order, until each has been tried;
+    - never the same structure twice in a row while another is left: one not lowered, or any
+      when all are.
+    Ties go to the structure used longest ago. `reason` is the post's `angle_reason`."""
+    if cell is None:
+        return StructurePick(None, False, "")
+    ids = {s.id for s in cell.structures}
+    mine = campaign_posts(document, campaign.id)
+    logged = logged_for(document)
+    tried: set[str] = set()
+    last_used: dict[str, int] = {}
+    skips: Counter[str] = Counter()
+    rewrites: Counter[str] = Counter()
+    positive: dict[str, tuple[dict[str, Any], int | float, OutcomeCount]] = {}
+    latest: dict[str, dict[str, Any]] = {}
+    for index, post in enumerate(mine):
+        sid = post.get("structure_id")
+        if sid not in ids:
+            continue
+        tried.add(sid)
+        last_used[sid] = index
+        status = post.get("status")
+        if status == "skipped" and post.get("skip_reason") in DEPRIORITIZING_SKIPS:
+            skips[sid] += 1
+        if status != "posted":
+            continue
+        latest[sid] = post
+        share = post.get("edited_share")
+        if (
+            isinstance(share, (int, float))
+            and not isinstance(share, bool)
+            and share > HEAVY_REWRITE
+            and _all_ours(post)
+        ):
+            rewrites[sid] += 1
+        result = logged.get(_safe_id(post.get("id")))
+        found = _goal_result(result, post, document, campaign.id) if result else None
+        if found:
+            positive[sid] = (post, *found)
+    lowered = {sid for sid in ids if skips[sid] or rewrites[sid] >= HEAVY_REWRITES}
+    score = {s.id: (s.id in positive) - (s.id in lowered) for s in cell.structures}
+    untried = [s for s in cell.structures if s.id not in tried]
+    if untried:
+        return StructurePick(untried[0], False, NEW_ANGLE)
+    last = mine[-1].get("structure_id") if mine else None
+    in_play = [s for s in cell.structures if score[s.id] >= 0] or list(cell.structures)
+    candidates = [s for s in in_play if s.id != last] or in_play
+    chosen = max(candidates, key=lambda s: (score[s.id], -last_used[s.id]))
+    onboarding = _dict(document.get("onboarding"))
+    if chosen.id in positive:
+        post, count, metric = positive[chosen.id]
+        words = _goal_words(metric, onboarding)
+        amount = _amount(count, words.one, words.many)
+        which = "your last post" if latest.get(chosen.id) is post else "an earlier post"
+        if words.brought_in:
+            reason = f"{which[0].upper()}{which[1:]} on this angle brought in {amount}."
+        else:
+            reason = f"{amount[0].upper()}{amount[1:]} from {which} on this angle."
+    elif score[chosen.id] < 0:
+        reason = EVERY_ANGLE
+    elif chosen.id == last:
+        others = [s.id for s in cell.structures if s.id != chosen.id]
+        skipped = any(skips[sid] for sid in others)
+        rewrote = any(rewrites[sid] >= HEAVY_REWRITES for sid in others)
+        noun = "the other angle" if len(others) == 1 else "the other angles"
+        if skipped and rewrote:
+            what = f"skipped or rewrote posts on {noun}"
+        elif skipped:
+            what = f"skipped posts on {noun}"
+        else:
+            what = f"rewrote most of our words on {noun}"
+        reason = f"You {what}, so we're staying with this one."
+    else:
+        reason = BACK_ANGLE
+    return StructurePick(chosen, True, reason)
 
 
 def create_post(
     document: dict[str, Any], campaign_id: str, request_id: str, *, now: datetime | None = None
 ) -> tuple[dict[str, Any], dict[str, Any], bool]:
-    """Make one bounded draft from saved words and a matching playbook cell."""
+    """Make one bounded draft with no model call: the next structure of the matching playbook cell
+    (`pick_structure`), its lines from setup's suggestions, the seller's own words and the asks
+    (`draft_lines`), and what it rests on (`draft_evidence`)."""
     campaign = next((c for c in campaigns(document) if c.id == campaign_id), None)
     if campaign is None:
         raise CampaignError(404, "We couldn't find that campaign. Reload and try again.")
@@ -1423,60 +1798,43 @@ def create_post(
     cell = playbooks.find_cell(campaign.channel, campaign.goal, kind)
     if cell and (cell.channel != campaign.channel or cell.goal != campaign.goal):
         cell = None
-    used = [p.get("structure_id") for p in campaign_posts(document, campaign_id)]
-    structure = next((s for s in cell.structures if s.id not in used), None) if cell else None
-    revisit = bool(cell and structure is None)
-    if cell and structure is None:
-        structure = min(
-            cell.structures,
-            key=lambda s: max((i for i, id_ in enumerate(used) if id_ == s.id), default=-1),
-        )
+    pick = pick_structure(campaign, cell, document)
+    structure, revisit = pick.structure, pick.revisit
     offer = campaign.offer_ref
     saved_offer = _dict(research(document).get("offer"))
-    same_offer = _text(saved_offer.get("title"), 200) == offer
-    # The words are only saved facts: the audience's content idea, the buyer's reason, then the
-    # offer page's own bullets (only for that same offer). Nothing else is written for the
-    # seller (Dec 22, Nav's growth review: two drafts had identical words despite a structure
-    # change). Which fact opens the draft follows its angle (`_draft_words`).
-    facts: list[str] = []
+    saved_names = {_text(saved_offer.get(k), 200) for k in ("title", "reading")} - {""}
+    same_offer = offer in saved_names
     bullets = saved_offer.get("bullets") if same_offer else None
-    # A bullet is stored as {text, source_url}; older research may hold a plain string.
-    bullet_texts = [
-        b.get("text") if isinstance(b, dict) else b
-        for b in (bullets if isinstance(bullets, list) else [])
-    ]
-    for raw_fact in [audience.get("what_to_make"), audience.get("why_they_buy"), *bullet_texts]:
-        fact = _text(raw_fact, 1200)
-        if fact and fact not in facts:
-            facts.append(fact)
-    # Every campaign post for this audience and offer, in the order they were made: a second
-    # campaign on another channel (another cell) shares the same saved facts.
+    # Every campaign post for this audience and offer (a second campaign on another channel uses
+    # the same seller's words) and the setup drafts this campaign started with: no line they
+    # said comes back.
     earlier = [
         p
         for p in campaign_posts(document)
         if p.get("audience_id") == campaign.audience_id and p.get("offer_ref") == offer
     ]
-    angle = _angle(cell.id if cell else None, structure.id if structure else None)
-    # Setup's checked suggestions (Dec 27), only for this audience, offer, channel and cell, and
-    # only where saved facts run out. One an earlier post in this campaign opened with is used.
-    suggested = post_suggestions.for_draft(
-        document,
-        audience_id=campaign.audience_id,
-        offer_ref=offer,
-        channel=campaign.channel,
-        cell_id=cell.id if cell else None,
-        structure_id=structure.id if structure else None,
-    )
-    mine = campaign_posts(document, campaign_id)
-    used_ids = {
-        i
-        for p in mine
-        for i in (p["suggestion_ids"] if isinstance(p.get("suggestion_ids"), list) else [])
-        if isinstance(i, str)
-    }
-    used_hooks = {_norm(p.get("hook")) for p in mine if isinstance(p.get("hook"), str)}
-    hook, caption, opened_with, sources = _draft_words(
-        facts, earlier, angle, structure, suggested, (used_ids, used_hooks)
+    used = _used_lines(earlier + campaign_drafts(campaign, first_posts(document)), document)
+    # Setup's checked suggestions (Dec 27), only for this audience, offer, channel, cell and
+    # structure. They come first (Dec 28): before, saved facts always came first and no draft
+    # ever reached one.
+    suggested: dict[int, dict[str, Any]] = {}
+    for name in _offer_names(document, offer):
+        found = post_suggestions.for_draft(
+            document,
+            audience_id=campaign.audience_id,
+            offer_ref=name,
+            channel=campaign.channel,
+            cell_id=cell.id if cell else None,
+            structure_id=structure.id if structure else None,
+        )
+        for step, item in found.items():
+            suggested.setdefault(step, item)
+    lines = draft_lines(document, cell, structure, suggested, own_lines(document, offer), used)
+    hook = lines[0].text if lines else ""
+    caption = "\n\n".join(line.text for line in lines[1:])
+    sources = [line.source for line in lines]
+    evidence = draft_evidence(
+        document, audience, lines, bullets if isinstance(bullets, list) else []
     )
     # The cell's default call to action only: the others hold only when a fact we may not have
     # is true ("DM me to order or ask about commissions", "Call now"), and one is advice to the
@@ -1566,14 +1924,19 @@ def create_post(
         # The words as first written (Dec 28). A PATCH never changes them, so "posted" can
         # measure the seller's rewrite (`edited_share`) and later drafts know what was said.
         "generated": {"hook": hook, "caption": caption, "cta": cta[:220]},
-        # The saved fact the draft opened with ("" when it asked for its first step). Not
-        # editable, so a seller's edit never frees the fact for another angle.
-        "opened_with": opened_with,
-        # Where the words came from (Dec 27): `fact`, `suggestion`, `ask` or `none`, and which
-        # of setup's suggestions they used. Not editable; Create says when we suggested words.
-        "hook_source": sources["hook_source"],
-        "caption_source": sources["caption_source"],
-        "suggestion_ids": sources["suggestion_ids"],
+        # Where each line came from, the opening first (Dec 28): `suggestion`, `own_words` or
+        # `ask`. `hook_source` and `caption_source` sum them up, `none` when empty; a post made
+        # before Dec 28 may say `fact`. Not editable; Create says when we suggested words.
+        "hook_source": sources[0] if sources else "none",
+        "caption_source": _combined(sources[1:]),
+        "line_sources": sources,
+        "suggestion_ids": [line.ref for line in lines if line.source == "suggestion"],
+        "own_word_ids": [line.ref for line in lines if line.source == "own_words"],
+        # What the draft rests on, for Create to show beside it: `{kind, text, source_url?}`,
+        # kind `fact`, `buyer_search`, `audience` or `competitor`.
+        "evidence": evidence,
+        # Why this structure, in one plain sentence from this campaign's own posts.
+        "angle_reason": pick.reason,
         "destination_url": destination,
         "destination_source": destination_source,
         "photo_url": photo,
