@@ -619,7 +619,8 @@
         else ownGoal = question;
         formSpec = { ...next, extras: [...extras], books: isBooks() };
         pendingSubmission = null;
-        $('pgChoiceNumber').checked = true;
+        // Keep "I don't know" selected. Hidden counts stay out of the next
+        // submission unless the seller explicitly returns to the numbers.
         setLogError('Your goal changed. We kept your entries. Review the new question before saving.');
         return true;
       }
@@ -960,7 +961,8 @@
         const postGoal = campaignPost && (campaignPost.goal || originalCampaign?.goal);
         const goal = Object.hasOwn(METRIC_GOALS, metric) ? METRIC_GOALS[metric]
           : ['sales', 'leads', 'subscribers'].includes(postGoal) ? postGoal : ownGoal;
-        return { campaign: originalCampaign, goal, previous, channel: previous?.channel || post.channel || campaign?.channel };
+        return { campaign: originalCampaign, goal, previous, title: starterPost?.offer_ref,
+          channel: previous?.channel || post.channel || campaign?.channel };
       }
 
       // Use one owner-checked workspace and keep the original revision throughout the edit.
@@ -1441,6 +1443,9 @@
             clearAccountContext();
           }
         } catch (_) {
+          // The post may already have a result in another tab. Keep the last
+          // known question, but retire its suggested action until a fresh read.
+          if (seq === syncSeq && guard.isCurrent()) starterNext = null;
           // No read for this owner yet (the results read failed too): a plain form waits for a
           // reload instead of guessing the question.
           if (seq === syncSeq && guard.isCurrent() && currentUser?.id && goalReadFor !== currentUser.id) {

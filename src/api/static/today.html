@@ -13,7 +13,7 @@
   <div id="notice" role="status" aria-live="polite" hidden></div>
   <section class="desk" aria-label="Make this week’s post">
     <div class="today-item-bar" id="todayItemBar">
-      <div class="today-item-line"><span id="itemBusiness" class="today-item-business" hidden></span><span id="itemBusinessSep" class="today-item-sep" aria-hidden="true" hidden>·</span><h2 id="itemTitle" class="today-item-title">Your shop item</h2><span class="today-item-sep" aria-hidden="true">·</span><button id="changeItemToggle" type="button" class="quiet today-change-item-btn" aria-expanded="false" aria-controls="todayWebsiteBar">Change item</button></div>
+      <div class="today-item-line"><span id="itemBusiness" class="today-item-business" hidden></span><span id="itemBusinessSep" class="today-item-sep" aria-hidden="true" hidden>·</span><h2 id="itemTitle" class="today-item-title" style="overflow-wrap:anywhere;">Your shop item</h2><span class="today-item-sep" aria-hidden="true">·</span><button id="changeItemToggle" type="button" class="quiet today-change-item-btn" aria-expanded="false" aria-controls="todayWebsiteBar">Change item</button></div>
       <span class="eyebrow today-item-source" id="itemSource">SUGGESTED FROM MY WORKSPACE</span>
     </div>
     <p id="todayImportFailLine" class="today-import-fail-line" role="status" aria-live="polite" hidden></p>
@@ -39,7 +39,7 @@
       <section class="draft-storage" aria-label="Draft storage"><p id="draftStatus" role="status" aria-live="polite">Your draft is kept on this device as you edit.</p><div class="draft-actions"><button type="button" id="saveAccountDraft" class="quiet">Save to account</button><button type="button" id="loadAccountDraft" class="quiet">Load from account</button><button type="button" id="downloadDraft" class="quiet">Download a backup</button><button type="button" id="recoverDraft" class="quiet" hidden>Recover previous device draft</button><button type="button" id="replaceAccountDraft" class="quiet" hidden>Replace account draft with this draft</button></div></section>
     </div>
   </section>
-  <section class="week" aria-labelledby="weekTitle"><div class="section-title"><div><p class="eyebrow">NO NEED TO START OVER TOMORROW</p><h2 id="weekTitle">Your next three posts</h2></div><button id="downloadPlan" class="quiet">Save plan</button></div><div id="planCards" class="plan-cards"></div><p class="muted">Suggested days, not scheduled posts. Try them when your audience is active.</p></section>
+  <section class="week" aria-labelledby="weekTitle"><div class="section-title"><div><p class="eyebrow">NO NEED TO START OVER TOMORROW</p><h2 id="weekTitle">Your next three posts</h2></div><button id="downloadPlan" class="quiet">Save plan</button></div><div id="planCards" class="plan-cards" style="overflow-wrap:anywhere;"></div><p class="muted">Suggested days, not scheduled posts. Try them when your audience is active.</p></section>
   <details class="research-workspace" id="researchWorkspace"><summary>Find my next idea · research similar businesses</summary>
     <p>Your business first. Change the direction as you learn what works.</p>
     <form id="researchForm"><label for="researchWebsite">Your business website</label><input id="researchWebsite" type="text" required maxlength="500" placeholder="your-website.com">

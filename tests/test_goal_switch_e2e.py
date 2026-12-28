@@ -120,3 +120,66 @@ def test_plain_entry_goal_switch_409_preserves_inquiries_and_saves_once(
     assert saved["measured"] == ["orders", "inquiries"]
     assert saved["orders"] == 0 and saved["inquiries"] == 2
     assert saved["title"] == TITLE and saved["notes"] == NOTES
+
+
+UNKNOWN_SWITCH = r"""
+base, choice = sys.argv[1:]
+with sync_playwright() as pw:
+    browser, ctx, page, errors = new_page(pw, base, "seller")
+    page.goto(base + "/progress")
+    page.wait_for_selector(LOADED, state="attached")
+    page.click("#pgOpenLogBtn")
+    page.fill("#pgFormTitle", "Newsletter post")
+    assert page.get_attribute("#pgGoalCount", "data-goal-field") == "signups"
+    page.fill("#pgGoalCount", "0")
+    page.fill("#pgFormClicks", "9")
+    page.fill("#pgFormInquiries", "2")
+    page.check("#pgChoiceUnknown")
+
+    other = ctx.new_page()
+    other.goto(base + "/progress")
+    other.evaluate('''async () => {
+        await window.museAccount.ready();
+        const {document} = await window.museAccount.loadWorkspace('seller');
+        document.onboarding.goal = 'leads';
+        await window.museAccount.saveWorkspace(document, 'seller');
+    }''')
+    other.close()
+    with page.expect_response(
+        lambda r: r.url == base + "/api/v1/outcomes" and r.request.method == "POST"
+    ) as resp:
+        page.click("#pgSubmitBtn")
+    assert resp.value.status == 409
+    attempted = resp.value.request.post_data_json
+    assert attempted["status"] == "unknown" and attempted["measured"] == []
+    page.wait_for_selector("#pgFormError")
+    assert page.get_attribute("#pgGoalCount", "data-goal-field") == "inquiries"
+    assert page.is_checked("#pgChoiceUnknown")
+    assert page.locator("#pgExtrasWrap").is_hidden() and page.is_disabled("#pgGoalCount")
+    if choice == "number":
+        page.check("#pgChoiceNumber")
+        assert page.input_value("#pgGoalCount") == "2" and page.locator("#pgFormInquiries").is_hidden()
+        assert page.locator("#pgFormSignups").is_visible() and page.input_value("#pgFormSignups") == "0"
+        assert page.input_value("#pgFormClicks") == "9"
+    sent, row = save(page, base)
+    assert not errors, errors
+    print(json.dumps(sent))
+    browser.close()
+"""
+
+
+@pytest.mark.parametrize("choice", ["unknown", "number"])
+def test_switch_from_signups_keeps_hidden_numbers_until_explicitly_chosen(monkeypatch, choice):
+    stores = _consultant()
+    stores["seller"]["document"]["onboarding"]["goal"] = "subscribers"
+    sent = _run(monkeypatch, stores, UNKNOWN_SWITCH, choice)
+    (saved,) = stores["seller"]["document"]["outcomes"]
+    assert saved["primary_metric"] == "inquiries"
+    for entry in (sent, saved):
+        if choice == "unknown":
+            assert entry["status"] == "unknown" and entry["measured"] == []
+            assert not {"clicks", "signups", "inquiries"}.intersection(entry)
+        else:
+            assert entry["status"] == "reported"
+            assert entry["measured"] == ["clicks", "signups", "inquiries"]
+            assert (entry["clicks"], entry["signups"], entry["inquiries"]) == (9, 0, 2)

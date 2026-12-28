@@ -18,6 +18,15 @@ with sync_playwright() as pw:
     assert title in banner.inner_text() and action.inner_text() == "Log how it did"
     assert action.get_attribute("href") == "/progress?post=" + pid
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    workspace = "**/api/v1/account/workspace"
+    page.route(workspace, lambda route: route.fulfill(status=503, json={}))
+    refresh = "window.dispatchEvent(new Event('blur')); window.dispatchEvent(new Event('focus'))"
+    page.evaluate(refresh)
+    banner.wait_for(state="hidden")
+    assert not action.count()
+    page.unroute(workspace)
+    page.evaluate(refresh)
+    action.wait_for()
     action.click()
     page.wait_for_selector(LOADED, state="attached")
     assert not banner.is_visible()
@@ -54,11 +63,18 @@ with sync_playwright() as pw:
 """
 
 
-@pytest.mark.parametrize("width", [375, 1440])
-def test_results_return_for_posted_starter(monkeypatch, width):
-    doc = saved(posted=datetime.now(UTC) - timedelta(days=10), starter_goal="subscribers")
-    del doc["onboarding"]
+@pytest.mark.parametrize("width,legacy", [(375, False), (1440, False), (375, True)])
+def test_results_return_for_posted_starter(monkeypatch, width, legacy):
+    posted = datetime.now(UTC) - timedelta(days=10)
+    if legacy:
+        # A starter posted before goals were recorded still has its own title and channel.
+        doc = saved({"goal": "subscribers"}, posted=posted)
+        assert "starter_goal" not in doc["starter_posts"][0]
+    else:
+        doc = saved(posted=posted, starter_goal="subscribers")
+        del doc["onboarding"]
     stores = {"seller": {"owner_id": "seller", "version": 1, "document": doc}}
     updated = _run(monkeypatch, stores, RETURN, PID, BODY["title"], str(width))
     assert updated["post_id"] == PID
+    assert updated["title"] == BODY["title"] and updated["primary_metric"] == "signups"
     assert len(stores["seller"]["document"]["outcomes"]) == 1
