@@ -29,7 +29,7 @@ from src.models.research_posts import (
 )
 from src.models.research_run import SetupMarketRequest, SetupMarketResponse
 from src.models.seller import SellerMemoryEntry
-from src.services import scan_guard, usage_meter
+from src.services import post_suggestions, scan_guard, usage_meter
 from src.services.accounts import (
     request_ip_hash,
     resolve_account,
@@ -492,6 +492,18 @@ async def setup_posts_step(
     merged_pref["profile_meta"] = next_meta
     doc["preferences"] = merged_pref
     doc["voice_profile"] = merged_voice
+    # This run's checked suggestions replace the last run's (Dec 27). Only this route writes
+    # them; PUT /api/v1/account/workspace keeps them as stored.
+    doc["post_suggestions"] = post_suggestions.records(
+        result.suggestions,
+        run_tag=result.run_tag,
+        audience_id=result.audience_id,
+        offer_ref=result.offer_ref,
+        channel=result.channel,
+        cell_id=result.playbook_cell_id,
+        written_at=completed_at,
+        model_id=result.model_id,
+    )
 
     saved = await save_workspace(
         account,
