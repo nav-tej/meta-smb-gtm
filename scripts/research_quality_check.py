@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Read-only pre-check of saved setup research, first posts, campaign post sources and logged
-results."""
+"""Read-only pre-check of saved setup research, first posts, post suggestions, campaign post
+sources and logged results."""
 
 from __future__ import annotations
 
@@ -262,6 +262,78 @@ def result_flags(label: str, doc: dict) -> list[Flag]:
     return flags
 
 
+DIGITS = re.compile(r"\d+")
+QUOTED = re.compile(r'"([^"]+)"|“([^”]+)”|(?<!\w)[\'‘]([^\'‘’\n]+)[\'’](?!\w)')
+WORD = re.compile(r"\w+")
+
+
+def _strings(value: object) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, list):
+        return [v for v in value if isinstance(v, str)]
+    return []
+
+
+def suggestion_flags(label: str, doc: dict) -> list[Flag]:
+    """Saved post suggestions (Dec 27), checked again on their own: the server drops these
+    before saving, so any hard row means that check failed. A number or a quote the seller's
+    saved words don't hold, or 5 words in a row from (or the name of) a similar business, is a
+    hard failure. Setup's second call writes from the seller's offer and chosen audience, so
+    those count as the seller's words here."""
+    found = research_of(doc)
+    prefs = obj(doc.get("preferences"))
+    seller = [string(obj(doc.get("onboarding")).get("business_name"))]
+    seller.append(string(obj(found.get("offer")).get("title")))
+    for entry in rows(prefs.get("memory_entries")):
+        if entry.get("status") == "dismissed":
+            continue
+        seller += [string(entry.get(key)) for key in ("title", "value", "price")]
+        for value in obj(entry.get("data")).values():
+            seller += _strings(value)
+    for audience in rows(found.get("audiences")):
+        for key in ("name", "what_to_make", "why_they_buy", "where_they_are", "fit_signs"):
+            seller += _strings(audience.get(key))
+    evidence = "\n".join(s for s in seller if s)
+    numbers = set(DIGITS.findall(evidence))
+    flat = " ".join(evidence.split())
+    grams: set[tuple[str, ...]] = set()
+    names: list[str] = []
+    domains: list[str] = []
+    for similar in rows(found.get("similar_businesses")):
+        lines = [*_strings(similar.get("example_lines")), string(similar.get("page_description"))]
+        for line in lines:
+            words = WORD.findall(line.casefold())
+            grams |= {tuple(words[i : i + 5]) for i in range(len(words) - 4)}
+        name = " ".join(WORD.findall(string(similar.get("name")).casefold()))
+        if len(name) >= 3:
+            names.append(name)
+        if string(similar.get("domain")):
+            domains.append(string(similar.get("domain")).casefold())
+    flags: list[Flag] = []
+    for i, suggestion in enumerate(rows(doc.get("post_suggestions")), 1):
+        field = f"post_suggestions[{i}].text"
+        text = string(suggestion.get("text"))
+        before = len(flags)
+        for number in DIGITS.findall(text):
+            if number not in numbers:
+                flags.append(Flag(label, field, number, "Number the seller never gave", "hard"))
+        for match in QUOTED.finditer(text):
+            quote = " ".join(next(g for g in match.groups() if g).split())
+            if quote not in flat:
+                flags.append(Flag(label, field, quote, "Quote the seller never wrote", "hard"))
+        words = WORD.findall(text.casefold())
+        if any(tuple(words[j : j + 5]) in grams for j in range(len(words) - 4)):
+            reason = "Five words in a row from a similar business"
+            flags.append(Flag(label, field, text, reason, "hard"))
+        padded = " " + " ".join(words) + " "
+        if any(f" {n} " in padded for n in names) or any(d in text.casefold() for d in domains):
+            flags.append(Flag(label, field, text, "Names a similar business", "hard"))
+        if len(flags) == before:
+            flags.append(Flag(label, field, text, "Checked suggestion", "info"))
+    return flags
+
+
 def check_document(label: str, doc: dict) -> list[Flag]:
     found = research_of(doc)
     prefs = obj(doc.get("preferences"))
@@ -422,6 +494,8 @@ def check_document(label: str, doc: dict) -> list[Flag]:
         flags.extend(campaign_flags(label, doc))
     if doc.get("outcomes"):
         flags.extend(result_flags(label, doc))
+    if doc.get("post_suggestions"):
+        flags.extend(suggestion_flags(label, doc))
     return flags
 
 
