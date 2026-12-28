@@ -351,12 +351,12 @@ def test_whole_loop_version_pins() -> None:
     profile_html = (REPO_ROOT / "src/api/static/profile.html").read_text(encoding="utf-8")
 
     assert "/static/demo-run.css?v=20261223-wl1" in index_html
-    assert "/static/demo-run.js?v=20261226-tl1" in index_html
-    assert "/static/welcome.js?v=20261226-uf1" in index_html
+    assert "/static/demo-run.js?v=20261227-return1" in index_html
+    assert "/static/welcome.js?v=20261227-return1" in index_html
     assert "/static/welcome.css?v=20261223-wl1" in welcome_html
-    assert "/static/welcome.js?v=20261226-uf1" in welcome_html
+    assert "/static/welcome.js?v=20261227-return1" in welcome_html
     assert "/static/today.css?v=20261223-wl1" in today_html
-    assert "/static/today.js?v=20261226-tl1" in today_html
+    assert "/static/today.js?v=20261227-return1" in today_html
     assert "/static/campaign-workspace.js?v=20261226-recheck1" in profile_html
     assert ">Log how it did<" in today_html
 

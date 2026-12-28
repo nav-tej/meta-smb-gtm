@@ -218,7 +218,7 @@
   }
 
   function isVenueHost(host) {
-    const h = String(host || '').toLowerCase().replace(/^www\./, '');
+    const h = String(host || '').toLowerCase().replace(/\.+$/, '').replace(/^www\./, '');
     return VENUE_HOSTS.some((v) => h === v || h.endsWith(`.${v}`));
   }
 
@@ -227,8 +227,9 @@
   function unsafeLink(url) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return true;
     if (url.username || url.password) return true;
-    const host = url.hostname.toLowerCase();
-    if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return true;
+    // Match campaigns._public_host and Create, including a final DNS dot.
+    const host = url.hostname.toLowerCase().replace(/\.+$/, '');
+    if (!host.includes('.') || /\.(?:localhost|local|internal|arpa|lan)$/.test(host)) return true;
     return /^[\d.]+$/.test(host) || host.startsWith('[');
   }
 

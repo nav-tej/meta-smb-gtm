@@ -4209,6 +4209,7 @@
   }
 
   function resetSignedOutHomeWorkspace({ preserveMode = false } = {}) {
+    syncFirstMoveCard(false);
     document.getElementById('ownWorkspaceOptionBtn')?.remove();
     document.getElementById('oldExampleCompetitorsNote')?.remove();
     window.__museApplySignedInWorkspace = null;
@@ -4259,7 +4260,7 @@
     } catch (_) {}
   }
 
-  function renderSignedInHomeWorkspace(onboarding, user) {
+  function renderSignedInHomeWorkspace(onboarding, user, resumeStarter = false) {
     if (!document.getElementById('journey')) return;
     captureCleanHomeState();
     lastRenderedUserId = user?.id || null;
@@ -4337,7 +4338,7 @@
     const eyebrow = document.querySelector('.jr-eyebrow');
     if (eyebrow) eyebrow.textContent = `${shopName} · your growth workspace`;
     const journeyTitle = document.getElementById('journeyTitle');
-    if (journeyTitle) journeyTitle.textContent = `Your week at ${shopName}`;
+    if (journeyTitle) journeyTitle.textContent = resumeStarter ? 'Welcome back' : `Your week at ${shopName}`;
     const statsBoxes = document.querySelectorAll('.jr-stats > div');
     // Own home shows a stat only when it has a value (pass 19b): a row of zeros above
     // "Start here" read as failure. index.html hides [data-empty] boxes in the own workspace.
@@ -4959,6 +4960,38 @@
       return a;
     };
 
+    // A post can reach the account before setup. Show its result without
+    // inventing a weekly plan or depending on a draft in this browser.
+    if (starterNext && !hasCompletedSetup(onboarding, doc)) {
+      const starter = starterNext;
+      const change = starter.next_change;
+      const target = sameSiteHref(starter.recheck_href ?? starter.log_href);
+      const actionable = target.startsWith('/progress?')
+        && new URLSearchParams(target.slice('/progress?'.length)).get('post') === starter.post_id;
+      const action = link(
+        actionable ? (starter.recheck_href ? 'Update result' : 'Log how it did') : 'View results',
+        own(actionable ? target : '/progress'),
+        actionable ? 'first-move-btn primary' : 'first-move-btn'
+      );
+      const channel = CAMPAIGN_CHANNEL_NAMES[starter.channel] || 'your channel';
+      const check = change?.kind === 'wait' ? fullDate(change.check_after) : '';
+      title.textContent = 'Your first post';
+      row('result', 'Result', [
+        `You posted "${starter.title}" on ${channel}.`,
+        check ? `Check again ${check}, or log your numbers now.` : change?.why,
+        !check && !starter.log_href && change?.change,
+      ].filter(Boolean), action);
+      action.addEventListener('click', () => {
+        trackEvent('this_week_result_opened', { from_move: false, from_campaign: false });
+      });
+      row('setup', 'Next', ['Finish setup to plan your next post.'],
+        link('Finish setup', '/welcome', actionable ? 'first-move-btn' : 'first-move-btn primary'));
+      card.append(title, rows);
+      card.hidden = false;
+      document.documentElement.dataset.thisWeek = '1';
+      return;
+    }
+
     // 1. Changed: what competitors did since the last free check, plus the paid analysis.
     const compLink = link('', own('/profile#competitors'));
     compLink.id = 'firstMoveCompetitorBtn';
@@ -5355,6 +5388,9 @@
 
     try { localStorage.removeItem(LOCAL_WORKSPACE_MODE_KEY); } catch (_) {}
 
+    if (modeState.isLoading || modeState.isSample || modeState.ownerId !== lastRenderedUserId) {
+      syncFirstMoveCard(false);
+    }
     if (modeState.isLoading) return;
     if (modeState.isError || modeState.isExpired) {
       // Emptied, not only hidden: it holds the last owner's names and links.
@@ -5401,6 +5437,7 @@
     const onboarding = isSignedIn ? (server.doc?.onboarding || null) : null;
 
     const setupPending = isSignedIn && !hasCompletedSetup(onboarding, server.doc);
+    const showStarter = Boolean(setupPending && !modeState.isSample && server.starterNext?.post_id);
     // An active campaign's next step is read before anything is drawn, so the page changes
     // owners in one step and never shows one owner's card beside another's workspace (Codex
     // review, Dec 22). One more read, only for a seller with an active campaign.
@@ -5408,10 +5445,9 @@
     const campaignViews = showWeek ? await loadActiveCampaigns(server.user.id, server.doc) : null;
     if (seq !== homeSyncEpoch || !guard.isCurrent()) return;
 
-    // Setup not finished. Arriving from sign-in (the /account landing, an OAuth return, or a
-    // sign-in on this page) still goes to the wizard. A seller who comes back to the dashboard
-    // without finishing sees the sample shop as an explicit demo, with a nudge to finish setup.
-    if (setupPending) {
+    // Resume a saved first post before prompting for setup. Without one, a new
+    // sign-in goes to the wizard and a return visit opens the labeled demo.
+    if (setupPending && !showStarter) {
       const fromSignIn = window.location.pathname === '/account' || query.has('oauth');
       const canShowDemo = typeof window.museModes?.enterSampleMode === 'function';
       if (fromSignIn || (!modeState.isSample && (homeSawSignedOut || !canShowDemo))) {
@@ -5448,12 +5484,12 @@
         resetSignedOutHomeWorkspace({ preserveMode: true });
       }
       injectLoginDialogSwitcher(onboarding, server.user, server.doc);
-      const applyFn = () => renderSignedInHomeWorkspace(onboarding || defaultOnboardingState(), server.user);
+      const applyFn = () => renderSignedInHomeWorkspace(onboarding || defaultOnboardingState(), server.user, showStarter);
       window.__museApplySignedInWorkspace = applyFn;
       applyFn();
     }
     syncSetupHero(Boolean(setupPending && modeState.isSample), Boolean(modeState.isSample));
-    syncFirstMoveCard(showWeek, onboarding, server.user, server.doc, campaignViews, server.starterNext);
+    syncFirstMoveCard(showWeek || showStarter, onboarding, server.user, server.doc, campaignViews, server.starterNext);
   }
 
   let homeModeSubscribed = false;

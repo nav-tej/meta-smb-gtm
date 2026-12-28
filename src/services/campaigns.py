@@ -1159,12 +1159,12 @@ def _places_to_share(document: dict[str, Any]) -> set[tuple[str, str, str]]:
     return found
 
 
-def _clean_url(raw: Any) -> str | None:
+def _clean_url(raw: Any, *, seller: bool = False) -> str | None:
     """A clean public address, or None when it doesn't clean."""
     if not isinstance(raw, str):
         return None
     try:
-        return clean_destination_url(raw)
+        return clean_seller_url(raw) if seller else clean_destination_url(raw)
     except CampaignError:
         return None
 
@@ -1386,7 +1386,11 @@ def create_post(
         (saved_offer.get("source_url") if same_offer else None, "offer"),
         *((shop, "shop") for shop in shops),
     ):
-        link = _clean_url(candidate) if source == "seller" else _buyer_url(candidate, places)
+        link = (
+            _clean_url(candidate, seller=True)
+            if source == "seller"
+            else _buyer_url(candidate, places)
+        )
         if link:
             destination, destination_source = link, source
             break
@@ -1479,15 +1483,21 @@ def update_post(
         if key == "destination_source":
             continue  # who set the link is recorded with the link, never on its own
         if key == "destination_url":
-            value = clean_destination_url(value) if value else ""
             # Create sends `destination_source: "seller"` when the seller typed or changed the
             # link (Dec 26), and the next draft keeps such a link as is. A change without it (an
             # older page) is `edited`, checked like a link we picked; the same link keeps its
             # source.
-            if changes.get("destination_source") == "seller":
+            previous_url = post.get("destination_url")
+            same_seller_link = (
+                post.get("destination_source") == "seller" and value.strip() == previous_url
+            )
+            if changes.get("destination_source") == "seller" or same_seller_link:
+                value = clean_seller_url(value) if value else ""
                 updated["destination_source"] = "seller"
-            elif value != post.get("destination_url"):
-                updated["destination_source"] = "edited"
+            else:
+                value = clean_destination_url(value) if value else ""
+                if value != previous_url:
+                    updated["destination_source"] = "edited"
         if key == "photo_url":
             if value and value not in own_photos(document):
                 raise CampaignError(422, "Choose one of your saved photos.")
@@ -1538,6 +1548,15 @@ def _public_host(hostname: str) -> str:
 def clean_destination_url(raw: str) -> str:
     """A public http(s) address without credentials or a fragment, or a plain refusal. Never
     fetched by the server, and not an SSRF guard: only the owner sees these links."""
+    return _public_url(raw, keep_fragment=False)
+
+
+def clean_seller_url(raw: str) -> str:
+    """Keep a seller's checkout route, including any query inside its fragment."""
+    return _public_url(raw, keep_fragment=True)
+
+
+def _public_url(raw: str, *, keep_fragment: bool) -> str:
     text = raw.strip()
     if not text or _UNSAFE_URL.search(text):
         raise CampaignError(422, BAD_DESTINATION)
@@ -1552,9 +1571,13 @@ def clean_destination_url(raw: str) -> str:
         raise CampaignError(422, BAD_DESTINATION)
     host = _public_host(parts.hostname or "")
     netloc = host + (f":{port}" if port else "")
-    path = quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
-    query = quote(parts.query, safe="/?%:@!$&'()*+,;=-._~")
-    url = urlunsplit((parts.scheme.lower(), netloc, path, query, ""))
+    try:
+        path = quote(parts.path, safe="/%:@!$&'()*+,;=-._~")
+        query = quote(parts.query, safe="/?%:@!$&'()*+,;=-._~")
+        fragment = quote(parts.fragment, safe="/?%:@!$&'()*+,;=-._~#") if keep_fragment else ""
+    except UnicodeError as err:
+        raise CampaignError(422, BAD_DESTINATION) from err
+    url = urlunsplit((parts.scheme.lower(), netloc, path, query, fragment))
     if len(url) > MAX_DESTINATION_URL:
         raise CampaignError(422, TOO_LONG)
     return url

@@ -21,6 +21,7 @@ from src.models.outcome import (
 )
 from src.services.accounts import AccountSession, resolve_account, verify_workspace_owner
 from src.services.outcomes import (
+    GoalChanged,
     OutcomeError,
     load_account_results,
     save_account_outcome,
@@ -167,6 +168,9 @@ async def create_outcome(
     request: Request,
     response: Response,
     x_muse_owner: str | None = Header(default=None),
+    x_muse_expected_metric: str | None = Header(
+        default=None, pattern=r"^(orders|inquiries|signups|bookings)$"
+    ),
 ) -> OutcomeResponse:
     """Log a verified business outcome to the signed-in account workspace."""
     account = await resolve_account(request, response, require_verified=True)
@@ -195,7 +199,12 @@ async def create_outcome(
             outcome,
             previous_result_id=body.previous_result_id,
             previous_updated_at=body.previous_updated_at,
+            expected_metric=x_muse_expected_metric,
         )
+    except GoalChanged as err:
+        raise HTTPException(
+            status_code=409, detail=err.detail, headers={"X-Muse-Current-Goal": err.question}
+        ) from None
     except OutcomeError as err:
         raise HTTPException(status_code=err.status_code, detail=err.detail) from None
     # The summary comes from the history the save wrote: no second read that could fail after

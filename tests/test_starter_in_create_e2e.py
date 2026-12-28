@@ -623,6 +623,7 @@ def test_a_social_or_community_link_the_visitor_typed_opens_as_the_destination(
         monkeypatch,
         """
         VENUES = (
+            "https://shop.example/#/checkout?service=audit",
             "https://www.instagram.com/saffronclay/",
             "https://m.facebook.com/events/12345/",
             "https://www.meetup.com/harbor-art-walk/",
@@ -631,6 +632,12 @@ def test_a_social_or_community_link_the_visitor_typed_opens_as_the_destination(
         # open them: localhost, an IP address, a name without a dot.
         UNSAFE = (
             "https://localhost/shop",
+            "https://shop.localhost/order",
+            "https://shop.internal/order",
+            "https://shop.lan/order",
+            "https://shop.arpa/order",
+            "https://shop.local./order",
+            "https://pinecone./",
             "http://127.0.0.1:8000/shop",
             "https://harborshop/sketches",
         )
@@ -914,7 +921,7 @@ def test_starter_contracts_match_setup_and_the_home_page() -> None:
     welcome = (STATIC / "welcome.js").read_text(encoding="utf-8")
     demo = (STATIC / "demo-run.js").read_text(encoding="utf-8")
     page = (STATIC / "today.html").read_text(encoding="utf-8")
-    assert "today.js?v=20261226-tl1" in page
+    assert "today.js?v=20261227-return1" in page
 
     # The same key setup writes, and the same places to share the home page never picks.
     assert "const STARTER_KEY_PREFIX = 'muse.starter.v1:';" in today

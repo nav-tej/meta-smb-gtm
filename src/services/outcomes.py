@@ -80,6 +80,24 @@ class OutcomeError(Exception):
         self.detail = detail
 
 
+class GoalChanged(OutcomeError):
+    """A first report must answer the question the seller actually saw."""
+
+    def __init__(self, metric: OutcomeCount, document: dict[str, Any], starter: StarterGoal | None):
+        super().__init__(409, "Your goal changed. Review the new question before saving.")
+        setup = document.get("onboarding")
+        books = isinstance(setup, dict) and setup.get("creator_kind") == "books"
+        self.question = (
+            starter
+            or {
+                "orders": "book_sales" if books else "sale",
+                "inquiries": "leads",
+                "signups": "subscribers",
+                "bookings": "call",
+            }[metric]
+        )
+
+
 class AccountResults(BaseModel):
     """The owner's readable results, and the count the Results page asks for now (for results
     logged without one), from one workspace read."""
@@ -491,6 +509,7 @@ async def save_account_outcome(
     *,
     previous_result_id: str | None = None,
     previous_updated_at: str | None = None,
+    expected_metric: str | None = None,
 ) -> SavedOutcome:
     """Save or correct a result in the owner's workspace with one read and one checked write.
 
@@ -555,6 +574,10 @@ async def save_account_outcome(
         existing = campaigns.logged_for(doc).get(outcome.post_id)
         if existing is not None and (not is_typed(existing) or not existing.get("post_id")):
             raise OutcomeError(409, POST_ANSWERED)
+    # A precondition only. The request cannot set the stored metric. Successful
+    # retries and corrections still use their original question after setup changes.
+    if not correction and expected_metric is not None and expected_metric != metric:
+        raise GoalChanged(metric, doc, starter_goal)
     # Unmeasured counts are left out, never stored as 0. `legacy` is derived on every read.
     row = outcome.model_dump(mode="json", exclude_none=True, exclude={"legacy"})
     if outcome.legacy:

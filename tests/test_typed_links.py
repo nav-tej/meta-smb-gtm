@@ -102,6 +102,59 @@ def test_a_saved_place_to_share_the_seller_typed_is_carried_too() -> None:
     assert link(next_draft(doc)) == (FORUM, "seller")
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://checkout.test/#/shop/buy",
+        "https://checkout.test/?ref=a%2Fb#/shop/buy?item=red%20mug&qty=2",
+        "https://checkout.test/#".ljust(campaigns.MAX_DESTINATION_URL, "a"),
+    ],
+)
+def test_seller_checkout_route_survives_save_resave_and_next_draft(url: str) -> None:
+    doc, draft, _ = campaigns.create_post(fixture("art"), ART, "request001")
+    doc, saved, _ = campaigns.update_post(doc, ART, draft["id"], typed(url))
+    assert link(saved) == (url, "seller")
+    # A later save may send the same address without repeating who typed it.
+    doc, same, changed = campaigns.update_post(doc, ART, draft["id"], {"destination_url": url})
+    assert not changed and link(same) == (url, "seller")
+    doc, _, _ = campaigns.update_post(doc, ART, draft["id"], {"status": "posted"}, now=day(1))
+    assert link(next_draft(doc)) == (url, "seller")
+
+
+@pytest.mark.parametrize(
+    ("url", "detail"),
+    [
+        ("https://checkout.test/#/buy\nnow", campaigns.BAD_DESTINATION),
+        ("https://localhost/#/buy", campaigns.BAD_DESTINATION),
+        ("https://checkout.test:bad/#/buy", campaigns.BAD_DESTINATION),
+        ("https://checkout.test/#" + "a" * 500, campaigns.TOO_LONG),
+        ("https://checkout.test/#" + "買" * 60, campaigns.TOO_LONG),
+    ],
+)
+def test_invalid_seller_checkout_is_refused_and_never_carried(url: str, detail: str) -> None:
+    doc, draft, _ = campaigns.create_post(fixture("art"), ART, "request001")
+    with pytest.raises(campaigns.CampaignError) as err:
+        campaigns.update_post(doc, ART, draft["id"], typed(url))
+    assert err.value.status_code == 422 and err.value.detail == detail
+    doc, _ = posted_with(fixture("art"), typed(SELLER_LINKS[0]))
+    doc["campaign_posts"][-1]["destination_url"] = url
+    assert link(next_draft(doc)) == (OFFER_PAGE, "offer")
+
+
+def test_seller_fragment_with_invalid_unicode_is_refused_before_storage() -> None:
+    with pytest.raises(campaigns.CampaignError) as err:
+        campaigns.clean_seller_url("https://checkout.test/#/buy\ud800")
+    assert err.value.status_code == 422 and err.value.detail == campaigns.BAD_DESTINATION
+
+
+def test_automatic_candidates_and_saved_places_still_ignore_fragments() -> None:
+    doc, _ = posted_with(fixture("art"), {})
+    page = "https://checkout.test/?ref=shop"
+    doc["campaign_posts"][-1].update(destination_url=page + "#/buy", destination_source="offer")
+    assert link(next_draft(doc)) == (page, "previous_post")
+    assert link(next_draft(save_place(doc, page + "#/share"))) == (OFFER_PAGE, "offer")
+
+
 def test_the_seller_link_of_the_post_that_went_out_last_wins() -> None:
     doc, _ = posted_with(fixture("art"), typed(SELLER_LINKS[0]))
     # The next post carries it, and the seller types another link there.
@@ -156,7 +209,11 @@ def test_the_marker_is_recorded_only_with_a_link_and_only_as_seller() -> None:
     assert "destination_source" in CampaignPostUpdateRequest.model_fields
 
 
-def test_the_route_stores_the_marker_and_refuses_any_other_value(server: dict[str, Any]) -> None:  # noqa: F811
+@pytest.mark.parametrize("url", [SELLER_LINKS[0], "https://checkout.test/#/shop/buy?qty=2"])
+def test_the_route_stores_the_marker_and_refuses_any_other_value(
+    server: dict[str, Any],  # noqa: F811
+    url: str,
+) -> None:
     doc, draft, _ = campaigns.create_post(server["doc"], ART, "request001")
     server["doc"] = doc
     path = f"/api/v1/campaigns/{ART}/posts/{draft['id']}"
@@ -177,11 +234,11 @@ def test_the_route_stores_the_marker_and_refuses_any_other_value(server: dict[st
         assert server["saves"] == []
         marked = c.patch(
             path,
-            json={**body, "expected_version": 7, **typed(SELLER_LINKS[0])},
+            json={**body, "expected_version": 7, **typed(url)},
             headers=SAME_ORIGIN,
         )
         assert marked.status_code == 200, marked.text
-        assert link(marked.json()["post"]) == (SELLER_LINKS[0], "seller")
+        assert link(marked.json()["post"]) == (url, "seller")
         unmarked = c.patch(
             path,
             json={

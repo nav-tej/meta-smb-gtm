@@ -127,29 +127,21 @@ def host(url: str) -> str:
 
 
 def saved_links(doc: dict, by_id: dict[str, Campaign]) -> dict[str, set[str]]:
-    """Buyer links a campaign post may carry, cleaned the way draft creation cleans them: the
-    shop, the offer's own page and earlier posts' links. A place to share (a campaign
-    destination) is never one (Dec 22 growth review)."""
+    """Possible automatic sources. Check the actual link against all saved places separately."""
     setup = campaigns.first_posts(doc)
     shops = obj(doc.get("onboarding")).get("shop_urls")
     offer = obj(campaigns.research(doc).get("offer"))
     links: dict[str, set[str]] = {}
     for campaign in by_id.values():
-        candidates = list(shops) if isinstance(shops, list) else []
+        candidates = shops[: campaigns.MAX_SHOP_LINKS] if isinstance(shops, list) else []
         if string(offer.get("title")) == campaign.offer_ref:
             candidates.append(offer.get("source_url"))
         candidates.extend(
-            p.get("destination_url") or p.get("offer_source_url")
+            p.get("offer_source_url")
             for p in campaigns.campaign_drafts(campaign, setup)
             if p.get("posted") or p.get("posted_at")
         )
-        links[campaign.id] = set()
-        for raw in candidates:
-            if isinstance(raw, str):
-                try:
-                    links[campaign.id].add(campaigns.clean_destination_url(raw))
-                except campaigns.CampaignError:
-                    continue
+        links[campaign.id] = {clean for raw in candidates if (clean := campaigns._clean_url(raw))}
     return links
 
 
@@ -157,6 +149,7 @@ def campaign_flags(label: str, doc: dict) -> list[Flag]:
     flags: list[Flag] = []
     by_id = {c.id: c for c in campaigns.campaigns(doc)}
     links = saved_links(doc, by_id)
+    places = campaigns._places_to_share(doc)
     # own_photos includes campaign posts. Check against earlier records only, so a
     # pasted address cannot supply its own evidence (or borrow it from a later post).
     photos = campaigns.own_photos({**doc, "campaign_posts": []})
@@ -184,28 +177,26 @@ def campaign_flags(label: str, doc: dict) -> list[Flag]:
                     severity = "unknown" if changed_after else "hard"
                     flags.append(Flag(label, f"{base}.{key}", value, reason, severity))
 
-        link = string(post.get("destination_url"))
-        field = f"{base}.destination_url"
-        venues = set()
-        for place in campaign.destinations if campaign else []:
-            try:
-                venues.add(campaigns.clean_destination_url(place.url))
-            except campaigns.CampaignError:
-                continue
+        raw = post.get("destination_url")
         source = post.get("destination_source")
-        if source in ("seller", "edited"):
-            # The seller typed or changed this link in Create, so it is theirs, a place to share
-            # included (Dec 26, Nav: a typed link is always kept). `edited` is a change from a
-            # Create tab opened before the seller mark. Only a link we picked can fail below.
-            reason = "Seller chose the destination" if source == "seller" else "Changed in Create"
-            flags.append(Flag(label, field, link, reason, "info"))
-        elif link and link in venues:
-            reason = "A place to share, not a buyer link"
-            flags.append(Flag(label, field, link, reason, "hard"))
-        elif link and campaign and link not in links[cid]:
-            flags.append(Flag(label, field, link, "No matching saved destination", "hard"))
-        if link and campaign and post.get("status") == "posted":
-            links[cid].add(link)
+        link = campaigns._clean_url(raw, seller=source == "seller")
+        field = f"{base}.destination_url"
+        if raw not in (None, "") and not link:
+            # A malformed address can contain credentials. Keep it out of operator reports.
+            flags.append(Flag(label, field, "", "Invalid public destination", "hard"))
+        elif link:
+            # Only an explicit seller choice can carry a social or community address.
+            # Older clients did not distinguish a typed change from an automatic rewrite.
+            if source == "seller":
+                flags.append(Flag(label, field, link, "Seller chose the destination", "info"))
+            elif source == "edited":
+                flags.append(Flag(label, field, link, "Changed in Create", "info"))
+            elif not campaigns._buyer_url(link, places):
+                flags.append(Flag(label, field, link, "A place to share, not a buyer link", "hard"))
+            elif campaign and link not in links[cid]:
+                flags.append(Flag(label, field, link, "No matching saved destination", "hard"))
+            if campaign and post.get("status") == "posted" and source == "edited":
+                links[cid].add(link)
 
         photo = string(post.get("photo_url"))
         if photo and photo not in photos:

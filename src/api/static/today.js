@@ -110,6 +110,8 @@
   // which setup asks about first.
   const STARTER_KEY_PREFIX = 'muse.starter.v1:';
   const STARTER_OPENED_PREFIX = 'muse.starter.opened.v1:';
+  const STARTER_GOALS = new Set(['subscribers', 'book_sales', 'sale', 'call', 'reply', 'message']);
+  let ownStarterResult = null;
   const STARTER_CHANNELS = { instagram: 'Instagram', facebook: 'Facebook', linkedin: 'LinkedIn', pinterest: 'Pinterest', email: 'Newsletter' };
   // A place to share is where the seller posts, so a link we pick is never one (VENUE_HOSTS in
   // demo-run.js). A link the seller or visitor typed is kept, one of these included (Dec 26).
@@ -126,7 +128,8 @@
     refused: 'The link in your starter post does not look right, so we left it out. Add the link buyers should use in Edit details.',
   };
   function starterText(value, max) {
-    return String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+    const clean = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return Array.from(clean).slice(0, max).join('');
   }
   function starterLink(value) {
     try {
@@ -194,8 +197,9 @@
   function publicLink(raw) {
     const href = safeURL(raw);
     if (!href) return '';
-    const host = new URL(href).hostname.toLowerCase();
-    if (!host.includes('.') || host === 'localhost' || host.endsWith('.local')) return '';
+    // Match campaigns._public_host and the preview, including a final DNS dot.
+    const host = new URL(href).hostname.toLowerCase().replace(/\.+$/, '');
+    if (!host.includes('.') || /\.(?:localhost|local|internal|arpa|lan)$/.test(host)) return '';
     if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
     return href;
   }
@@ -210,6 +214,7 @@
     const href = safeURL(String(raw || ''));
     if (!href) return '';
     const u = new URL(href);
+    u.hostname = u.hostname.replace(/\.+$/, '');
     return `${u.host.toLowerCase().replace(/^www\./, '')}${u.pathname.replace(/\/+$/, '')}${u.search}`;
   }
   // Every place the seller saved on any campaign (a community, event or submission page),
@@ -1538,7 +1543,7 @@
       logLink.href = logHref;
       logLink.hidden = false;
     }
-    notice('Post exported. Paste it into your channel.', false, false, { href: logHref, text: 'Log how it did' });
+    notice('Post exported. Paste it into your channel.', false, false, resultAction(logHref));
   }
 
   function currentPostState() {
@@ -1577,9 +1582,39 @@
     );
   }
 
+  // Count code points like the server. Splitting an emoji breaks encodeURIComponent.
+  const resultTitleHint = value => Array.from(String(value || '').trim()).slice(0, 80).join('')
+    .replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+
+  // Mirror outcomes._same_starter for a post saved only on this device. Results
+  // receives the first 80 characters and records a feed or story as the channel.
+  // Keep only a unique match in memory, never an account result id in the draft.
+  function findDeviceStarterResult(ws, owner) {
+    const rows = ws?.document?.outcomes;
+    if (ws?.owner_id !== owner || !Array.isArray(rows)) return null;
+    const starter = readOwnStarter(owner);
+    if (!starter?.channel || !STARTER_GOALS.has(starter.goal)) return null;
+    const normalize = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ').toLowerCase() : '';
+    const title = normalize(resultTitleHint(starter.title));
+    const matches = rows.filter(row => {
+      if (!row || row.post_id || row.campaign_id || row.starter_goal !== starter.goal
+          || !(Array.isArray(row.measured) || row.status === 'unknown') || normalize(row.title) !== title) return false;
+      const platform = normalize(row.channel).replace(/^(instagram|facebook)_(feed|story)$/, '$1');
+      return platform === starter.channel;
+    });
+    if (matches.length !== 1) return null;
+    const { id, created_at } = matches[0];
+    if (typeof id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+        || !created_at || rows.filter(row => row?.id === id).length !== 1) return null;
+    return { owner, id, flow: starterFlow(starter), title: starter.title, channel: starter.channel, goal: starter.goal };
+  }
+
+  const isStarterUpdate = href => href?.startsWith('/progress?result=');
+  const resultAction = href => ({ href, text: isStarterUpdate(href) ? 'Update result' : 'Log how it did' });
+
   function buildLogResultHref() {
     const postId = state.campaignPostId || state.setupPostId || (isStarterPost() ? state.starterPost.postId : '');
-    const titleHint = String((postId && state.setupPostTitle) || state.product?.title || '').trim().slice(0, 80);
+    const titleHint = resultTitleHint((postId && state.setupPostTitle) || state.product?.title);
     if (!titleHint) return state.campaignId ? `/progress?campaign=${encodeURIComponent(state.campaignId)}` : '/progress';
     const parts = [
       `title=${encodeURIComponent(titleHint)}`,
@@ -1589,6 +1624,13 @@
     if (!postId && isStarterPost() && draftOwner && !isEffectiveSample()) {
       const starter = readOwnStarter(draftOwner);
       if (starter && starterFlow(starter) === state.starterPost.flow && starter.title === state.product.title) {
+        const prior = ownStarterResult;
+        if (prior && prior.owner === draftOwner && window.museAccount?.getSnapshot?.()?.user?.id === draftOwner
+            && prior.flow === state.starterPost.flow && prior.title === starter.title
+            && prior.goal === starter.goal && prior.goal === state.starterPost.goal
+            && prior.channel === starter.channel && prior.channel === state.channel) {
+          return `/progress?result=${encodeURIComponent(prior.id)}`;
+        }
         parts.push('from=starter');
       }
     }
@@ -2107,7 +2149,13 @@
       postedEl.textContent = pState === 'posted' ? 'You marked posted' : pState === 'copied' ? 'Copied (not posted yet)' : 'Ready';
     }
     const logEl = $('logResultLink');
-    if (logEl) logEl.href = buildLogResultHref();
+    if (logEl) {
+      const action = resultAction(buildLogResultHref());
+      if (isStarterUpdate(action.href)) logEl.hidden = false;
+      else if (isStarterUpdate(logEl.getAttribute?.('href'))) logEl.hidden = pState === 'ready';
+      logEl.href = action.href;
+      logEl.textContent = action.text;
+    }
     renderCampaignHandoffBar();
     renderCampaignPostUi();
     syncCampaignPostReadOnly();
@@ -3211,8 +3259,7 @@
         headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': owner },
         body: JSON.stringify({
           flow_id: from.flow, title: from.title, channel: from.channel, expected_owner: owner,
-          starter_goal: ['subscribers', 'book_sales', 'sale', 'call', 'reply', 'message'].includes(from.goal)
-            ? from.goal : undefined,
+          starter_goal: STARTER_GOALS.has(from.goal) ? from.goal : undefined,
         }),
         ...(ctrl ? { signal: ctrl.signal } : {}),
       });
@@ -3280,6 +3327,12 @@
     const finalCopy = `${$('postHook')?.value || ''}\n${$('postCaption')?.value || ''}`;
     if (!alreadyPosted) trackActivation('post_marked_posted', { edited_share: computeEditedShare(baseline, finalCopy) });
     markIdeaExported();
+    // Retrying the post save now would create a second, disconnected result link.
+    const existing = buildLogResultHref();
+    if (isStarterUpdate(existing)) {
+      notice('You already saved a result for this post.', false, false, resultAction(existing));
+      return;
+    }
     let savedToServer = false;
     if (state.setupPostId) {
       lock(true);
@@ -3520,6 +3573,7 @@
   async function applyTodayMode(modeState) {
     const s = modeState || window.museModes?.current?.() || { state: 'guest_entry', isSample: isSampleMode(), isLoading: false, isError: false, isExpired: false, ownerId: null };
     if (s.isLoading || s.isError || s.isExpired) {
+      ownStarterResult = null;
       lastAppliedModeKey = '';
       draftReady = false;
       if ($('todayWebsiteSaveRow')) $('todayWebsiteSaveRow').hidden = true;
@@ -3567,6 +3621,7 @@
     ownVoiceTraits = [];
     ownVoiceSamples = [];
     ownSavedChannels = [];
+    ownStarterResult = null;
     setupPostChannel = '';
     moreChannelsOpen = false;
     linkedCampaignEvidence = null;
@@ -3657,6 +3712,7 @@
       try {
         const ws = await window.museAccount.loadWorkspace(s.ownerId);
         if (seq !== todayModeSeq || !guard.isCurrent()) return;
+        ownStarterResult = findDeviceStarterResult(ws, s.ownerId);
         window.museModes?.noteSetup?.(s.ownerId, ws);
         const onb = ws?.document?.onboarding || {};
         const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];

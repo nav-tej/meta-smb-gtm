@@ -352,6 +352,8 @@ def test_create_campaign_fallbacks_never_take_a_place_to_share_e2e(
     )
     art["onboarding"]["shop_urls"] = [
         "https://instagram.com/saffronclay",
+        "https://shop.internal/saffronclay",
+        "https://www.saffronclay.test./market",
         "http://www.saffronclay.test/market/",
         "https://saffronclay.test/shop",
     ]

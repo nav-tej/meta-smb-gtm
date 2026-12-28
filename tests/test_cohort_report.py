@@ -119,6 +119,26 @@ async def test_cohort_week_math_and_counts() -> None:
 
 
 @pytest.mark.asyncio
+async def test_campaign_only_publications_count_once_per_account_in_window() -> None:
+    backend = FakeBackend()
+    backend.docs = {owner: document() for owner in IDS}
+    now = MONDAY + timedelta(days=22)
+    signup = MONDAY + timedelta(days=1)
+    first = add_campaign_post(document(), MONDAY + timedelta(days=3))
+    backend.docs[IDS[0]] = add_campaign_post(first, MONDAY + timedelta(days=9))
+    backend.docs[IDS[1]] = add_campaign_post(document(), signup)
+    skipped = add_campaign_post(document(), MONDAY + timedelta(days=3), "skipped")
+    skipped["campaign_posts"][0]["posted_at"] = at(3)
+    backend.docs[IDS[2]] = skipped
+    backend.docs[IDS[3]] = add_campaign_post(document(), signup - timedelta(seconds=1))
+    backend.docs[IDS[4]] = add_campaign_post(document(), now)
+
+    csv_text, _ = await report.build_report(backend, MONDAY, MONDAY + timedelta(days=7), now, set())
+    # Two accounts published. Only the first also published in week two.
+    assert cells(csv_text)[1][3:5] == ["2", "1"]
+
+
+@pytest.mark.asyncio
 async def test_week2_not_yet_until_last_day_plus_fourteen() -> None:
     backend = FakeBackend()
     early, _ = await report.build_report(

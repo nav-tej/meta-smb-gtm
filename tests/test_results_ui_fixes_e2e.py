@@ -5,8 +5,7 @@
   read. A slow read shows one short line; a failed read refuses the save ("Reload before
   saving"); coming back to the tab reads the goal again, and the question follows it while no
   number is typed. The server stamps the count, so the question must be the one it judges by.
-  Deferred server follow-up: a seller who types a number before the goal changes in another tab
-  keeps the question they typed under.
+  A change after typing starts is covered by the separate goal-switch browser test.
 - Results: clearing the note on "Update result" clears it.
 - Profile: the channel-history table uses Results' goal words (an author's sales column is
   "Copies sold"; subscribers are "New subscribers").

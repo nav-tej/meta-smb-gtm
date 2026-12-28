@@ -403,7 +403,11 @@ def test_weak_scan_429_blocked_link_and_typed_social_links_recover_honestly(
             assert page.is_visible("#demoLinkBox")
             assert page.evaluate("() => window.__signup.length") == 0
             # An address buyers can't open is still refused.
-            for bad in ("http://localhost:3000/shop", "https://192.168.1.20/shop", "pinecone"):
+            for bad in (
+                "http://localhost:3000/shop", "https://192.168.1.20/shop", "pinecone",
+                "https://shop.localhost/", "shop.internal", "shop.lan", "shop.arpa",
+                "https://shop.LOCAL./order", "https://pinecone./",
+            ):
                 page.fill("#demoPreviewLinkInput", bad)
                 page.click("#demoUseLinkBtn")
                 assert "does not look right" in page.inner_text("#demoLinkError"), bad
@@ -437,6 +441,11 @@ def test_weak_scan_429_blocked_link_and_typed_social_links_recover_honestly(
             page.press("#demoPreviewLinkInput", "Enter")
             assert page.is_hidden("#demoLinkError")
             assert page.inner_text("#demoPreviewAction") == "Book a call: meetup.com/ops-leaders"
+            page.click("#demoChangeLinkBtn")
+            checkout = "https://shop.example/#/checkout?service=audit"
+            page.fill("#demoPreviewLinkInput", checkout)
+            page.press("#demoPreviewLinkInput", "Enter")
+            assert page.get_attribute("#demoPreviewAction a", "href") == checkout
             page.click("#demoChangeLinkBtn")
             page.click("#demoUseReplyBtn")
             assert page.inner_text("#demoPreviewAction").startswith("Reply or send me a message")

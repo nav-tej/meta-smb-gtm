@@ -227,6 +227,7 @@ async def build_report(
                 "finished_setup": timestamp(mapping(document.get("onboarding")).get("completed_at"))
                 is not None,
                 "first_post_published": any(p.get("posted") is True for p in all_posts)
+                or any(signup <= at < now for at in campaign_publications(document))
                 or any(signup <= at < now for at in starter_publications(document).values()),
                 "useful_week2_return": useful_week2(document, now, post_events[owner]),
                 "checkout_started": "checkout_started" in events[owner],
@@ -263,7 +264,7 @@ async def build_report(
     summary.extend(
         (
             "",
-            "A saved starter marked posted counts toward first publication. "
+            "Campaign posts and saved starters marked posted count toward first publication. "
             "Week 2 is days 7–14 after first posts were delivered. It counts another marked "
             "post or a save or correction to a linked result. Copies, downloads, views and opens "
             "do not establish a reviewed export. Payment means a recorded paid invoice; "

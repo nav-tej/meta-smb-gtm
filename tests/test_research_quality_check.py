@@ -439,7 +439,7 @@ def test_campaign_channel_switched_after_posts_is_unknown_not_hard() -> None:
 
 
 def test_a_campaign_post_linking_a_place_to_share_fails() -> None:
-    """Dec 22 growth review: a community or event page is never the buyer's link."""
+    """An automatic pick may not send buyers to a saved place to share."""
     doc = fixture("services")
     cid = doc["campaigns"][0]["id"]
     doc, _, _ = campaigns.add_destination(
@@ -471,6 +471,70 @@ def test_a_link_the_seller_set_is_never_a_failure(source: str, reason: str) -> N
         doc["campaign_posts"][-1].update(destination_url=url, destination_source=source)
         flags = [f for f in quality.check_document("C1", doc) if f.field == field]
         assert [(f.severity, f.reason) for f in flags] == [("info", reason)]
+
+
+@pytest.mark.parametrize(
+    "url", ["https://forum.test/shop", "https://instagram.com/shop/", "https://shop.test/#/buy"]
+)
+def test_marked_seller_link_is_allowed_on_the_post_and_next_draft(url: str) -> None:
+    doc = fixture("services")
+    cid = doc["campaigns"][0]["id"]
+    doc, _, _ = campaigns.add_destination(
+        doc, cid, campaigns.DestinationCreateRequest(url="https://forum.test/shop")
+    )
+    doc, draft, _ = campaigns.create_post(doc, cid, "quality-1")
+    doc, _, _ = campaigns.update_post(
+        doc,
+        cid,
+        draft["id"],
+        {"destination_url": url, "destination_source": "seller", "status": "posted"},
+    )
+    doc, _, _ = campaigns.create_post(doc, cid, "quality-2")
+    flags = [f for f in quality.campaign_flags("C1", doc) if f.field.endswith(".destination_url")]
+    assert [(f.text, f.severity) for f in flags] == [(url, "info")] * 2
+
+
+@pytest.mark.parametrize("source", ["seller", "shop", "edited"])
+@pytest.mark.parametrize("url", ["https://localhost/private", "https://name:pass@shop.test/"])
+def test_malformed_destination_is_hard_and_omitted_from_the_report(source: str, url: str) -> None:
+    doc = fixture("services")
+    doc, post, _ = campaigns.create_post(doc, doc["campaigns"][0]["id"], "quality-1")
+    post.update(destination_url=url, destination_source=source)
+    flags = [f for f in hard(doc) if f.field.endswith(".destination_url")]
+    assert [(f.text, f.reason) for f in flags] == [("", "Invalid public destination")]
+
+
+@pytest.mark.parametrize("url", ["https://m.facebook.com/group", "https://www.forum.test/group/"])
+def test_automatic_place_fails_even_if_saved_as_a_shop(url: str) -> None:
+    doc = fixture("services")
+    other = {**doc["campaigns"][0], "id": "cmp_bbbbbbbbbbbb", "destinations": []}
+    doc["campaigns"].append(other)
+    doc, _, _ = campaigns.add_destination(
+        doc, other["id"], campaigns.DestinationCreateRequest(url="http://forum.test/group")
+    )
+    doc["onboarding"]["shop_urls"] = [url]
+    doc, post, _ = campaigns.create_post(doc, doc["campaigns"][0]["id"], "quality-1")
+    post.update(destination_url=url, destination_source="shop")
+    flags = [f for f in hard(doc) if f.field.endswith(".destination_url")]
+    assert [f.reason for f in flags] == ["A place to share, not a buyer link"]
+
+
+@pytest.mark.parametrize("venue", [True, False])
+def test_older_edit_is_info_and_automatic_reuse_still_checks_venues(venue: bool) -> None:
+    doc = fixture("services")
+    cid = doc["campaigns"][0]["id"]
+    doc, draft, _ = campaigns.create_post(doc, cid, "quality-1")
+    url = "https://meetup.com/shop/" if venue else "https://shop.test/order"
+    doc, _, _ = campaigns.update_post(
+        doc, cid, draft["id"], {"destination_url": url, "status": "posted"}
+    )
+    doc, later, _ = campaigns.create_post(doc, cid, "quality-2")
+    if venue:
+        later.update(destination_url=url, destination_source="previous_post")
+    else:
+        assert later["destination_url"] == url
+    flags = [f for f in quality.campaign_flags("C1", doc) if f.field.endswith(".destination_url")]
+    assert [f.severity for f in flags] == (["info", "hard"] if venue else ["info"])
 
 
 def test_results_a_measured_zero_is_checked_and_an_unmeasured_count_is_invented() -> None:

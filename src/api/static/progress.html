@@ -149,6 +149,7 @@
 
     <div class="pg-campaign-back" id="pgCampaignBack" hidden></div>
     <div class="pg-check-later-banner" id="pgCheckLaterBanner" hidden></div>
+    <div class="pg-check-later-banner" id="pgStarterReturn" hidden></div>
 
     <div class="pg-roi-banner">
       <div>
@@ -321,6 +322,10 @@
               <span>Inquiries</span>
               <input type="number" name="inquiries" id="pgFormInquiries" min="0" step="1" inputmode="numeric" placeholder="Not counted">
             </label>
+            <label id="pgSignupsWrap" hidden>
+              <span>New subscribers</span>
+              <input type="number" name="signups" id="pgFormSignups" min="0" step="1" inputmode="numeric" placeholder="Not counted">
+            </label>
             <label id="pgOrdersWrap" hidden>
               <span id="pgFormOrdersLabel">Orders</span>
               <input type="number" name="orders" id="pgFormOrders" min="0" step="1" inputmode="numeric" placeholder="Not counted">
@@ -394,6 +399,7 @@
       let ownCampaigns = [];
       let ownCampaignPosts = [];
       let ownStarterPosts = [];
+      let starterNext = null;
       let ownResearchPosts = [];
       let ownBusinessType = null;
       let setupPostsCompletedAt = null;
@@ -422,11 +428,12 @@
       const STARTER_GOALS = new Set(['subscribers', 'book_sales', 'sale', 'call', 'reply', 'message']);
       const METRIC_GOALS = { orders: 'sales', signups: 'subscribers', inquiries: 'leads', bookings: 'bookings' };
       const COUNT_FIELDS = ['reach', 'clicks', 'orders', 'revenue', 'signups', 'inquiries', 'bookings'];
-      const EXTRA_FIELDS = ['reach', 'clicks', 'inquiries', 'orders', 'bookings', 'revenue'];
+      const EXTRA_FIELDS = ['reach', 'clicks', 'inquiries', 'orders', 'bookings', 'signups', 'revenue'];
       const EXTRA_INPUTS = {
         reach: { wrap: 'pgReachWrap', input: 'pgFormReach' },
         clicks: { wrap: 'pgClicksWrap', input: 'pgFormClicks' },
         inquiries: { wrap: 'pgInquiriesWrap', input: 'pgFormInquiries' },
+        signups: { wrap: 'pgSignupsWrap', input: 'pgFormSignups' },
         orders: { wrap: 'pgOrdersWrap', input: 'pgFormOrders' },
         bookings: { wrap: 'pgBookingsWrap', input: 'pgFormBookings' },
         revenue: { wrap: 'pgRevenueWrap', input: 'pgFormRevenue' },
@@ -499,7 +506,9 @@
           const starter = JSON.parse(localStorage.getItem('muse.starter.v1:' + owner) || 'null');
           const title = new URLSearchParams(location.search).get('title');
           const offerTitle = String(starter?.offer?.title || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
-          if (starter?.v !== 1 || !title || title !== offerTitle.slice(0, 80)) return null;
+          // Create's link uses code points, so an emoji never gets split in half.
+          const hint = Array.from(offerTitle).slice(0, 80).join('').replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
+          if (starter?.v !== 1 || !title || title !== hint) return null;
           return STARTER_GOALS.has(starter.goal) ? starter.goal : null;
         } catch (_) {
           return null;
@@ -577,6 +586,7 @@
           if (key === field) return false;
           // Keep a measured count editable even if today's business type would hide it.
           if (hasCountedField(previous, key)) return true;
+          if (key === 'signups') return false;
           if (key === 'inquiries') return !books;
           if (key === 'orders') return ownBusinessType !== 'services';
           if (key === 'bookings') return !books && ownBusinessType !== 'products';
@@ -588,6 +598,30 @@
         if (formSpec) return formSpec;
         const spec = currentGoalSpec();
         return { ...spec, extras: extraFieldsFor(spec.field), books: isBooks() };
+      }
+
+      // A different tab changed setup after typing began. Move values by metric,
+      // including a measured zero, and require a second, explicit save.
+      function reviewChangedGoal(question, before) {
+        if (!Object.hasOwn(GOAL_QUESTIONS, question)) return false;
+        const next = currentGoalSpec(question);
+        if (next.field === before.field || resultLink?.previous) return false;
+        const values = { [before.field]: $('pgGoalCount').value };
+        for (const key of before.extras) values[key] = $(EXTRA_INPUTS[key].input).value;
+        const extras = new Set(extraFieldsFor(next.field));
+        for (const [key, ids] of Object.entries(EXTRA_INPUTS)) {
+          const value = key === next.field ? '' : values[key] || '';
+          $(ids.input).value = value;
+          if (value !== '') extras.add(key);
+        }
+        $('pgGoalCount').value = values[next.field] || '';
+        if (resultLink) resultLink.goal = question;
+        else ownGoal = question;
+        formSpec = { ...next, extras: [...extras], books: isBooks() };
+        pendingSubmission = null;
+        $('pgChoiceNumber').checked = true;
+        setLogError('Your goal changed. We kept your entries. Review the new question before saving.');
+        return true;
       }
 
       function formHasNumbers() {
@@ -614,6 +648,25 @@
         } catch (_) {
           return '';
         }
+      }
+
+      function syncStarterReturn() {
+        const banner = $('pgStarterReturn');
+        banner.replaceChildren();
+        banner.hidden = true;
+        if (!currentUser?.id || goalReadFor !== currentUser.id || window.museModes?.isSampleMode?.()
+            || isTypedPostMode() || checkLaterActive || (!starterNext?.log_href && !starterNext?.recheck_href)) return;
+        // Match by the saved post ID. Never navigate to an arbitrary URL from a workspace.
+        const post = ownStarterPosts.find((item) => item?.id === starterNext.post_id);
+        if (!post || !/^starter_[a-f0-9]{12}$/.test(post.id) || !post.offer_ref) return;
+        const label = document.createElement('span');
+        label.style.overflowWrap = 'anywhere';
+        label.textContent = String(post.offer_ref).slice(0, 120);
+        const link = document.createElement('a');
+        link.href = '/progress?' + new URLSearchParams({ post: post.id });
+        link.textContent = starterNext.recheck_href ? 'Update result' : 'Log how it did';
+        banner.append(label, link);
+        banner.hidden = false;
       }
 
       function syncCheckLaterBanner() {
@@ -898,7 +951,7 @@
         // The server resolves the saved post. Only device starters send a goal.
         const starterQuestion = previous ? previous.starter_goal : starterPost?.starter_goal;
         if (starterPost && STARTER_GOALS.has(starterQuestion)) {
-          return { goal: starterQuestion,
+          return { goal: starterQuestion, title: starterPost.offer_ref,
             previous, channel: previous?.channel || starterPost.channel };
         }
         // Setup drafts use setup, even when opened from a campaign.
@@ -921,6 +974,9 @@
         const goal = starterGoal || link.goal || ownGoal;
         if (channel && !prefillChannel(channel)) {
           return { error: 'We could not match the saved channel. Reopen the post to check where you shared it.' };
+        }
+        if (!previous && typeof link.title === 'string' && !$('pgFormTitle').value.trim()) {
+          $('pgFormTitle').value = link.title.slice(0, 120);
         }
         if (previous) {
           const { field } = currentGoalSpec(goal);
@@ -1262,6 +1318,7 @@
           resultLink = null;
           formSpec = null;
           pendingSubmission = null;
+          clearAccountContext();
           hideNextStep();
           hideSavedNote();
           checkLaterActive = false;
@@ -1282,6 +1339,8 @@
         ownCampaigns = [];
         ownCampaignPosts = [];
         ownStarterPosts = [];
+        starterNext = null;
+        syncStarterReturn();
         ownResearchPosts = [];
         setupPostsCompletedAt = null;
         goalReadFor = null;
@@ -1344,6 +1403,7 @@
             ownCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
             ownCampaignPosts = Array.isArray(ws?.document?.campaign_posts) ? ws.document.campaign_posts : [];
             ownStarterPosts = Array.isArray(ws?.document?.starter_posts) ? ws.document.starter_posts : [];
+            starterNext = read ? ws.starter_next : null;
             const resMeta = ws?.document?.preferences?.profile_meta?.research || {};
             setupPostsCompletedAt = resMeta.posts_completed_at;
             ownResearchPosts = [
@@ -1537,6 +1597,7 @@
         syncLogFormMode();
         syncCampaignBackBar();
         syncCheckLaterBanner();
+        syncStarterReturn();
         syncModalCampaignNote();
         const books = isBooks();
         const outcomes = getOutcomes();
@@ -2219,6 +2280,7 @@
                 headers: {
                   'Content-Type': 'application/json',
                   'x-muse-owner': owner,
+                  ...(!resultLink?.previous ? { 'x-muse-expected-metric': spec.field } : {}),
                 },
                 body: JSON.stringify({ ...payload, request_id: requestId }),
                 ...(controller ? { signal: controller.signal } : {}),
@@ -2239,6 +2301,9 @@
               return;
             }
             if (!saved.ok) {
+              if (saved.status === 409 && reviewChangedGoal(saved.headers.get('X-Muse-Current-Goal'), spec)) {
+                return;
+              }
               // A 401 here is a session that ended while the page was open; the server's own
               // sentence ("Create an account...") would mislead someone who has one.
               const body = await saved.json().catch(() => ({}));
@@ -2282,6 +2347,7 @@
         }
 
         saveOutcomes(upsertOutcome(getOutcomes(), outcome));
+        starterNext = null;
         pendingSubmission = null;
         formSpec = null;
         resultLink = null;
