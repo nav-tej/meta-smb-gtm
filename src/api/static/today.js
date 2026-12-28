@@ -1854,8 +1854,18 @@
     }
   }
 
-  function applyRecommendationHandoff(handoff) {
+  function applyRecommendationHandoff(handoff, placesToShare = new Set(), shopLinks = []) {
     if (!handoff) return;
+    // This move is a new post even when a recovered draft has the same title and channel.
+    campaignPostState = null;
+    linkedCampaignEvidence = null;
+    state.starterPost = null;
+    state.setupPostId = null;
+    state.setupPostTitle = '';
+    state.campaignId = null;
+    state.campaignName = '';
+    state.campaignOfferRef = '';
+    state.campaignPostId = null;
     if (!isSampleMode() && (state.original === originalSample || state.product.title === 'Ek Onkar')) {
       state.original = '';
       state.image = '';
@@ -1867,6 +1877,19 @@
     const isGenericTitle = !existingTitle || existingTitle === 'Ek Onkar' || existingTitle === 'Featured Artwork' || Boolean(state.product.placeholder);
     if (handoff.business_name) state.product.seller = handoff.business_name;
     if (handoff.product_name && (handoff.product_name !== handoff.business_name || isGenericTitle)) {
+      // A different item can use its own page or the seller's saved shop, never the
+      // last item's checkout. Keep a seller's existing link for the same item.
+      if (existingTitle.toLowerCase() !== String(handoff.product_name).trim().toLowerCase()) {
+        const destination = normalizeDestination(handoff.destination || 'website');
+        Object.assign(state.product, {
+          description: '',
+          price: '',
+          collection: '',
+          destination,
+          destination_url: ['website', 'other'].includes(destination)
+            ? fallbackBuyerLink(shopLinks, placesToShare) : '',
+        });
+      }
       state.product.title = handoff.product_name;
       delete state.product.placeholder;
     }
@@ -1876,7 +1899,9 @@
     if (handoff.destination) {
       state.product.destination = normalizeDestination(handoff.destination);
     }
-    const handoffUrl = safeURL(handoff.destination_url || handoff.product_link || '');
+    const rawUrl = handoff.destination_url || handoff.product_link || '';
+    const isVideo = /^move-(share|most-watched)-video$/.test(handoff.recommendation_id || handoff.id || '');
+    const handoffUrl = isVideo ? publicLink(rawUrl) : fallbackBuyerLink([rawUrl], placesToShare);
     if (handoffUrl) {
       state.product.destination_url = handoffUrl;
     }
@@ -3707,6 +3732,8 @@
     }
 
     let savedShop = null;
+    let placesToShare = new Set();
+    let shopLinks = [];
     if (s.state === 'account_own' && s.ownerId && window.museAccount?.loadWorkspace) {
       const guard = window.museModes?.bindAsyncGuard?.() || { isCurrent: () => true };
       try {
@@ -3715,7 +3742,7 @@
         ownStarterResult = findDeviceStarterResult(ws, s.ownerId);
         window.museModes?.noteSetup?.(s.ownerId, ws);
         const onb = ws?.document?.onboarding || {};
-        const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls.filter(Boolean) : [];
+        const shopUrls = Array.isArray(onb.shop_urls) ? onb.shop_urls : [];
         const shopName = String(onb.business_name || '').trim();
         ownBusinessType = ['products', 'services', 'both'].includes(onb.business_type) ? onb.business_type : null;
         ownCreatorKind = ['art', 'books', 'services', 'mix', 'creator'].includes(onb.creator_kind) ? onb.creator_kind : null;
@@ -3770,8 +3797,8 @@
           ...(Array.isArray(researchMeta.past_posts) ? researchMeta.past_posts : []),
         ];
         const workspaceCampaigns = Array.isArray(ws?.document?.campaigns) ? ws.document.campaigns : [];
-        const placesToShare = savedPlacePages(workspaceCampaigns);
-        const shopLinks = shopUrls.slice(0, MAX_SHOP_LINKS);
+        placesToShare = savedPlacePages(workspaceCampaigns);
+        shopLinks = shopUrls.slice(0, MAX_SHOP_LINKS);
         let matchedSetupPost = requestedSetupPostId
           ? setupFirstPosts.find(p => p && typeof p === 'object' && String(p.id || '') === requestedSetupPostId) || null
           : null;
@@ -3914,7 +3941,7 @@
             (e.url ? 1 : 0);
           chosenProfileItem = [...offerEntries].sort((a, b) => scoreItem(b) - scoreItem(a))[0] || null;
         }
-        state.shopWebsiteUrl = shopUrls[0] || '';
+        state.shopWebsiteUrl = shopUrls.find(Boolean) || '';
         savedShop = { name: shopName, workspace: ws };
         if ($('savedShopWebsiteNote')) {
           $('savedShopWebsiteNote').textContent = state.shopWebsiteUrl
@@ -4163,7 +4190,7 @@
     if (hid && state.handoffId === hid && state.handoff) {
       render();
     } else if (handoff) {
-      applyRecommendationHandoff(handoff);
+      applyRecommendationHandoff(handoff, placesToShare, shopLinks);
     } else if (hid) {
       state.handoffId = null;
       state.handoff = null;
