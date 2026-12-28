@@ -2,7 +2,8 @@
 
 Since playbook v2 (Dec 27) a new draft asks with its structure's seller-facing asks
 (`structure_asks`); a draft made before then holds the v1 prompts built from the steps. Create's
-`reviewed()` runs under node here with both kinds of post.
+`reviewed()` runs under node here with both kinds of post. Copy text, Get post and Share stop on
+a prompt and offer to go ahead anyway, once per post; "I posted this" never stops there.
 """
 
 import json
@@ -37,6 +38,7 @@ def v1_prompts(structure: playbooks.PlaybookStructure) -> list[str]:
 def cases() -> list[dict]:
     return [
         {
+            "id": f"{cell.id}/{structure.id}",
             "asks": structure.asks,
             "steps": structure.steps,
             "prompts": [playbooks.opening_ask(structure), *playbooks.next_step_asks(structure)],
@@ -47,17 +49,19 @@ def cases() -> list[dict]:
     ]
 
 
-# The page's names `reviewed()` reads, stubbed: the review box is ticked, `notice` records what
-# it was asked to show and `$(id).focus()` which field took the focus.
+# The page's names `reviewed()` reads, stubbed: the review box is ticked unless `ticked` is
+# false, `notice` records what it was asked to show (and its action button, `offered`) and
+# `$(id).focus()` which field took the focus.
 HARNESS = r"""
 const assert = require('node:assert/strict');
 const PROMPT = 'Replace the prompt in brackets with your own words first.';
 const state = {format: 'text', channel: 'email'};
-let campaignPostState = null, focused = '', warning = '', offered = null;
-const $ = id => ({checked: true, focus: () => { focused = id; }});
+let campaignPostState = null, focused = '', warning = '', offered = null, ticked = true;
+const $ = id => ({checked: id === 'reviewed' ? ticked : true, focus: () => { focused = id; }});
 const notice = (message, error = false, busy = false, action = null) => {
   warning = message; offered = action;
 };
+const captionText = () => words.caption;
 const promptPhotoUpload = () => {};
 const isBooks = () => false;
 const offersServices = () => false;
@@ -139,14 +143,144 @@ for (const post of [
     )
 
 
+def test_copy_get_post_and_share_go_ahead_anyway_once_per_post() -> None:
+    """Dec 27 (Nav: avoid friction). The notice keeps its words and the focus, and offers the
+    action anyway. Pressing it accepts the prompts for this post only (a flag on its state, never
+    saved) and runs the action once; later calls pass for that post. Another post asks again, and
+    the photo, review box, empty words and X length checks still apply after acceptance."""
+    run_node(
+        r"""
+const {asks, steps, prompts, older} = CASES.find(c => c.id === 'linkedin.post.leads/myth-reality');
+const draft = (fields = {structure_asks: asks, structure_steps: steps}) =>
+  ({serverPost: {status: 'draft', ...fields}});
+let copies = 0;
+function copyPost() {
+  const anyway = {text: 'Copy anyway', run: copyPost};
+  if (state.busy || !reviewed({needPhoto: false, anyway})) return;
+  copies += 1;
+}
+const reset = () => { warning = focused = ''; offered = null; };
+
+// 1. Copy text stops on the opening prompt, focuses it and offers "Copy anyway".
+campaignPostState = draft();
+const first = campaignPostState;
+words = {hook: prompts[0], caption: 'My own caption', cta: 'Get in touch'};
+reset();
+copyPost();
+assert.equal(copies, 0);
+assert.equal(warning, PROMPT);
+assert.equal(focused, 'postHook');
+assert.equal(offered.text, 'Copy anyway');
+const copyAnyway = offered;
+
+// 2. A busy page runs nothing and accepts nothing.
+state.busy = true;
+copyAnyway.onClick();
+assert.equal(copies, 0);
+assert.ok(!first.promptsAccepted);
+state.busy = false;
+
+// 3. Pressing it copies, once; a second press does nothing.
+copyAnyway.onClick();
+assert.equal(copies, 1);
+copyAnyway.onClick();
+assert.equal(copies, 1);
+assert.equal(first.promptsAccepted, true);
+assert.ok(!('promptsAccepted' in state), 'acceptance is never saved with the draft');
+
+// 4. Later Copy text, Get post and Share on this post pass without asking.
+reset();
+copyPost();
+assert.equal(copies, 2);
+assert.equal(warning, '');
+for (const text of ['Get post anyway', 'Share anyway']) {
+  assert.equal(reviewed({anyway: {text, run: () => {}}}), true);
+}
+
+// 5. Every other check still applies to the accepted post.
+state.format = 'image';
+assert.equal(reviewed({anyway: {text: 'Get post anyway', run: () => {}}}), false);
+assert.match(warning, /photo first/);
+assert.equal(offered.text, 'Add photo');
+state.image = 'data:image/png;base64,AA';
+assert.equal(reviewed({anyway: {text: 'Get post anyway', run: () => {}}}), true);
+state.format = 'text'; state.image = undefined;
+ticked = false;
+assert.equal(reviewed({needPhoto: false}), false);
+assert.match(warning, /tick the review box/);
+ticked = true;
+words = {hook: '', caption: prompts[1], cta: ''};
+assert.equal(reviewed({needPhoto: false}), false);
+assert.match(warning, /opening line and caption/);
+state.channel = 'x';
+words = {hook: prompts[0], caption: 'x'.repeat(281), cta: ''};
+assert.equal(reviewed({needPhoto: false}), false);
+assert.match(warning, /280 characters/);
+state.channel = 'email';
+
+// 6. Another post asks again, and an old button can't accept it.
+const stale = (() => {
+  campaignPostState = draft();
+  words = {hook: prompts[0], caption: 'My own caption', cta: 'Get in touch'};
+  reset();
+  copyPost();
+  return offered;
+})();
+campaignPostState = draft();
+const second = campaignPostState;
+reset();
+copyPost();
+assert.equal(copies, 2);
+assert.equal(warning, PROMPT);
+assert.equal(offered.text, 'Copy anyway');
+stale.onClick();
+assert.equal(copies, 2);
+assert.ok(!second.promptsAccepted);
+
+// 7. A draft made before Dec 27 (steps only) offers it too, for Get post and Share as well.
+for (const text of ['Copy anyway', 'Get post anyway', 'Share anyway']) {
+  campaignPostState = draft({structure_steps: steps});
+  words = {hook: 'My own opening', caption: older[1], cta: 'Get in touch'};
+  reset();
+  let ran = 0;
+  const anyway = {text, run: () => {
+    ran += 1;
+    assert.equal(reviewed({needPhoto: false, anyway}), true);
+  }};
+  assert.equal(reviewed({needPhoto: false, anyway}), false);
+  assert.equal(focused, 'postCaption');
+  assert.equal(offered.text, text);
+  offered.onClick();
+  assert.equal(ran, 1);
+}
+
+// 8. "I posted this" never asks, accepted or not.
+campaignPostState = draft();
+words = {hook: prompts[0], caption: prompts[1], cta: 'Get in touch'};
+reset();
+assert.equal(reviewed({needPhoto: false, prompts: false}), true);
+assert.equal(warning, '');
+"""
+    )
+
+
 def test_only_i_posted_this_skips_the_prompts() -> None:
-    """Copy text, Get post and Share keep the prompt check; "I posted this" never runs it."""
+    """Only "I posted this" never runs the prompt check: the post is already out (Dec 26). Copy
+    text, Get post and Share run it, and its notice offers each of them anyway (Dec 27)."""
     script = SCRIPT.read_text()
     mark = script[script.index("  $('markPosted').addEventListener(") :][:200]
     assert "reviewed({ needPhoto: false, prompts: false })" in mark, mark
     assert len(re.findall(r"reviewed\([^)]*prompts:\s*false", script)) == 1
-    copy = script[script.index("  $('copyOnly').addEventListener(") :][:200]
-    assert "reviewed({ needPhoto: false })" in copy, copy
-    for name in ("getPost", "sharePost"):
+    assert "  $('copyOnly').addEventListener('click', copyPost);" in script
+    for name, call in (
+        (
+            "copyPost",
+            "reviewed({ needPhoto: false, anyway: { text: 'Copy anyway', run: copyPost } })",
+        ),
+        ("getPost", "reviewed({ anyway: { text: 'Get post anyway', run: getPost } })"),
+        ("sharePost", "reviewed({ anyway: { text: 'Share anyway', run: sharePost } })"),
+    ):
         body = script[script.index(f"  async function {name}(") :][:200]
-        assert "reviewed()" in body, (name, body)
+        assert f"if (state.busy || !{call}" in body, (name, body)
+    # These four are every call: a new one decides about the prompts too.
+    assert len(re.findall(r"(?<!function )\breviewed\(", script)) == 4

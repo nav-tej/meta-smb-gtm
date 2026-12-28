@@ -2249,8 +2249,10 @@
     btn.hidden = !canShareCurrentFormat();
   }
   // `prompts: false` skips the bracketed playbook prompts: "I posted this" comes after the post
-  // is already out, so it never stops there (Dec 26). Copy text, Get post and Share keep it.
-  function reviewed({ needPhoto = true, prompts: checkPrompts = true } = {}) {
+  // is already out, so it never stops there (Dec 26). Copy text, Get post and Share keep the
+  // check, and its notice offers `anyway` (Dec 27, Nav: avoid friction): "Copy anyway" accepts
+  // the prompts for this post and runs the action again, which then skips only that check.
+  function reviewed({ needPhoto = true, prompts: checkPrompts = true, anyway = null } = {}) {
     if (needPhoto && state.format !== 'text' && !state.image) {
       const msg = isBooks()
         ? 'Add a cover or photo first.'
@@ -2262,13 +2264,13 @@
     }
     if (!isCampaignPostReadOnly() && !$('reviewed').checked) { notice('Check the image, words and destination, then tick the review box.', true); $('reviewed').focus(); return false; }
     if (!currentCopy().hook || !currentCopy().caption) { notice('Add an opening line and caption.', true); return false; }
-    if (checkPrompts && campaignPostState && !isCampaignPostReadOnly()) {
+    if (checkPrompts && campaignPostState && !campaignPostState.promptsAccepted && !isCampaignPostReadOnly()) {
       // Only the playbook's own prompts stop here: brackets in the seller's writing are fine.
       const prompts = campaignPostPrompts(campaignPostState.serverPost);
       const words = currentCampaignPostWords();
       for (const [field, id] of [['hook', 'postHook'], ['caption', 'postCaption'], ['cta', 'campaignPostCta']]) {
         if (prompts.some(prompt => words[field].includes(prompt))) {
-          notice('Replace the prompt in brackets with your own words first.', true);
+          notice('Replace the prompt in brackets with your own words first.', true, false, anywayAction(anyway));
           $(id)?.focus();
           return false;
         }
@@ -2299,6 +2301,24 @@
     }
     return [...prompts, ...older];
   }
+  // The prompt notice's "… anyway" button (secondary, like every notice action). Pressing it
+  // accepts the prompts for the post on screen, a flag on its campaignPostState that is never
+  // saved, so opening another post (or reloading) asks again, and runs the action once. A busy
+  // page, or a press after another post opened, runs nothing.
+  function anywayAction(anyway) {
+    const post = campaignPostState;
+    if (!post || !anyway || typeof anyway.run !== 'function') return null;
+    let pressed = false;
+    return {
+      text: anyway.text,
+      onClick: () => {
+        if (pressed || state.busy || campaignPostState !== post) return;
+        pressed = true;
+        post.promptsAccepted = true;
+        anyway.run();
+      },
+    };
+  }
   async function makeClip() {
     if (typeof MediaRecorder === 'undefined' || typeof HTMLCanvasElement.prototype.captureStream !== 'function') throw new Error('Video export is unavailable in this browser. Download a photo or follow the video direction in your plan.');
     const source = await layout(1920); const canvas = document.createElement('canvas'); canvas.width = 1080; canvas.height = 1920; const ctx = canvas.getContext('2d'); ctx.drawImage(source, 0, 0);
@@ -2315,7 +2335,7 @@
     });
   }
   async function getPost() {
-    if (state.busy || !reviewed()) return; lock(true, 'getPost');
+    if (state.busy || !reviewed({ anyway: { text: 'Get post anyway', run: getPost } })) return; lock(true, 'getPost');
     try {
       if (campaignPostState && !isCampaignPostReadOnly()) {
         const dirty = campaignPostDirtyChanges();
@@ -2335,7 +2355,7 @@
     } catch (error) { notice(error.message, true); } finally { lock(false); }
   }
   async function sharePost() {
-    if (state.busy || !reviewed() || !canShareCurrentFormat()) return;
+    if (state.busy || !reviewed({ anyway: { text: 'Share anyway', run: sharePost } }) || !canShareCurrentFormat()) return;
     lock(true, 'sharePost');
     let captionCopied = false;
     const fmt = state.format || 'image';
@@ -3170,8 +3190,9 @@
   }
   $('getPost').addEventListener('click', getPost);
   if ($('sharePost')) $('sharePost').addEventListener('click', sharePost);
-  $('copyOnly').addEventListener('click', async () => {
-    if (state.busy || !reviewed({ needPhoto: false })) return;
+  // Copy text. A named function, so the prompt notice's "Copy anyway" can run it again.
+  async function copyPost() {
+    if (state.busy || !reviewed({ needPhoto: false, anyway: { text: 'Copy anyway', run: copyPost } })) return;
     if (campaignPostState && !isCampaignPostReadOnly()) {
       const dirty = campaignPostDirtyChanges();
       if (Object.keys(dirty).length) {
@@ -3190,7 +3211,8 @@
     render();
     trackActivation(copied ? 'post_copied' : 'post_downloaded');
     notice(copied ? 'Post copied. Paste it into your channel.' : 'Caption downloaded.');
-  });
+  }
+  $('copyOnly').addEventListener('click', copyPost);
   // "I posted this" waits for this call with the page locked, so a request that never answers
   // gives up here and Create keeps the device's posted state ("on this device").
   const MARK_POSTED_TIMEOUT_MS = 8000;
