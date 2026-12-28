@@ -258,11 +258,21 @@ class MarketComparison(BaseModel):
     checked_at: str | None = None
 
 
+ChannelSource = Literal["first_post", "access", "preset", "audience", "scan", "fallback"]
+
+
 class MarketProposal(BaseModel):
     """What a new campaign for this audience would start with."""
 
     channel: str
     offer_ref: str = ""
+    # Where the channel came from (Dec 28, `campaigns.channel_choice`): setup's first posts, the
+    # seller's saved channels, research's main channel, where the audience is, the seller's
+    # scanned pages, or the Instagram fallback when nothing is known.
+    channel_source: ChannelSource = "fallback"
+    # True for the fallback and for research's main channel given without a page, so Market can
+    # say the channel is our guess.
+    channel_guess: bool = True
 
 
 class MarketOpportunity(BaseModel):

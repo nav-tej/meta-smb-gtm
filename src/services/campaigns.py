@@ -945,19 +945,91 @@ def safe_view(
         )
 
 
-def _default_channel(document: dict[str, Any], audience_id: str) -> str:
+# Where research says an audience is, read as a channel the playbook has cells for (Dec 28: a
+# LinkedIn consultant was proposed Instagram). Only explicit names: "Google" alone may mean search,
+# not a Business Profile.
+_WHERE_CHANNELS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?i)\blinked\s?in\b"), "linkedin"),
+    (re.compile(r"(?i)\binstagram\b"), "instagram"),
+    (re.compile(r"(?i)\bpinterest\b"), "pinterest"),
+    (re.compile(r"(?i)\b(?:newsletters?|substack|e-?mail)\b"), "email"),
+    (re.compile(r"(?i)\bgoogle (?:business|maps|reviews?|profile)\b"), "google_business"),
+)
+# The scan's platform names for a channel Create knows under another id.
+_SCANNED_CHANNELS = {"twitter": "x", "newsletter": "email", "substack": "email"}
+
+
+class ChannelChoice(NamedTuple):
+    """A new campaign's channel, where it came from, and whether it is only a guess."""
+
+    channel: str
+    source: str
+    guess: bool
+
+
+def _playbook_channels() -> frozenset[str]:
+    return frozenset(cell.channel for cell in playbooks.load_cells().values())
+
+
+def _where_channel(text: str) -> str:
+    """The playbook channel `where_they_are` names first, or ""."""
+    found = [
+        (match.start(), channel)
+        for pattern, channel in _WHERE_CHANNELS
+        if (match := pattern.search(text)) and channel in _playbook_channels()
+    ]
+    return min(found)[1] if found else ""
+
+
+def _scanned_channel(document: dict[str, Any]) -> str:
+    """A channel from the seller's own pages (`channels.<platform>` profile entries the seller
+    hasn't removed), one the playbook has cells for first."""
+    found: list[str] = []
+    for entry in _records(_dict(document.get("preferences")).get("memory_entries")):
+        key = entry.get("key")
+        if entry.get("status") == "dismissed" or not isinstance(key, str):
+            continue
+        platform = key.removeprefix("channels.") if key.startswith("channels.") else ""
+        channel = _channel_id(_SCANNED_CHANNELS.get(platform, platform), "")
+        if channel in CHANNELS and channel not in found:
+            found.append(channel)
+    playable = [channel for channel in found if channel in _playbook_channels()]
+    return (playable or found or [""])[0]
+
+
+def channel_choice(document: dict[str, Any], audience_id: str) -> ChannelChoice:
+    """The channel a new campaign for this audience starts on, in order: setup's first posts for
+    it, the seller's saved channels, research's main channel (observed, or a guess without a
+    page), where research says the audience is, the channels found on the seller's pages. Only
+    when none is known, Instagram, marked as a guess so Market can say so (Dec 28)."""
     for post in first_posts(document):
         if _safe_id(post.get("audience_id")) == audience_id:
             channel = _channel_id(post.get("channel"), "")
             if channel in CHANNELS:
-                return channel
+                return ChannelChoice(channel, "first_post", False)
     access = _dict(_dict(document.get("preferences")).get("access"))
     saved = access.get("channels")
     for raw in saved if isinstance(saved, list) else []:
         channel = _channel_id(raw, "")
         if channel in CHANNELS:
-            return channel
-    return "instagram"
+            return ChannelChoice(channel, "access", False)
+    preset = _dict(_dict(research(document).get("presets")).get("main_channel"))
+    channel = _channel_id(preset.get("value"), "")
+    if channel in CHANNELS:
+        guessed = preset.get("guess") is True or not _http_url(preset.get("source_url"))
+        return ChannelChoice(channel, "preset", guessed)
+    audience = audiences(document).get(audience_id) or {}
+    channel = _where_channel(_text(audience.get("where_they_are"), 1000))
+    if channel:
+        return ChannelChoice(channel, "audience", False)
+    channel = _scanned_channel(document)
+    if channel:
+        return ChannelChoice(channel, "scan", False)
+    return ChannelChoice("instagram", "fallback", True)
+
+
+def _default_channel(document: dict[str, Any], audience_id: str) -> str:
+    return channel_choice(document, audience_id).channel
 
 
 def _default_minutes(document: dict[str, Any]) -> int:
@@ -1777,6 +1849,7 @@ def market(document: dict[str, Any]) -> MarketResponse:
     opportunities: list[MarketOpportunity] = []
     for audience_id, card in audiences(document).items():
         source = _http_url(card.get("source_url"))
+        choice = channel_choice(document, audience_id)
         opportunities.append(
             MarketOpportunity(
                 id=f"opp_{audience_id}",
@@ -1789,7 +1862,10 @@ def market(document: dict[str, Any]) -> MarketResponse:
                 observed=Observed(source_url=source, checked_at=rev) if source and rev else None,
                 inferred=_text(card.get("why_they_buy"), 1000),
                 proposed=MarketProposal(
-                    channel=_default_channel(document, audience_id), offer_ref=offer_title
+                    channel=choice.channel,
+                    offer_ref=offer_title,
+                    channel_source=choice.source,
+                    channel_guess=choice.guess,
                 ),
                 campaign_id=active.get(audience_id),
             )
