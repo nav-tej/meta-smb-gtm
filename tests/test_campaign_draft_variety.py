@@ -10,6 +10,10 @@ and a place to share arriving through an earlier post, the offer page or the sho
 Since Dec 26 a link the seller typed is theirs and is carried over as is, a place to share
 included (tests/test_typed_links.py). Every link we pick still skips one.
 
+Since Dec 28 research is the evidence beside a draft and never its words: each step is setup's
+suggestion, the seller's own words or the step's ask (tests/test_real_drafts.py). The Dec 23 and 24
+guarantees hold for those lines: no two structures open alike and no written line comes back.
+
 Synthetic fixtures only: no network, no model call, no account.
 """
 
@@ -90,6 +94,45 @@ def ask(cell_id: str, structure_id: str, step: int) -> str:
     return f"[{next(s for s in cell.structures if s.id == structure_id).asks[step]}]"
 
 
+MUG_DESCRIPTION = "Thrown on the wheel and glazed in speckled cream."
+MUG_ABOUT = "I throw every mug by hand in my garage studio."
+
+
+def own_words(doc: dict) -> dict:
+    """The art fixture with the seller's own pages read: the mug's entry and an About story."""
+    doc["preferences"]["memory_entries"] = [
+        {
+            "id": "scan-offer-item-1",
+            "key": "offer.item.1",
+            "label": "Item 1",
+            "value": "Speckled stoneware mug ($48)",
+            "title": "Speckled stoneware mug",
+            "kind": "observation",
+            "source": "shop_scan",
+            "status": "accepted",
+            "url": "https://saffronclay.test/shop",
+            "data": {"description": MUG_DESCRIPTION},
+        },
+        {
+            "id": "scan-story-about",
+            "key": "story.about",
+            "label": "About story",
+            "value": MUG_ABOUT + " Each glaze comes out a little different.",
+            "kind": "observation",
+            "source": "shop_scan",
+            "status": "accepted",
+            "url": "https://saffronclay.test/about",
+        },
+    ]
+    return doc
+
+
+def written(post: dict) -> list[str]:
+    """A draft's lines that aren't asks."""
+    lines = [post["hook"], *post["caption"].split("\n\n")]
+    return [line for line in lines if line and not line.startswith("[")]
+
+
 def only_facts(doc: dict, cid: str) -> dict:
     """The fixture with only the audience's content idea saved: no reason, no offer bullets."""
     audience = campaigns.research(doc)["audiences"][0]
@@ -133,19 +176,19 @@ def test_no_two_structures_share_an_opening_over_a_whole_campaign(name: str) -> 
             assert words(a) != words(b)
 
 
-def test_one_saved_fact_makes_the_next_structure_ask_for_its_first_step() -> None:
+def test_with_only_research_saved_each_step_asks_for_the_sellers_words() -> None:
     """On 9382e5a an audience with one saved fact got the same hook, caption and CTA on its
-    second draft as on its first, under another structure."""
+    second draft as on its first, under another structure. Dec 28: research is never the words,
+    so with no suggestion and no own words each step asks, and the structures ask differently."""
     doc = only_facts(fixture("art"), CAMPAIGN["art"])
     _, (first, second) = drafts(doc, CAMPAIGN["art"], 2)
     assert (first["structure_id"], second["structure_id"]) == ("what-style-use", "room-idea")
-    assert first["hook"] == "A pin of the mug in morning light"
+    assert first["hook"] == ask("pinterest.pin.sales", "what-style-use", 0)
     assert second["hook"] == ask("pinterest.pin.sales", "room-idea", 0)
-    # Dec 24: one fact can't fill a caption as well, so each caption asks for its structure's
-    # next step; the second draft no longer repeats the first one's sentence as its caption.
     assert first["caption"] == ask("pinterest.pin.sales", "what-style-use", 1)
     assert second["caption"] == ask("pinterest.pin.sales", "room-idea", 1)
-    assert second["opened_with"] == ""
+    assert "A pin of the mug in morning light" not in first["hook"] + first["caption"]
+    assert "opened_with" not in second
     assert words(first) != words(second)
 
 
@@ -164,17 +207,20 @@ def test_with_no_saved_facts_each_structure_asks_its_own_step() -> None:
     assert words(made[0]) == words(made[2])  # a revisit of the same structure may repeat
 
 
-def test_a_second_cell_for_the_same_audience_opens_with_another_fact() -> None:
-    """On 9382e5a the same audience on Pinterest and on Instagram got the same hook and caption."""
-    doc = fixture("art")
+def test_a_second_cell_for_the_same_audience_never_repeats_the_first_cells_lines() -> None:
+    """On 9382e5a the same audience on Pinterest and on Instagram got the same hook and caption.
+    Dec 28: the seller's own description goes to the first draft with a step for it, once."""
+    doc = own_words(fixture("art"))
     second = deepcopy(doc["campaigns"][0])
     second.update(id="cmp_0a0b0c0d0e0f", channel="instagram", request_id="fixture-art-0002")
     doc["campaigns"].append(second)
     doc, pin, _ = campaigns.create_post(doc, CAMPAIGN["art"], "request001")
     doc, gram, _ = campaigns.create_post(doc, "cmp_0a0b0c0d0e0f", "request001")
     assert (pin["cell_id"], gram["cell_id"]) == ("pinterest.pin.sales", "instagram.feed.sales")
+    assert (pin["hook"], pin["caption"]) == ("Speckled stoneware mug", MUG_DESCRIPTION)
     assert pin["hook"] != gram["hook"]
-    assert gram["hook"] in saved_facts(doc, CAMPAIGN["art"])
+    assert not set(written(gram)) & set(written(pin))
+    assert gram["line_sources"] == ["ask", "ask", "ask"]
 
 
 def test_a_channel_change_mid_campaign_never_reuses_the_old_cells_opening() -> None:
@@ -187,65 +233,80 @@ def test_a_channel_change_mid_campaign_never_reuses_the_old_cells_opening() -> N
     assert local["hook"] != linkedin["hook"]
 
 
-def test_a_sellers_edit_never_frees_a_fact_for_another_structure() -> None:
-    doc = fixture("services")
-    cid = CAMPAIGN["services"]
-    doc, first, _ = campaigns.create_post(doc, cid, "request001")
-    fact = first["hook"]
-    doc, edited, _ = campaigns.update_post(doc, cid, first["id"], {"hook": "My own opening"})
-    assert edited["opened_with"] == fact
-    _, second, _ = campaigns.create_post(doc, cid, "request002")
-    assert second["structure_id"] != first["structure_id"]
-    assert second["hook"] != fact
-    # Only the builder writes it: the edit route has no such field.
-    assert "opened_with" not in CampaignPostUpdateRequest.model_fields
+def test_a_sellers_edit_never_frees_a_line_for_another_draft() -> None:
+    doc = own_words(fixture("art"))
+    cid = CAMPAIGN["art"]
+    doc, first, _ = campaigns.create_post(doc, cid, "request000")
+    assert first["caption"] == MUG_DESCRIPTION
+    changes = {"hook": "My own opening", "caption": "My own caption"}
+    doc, edited, _ = campaigns.update_post(doc, cid, first["id"], changes)
+    assert edited["generated"]["caption"] == MUG_DESCRIPTION
+    doc, later = drafts(doc, cid, 3, post=False)
+    assert len(doc["campaign_posts"]) == 4
+    for post in later:
+        assert MUG_DESCRIPTION not in post["caption"] and post["hook"] != first["hook"]
+    # Only the builder writes them: the edit route has no such fields.
+    for field in ("generated", "own_word_ids", "suggestion_ids", "line_sources", "opened_with"):
+        assert field not in CampaignPostUpdateRequest.model_fields
 
 
-def test_a_post_made_before_opened_with_still_counts_by_its_hook() -> None:
-    doc = fixture("services")
-    cid = CAMPAIGN["services"]
-    doc, first, _ = campaigns.create_post(doc, cid, "request001")
-    del doc["campaign_posts"][-1]["opened_with"]
-    _, second, _ = campaigns.create_post(doc, cid, "request002")
-    assert second["hook"] != first["hook"]
+def test_a_post_made_before_dec_28_still_counts_by_its_words() -> None:
+    doc = own_words(fixture("art"))
+    cid = CAMPAIGN["art"]
+    doc, first, _ = campaigns.create_post(doc, cid, "request000")
+    for key in ("generated", "own_word_ids", "line_sources"):
+        del doc["campaign_posts"][-1][key]
+    doc, (_second, revisit) = drafts(doc, cid, 2, post=False)
+    assert len(doc["campaign_posts"]) == 3
+    assert revisit["structure_id"] == first["structure_id"]
+    assert revisit["hook"] != first["hook"] and MUG_DESCRIPTION not in revisit["caption"]
 
 
-def test_a_revisit_comes_back_to_its_own_opening_only() -> None:
-    _, made = drafts(fixture("services"), CAMPAIGN["services"], 4)
+def test_a_revisit_never_repeats_a_line_and_asks_once_the_sellers_words_are_used() -> None:
+    _, made = drafts(own_words(fixture("art")), CAMPAIGN["art"], 4)
     assert [d["revisit"] for d in made] == [False, False, True, True]
-    assert (made[2]["hook"], made[3]["hook"]) == (made[0]["hook"], made[1]["hook"])
-    # Dec 24: a caption never repeats the draft just before it. Post 2 opened with the fact
-    # post 1's caption held, so post 3 asks for its structure's next step instead.
-    assert made[0]["caption"] == made[1]["hook"]
-    assert made[2]["caption"] == ask("linkedin.post.leads", "problem-change-lesson", 1)
+    assert made[0]["line_sources"] == ["own_words", "own_words"]
+    assert (made[2]["structure_id"], made[2]["line_sources"]) == ("what-style-use", ["ask", "ask"])
+    assert made[2]["hook"] == ask("pinterest.pin.sales", "what-style-use", 0)
+    # A revisit that only asks may ask again; a written line never comes back.
     assert words(made[3]) == words(made[1])
+    lines = [line for draft in made for line in written(draft)]
+    assert len(lines) == len(set(lines)) == 2
 
 
-def test_without_a_cell_drafts_rotate_through_the_facts_and_never_ask() -> None:
-    doc = fixture("art")
+def test_without_a_cell_drafts_use_the_sellers_own_words_and_never_ask() -> None:
+    doc = own_words(fixture("art"))
     doc["campaigns"][0]["goal"] = "sponsors"
-    _, made = drafts(doc, CAMPAIGN["art"], 4)
-    facts = saved_facts(doc, CAMPAIGN["art"])
-    assert [d["hook"] for d in made] == [facts[0], facts[1], facts[2], facts[0]]
+    _, made = drafts(doc, CAMPAIGN["art"], 2)
+    assert made[0]["hook"] == "Speckled stoneware mug"
+    assert made[0]["caption"] == MUG_DESCRIPTION + "\n\n" + MUG_ABOUT
+    assert (made[0]["hook_source"], made[0]["caption_source"]) == ("own_words", "own_words")
+    # Nothing new is left: an empty draft, never research.
+    assert (made[1]["hook"], made[1]["caption"]) == ("", "")
+    assert (made[1]["hook_source"], made[1]["caption_source"]) == ("none", "none")
     assert all(d["cell_match"] == "none" and d["cta"] == "" for d in made)
-    assert not any("[" in d["hook"] for d in made)
+    assert not any("[" in d["hook"] + d["caption"] for d in made)
+    for text in saved_facts(doc, CAMPAIGN["art"]):
+        assert all(text not in d["hook"] + d["caption"] for d in made)
 
 
 @pytest.mark.parametrize("name", ["art", "services", "author"])
-def test_words_are_only_saved_facts_or_the_structures_own_steps(name: str) -> None:
-    for doc in (fixture(name), only_facts(fixture(name), CAMPAIGN[name])):
-        doc, made = drafts(doc, CAMPAIGN[name], 6)
+def test_words_are_only_the_sellers_own_words_or_the_structures_asks(name: str) -> None:
+    docs = [fixture(name), only_facts(fixture(name), CAMPAIGN[name])]
+    if name == "art":
+        docs.append(own_words(fixture(name)))
+    for doc in docs:
+        campaign = next(c for c in campaigns.campaigns(doc) if c.id == CAMPAIGN[name])
+        own = {line.text for line in campaigns.own_lines(doc, campaign.offer_ref)}
         facts = saved_facts(doc, CAMPAIGN[name])
+        doc, made = drafts(doc, CAMPAIGN[name], 6)
         for draft in made:
-            angle = (draft["cell_id"], draft["structure_id"])
-            allowed = {f[:180] for f in facts} | {asks()[angle]}
-            assert draft["hook"] in allowed, draft["hook"]
-            # Dec 24: or, when no fact is left that the draft before didn't say, one of the
-            # structure's own later steps in brackets.
-            if draft["caption"] in next_asks()[angle]:
-                continue
-            for part in filter(None, draft["caption"].split("\n\n")):
-                assert part in facts, part
+            cell = playbooks.load_cells()[draft["cell_id"]]
+            structure = next(s for s in cell.structures if s.id == draft["structure_id"])
+            allowed = {f"[{a}]" for a in structure.asks} | own
+            for line in [draft["hook"], *draft["caption"].split("\n\n")]:
+                assert line in allowed, line
+            assert not any(fact in draft["hook"] + draft["caption"] for fact in facts)
 
 
 def test_every_reviewed_structure_asks_for_a_different_first_step() -> None:

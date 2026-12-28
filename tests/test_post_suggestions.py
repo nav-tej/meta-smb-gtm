@@ -1243,36 +1243,41 @@ def _asks(structure_id: str) -> tuple[str, list[str]]:
     return playbooks.opening_ask(structure), playbooks.next_step_asks(structure)
 
 
-def test_saved_facts_still_come_first() -> None:
+def test_suggestions_come_first_even_with_saved_research() -> None:
+    """Dec 28: saved facts came first and no draft ever reached a suggestion (0 of 6 in the
+    two-seller eval). Research is now the evidence beside the draft, never its words."""
     doc = _services()
     doc["post_suggestions"] = _all_suggestions()
     _, (first,) = _drafts(doc, 1)
     assert first["structure_id"] == "problem-change-lesson"
-    assert first["hook"] == "A post on the first GTM hire"
-    assert first["caption"] == "They are deciding who to hire first"
-    assert (first["hook_source"], first["caption_source"]) == ("fact", "fact")
-    assert first["suggestion_ids"] == []
+    assert first["hook"] == GOOD_LINES[("problem-change-lesson", 0)]
+    # Step 1 asks for the seller's own result, which only the seller can give.
+    ask_1 = _asks("problem-change-lesson")[1][0]
+    assert first["caption"] == ask_1 + "\n\n" + GOOD_LINES[("problem-change-lesson", 2)]
+    assert (first["hook_source"], first["caption_source"]) == ("suggestion", "suggestion")
+    assert first["line_sources"] == ["suggestion", "ask", "suggestion"]
+    words = first["hook"] + first["caption"]
+    assert "A post on the first GTM hire" not in words
+    assert "They are deciding who to hire first" not in words
+    evidence = {(e["kind"], e["text"]) for e in first["evidence"]}
+    assert ("audience", "They are deciding who to hire first") in evidence
 
 
-def test_the_opening_and_caption_use_matching_suggestions_once_facts_run_out() -> None:
+def test_each_step_takes_its_suggestion_and_records_which() -> None:
     doc = _services(facts=1)
     doc["post_suggestions"] = _all_suggestions()
     _, (first, second) = _drafts(doc, 2)
-    # Draft 1 opens with the one saved fact; its caption has no fact left, so its middle steps
-    # are the suggestion for step 2 and, where none was kept (step 1), the step's ask.
-    assert (first["hook"], first["hook_source"]) == ("A post on the first GTM hire", "fact")
-    ask_1 = _asks("problem-change-lesson")[1][0]
-    assert first["caption"] == ask_1 + "\n\n" + GOOD_LINES[("problem-change-lesson", 2)]
-    assert first["caption_source"] == "suggestion"
-    # Draft 2's structure has no fact left to open with: the suggestion opens it.
+    ids = {(s["structure_id"], s["step"]): s["id"] for s in doc["post_suggestions"]}
+    assert first["suggestion_ids"] == [
+        ids[("problem-change-lesson", 0)],
+        ids[("problem-change-lesson", 2)],
+    ]
     assert second["structure_id"] == "myth-reality"
     assert second["hook"] == GOOD_LINES[("myth-reality", 0)]
-    assert second["opened_with"] == ""
     assert second["caption"] == (
         GOOD_LINES[("myth-reality", 1)] + "\n\n" + GOOD_LINES[("myth-reality", 2)]
     )
     assert (second["hook_source"], second["caption_source"]) == ("suggestion", "suggestion")
-    ids = {(s["structure_id"], s["step"]): s["id"] for s in doc["post_suggestions"]}
     assert second["suggestion_ids"] == [
         ids[("myth-reality", 0)],
         ids[("myth-reality", 1)],
@@ -1318,7 +1323,8 @@ def test_drafts_fall_back_to_the_asks_without_suggestions() -> None:
     doc = _services(facts=0)
     _, (first,) = _drafts(doc, 1)
     opening, later = _asks("problem-change-lesson")
-    assert (first["hook"], first["caption"]) == (opening, later[0])
+    # Every step the draft fills itself asks: the whole structure, the call to action aside.
+    assert (first["hook"], first["caption"]) == (opening, "\n\n".join(later))
     assert (first["hook_source"], first["caption_source"], first["suggestion_ids"]) == (
         "ask",
         "ask",
@@ -1346,7 +1352,7 @@ def test_a_suggestion_for_another_audience_offer_channel_or_cell_is_ignored(
     assert first["hook"] == _asks("problem-change-lesson")[0]
 
 
-def test_a_caption_skips_a_suggestion_the_previous_draft_said() -> None:
+def test_words_an_earlier_draft_said_never_come_back_under_another_step() -> None:
     doc = _services(facts=0)
     repeated = GOOD_LINES[("problem-change-lesson", 2)]
     doc["post_suggestions"] = [
@@ -1359,14 +1365,15 @@ def test_a_caption_skips_a_suggestion_the_previous_draft_said() -> None:
     later = _asks("myth-reality")[1]
     assert second["caption"] == later[0] + "\n\n" + GOOD_LINES[("myth-reality", 2)]
     assert second["caption_source"] == "suggestion"
-    # With nothing new left, the caption is today's single ask.
+    assert second["line_sources"] == ["ask", "ask", "suggestion"]
+    # With nothing new left, each step asks.
     doc = _services(facts=0)
     doc["post_suggestions"] = [
         _sug("problem-change-lesson", 2, repeated),
         _sug("myth-reality", 1, repeated),
     ]
     _, (_, second) = _drafts(doc, 2)
-    assert (second["caption"], second["caption_source"]) == (later[0], "ask")
+    assert (second["caption"], second["caption_source"]) == ("\n\n".join(later), "ask")
 
 
 def test_malformed_saved_suggestions_read_as_missing() -> None:
