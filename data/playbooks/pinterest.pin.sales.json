@@ -40,6 +40,11 @@
         "title: what it is + style + where it's used, the most searchable words first",
         "description: two natural keywords, the use case, size or material",
         "call to action"
+      ],
+      "asks": [
+        "Pin title: what it is, its style and where it goes",
+        "Describe it the way people search: what it's for, size or material",
+        "What you'd like people to do next"
       ]
     },
     {
@@ -49,6 +54,11 @@
         "title: the idea (e.g. a reading nook print)",
         "description: why this piece fits it",
         "call to action"
+      ],
+      "asks": [
+        "Pin title: the room or gift idea, like a reading nook print",
+        "Why this piece fits that idea",
+        "What you'd like people to do next"
       ]
     }
   ],
@@ -80,7 +90,7 @@
       "confidence": "secondary"
     }
   ],
-  "version": 1,
+  "version": 2,
   "reviewed_at": "2026-12-03",
   "confidence": "curated-v1"
 }

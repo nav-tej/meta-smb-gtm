@@ -44,6 +44,12 @@
         "one concrete detail: size, material or process",
         "price, if the seller shows prices",
         "call to action"
+      ],
+      "asks": [
+        "A short line on where this piece would live or who it's for",
+        "One detail buyers ask about: size, material or how you made it",
+        "The price, if you share prices",
+        "What you'd like people to do next"
       ]
     },
     {
@@ -54,6 +60,12 @@
         "why it matters to the maker",
         "proof: an accepted quote, only if one exists",
         "call to action"
+      ],
+      "asks": [
+        "One line about making this piece",
+        "Why this piece matters to you",
+        "What a buyer said about your work, if you have it",
+        "What you'd like people to do next"
       ]
     },
     {
@@ -64,6 +76,12 @@
         "the detail that makes it a good gift",
         "price and shipping note, if known",
         "call to action"
+      ],
+      "asks": [
+        "Who this would make a good gift for",
+        "What makes it a good gift",
+        "Price and shipping details, if you share them",
+        "What you'd like people to do next"
       ]
     }
   ],
@@ -101,7 +119,7 @@
       "confidence": "unverified"
     }
   ],
-  "version": 1,
+  "version": 2,
   "reviewed_at": "2026-12-03",
   "confidence": "curated-v1"
 }

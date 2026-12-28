@@ -1,5 +1,6 @@
-"""The curated channel playbook (plan v2, playbook v1): strategy, calls to action, lengths and
-structures per channel x format x goal, with the kinds of seller each cell fits.
+"""The curated channel playbook (plan v2, playbook v2): strategy, calls to action, lengths and
+structures per channel x format x goal, with the kinds of seller each cell fits. Since v2 (Dec 27)
+every structure step has a seller-facing ask beside the reviewers' step (``CHANGELOG.md``).
 
 Cells live in ``data/playbooks/*.json`` and change only through reviewed PRs; nothing here learns.
 Every draft built from a cell records ``lineage_tag(...)`` so outcomes can be traced to the cell,
@@ -14,10 +15,11 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 PLAYBOOK_DIR = Path(__file__).resolve().parents[2] / "data" / "playbooks"
 PROMPT_VERSION = "posts-v1"
+ASK_MAX_CHARS = 80
 
 
 class PlaybookCTA(BaseModel):
@@ -29,7 +31,25 @@ class PlaybookCTA(BaseModel):
 class PlaybookStructure(BaseModel):
     id: str = Field(min_length=1, max_length=60)
     name: str = Field(min_length=1, max_length=80)
+    # The reviewers' words: the paid model and the lineage tag read these.
     steps: list[str] = Field(min_length=2, max_length=8)
+    # What the seller sees for each step, in the same order (playbook v2, Dec 27). Create asks
+    # with them in brackets and lists them in the campaign guide.
+    asks: list[str]
+
+    @model_validator(mode="after")
+    def _one_seller_ask_per_step(self) -> PlaybookStructure:
+        if len(self.asks) != len(self.steps):
+            raise ValueError(f"{self.id}: {len(self.asks)} asks for {len(self.steps)} steps")
+        for ask in self.asks:
+            text = ask.strip()
+            if not 1 <= len(text) <= ASK_MAX_CHARS:
+                raise ValueError(f"{self.id}: an ask must be 1 to {ASK_MAX_CHARS} characters")
+            if not text[0].isupper():
+                raise ValueError(f"{self.id}: an ask starts with a capital letter: {text!r}")
+            if "[" in text or "]" in text:
+                raise ValueError(f"{self.id}: Create adds the brackets, not the ask: {text!r}")
+        return self
 
 
 class PlaybookExample(BaseModel):
