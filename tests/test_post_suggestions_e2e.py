@@ -117,7 +117,9 @@ with sync_playwright() as p:
             assert note.count() == 1, f"No suggestion note@{{width}}: {{guide.inner_text()!r}}"
             assert note.is_visible()
             assert note.inner_text().strip() == NOTE, note.inner_text()
-            # The note follows the origin line and leaves the steps list as it was.
+            # The note follows the origin line, as its own paragraph, and leaves the list of
+            # the structure's asks as it was.
+            assert guide.locator(".today-cpost-origin").count() == 1
             assert guide.evaluate(
                 "(g) => g.querySelector('.today-cpost-origin').nextElementSibling"
                 " === g.querySelector('[data-cpost-suggested]')"

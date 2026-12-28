@@ -935,7 +935,7 @@
       // Setup suggested some of these words (Dec 27): say so, and ask the seller to check them.
       if (post.hook_source === 'suggestion' || post.caption_source === 'suggestion') {
         const suggested = document.createElement('p');
-        suggested.className = 'today-cpost-origin';
+        suggested.className = 'today-cpost-suggested';
         suggested.setAttribute('data-cpost-suggested', 'true');
         const offerName = String(post.offer_ref || '').trim() || 'your offer';
         suggested.textContent = `We suggested some of these words for ${offerName}, from your profile and how similar businesses describe their work. Make sure they're true for you before you post.`;
