@@ -15,7 +15,6 @@ Rules enforced here:
 
 from __future__ import annotations
 
-import json
 import logging
 import secrets
 from dataclasses import dataclass, field
@@ -467,7 +466,8 @@ async def run_first_posts(
         "suggestion_offer": suggestion_offer,
         "suggestion_steps": post_suggestions.fillable_steps(cell),
     }
-    payload_json = json.dumps(payload, ensure_ascii=False)[:18_000]
+    # Escaped like the site block, so a seller's page text can't close this block either.
+    payload_json = post_suggestions.escaped_json(payload)[:18_000]
     # The seller's own words, as sent: the only data that may allow a number, a quote or a
     # claim in a suggestion. Never the playbook's words, never a similar business's.
     seller_facts = [

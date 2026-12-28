@@ -14,7 +14,6 @@ Built on top of Setup v2's deterministic profile scan:
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import math
 from collections.abc import Awaitable, Callable
@@ -798,7 +797,8 @@ async def run_market_research(
             for e in active_entries[:30]
         ],
     }
-    payload_json = json.dumps(payload, ensure_ascii=False)[:24_000]
+    # Escaped so the seller's page text can't close the block (Dec 27, as Call 2).
+    payload_json = post_suggestions.escaped_json(payload)[:24_000]
     messages: list[dict[str, str]] = [
         {"role": "system", "content": MARKET_RESEARCH_SYSTEM_PROMPT},
         {

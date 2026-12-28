@@ -175,7 +175,7 @@ def competitor_examples(similar: Any) -> list[dict[str, Any]]:
             "name": _clean(item.get("name"), 140),
             "lines": lines[:MAX_LINES_PER_SITE],
         }
-        size = len(_escaped_json(entry).encode("utf-8"))
+        size = len(escaped_json(entry).encode("utf-8"))
         if used + size > COMPETITOR_BLOCK_MAX_BYTES:
             break
         used += size
@@ -183,9 +183,9 @@ def competitor_examples(similar: Any) -> list[dict[str, Any]]:
     return examples
 
 
-def _escaped_json(value: Any) -> str:
-    """JSON with angle brackets escaped, so a site's text can never close the block or open
-    another; the model reads the same characters."""
+def escaped_json(value: Any) -> str:
+    """JSON with angle brackets escaped, so untrusted text (a site's lines, a seller's pages) can
+    never close its prompt block or open another; the model reads the same characters."""
     return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
 
 
@@ -193,7 +193,7 @@ def competitor_block(examples: list[dict[str, Any]]) -> str:
     """The `<untrusted_competitor_examples>` block, or "" without examples."""
     if not examples:
         return ""
-    body = _escaped_json(
+    body = escaped_json(
         {"similar_businesses": [{k: e[k] for k in ("id", "name", "lines")} for e in examples]}
     )
     return "<untrusted_competitor_examples>\n" + body + "\n</untrusted_competitor_examples>"
