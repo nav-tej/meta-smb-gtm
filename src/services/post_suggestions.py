@@ -26,8 +26,9 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from src.models.voice import VoiceProfile
 from src.services.playbooks import PlaybookCell, PlaybookStructure
-from src.utils.humanizer import INFLATED_CLAIMS
+from src.utils.humanizer import BANNED_AI_WORDS, INFLATED_CLAIMS
 
 logger = logging.getLogger(__name__)
 
@@ -189,12 +190,23 @@ def escaped_json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
 
 
+def competitor_ref(index: int) -> str:
+    """The short id Call 2 knows a similar business by ("c1"), by its place in the examples."""
+    return f"c{index + 1}"
+
+
 def competitor_block(examples: list[dict[str, Any]]) -> str:
-    """The `<untrusted_competitor_examples>` block, or "" without examples."""
+    """The `<untrusted_competitor_examples>` block, or "" without examples. Each site goes by
+    its short ref ("c1"), so a line names the sites that shaped it in a few characters."""
     if not examples:
         return ""
     body = escaped_json(
-        {"similar_businesses": [{k: e[k] for k in ("id", "name", "lines")} for e in examples]}
+        {
+            "similar_businesses": [
+                {"id": competitor_ref(i), "name": e["name"], "lines": e["lines"]}
+                for i, e in enumerate(examples)
+            ]
+        }
     )
     return "<untrusted_competitor_examples>\n" + body + "\n</untrusted_competitor_examples>"
 
@@ -265,6 +277,93 @@ def fillable_steps(cell: PlaybookCell) -> list[dict[str, Any]]:
     return steps
 
 
+# ---------- Call 2: the lines it writes, as plain lines with ids (Dec 28) ----------
+
+# A step that names a price can't be filled without the seller's price.
+_PRICE_STEP = re.compile(r"(?i)\bprices?\b")
+
+
+@dataclass(frozen=True)
+class LineRequest:
+    """The steps one Call 2 asks a line for, by short id ("s1"), and the similar businesses'
+    short refs ("c1"), so each answer is one plain string like "s2 c1: the line".
+
+    Steps a suggestion could never keep aren't asked for at all (Dec 28, the eval's Call 2 ran
+    out of output tokens): a step only the seller can fill (a quote, proof or result), and one
+    that needs a price when the seller data has none."""
+
+    steps: dict[str, tuple[str, int]]
+    prompts: dict[str, str]
+    refs: dict[str, str]
+
+
+def line_request(
+    cell: PlaybookCell,
+    examples: list[dict[str, Any]],
+    *,
+    has_price: bool,
+    openings_only: bool = False,
+) -> LineRequest:
+    """The lines to ask Call 2 for. `openings_only` (the smaller retry) keeps each structure's
+    first step, the line a campaign draft opens with."""
+    steps: dict[str, tuple[str, int]] = {}
+    prompts: dict[str, str] = {}
+    for structure in cell.structures:
+        for index, text in enumerate(structure.steps[:-1]):
+            if openings_only and index:
+                continue
+            if _SELLER_ONLY_STEP.search(text) or (not has_price and _PRICE_STEP.search(text)):
+                continue
+            step_id = f"s{len(steps) + 1}"
+            steps[step_id] = (structure.id, index)
+            limit = step_limit(cell, structure, index)
+            prompts[step_id] = f"{structure.name}. {text}. At most {limit} characters."
+    refs = {competitor_ref(i): e["id"] for i, e in enumerate(examples)}
+    return LineRequest(steps, prompts, refs)
+
+
+_LINE = re.compile(
+    r"^\s*(s\d{1,2})((?:[\s,]+c\d{1,2})*)\s*:\s*(.*?)\s*$", re.IGNORECASE | re.DOTALL
+)
+_REF = re.compile(r"c\d{1,2}", re.IGNORECASE)
+_WRAPPERS = (('"', '"'), ("“", "”"), ("'", "'"), ("‘", "’"))
+
+
+def _unwrapped(text: str) -> str:
+    """A line the model put in quotes as a whole, without them (a quote inside it stays)."""
+    inner = text[1:-1]
+    for left, right in _WRAPPERS:
+        wrapped = len(text) > 2 and text[0] == left and text[-1] == right
+        if wrapped and left not in inner and right not in inner:
+            return inner.strip()
+    return text
+
+
+def parse_lines(raw: Any, request: LineRequest) -> list[dict[str, Any]]:
+    """Call 2's plain lines ("s2 c1: text") as the items `validate` checks. A line that isn't in
+    that shape, or names a step it wasn't asked for, reads as an unknown step (dropped and
+    counted there); nothing here raises on model output."""
+    items: list[dict[str, Any]] = []
+    for line in raw if isinstance(raw, list) else []:
+        if not isinstance(line, str):
+            continue
+        match = _LINE.match(line)
+        found = request.steps.get(match.group(1).lower()) if match else None
+        if match is None or found is None:
+            items.append({"structure_id": None, "step": None, "text": line})
+            continue
+        refs = [ref.lower() for ref in _REF.findall(match.group(2))]
+        items.append(
+            {
+                "structure_id": found[0],
+                "step": found[1],
+                "text": _unwrapped(match.group(3)),
+                "inspired_by": [request.refs[ref] for ref in refs if ref in request.refs],
+            }
+        )
+    return items
+
+
 # ---------- the checks (never trust the model) ----------
 
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
@@ -303,6 +402,16 @@ _BANNED_CLAIMS = tuple(
         *(r"\b" + re.escape(claim) + r"\b" for claim in sorted(INFLATED_CLAIMS)),
     )
 )
+_BANNED_AI_PATTERNS = tuple(
+    re.compile(r"\b" + re.escape(word) + r"\b", re.I) for word in sorted(BANNED_AI_WORDS)
+)
+_EMOJI_RE = re.compile(
+    r"[\U00010000-\U0010ffff\u2600-\u27bf\u2300-\u23ff\u2b50\u200d\ufe0f]",
+    re.UNICODE,
+)
+_NO_EXCLAMATION_RULE = re.compile(r"(?i)\bno\s+exclamation")
+_DEFAULT_BANNED_SET = frozenset(w.casefold() for w in BANNED_AI_WORDS)
+
 # Never mention an AI tool. "AI" is the seller's own word when their data uses it (an AI
 # consultancy); our model's name never is.
 _AI_TOOL = re.compile(
@@ -330,16 +439,26 @@ OVERLAP_WORDS = 5
 @dataclass(frozen=True)
 class Checks:
     """What a suggestion is checked against: the seller's own data as Call 2 saw it (never
-    the playbook or the competitor text) and the competitor examples."""
+    the playbook or the competitor text), the competitor examples, and the seller's voice guide."""
 
     seller_text: str
     competitor_grams: frozenset[tuple[str, ...]]
     competitor_names: tuple[str, ...]
     competitor_domains: tuple[str, ...]
     competitor_ids: frozenset[str]
+    words_to_avoid: tuple[str, ...] = ()
+    phrases_to_avoid: tuple[str, ...] = ()
+    forbid_emojis: bool = False
+    forbid_exclamations: bool = False
 
     @classmethod
-    def build(cls, seller_facts: Iterable[Any], examples: list[dict[str, Any]]) -> Checks:
+    def build(
+        cls,
+        seller_facts: Iterable[Any],
+        examples: list[dict[str, Any]],
+        *,
+        voice_profile: VoiceProfile | None = None,
+    ) -> Checks:
         seller_text = "\n".join(_clean(x, 2000) for x in seller_facts if _clean(x, 2000))
         grams: set[tuple[str, ...]] = set()
         for example in examples:
@@ -354,7 +473,44 @@ class Checks:
             d for d in (str(e.get("domain") or "").removeprefix("www.") for e in examples) if d
         )
         ids = frozenset(e["id"] for e in examples if isinstance(e.get("id"), str))
-        return cls(seller_text, frozenset(grams), names, domains, ids)
+
+        avoid_words: tuple[str, ...] = ()
+        avoid_phrases: tuple[str, ...] = ()
+        forbid_emojis = False
+        forbid_exclamations = False
+        if voice_profile is not None:
+            avoid_words = tuple(
+                dict.fromkeys(
+                    _clean(w, 60).casefold()
+                    for w in (voice_profile.words_to_avoid or [])
+                    if _clean(w, 60)
+                )
+            )
+            avoid_phrases = tuple(
+                dict.fromkeys(
+                    _clean(p, 120).casefold()
+                    for p in (voice_profile.phrases_to_avoid or [])
+                    if _clean(p, 120)
+                )
+            )
+            forbid_emojis = not voice_profile.uses_emojis
+            raw_rules = getattr(voice_profile, "rules", None)
+            if isinstance(raw_rules, list):
+                forbid_exclamations = any(
+                    isinstance(r, str) and _NO_EXCLAMATION_RULE.search(r) for r in raw_rules
+                )
+
+        return cls(
+            seller_text,
+            frozenset(grams),
+            names,
+            domains,
+            ids,
+            words_to_avoid=avoid_words,
+            phrases_to_avoid=avoid_phrases,
+            forbid_emojis=forbid_emojis,
+            forbid_exclamations=forbid_exclamations,
+        )
 
 
 def invented_numbers(text: str, seller_text: str) -> list[str]:
@@ -417,6 +573,25 @@ def drop_reason(
         return "a similar business's words or name"
     if _claimed(_BANNED_CLAIMS, text, checks.seller_text):
         return "a claim the seller didn't make"
+    if _claimed(_BANNED_AI_PATTERNS, text, checks.seller_text):
+        return "an AI buzzword"
+    if checks.words_to_avoid:
+        for word in checks.words_to_avoid:
+            if word in _DEFAULT_BANNED_SET and re.search(
+                r"\b" + re.escape(word) + r"\b", checks.seller_text, re.I
+            ):
+                continue
+            if re.search(r"\b" + re.escape(word) + r"\b", text, re.I):
+                return "a word the seller avoids"
+    if checks.phrases_to_avoid:
+        low_text = " ".join(text.casefold().split())
+        for phrase in checks.phrases_to_avoid:
+            if phrase and phrase in low_text:
+                return "a phrase the seller avoids"
+    if checks.forbid_emojis and _EMOJI_RE.search(text):
+        return "an emoji the seller avoids"
+    if checks.forbid_exclamations and "!" in text:
+        return "an exclamation mark"
     if _MUSE.search(text) or _claimed((_AI_TOOL,), text, checks.seller_text):
         return "an AI tool"
     seller_low = checks.seller_text.casefold()

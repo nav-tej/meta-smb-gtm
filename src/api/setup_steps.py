@@ -48,6 +48,7 @@ from src.services.research_run import (
     run_market_research,
     settle_setup_call,
 )
+from src.services.voice_profile import build_voice_from_entries
 
 logger = logging.getLogger(__name__)
 
@@ -311,7 +312,8 @@ async def setup_market_step(
     }
     next_meta = {**existing_meta, "research": next_research}
 
-    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, cur_voice)
+    next_voice = build_voice_from_entries(merged_entries, existing=cur_voice)
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
     merged_pref["profile_meta"] = next_meta
     doc["preferences"] = merged_pref
     doc["voice_profile"] = merged_voice
@@ -409,6 +411,7 @@ async def setup_posts_step(
             "onboarding_calls_used": ledger["calls_used"],
             "onboarding_cost_usd": ledger["cost_micros"] / 1_000_000,
         }
+    next_voice = build_voice_from_entries(list(cur_pref.memory_entries), existing=cur_voice)
     runs_used = 0
     succeeded = False
     try:
@@ -422,6 +425,8 @@ async def setup_posts_step(
                 goal=goal,
                 channel=body.channel,
                 audience_id=body.audience_id,
+                voice_profile=next_voice,
+                brand_tone=cur_pref.taste.tone,
                 rerun=body.rerun,
                 user_id=account.user_id,
             )
@@ -488,7 +493,7 @@ async def setup_posts_step(
     }
     next_meta = {**existing_meta, "research": next_research}
 
-    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, cur_voice)
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
     merged_pref["profile_meta"] = next_meta
     doc["preferences"] = merged_pref
     doc["voice_profile"] = merged_voice

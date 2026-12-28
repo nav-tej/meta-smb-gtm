@@ -237,17 +237,23 @@ async def test_call1_uses_nplusalpha_fixture_filters_citations_and_verifies_site
     assert "DISMISSED_OFFER_DO_NOT_SEND" not in user_prompt
     assert "dismissed-page" not in user_prompt
 
-    # Presets: cited services + leads stay; uncited main_channel is dropped!
+    # Presets: cited services + leads stay; uncited main_channel is kept as a labelled guess!
     assert result.presets.business_type is not None
     assert result.presets.business_type.value == "services"
     assert result.presets.business_type.source_url == "https://nplusalpha.com/services"
+    assert result.presets.business_type.guessed is False
     assert result.presets.goal is not None
     assert result.presets.goal.value == "leads"
     assert result.presets.goal.source_url == "https://nplusalpha.com/tools/funnel-velocity"
-    assert result.presets.main_channel is None
+    assert result.presets.goal.guessed is False
+    assert result.presets.main_channel is not None
+    assert result.presets.main_channel.value == "linkedin"
+    assert result.presets.main_channel.source_url is None
+    assert result.presets.main_channel.guessed is True
 
-    # Offer bullets, buyer searches, audiences, similar businesses
-    assert result.offer.title
+    # Offer keeps the seller's scanned name, with Call 1's paraphrase labelled as reading.
+    assert result.offer.title == "Fractional VP Marketing + RevOps"
+    assert result.offer.reading == "Part time marketing leader for software firms"
     assert len(result.offer.bullets) == 3
     assert all(b.source_url.startswith("https://nplusalpha.com") for b in result.offer.bullets)
     assert len(result.buyer_searches) == 4
@@ -480,7 +486,9 @@ def test_setup_market_route_auth_persistence_empty_reply_and_third_call_cap(
     assert len(data["audiences"]) == 3
     assert data["presets"]["business_type"]["value"] == "services"
     assert data["presets"]["goal"]["value"] == "leads"
-    assert data["presets"]["main_channel"] is None
+    assert data["presets"]["main_channel"]["value"] == "linkedin"
+    assert data["presets"]["main_channel"]["source_url"] is None
+    assert data["presets"]["main_channel"]["guessed"] is True
     # The free setup call still goes through the run ledger, and finishes without charging a run.
     assert finish_outcomes == ["failed", "refunded"]
 

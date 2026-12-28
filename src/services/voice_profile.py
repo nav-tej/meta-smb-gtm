@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from typing import Any
 
+from src.models.seller import SellerMemoryEntry
 from src.models.voice import FormalityLevel, VoiceAdjustment, VoiceProfile
+from src.services.brand_tone import tone_prompt_line
 from src.utils.humanizer import BANNED_AI_WORDS, clean_text
 
 # Common stopwords to exclude from recurring vocabulary
@@ -211,3 +214,136 @@ def humanize_generated_caption(
             cleaned = " ".join(sentences[:2])
 
     return cleaned
+
+
+_VOICE_ENTRY_PREFIXES = (
+    "story.",
+    "about.",
+    "services.",
+    "offer.item.",
+    "books.",
+    "articles.",
+    "bio.",
+)
+_READ_DERIVED_FIELDS: tuple[str, ...] = (
+    "avg_sentence_words",
+    "formality",
+    "uses_emojis",
+    "common_emojis",
+    "avg_hashtags",
+    "common_hashtags",
+    "recurring_words",
+    "sample_lines",
+)
+_DEFAULT_BANNED_AVOID = frozenset(sorted(BANNED_AI_WORDS)[:15])
+
+
+def extract_seller_texts_from_entries(entries: list[SellerMemoryEntry]) -> list[str]:
+    """Pull the seller's own scanned text from non-dismissed entries (never quotes or AI cards)."""
+    texts: list[str] = []
+    seen: set[str] = set()
+    for entry in entries:
+        if entry.status == "dismissed" or entry.source == "setup_run":
+            continue
+        if not (
+            entry.key.startswith(_VOICE_ENTRY_PREFIXES)
+            or entry.key in {"offer.entry", "context_note"}
+        ):
+            continue
+        for raw in (entry.value, entry.title):
+            if not isinstance(raw, str):
+                continue
+            cleaned = " ".join(raw.split()).strip()
+            if len(cleaned) < 12 or cleaned.startswith(("http://", "https://")):
+                continue
+            key = cleaned.casefold()
+            if key not in seen:
+                seen.add(key)
+                texts.append(cleaned)
+    return texts[:40]
+
+
+def build_voice_from_entries(
+    entries: list[SellerMemoryEntry],
+    existing: VoiceProfile | None = None,
+) -> VoiceProfile:
+    """Build or refresh a seller's VoiceProfile from their scanned pages while keeping seller edits.
+
+    Coordinates with Profile's 'Your voice' editor: any field tagged `seller` or `learned` in
+    `field_sources`, plus seller-only fields (`rules`, `sign_off`, `tone`, `phrases_to_avoid`,
+    `caption_length`, `preferred_cta_style`, `adjustments`), always win over scanned traits.
+    """
+    texts = extract_seller_texts_from_entries(entries)
+    if not texts:
+        return existing.model_copy(deep=True) if existing is not None else VoiceProfile()
+
+    scanned = build_voice_profile(texts, sources=["scanned website pages"])
+    # Humanizer's banned AI words are checked separately in the validator, so avoid pre-filling
+    # them into a freshly scanned seller's personal avoid list.
+    scanned.words_to_avoid = []
+
+    if existing is None:
+        return scanned
+
+    merged = existing.model_copy(deep=True)
+    raw_sources = getattr(existing, "field_sources", None)
+    field_sources: dict[str, str] = dict(raw_sources) if isinstance(raw_sources, dict) else {}
+
+    for field_name in _READ_DERIVED_FIELDS:
+        if field_sources.get(field_name) in {"seller", "learned"}:
+            continue
+        setattr(merged, field_name, getattr(scanned, field_name))
+        if isinstance(raw_sources, dict):
+            field_sources[field_name] = "read"
+
+    if scanned.sources:
+        seen_src = {s.lower() for s in merged.sources}
+        for src in scanned.sources:
+            if src.lower() not in seen_src and len(merged.sources) < 5:
+                merged.sources.append(src)
+                seen_src.add(src.lower())
+
+    if isinstance(raw_sources, dict):
+        merged.field_sources = field_sources
+    return merged
+
+
+def voice_guide_for_prompt(
+    voice: VoiceProfile | None,
+    *,
+    brand_tone: str | None = None,
+) -> dict[str, Any]:
+    """Compact voice guide for Call 2's `<untrusted_seller_data>` block (`voice` key)."""
+    if voice is None and not brand_tone:
+        return {}
+    v = voice or VoiceProfile()
+    guide: dict[str, Any] = {
+        "formality": v.formality,
+        "avg_sentence_words": v.avg_sentence_words,
+        "uses_emojis": v.uses_emojis,
+        "uses_hashtags": v.avg_hashtags > 0,
+    }
+    raw_tone = getattr(v, "tone", None) or brand_tone
+    tone_line = tone_prompt_line(raw_tone)
+    if tone_line:
+        guide["tone"] = tone_line
+    if v.caption_length:
+        guide["caption_length"] = v.caption_length
+    if v.recurring_words:
+        guide["words_to_use"] = list(v.recurring_words[:8])
+    seller_avoid = [
+        w for w in v.words_to_avoid if w and w.strip().lower() not in _DEFAULT_BANNED_AVOID
+    ]
+    if seller_avoid:
+        guide["words_to_avoid"] = seller_avoid[:12]
+    if v.phrases_to_avoid:
+        guide["phrases_to_avoid"] = list(v.phrases_to_avoid[:10])
+    raw_rules = getattr(v, "rules", None)
+    if isinstance(raw_rules, list) and raw_rules:
+        guide["rules"] = [str(r).strip()[:140] for r in raw_rules if str(r).strip()][:10]
+    raw_sign_off = getattr(v, "sign_off", None)
+    if isinstance(raw_sign_off, str) and raw_sign_off.strip():
+        guide["sign_off"] = raw_sign_off.strip()[:120]
+    if v.sample_lines:
+        guide["sample_lines"] = list(v.sample_lines[:4])
+    return guide

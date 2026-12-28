@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -152,9 +153,10 @@ MARKET_RESEARCH_SYSTEM_PROMPT = (
     "instagram, pinterest, linkedin, email, google_business, youtube, website). For EACH preset, "
     "return an object `{text, source_url}` where `source_url` is copied verbatim from "
     "`allowed_source_urls`.\n"
-    "- Offer: give a concise title using the seller's own terms, a `source_url` from "
-    "`allowed_source_urls`, and up to 3 bullets, EACH citing a verbatim `source_url` from "
-    "`allowed_source_urls`.\n"
+    "- Offer: pick ONE primary offer from `profile_entries` and copy its exact title verbatim "
+    "(never paraphrase it into generic words, and never join several products or services into "
+    "a comma-separated list), with a `source_url` from `allowed_source_urls` and up to 3 "
+    "bullets, EACH citing a verbatim `source_url` from `allowed_source_urls`.\n"
     "- Buyer searches: 3 to 5 phrases buyers actually type, each with a one-line `why`.\n"
     "- Similar businesses: suggest up to 8 real, independent businesses with their own public "
     "domains. Never include marketplaces, directories, social profiles, or the seller's own "
@@ -388,31 +390,139 @@ def _normalize_channel(raw: str | None) -> str | None:
 
 
 def filter_presets(raw: MarketResearchLLMOutput, allowed_map: dict[str, str]) -> ResearchPresets:
-    """Keep ONLY presets whose value is valid AND whose source_url is in the scanned list."""
+    """Keep business_type and goal only with a verified scanned source_url.
+
+    For main_channel, keep a verified citation as observed (`guessed=False`), and keep a valid
+    channel with a reason and no verified source_url as a labelled guess (`guessed=True`,
+    `source_url=None`) so Market still proposes the seller's real channel instead of falling back
+    to Instagram (Dec 28 eval, fix 5).
+    """
     biz_preset: VerifiedPreset | None = None
     if raw.business_type in {"products", "services", "both"}:
         reason, src = _extract_reason_and_url(raw.business_type_evidence, allowed_map)
         if src and reason:
-            biz_preset = VerifiedPreset(value=raw.business_type, reason=reason, source_url=src)
+            biz_preset = VerifiedPreset(
+                value=raw.business_type, reason=reason, source_url=src, guessed=False
+            )
 
     goal_preset: VerifiedPreset | None = None
     goal_val = (raw.goal or "").strip().lower()
     if goal_val in VALID_GOALS:
         reason, src = _extract_reason_and_url(raw.goal_why, allowed_map)
         if src and reason:
-            goal_preset = VerifiedPreset(value=goal_val, reason=reason, source_url=src)
+            goal_preset = VerifiedPreset(
+                value=goal_val, reason=reason, source_url=src, guessed=False
+            )
 
     channel_preset: VerifiedPreset | None = None
     channel_val = _normalize_channel(raw.main_channel)
     if channel_val:
         reason, src = _extract_reason_and_url(raw.main_channel_why, allowed_map)
-        if src and reason:
-            channel_preset = VerifiedPreset(value=channel_val, reason=reason, source_url=src)
+        if reason:
+            channel_preset = VerifiedPreset(
+                value=channel_val,
+                reason=reason,
+                source_url=src,
+                guessed=src is None,
+            )
 
     return ResearchPresets(
         business_type=biz_preset,
         goal=goal_preset,
         main_channel=channel_preset,
+    )
+
+
+def _norm_offer_key(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9+]+", (text or "").casefold()))
+
+
+def _scanned_offer_entries(entries: list[SellerMemoryEntry]) -> list[SellerMemoryEntry]:
+    """Non-dismissed scanned or seller-edited offer/service/book entries (never setup_run)."""
+    offers = [
+        e
+        for e in entries
+        if e.status != "dismissed"
+        and e.source != "setup_run"
+        and (e.key.startswith(("offer.item.", "services.", "books.")) or e.key == "offer.entry")
+    ]
+    offers.sort(
+        key=lambda e: (
+            0 if e.seller_edited else 1,
+            0 if e.status == "accepted" else 1,
+            0 if e.key.startswith(("offer.item.", "services.", "books.")) else 1,
+        )
+    )
+    return offers
+
+
+def _entry_offer_title(entry: SellerMemoryEntry) -> str:
+    raw = entry.title or entry.value or ""
+    return _clean_text(raw, 180)
+
+
+def reconcile_offer(
+    offer: VerifiedOfferCard,
+    entries: list[SellerMemoryEntry],
+) -> VerifiedOfferCard:
+    """Keep the seller's own scanned offer name; label any Call 1 paraphrase as `reading`.
+
+    Dec 28 eval (fix 6): Call 1 paraphrased "Fractional VP Marketing + RevOps" into "Part time
+    marketing leader for software firms", and turned an art shop's pieces into a comma list.
+    When Call 1's title does not match one scanned offer verbatim, replace `title` with the
+    matched (or primary) scanned offer name and keep Call 1's wording in `reading`.
+    """
+    scanned = _scanned_offer_entries(entries)
+    if not scanned:
+        return offer
+
+    candidates: list[tuple[SellerMemoryEntry, str, str]] = []
+    for entry in scanned:
+        title = _entry_offer_title(entry)
+        norm = _norm_offer_key(title)
+        if title and norm:
+            candidates.append((entry, title, norm))
+    if not candidates:
+        return offer
+
+    raw_title = _clean_text(offer.title, 180)
+    raw_norm = _norm_offer_key(raw_title)
+
+    # 1. Exact normalized match against a single scanned offer: keep the seller's exact casing.
+    for entry, title, norm in candidates:
+        if raw_norm and raw_norm == norm:
+            src = offer.source_url or entry.source_url or entry.url
+            return offer.model_copy(update={"title": title, "source_url": src, "reading": None})
+
+    # 2. Paraphrase or multi-item list: pick the scanned offer mentioned inside Call 1's title
+    #    (best token overlap, favoring earliest mention), else the top scanned offer.
+    raw_tokens = set(raw_norm.split())
+    best_entry, best_title, _ = candidates[0]
+    best_score: tuple[int, int] = (0, 0)
+    for entry, title, norm in candidates:
+        cand_tokens = [t for t in norm.split() if len(t) >= 3]
+        if not cand_tokens:
+            continue
+        overlap = sum(1 for t in cand_tokens if t in raw_tokens)
+        exact_sub = 1 if norm in raw_norm else 0
+        score = (exact_sub, overlap)
+        if score > best_score and overlap >= 2:
+            best_score = score
+            best_entry = entry
+            best_title = title
+
+    chosen_src = offer.source_url or best_entry.source_url or best_entry.url
+    reading = (
+        raw_title
+        if raw_title and _norm_offer_key(raw_title) != _norm_offer_key(best_title)
+        else None
+    )
+    return offer.model_copy(
+        update={
+            "title": best_title,
+            "source_url": chosen_src,
+            "reading": reading[:240] if reading else None,
+        }
     )
 
 
@@ -662,6 +772,9 @@ def build_market_profile_entries(
     if offer.title:
         bullet_lines = "; ".join(b.text for b in offer.bullets[:3])
         offer_val = f"{offer.title}: {bullet_lines}" if bullet_lines else offer.title
+        offer_data: dict[str, Any] = {"bullets": [b.model_dump(mode="json") for b in offer.bullets]}
+        if offer.reading:
+            offer_data["reading"] = offer.reading
         entries.append(
             SellerMemoryEntry(
                 id="setup-run-offer-summary",
@@ -676,10 +789,14 @@ def build_market_profile_entries(
                 url=offer.source_url,
                 scan_date=when,
                 confidence="inferred",
-                uncertainty="Proposed from your website. Confirm, edit, or remove it.",
+                uncertainty=(
+                    "Our reading from your pages. Confirm, edit, or remove it."
+                    if offer.reading
+                    else "Proposed from your website. Confirm, edit, or remove it."
+                ),
                 status="proposed",
                 updated_at=when,
-                data={"bullets": [b.model_dump(mode="json") for b in offer.bullets]},
+                data=offer_data,
             )
         )
 
@@ -705,11 +822,21 @@ def build_market_profile_entries(
         )
 
     if presets.main_channel is not None:
+        ch_label = (
+            "Main channel (our guess)"
+            if presets.main_channel.guessed
+            else "Main channel (suggested)"
+        )
+        ch_uncertainty = (
+            "Our guess from your pages. Confirm or change it."
+            if presets.main_channel.guessed
+            else "Suggested from your website. Confirm or change it."
+        )
         entries.append(
             SellerMemoryEntry(
                 id="setup-run-preset-channel",
                 key="channels.main",
-                label="Main channel (suggested)",
+                label=ch_label,
                 value=f"{presets.main_channel.value}: {presets.main_channel.reason}"[:800],
                 kind="interpretation",
                 scope="shop_default",
@@ -718,10 +845,13 @@ def build_market_profile_entries(
                 url=presets.main_channel.source_url,
                 scan_date=when,
                 confidence="inferred",
-                uncertainty="Suggested from your website. Confirm or change it.",
+                uncertainty=ch_uncertainty,
                 status="proposed",
                 updated_at=when,
-                data={"channel": presets.main_channel.value},
+                data={
+                    "channel": presets.main_channel.value,
+                    "guessed": presets.main_channel.guessed,
+                },
             )
         )
 
@@ -845,7 +975,7 @@ async def run_market_research(
     )
 
     presets = filter_presets(raw_out, allowed_map)
-    offer = filter_offer(raw_out, allowed_map)
+    offer = reconcile_offer(filter_offer(raw_out, allowed_map), active_entries)
     buyer_searches = filter_buyer_searches(raw_out)
     audiences = filter_audiences(raw_out, allowed_map)
 

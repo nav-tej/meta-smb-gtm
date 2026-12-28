@@ -84,15 +84,18 @@ class MarketResearchLLMOutput(BaseModel):
 
 
 class VerifiedPreset(BaseModel):
-    """One opinionated setup preset backed by a verified scanned page URL."""
+    """One opinionated setup preset backed by a verified scanned page URL, or a labelled channel
+    guess (`guessed=True`, `source_url=None`) when Call 1 gave a reason without a scanned URL."""
 
     value: str = Field(min_length=1, max_length=60)
     reason: str = Field(min_length=1, max_length=280)
-    source_url: str = Field(min_length=8, max_length=500)
+    source_url: str | None = Field(default=None, max_length=500)
+    guessed: bool = False
 
 
 class ResearchPresets(BaseModel):
-    """Opinionated presets from Call 1; any preset missing a scanned source_url is dropped."""
+    """Opinionated presets from Call 1; business_type and goal need a scanned source_url, while
+    main_channel without a scanned URL is kept as a labelled guess."""
 
     business_type: VerifiedPreset | None = None
     goal: VerifiedPreset | None = None
@@ -107,11 +110,17 @@ class VerifiedOfferBullet(BaseModel):
 
 
 class VerifiedOfferCard(BaseModel):
-    """Verified offer summary returned by Step 2."""
+    """Verified offer summary returned by Step 2.
+
+    `title` keeps the seller's own scanned offer name (`reconcile_offer`). When Call 1
+    paraphrased it or combined several items, Call 1's wording stays in `reading` so Market
+    can label it "our reading" instead of "Observed".
+    """
 
     title: str = Field(min_length=1, max_length=180)
     source_url: str | None = Field(default=None, max_length=500)
     bullets: list[VerifiedOfferBullet] = Field(default_factory=list, max_length=3)
+    reading: str | None = Field(default=None, max_length=240)
 
 
 class VerifiedSimilarBusiness(BaseModel):

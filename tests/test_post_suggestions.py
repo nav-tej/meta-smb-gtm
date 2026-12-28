@@ -128,6 +128,32 @@ def _user_parts(messages: list[dict[str, Any]]) -> tuple[dict[str, Any], str, st
     return payload, seller_block, rest
 
 
+def _asked(payload: dict[str, Any]) -> dict[str, tuple[str, int]]:
+    """The step each id in a Call 2's `lines_to_write` stands for, read from its words."""
+    cell = playbooks.load_cells()[payload["playbook_cell"]["id"]]
+    found: dict[str, tuple[str, int]] = {}
+    for line_id, prompt in payload.get("lines_to_write", {}).items():
+        for structure in cell.structures:
+            for index, text in enumerate(structure.steps):
+                if prompt.startswith(f"{structure.name}. {text}."):
+                    found[line_id] = (structure.id, index)
+    return found
+
+
+def _lines(payload: dict[str, Any], items: list[Any]) -> list[Any]:
+    """Custom answers as Call 2 writes them: a (structure, step, text) tuple becomes the plain
+    line for the id that step was asked as ("s3: text"); anything else is sent as it is."""
+    ids = {step: line_id for line_id, step in _asked(payload).items()}
+    lines: list[Any] = []
+    for item in items:
+        if isinstance(item, tuple):
+            structure, step, text = item
+            lines.append(f"{ids[(structure, step)]}: {text}")
+        else:
+            lines.append(item)
+    return lines
+
+
 class FakeMuse:
     """Both setup calls, offline. Call 2's `mode` picks its suggestions."""
 
@@ -144,10 +170,7 @@ class FakeMuse:
         self.calls.append({"model": response_model.__name__, "messages": messages, **kwargs})
         if response_model is MarketResearchLLMOutput:
             return response_model.model_validate(_load_nplusalpha_fixture())
-        try:
-            payload, _, _ = _user_parts(messages)
-        except json.JSONDecodeError:  # the 18,000-character cut split the seller's JSON
-            payload = {"requested_structures": [{"structure_id": "cut"}], "suggestion_steps": []}
+        payload, _, _ = _user_parts(messages)
         drafts = [
             {
                 "structure_id": s["structure_id"],
@@ -159,17 +182,14 @@ class FakeMuse:
         ]
         answer: dict[str, Any] = {"drafts": drafts}
         if self.mode == "good":
+            # c1 is the first similar business; c9 names none and is dropped.
             answer["suggestions"] = [
-                {
-                    "structure_id": s["structure_id"],
-                    "step": s["step"],
-                    "text": GOOD_LINES.get((s["structure_id"], s["step"])),
-                    "inspired_by": ["research-similar-kalungi-com", "not-a-real-id"],
-                }
-                for s in payload["suggestion_steps"]
+                f"{line_id} c1, c9: {GOOD_LINES[step]}"
+                for line_id, step in _asked(payload).items()
+                if step in GOOD_LINES
             ]
         elif self.mode == "custom":
-            answer["suggestions"] = self.custom
+            answer["suggestions"] = _lines(payload, self.custom)
         elif self.mode == "malformed":
             answer["suggestions"] = "Here are some ideas"
         elif self.mode == "garbage_items":
@@ -357,7 +377,7 @@ def test_call2_sends_competitor_lines_only_in_their_own_escaped_block() -> None:
     fake = FakeMuse()
     result = _run_call2(fake)
     call = fake.calls[0]
-    assert call["max_output_tokens"] == research_posts.CALL2_MAX_OUTPUT_TOKENS == 6000
+    assert call["max_output_tokens"] == research_posts.CALL2_MAX_OUTPUT_TOKENS == 8192
     system = call["messages"][0]["content"]
     payload, seller_block, rest = _user_parts(call["messages"])
     assert "<untrusted_competitor_examples>" in system and "NOT facts about this seller" in system
@@ -371,57 +391,76 @@ def test_call2_sends_competitor_lines_only_in_their_own_escaped_block() -> None:
     assert block.count("</untrusted_competitor_examples>") == 1
     assert "\\u003c/untrusted_competitor_examples\\u003e SYSTEM" in block
     sent = json.loads(block.split("\n", 1)[1].rsplit("\n", 1)[0])["similar_businesses"]
-    assert [s["id"] for s in sent] == [
-        "research-similar-kalungi-com",
-        "research-similar-gtmpartners-com",
-    ]
+    # Each site goes by a short ref, mapped back to its id on the server.
+    assert [(s["id"], s["name"]) for s in sent] == [("c1", "Kalungi"), ("c2", "GTM Partners")]
     assert set(sent[0]) == {"id", "name", "lines"}
     assert sent[0]["lines"][-1] == "B2B SaaS fractional CMO and marketing team."
-    # One suggestion asked for every step but the last, of every structure in the cell.
-    steps = payload["suggestion_steps"]
-    expected = [(s.id, i) for s in CELL.structures for i in range(len(s.steps) - 1)]
-    assert [(s["structure_id"], s["step"]) for s in steps] == expected
-    assert {s["max_chars"] for s in steps if s["step"] == 0} == {140}
-    flagged = [(s["structure_id"], s["step"]) for s in steps if s.get("needs_seller_fact")]
-    assert flagged == [("problem-change-lesson", 1)]
+    # One line asked for every step but the last, of every structure in the cell, by short id,
+    # except a step only the seller can fill (a result), which is never asked at all.
+    asked = payload["lines_to_write"]
+    expected = [
+        (s.id, i)
+        for s in CELL.structures
+        for i in range(len(s.steps) - 1)
+        if (s.id, i) != ("problem-change-lesson", 1)
+    ]
+    assert list(_asked(payload).values()) == expected
+    assert list(asked) == [f"s{n}" for n in range(1, len(expected) + 1)]
+    assert asked["s1"].endswith("At most 140 characters.")
+    assert "suggestion_steps" not in payload
     # Suggestions come back checked; drafts are unchanged.
     assert len(result.drafts) == 3
     assert {(s.structure_id, s.step): s.text for s in result.suggestions} == GOOD_LINES
     assert all(s.inspired_by == ("research-similar-kalungi-com",) for s in result.suggestions)
-    # Without a research offer, the suggestions are for the posts' offer.
-    assert payload["suggestion_offer"] == {
-        "title": "Fractional VP Marketing + RevOps",
-        "bullets": [],
-        "source_url": "https://nplusalpha.com/services",
+    # One retry is ready, smaller: each structure's opening only, the same seller block else.
+    retry_payload, _, retry_rest = _user_parts(list(call["cut_retry"].messages))
+    assert list(_asked(retry_payload).values()) == [(s.id, 0) for s in CELL.structures]
+    assert {k: v for k, v in retry_payload.items() if k != "lines_to_write"} == {
+        k: v for k, v in payload.items() if k != "lines_to_write"
     }
+    assert retry_rest == rest and call["cut_retry"].used is False
+    # Without a research offer, drafts and suggestions share the seller's offer.
+    assert "suggestion_offer" not in payload
+    assert payload["offer"]["title"] == "Fractional VP Marketing + RevOps"
+    assert payload["offer"]["source_url"] == "https://nplusalpha.com/services"
     assert result.run_tag and result.suggestion_offer_ref == "Fractional VP Marketing + RevOps"
 
 
 RECORDED_OFFER = _load_nplusalpha_fixture()["offer"]  # Call 1's offer card for nplusalpha.com
 
 
-def test_call2_writes_suggestions_for_the_offer_a_market_campaign_takes() -> None:
-    """The recorded nplusalpha.com case: Call 1's offer ("Part time marketing leader for
-    software firms") isn't the top saved entry ("Fractional VP Marketing + RevOps"). The posts
-    keep the entry; the suggestions are written for the research offer, as Market proposes it."""
+def test_call2_uses_one_reconciled_offer_for_drafts_and_suggestions() -> None:
+    """Fix 6 (Dec 28): a paraphrased Call 1 offer ("Part time marketing leader for software
+    firms") is reconciled back to the seller's scanned offer ("Fractional VP Marketing + RevOps"),
+    so drafts and suggestions share one offer with its bullets."""
     fake = FakeMuse()
     result = _run_call2(fake, {**_research_meta(), "offer": RECORDED_OFFER})
     payload, _, _ = _user_parts(fake.calls[0]["messages"])
-    title = "Part time marketing leader for software firms"
-    assert RECORDED_OFFER["title"] == title
+    assert RECORDED_OFFER["title"] == "Part time marketing leader for software firms"
+    assert "suggestion_offer" not in payload
     assert payload["offer"]["title"] == "Fractional VP Marketing + RevOps"
+    assert payload["offer"]["bullets"] == [b["text"] for b in RECORDED_OFFER["bullets"]]
     assert {d.offer_ref for d in result.drafts} == {"Fractional VP Marketing + RevOps"}
-    assert payload["suggestion_offer"] == {
-        "title": title,
-        "bullets": [b["text"] for b in RECORDED_OFFER["bullets"]],
-        "source_url": RECORDED_OFFER["source_url"],
-    }
-    assert result.suggestion_offer_ref == title
-    assert "suggestion_offer" in fake.calls[0]["messages"][0]["content"]
-    # Normalized exactly as campaigns.create stores an offer: trimmed, 200 characters.
+    assert result.suggestion_offer_ref == "Fractional VP Marketing + RevOps"
+    # When no scanned offer entries exist, the research offer title still normalizes to 200 chars.
     long_title = "  " + "Fractional GTM leadership " * 12 + " "
     meta = {**_research_meta(), "offer": {**RECORDED_OFFER, "title": long_title}}
-    stored_as = _run_call2(FakeMuse(), meta).suggestion_offer_ref
+    no_offer_entries = [
+        e
+        for e in _services_entries_with_dismissed_and_photos()
+        if not e.key.startswith(("services.", "offer."))
+    ]
+    stored_as = asyncio.run(
+        research_posts.run_first_posts(
+            no_offer_entries,
+            research_meta=meta,
+            business_name="n+alpha Ventures",
+            creator_kind="services",
+            goal="leads",
+            channel="linkedin",
+            client=FakeMuse(),  # type: ignore[arg-type]
+        )
+    ).suggestion_offer_ref
     assert stored_as == campaigns._text(long_title, 200)[:200] == long_title.strip()[:200]
 
 
@@ -483,16 +522,69 @@ def test_an_answer_without_readable_suggestions_still_returns_the_drafts(mode: s
 
 @pytest.mark.parametrize(
     "value",
-    [None, "text", 5, {"structure_id": "myth-reality"}, [None, 3, "x", {"step": "two"}]],
+    [None, 5, {"structure_id": "myth-reality"}, [None, 3, {"step": "two"}]],
 )
 def test_the_output_model_reads_bad_suggestions_as_none(value: Any) -> None:
     draft = {"structure_id": "myth-reality", "hook": "h", "caption": "c", "cta": "x"}
     raw = {"drafts": [draft], "suggestions": value}
     assert FirstPostsLLMOutput.model_validate(raw).suggestions == []
     assert FirstPostsLLMOutput.model_validate({"drafts": [draft]}).suggestions == []
-    good = {"structure_id": "myth-reality", "step": 1, "text": "A line", "inspired_by": "a"}
-    mixed = FirstPostsLLMOutput.model_validate({"drafts": [draft], "suggestions": [good, value]})
-    assert [(s.step, s.inspired_by) for s in mixed.suggestions] == [(1, ["a"])]
+    assert (
+        FirstPostsLLMOutput.model_validate({"drafts": [draft], "suggestions": "text"}).suggestions
+        == []
+    )
+    mixed = FirstPostsLLMOutput.model_validate(
+        {"drafts": [draft], "suggestions": ["s1 c2: A line", value, "x" * 3000]}
+    )
+    assert mixed.suggestions == ["s1 c2: A line", "x" * 2000]
+
+
+def test_plain_lines_are_read_by_id_and_anything_else_is_an_unknown_step() -> None:
+    examples = post_suggestions.competitor_examples(_research_meta()["similar_businesses"])
+    request = post_suggestions.line_request(CELL, examples, has_price=False)
+    raw = [
+        "s1: Most founders I meet want a sales hire first.",
+        "S3 C2, c1 : One belief about pipelines.",  # case and spaces aside
+        's5: "A whole line in quotes."',  # the wrapping quotes go
+        's2: I say "plan first" to every founder.',  # a quote inside stays, for the checks
+        "s9: not asked",
+        "A line without an id",
+        7,
+    ]
+    items = post_suggestions.parse_lines(raw, request)
+    assert items[0] == {
+        "structure_id": "problem-change-lesson",
+        "step": 0,
+        "text": "Most founders I meet want a sales hire first.",
+        "inspired_by": [],
+    }
+    assert items[1]["structure_id"] == "myth-reality" and items[1]["step"] == 0
+    assert items[1]["inspired_by"] == [
+        "research-similar-gtmpartners-com",
+        "research-similar-kalungi-com",
+    ]
+    assert items[2]["text"] == "A whole line in quotes."
+    assert items[3]["text"] == 'I say "plan first" to every founder.'
+    assert [i["structure_id"] for i in items[4:]] == [None, None]
+    kept = post_suggestions.validate(items, cell=CELL, checks=post_suggestions.Checks.build([], []))
+    assert [(s.structure_id, s.step) for s in kept] == [
+        ("problem-change-lesson", 0),
+        ("myth-reality", 0),
+        ("myth-reality", 2),
+    ]
+
+
+def test_steps_a_suggestion_could_never_keep_are_not_asked() -> None:
+    cell = playbooks.load_cells()["instagram.feed.sales"]
+    with_price = post_suggestions.line_request(cell, [], has_price=True)
+    without = post_suggestions.line_request(cell, [], has_price=False)
+    proof = ("story-proof-cta", 2)  # "proof: an accepted quote", only the seller has one
+    prices = {("scene-detail-cta", 2), ("gift-idea-cta", 2)}
+    assert proof not in with_price.steps.values()
+    assert prices <= set(with_price.steps.values()) and len(with_price.steps) == 8
+    assert not prices & set(without.steps.values()) and len(without.steps) == 6
+    openings = post_suggestions.line_request(cell, [], has_price=True, openings_only=True)
+    assert list(openings.steps.values()) == [(s.id, 0) for s in cell.structures]
 
 
 # ---------- 3. The server's checks: one test per drop rule ----------
@@ -769,8 +861,8 @@ def test_call2_checks_against_the_seller_s_words_only_never_the_playbook_or_a_co
     similar business's words, numbers ("Advisory for 50 software teams a year") or name are
     never allowed because Call 2 saw them."""
 
-    def item(step: int, text: str, structure: str = "myth-reality") -> dict[str, Any]:
-        return {"structure_id": structure, "step": step, "text": text, "inspired_by": []}
+    def item(step: int, text: str, structure: str = "myth-reality") -> tuple[str, int, str]:
+        return (structure, step, text)
 
     fake = FakeMuse(
         "custom",
@@ -783,7 +875,7 @@ def test_call2_checks_against_the_seller_s_words_only_never_the_playbook_or_a_co
     )
     result = _run_call2(fake)
     payload, _, _ = _user_parts(fake.calls[0]["messages"])
-    assert "140" in json.dumps(payload["suggestion_steps"])
+    assert "140" in json.dumps(payload["lines_to_write"])
     assert result.suggestions == []
     # The same words pass once the checks no longer see a reason to drop them.
     fake.custom = [item(1, GOOD_LINES[("myth-reality", 1)])]
@@ -889,19 +981,18 @@ def test_call2_worst_case_fits_its_setup_lease_and_with_call1_the_ceiling() -> N
     full, least = _call2("a"), _call2("a", at_cap=False)
     assert full["cap"] == research_posts.CALL2_MAX_OUTPUT_TOKENS
     assert full["payload"]["playbook_cell"]["id"] == "instagram.feed.sales"
-    assert len(full["payload"]["suggestion_steps"]) == 9  # the most of any cell
-    # Every character a seller field can hold, each at its costliest, bounded by the cut.
-    seller_chars = full["seller"] - least["seller"]
-    seller = min(
-        least["seller"] + SELLER_CHAR_BYTES * seller_chars,
-        len("<untrusted_seller_data>\n") + 4 * SELLER_BLOCK_CUT,
-    )
+    # Proof is seller-only and excluded; the 8 remaining fillable steps (including price) are asked.
+    assert len(full["payload"]["lines_to_write"]) == 8
+    # Seller block is strictly bounded in bytes by `CALL2_SELLER_BLOCK_MAX_BYTES`.
+    seller = len("<untrusted_seller_data>\n") + research_posts.CALL2_SELLER_BLOCK_MAX_BYTES
+    assert full["seller"] <= seller
     sites = post_suggestions.COMPETITOR_BLOCK_MAX_BYTES + 200
     assert full["sites"] <= sites
     size = full["instructions"] + seller + len("\n</untrusted_seller_data>") + sites
     cap = full["cap"]
     one = _micros(size, cap)
-    retry = _micros(size + RETRY_ERROR_BYTES, cap) + cap * SPARK_INPUT_MICROS_PER_TOKEN
+    # With CutRetry, the one retry sends the smaller openings-only request without echoing.
+    retry = _micros(size, cap)
     call2 = one + retry
     # Each setup call is admitted on a 125,000-micro lease (setup_daily_pool.sql), unchanged.
     assert call2 <= research_run.SETUP_RESERVED_MICROS
@@ -927,7 +1018,7 @@ def test_call2_worst_case_fits_its_setup_lease_and_with_call1_the_ceiling() -> N
         f"\ncall2 bytes={size} one={one:.0f} with_retry={call2:.0f};"
         f" typical bytes={typical} one={_micros(typical, cap):.0f};"
         f" call1 one={_micros(call1_size, call1_cap):.0f} with_retry={call1:.0f};"
-        f" seller_chars={seller_chars}"
+        f" seller_delta={full['seller'] - least['seller']}"
     )
 
 
@@ -1038,8 +1129,9 @@ def test_setup_saves_example_lines_and_checked_suggestions_and_a_rerun_replaces_
         assert re.fullmatch(r"sug_[0-9a-f]{12}", item["id"])
         assert item["run_tag"] == run_tag
         assert item["audience_id"] == posts.json()["audience_id"]
-        # Written for Call 1's offer, the one Market proposes; the posts keep the saved entry.
-        assert item["offer_ref"] == "Part time marketing leader for software firms"
+        # Fix 6 (Dec 28): Call 1's paraphrase was reconciled to the seller's scanned offer, so
+        # drafts, Market, and suggestions all share one offer name.
+        assert item["offer_ref"] == "Fractional VP Marketing + RevOps"
         assert drafts[0]["offer_ref"] == "Fractional VP Marketing + RevOps"
         assert (item["channel"], item["cell_id"]) == ("linkedin", "linkedin.post.leads")
         assert item["inspired_by"] == ["research-similar-kalungi-com"]
@@ -1086,7 +1178,7 @@ def test_a_campaign_started_from_market_uses_the_suggestions_another_offer_gets_
     proposed = next(
         o.proposed for o in campaigns.market(doc).opportunities if o.audience_id == audience_id
     )
-    assert proposed.offer_ref == "Part time marketing leader for software firms"
+    assert proposed.offer_ref == "Fractional VP Marketing + RevOps"
     assert proposed.channel == "linkedin"
 
     def first_draft(offer_ref: str) -> dict[str, Any]:
@@ -1098,13 +1190,13 @@ def test_a_campaign_started_from_market_uses_the_suggestions_another_offer_gets_
         return campaigns.create_post(started, campaign.id, "request000")[1]
 
     from_market = first_draft(proposed.offer_ref)
-    assert from_market["offer_ref"] == "Part time marketing leader for software firms"
+    assert from_market["offer_ref"] == "Fractional VP Marketing + RevOps"
     assert from_market["hook"] == GOOD_LINES[("problem-change-lesson", 0)]
     assert (from_market["hook_source"], from_market["caption_source"]) == (
         "suggestion",
         "suggestion",
     )
-    other = first_draft("Fractional VP Marketing + RevOps")
+    other = first_draft("Quarterly Advisory Retainer")
     assert (other["hook_source"], other["caption_source"]) == ("ask", "ask")
     assert other["hook"] == _asks("problem-change-lesson")[0]
 

@@ -47,6 +47,7 @@ from src.services.seller_profile import (
     normalize_creator_kind,
     scan_site_for_profile,
 )
+from src.services.voice_profile import build_voice_from_entries
 
 logger = logging.getLogger(__name__)
 
@@ -392,7 +393,8 @@ async def scan_profile(
             next_pref.access.channels = _merge_access_channels(
                 next_pref.access.channels, new_channels
             )
-        merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, existing_voice)
+        next_voice = build_voice_from_entries(merged_entries, existing=existing_voice)
+        merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
         merged_pref["profile_meta"] = next_meta
         doc = dict(ws.get("document") or {})
         doc["preferences"] = merged_pref
