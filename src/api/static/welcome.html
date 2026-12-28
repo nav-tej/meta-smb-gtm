@@ -11,9 +11,9 @@
   <link rel="stylesheet" href="/static/seller-memory.css?v=20261130-a11y1" />
   <script src="/static/analytics.js?v=20261209-ea1" defer></script>
   <script src="/static/account.js?v=20261207-cp2" defer></script>
-  <script src="/static/workspace-modes.js?v=20261207-cp2" defer></script>
+  <script src="/static/workspace-modes.js?v=20261228-mir1" defer></script>
   <script src="/static/muse-shell.js?v=20261225-brief1" defer></script>
-  <script src="/static/welcome.js?v=20261226-uf1" defer></script>
+  <script src="/static/welcome.js?v=20261228-mir1" defer></script>
   <script src="/static/seller-memory.js?v=20261226-sg1" defer></script>
 </head>
 <body class="wk-body">
@@ -276,6 +276,10 @@
 
       <ul class="wk-progress-lines" id="wkPostsBusyLogs" role="status" aria-live="polite" hidden></ul>
       <p class="wk-error" id="wkPostsError" role="alert" hidden></p>
+      <div class="wk-posts-retry" id="wkPostsRetryBox" hidden>
+        <p class="wk-posts-retry-note" id="wkPostsRetryNote">Your profile is saved and ready. Try drafting your first posts again for free, or head straight to Home.</p>
+        <button type="button" class="wk-btn wk-btn-outline" id="wkPostsTryAgainBtn">Try again</button>
+      </div>
 
       <div class="wk-posts-list" id="wkPostsList" aria-live="polite"></div>
 

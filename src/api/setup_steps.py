@@ -348,6 +348,44 @@ async def setup_market_step(
     )
 
 
+async def _finish_setup_without_posts(
+    account: Any,
+    ws: dict[str, Any],
+    doc: dict[str, Any],
+    onb: dict[str, Any],
+    cur_pref: Any,
+    next_voice: Any,
+) -> tuple[int, bool]:
+    """Mark setup finished when initial Call 2 fails so Home never traps the seller in sample."""
+    ws_version = int(ws.get("version") or 0)
+    if onb.get("completed_at"):
+        return ws_version, True
+    try:
+        next_onb = {
+            **onb,
+            "completed": True,
+            "completed_at": datetime.now(UTC).isoformat(),
+            "used_run": bool(onb.get("used_run", False)),
+        }
+        merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, cur_pref, next_voice)
+        next_doc = {
+            **doc,
+            "onboarding": next_onb,
+            "preferences": merged_pref,
+            "voice_profile": merged_voice,
+        }
+        saved = await save_workspace(
+            account,
+            next_doc,
+            expected_version=ws.get("version"),
+            expected_owner=account.user_id,
+        )
+        return int(saved.get("version") or ws_version + 1), True
+    except Exception:
+        logger.debug("Could not persist setup completion after Call 2 failure", exc_info=True)
+        return ws_version, False
+
+
 @router.post("/posts", response_model=SetupPostsResponse)
 async def setup_posts_step(
     body: SetupPostsRequest,
@@ -434,18 +472,28 @@ async def setup_posts_step(
         if operation_id is not None and body.rerun:
             runs_used = 1
     except ResearchRunError as err:
-        return JSONResponse(
-            status_code=err.status_code,
-            content={"detail": err.detail, "runs_used": 0},
-        )
+        content: dict[str, Any] = {"detail": err.detail, "runs_used": 0}
+        if not body.rerun and err.status_code in {502, 503}:
+            new_ver, done = await _finish_setup_without_posts(
+                account, ws, doc, onb, cur_pref, next_voice
+            )
+            content["setup_completed"] = done
+            content["can_retry"] = True
+            content["version"] = new_ver
+        return JSONResponse(status_code=err.status_code, content=content)
     except TimeoutError:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": "This setup step took too long. Please try again.",
-                "runs_used": 0,
-            },
-        )
+        content_to: dict[str, Any] = {
+            "detail": "This setup step took too long. Please try again. No run was used.",
+            "runs_used": 0,
+        }
+        if not body.rerun:
+            new_ver, done = await _finish_setup_without_posts(
+                account, ws, doc, onb, cur_pref, next_voice
+            )
+            content_to["setup_completed"] = done
+            content_to["can_retry"] = True
+            content_to["version"] = new_ver
+        return JSONResponse(status_code=503, content=content_to)
     finally:
         try:
             if reservation is not None:

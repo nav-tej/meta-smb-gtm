@@ -1,34 +1,59 @@
-# Make it real: the setup side (Claude subagent, Dec 28)
+# Make it real: the setup side (Claude subagent, finished by Antigravity, Dec 28)
 
 Branch `claude/make-it-real-dec28` from `5418ad8`. Plan: `MAKE_IT_REAL_DEC28.md` (fixes 1, 2, 5,
 6 and 11). The campaign-draft fixes (3, 4) run in parallel on `claude/real-drafts-dec28`; this
 branch stays out of `src/services/campaigns.py` and `post_suggestions.for_draft`.
 
-This file is kept current while the work runs, so anyone can finish the branch from the repo.
+Claude started fix 1 before hitting its weekly usage limit (last edit Dec 28 at 14:09 PT).
+Antigravity picked up the branch per `HANDOFF_DEC28.md`, finished fixes 1, 6, 11, 5 and 2, ran
+the approved live Call 2 verification, and ran the mutation checks and browser audits.
 
 ## Status
 
 | Fix | What | State |
 |---|---|---|
-| 1 | Call 2 answers: smaller request, 8,192 cap, one cut retry with fewer steps | in progress |
-| 6 | The seller's own offer name, `reading`, one offer in Call 2 | next |
-| 11 | Voice from the seller's own scanned text, voice guide in Call 2, validator drops | next |
-| 5 | A channel preset without a source kept as `guessed: true` | next |
-| live | `verify_call2.py --live`, one Call 2 per seller (Nav approved, $0.20 cap) | after 1, 6, 11, 5 |
-| 2 | Setup finishes without first posts, "Try again", Home never shows the sample | next |
-| mut | `.coordinator/mutations/make_it_real_setup_mutations.py` | last |
+| 1 | Call 2 answers: smaller request, 8,192 cap, one cut retry (`CutRetry`, `MetaOutputCutError`) with openings only | done |
+| 6 | The seller's own offer name (`reconcile_offer`), `reading`, one unified offer in Call 2 | done |
+| 11 | Voice built from scanned text (`build_voice_from_entries`, seller edits win), voice guide in Call 2, humanizer & voice validator drops | done |
+| 5 | A channel preset without a source kept as `guessed: true` (`source_url: null`) | done |
+| live | `verify_call2.py --live`, one Call 2 per seller (Nav approved, $0.20 cap) | done ($0.09055 total; both sellers answered, 100% suggestions kept) |
+| 2 | Setup finishes without first posts, "Try again" on Step 4, Home never shows the sample to a seller with a profile, Home never calls a seller's own site a sample | done (browser verified at 375 and 1440 px) |
+| mut | `/Users/nav/muse-worktrees/.coordinator/mutations/make_it_real_setup_mutations.py` | done (14/14 caught; unmutated 113/113 passed) |
 
-## Next steps (in order)
+## Live Call 2 verification (Dec 28, approved cap $0.20)
 
-1. Fix 1 in `src/clients/meta.py` (`CutRetry`, `MetaOutputCutError`) and
-   `src/services/research_posts.py` (compact lines, no seller-only steps, cap 8,192, the
-   openings-only retry), with tests in `tests/test_call2_answers.py`.
-2. Fix 6 in `src/services/research_run.py` (`reconcile_offer`), fix 11 in
-   `src/services/voice_profile.py` and `post_suggestions.validate`, fix 5 in `filter_presets`.
-3. The live check, then fix 2 (`welcome.js`, `workspace-modes.js`, `setup_steps.py`) with a
-   browser test at 375 and 1440 px on 127.0.0.1.
-4. Mutations, then this report's final numbers.
+Script: `/Users/nav/muse-worktrees/.coordinator/evals/two_sellers_dec28/verify_call2.py --worktree /Users/nav/muse-worktrees/make-it-real-dec28 --live`.
+Replayed cached Step 1 scans and recorded Call 1 replies (zero crawls, zero Call 1 spend), then
+ran one live Call 2 per seller. Detailed outputs stay outside the public repo in
+`/Users/nav/muse-worktrees/.coordinator/evals/two_sellers_dec28/out/verify_call2_live/`.
+
+| Seller | Cell | Attempts | Tokens (in / out, finish) | CutRetry used | Drafts | Kept suggestions | Live cost |
+|---|---|---|---|---|---|---|---|
+| Services seller | `linkedin.post.leads` | 1 | 1,891 / 5,552 (`stop`) | No | 3 | 5 / 5 (0 drops) | $0.02596 |
+| Art shop seller | `instagram.feed.sales` | 2 | 1,881 / 8,192 (`length`), 1,803 / 5,923 (`stop`) | Yes | 3 | 3 / 3 (0 drops) | $0.06459 |
+| **Total** | | | | | **6** | **8 / 8 (100%)** | **$0.09055** |
+
+## Verification
+
+- `ruff check .` and `ruff format --check .`: clean.
+- Unit & API suites (`tests/test_call2_answers.py`, `tests/test_post_suggestions.py`, `tests/test_research_run_step_a.py`, `tests/test_research_run_step_b.py`, `tests/test_token_cap_and_call_cache.py`, `tests/test_voice_profile.py`, `tests/test_research_run_review.py`, `tests/test_research_quality_check.py`, `tests/test_no_secrets_committed.py`, `tests/test_brand_tone.py`, `tests/test_setup_smooth.py`): all passed.
+- Playwright browser tests on `127.0.0.1` at 375 and 1440 px (`tests/test_setup_failure_recovery_e2e.py`, `tests/test_setup_demo_state_e2e.py`, `tests/test_research_run_step_c_e2e.py`, `tests/test_ad_loop_links.py`, `tests/test_typed_results_ui_e2e.py`, `tests/test_whole_loop_e2e.py`): all passed.
+- Launch audits: `tests/launch_account_audit.py` 27/27 passed; `tests/launch_browser_audit.py` 20/20 passed.
+- Node UI contracts: 8/8 passed.
+- Mutations (`/Users/nav/muse-worktrees/.coordinator/mutations/make_it_real_setup_mutations.py`): 14/14 caught, files restored byte for byte, unmutated run 113/113 passed.
 
 ## Commands
 
-To be filled in as each fix lands.
+```bash
+cd /Users/nav/muse-worktrees/make-it-real-dec28
+export DEMO_MODE=true META_MODEL_API_KEY= DEMO_KEY= YOUTUBE_API_KEY= PYTHONDONTWRITEBYTECODE=1 NO_PROXY=127.0.0.1,localhost
+/Users/nav/meta-smb-gtm/.venv/bin/ruff check . && /Users/nav/meta-smb-gtm/.venv/bin/ruff format --check .
+/Users/nav/meta-smb-gtm/.venv/bin/python -m pytest -q -p no:cacheprovider \
+  tests/test_call2_answers.py tests/test_post_suggestions.py tests/test_research_run_step_a.py \
+  tests/test_research_run_step_b.py tests/test_setup_failure_recovery_e2e.py \
+  tests/test_setup_demo_state_e2e.py tests/test_research_run_step_c_e2e.py \
+  tests/test_ad_loop_links.py tests/test_typed_results_ui_e2e.py tests/test_whole_loop_e2e.py
+/Users/nav/meta-smb-gtm/.venv/bin/python /Users/nav/muse-worktrees/.coordinator/mutations/make_it_real_setup_mutations.py /Users/nav/muse-worktrees/make-it-real-dec28
+/usr/bin/python3 tests/launch_account_audit.py
+/usr/bin/python3 tests/launch_browser_audit.py
+```

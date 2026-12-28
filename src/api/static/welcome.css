@@ -1329,6 +1329,25 @@ a.wk-starter-btn { display: inline-flex; align-items: center; box-sizing: border
   cursor: pointer;
 }
 .wk-starter-status { margin: 8px 0 0; font-size: 14px; }
+.wk-posts-retry {
+  margin: 0 0 18px;
+  padding: 16px;
+  border: 1px solid var(--clear-border-strong);
+  border-radius: var(--clear-radius-card);
+  background: var(--clear-soft);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.wk-posts-retry-note {
+  margin: 0;
+  font-size: 15px;
+  color: var(--clear-ink);
+  flex: 1 1 240px;
+}
+
 @media (min-width: 900px) {
   .wk-starter-facts { grid-template-columns: 140px minmax(0, 1fr); column-gap: 16px; }
   .wk-starter-facts dt { margin-top: 0; }
