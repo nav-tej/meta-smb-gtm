@@ -370,13 +370,68 @@
     - the server doesn't know which question the page asked, so a first save typed before the goal
       changed in another tab is filed under the new goal;
     - Create can't link a starter's result (`?result=<id>`);
-    - Nav's call on the bracket prompts' wording (A: rewrite the 34 prompts for the seller; B: grey
-      hint text; C: keep) and a one-time "Copy anyway" warning;
+    - Nav's call on the bracket prompts' wording and a one-time "Copy anyway" warning (both done
+      Dec 27, in the entry below);
     - from the front-end review, unconfirmed or low: a failed `/me` refresh closes an open Results
       form; a 401 on Home's watchlist read can open the sign-in dialog; starter-post results aren't
       filtered by `written_at`; the page drops blank shop links before taking 10 (the server takes
       10 first); a title hint cut inside an emoji breaks `encodeURIComponent`; Create's experiment
       line still says "orders" for an author.
+- **Dec 27, bracket prompts and post suggestions (Claude, coordinator; branch `claude/rc-dec27` on
+  `70081d8`), not released:**
+  - **Nav's calls (Dec 27):**
+    - "ok" to the 34 bracketed playbook prompts reworded for sellers. They're only the fallback.
+    - "use a muse call to analyze and synthesize as an example hook based on the competitor
+      examples rather than leaving them blank ... it should be personalized for each user ... as
+      a result of the onboarding flow".
+  - **Seller asks (`claude/seller-asks-dec27`, `CLAUDE_SELLER_ASKS_DEC27.md`, playbook v2):**
+    - Every structure has `asks` beside `steps`, one per step. `opening_ask` and
+      `next_step_asks` read the asks; the paid model and the lineage tag keep the steps.
+    - New campaign posts store `structure_asks`, and Create's guide lists them. Create's prompt
+      check matches the asks and also the v1 prompts built from `structure_steps`, which older
+      drafts still hold.
+    - Copy text, Get post and Share show the prompt notice once per post, with "Copy anyway",
+      "Get post anyway" or "Share anyway". The acceptance is a flag on `campaignPostState` and
+      is never saved. "I posted this" never asks.
+  - **Post suggestions (`claude/post-suggestions-dec27`, `CLAUDE_POST_SUGGESTIONS_DEC27.md`),
+    behind `RESEARCH_RUN_LIVE`:**
+    - **Call 1** keeps up to 3 `example_lines` per verified similar business, taken from the
+      headings it already fetched. There is no new fetch.
+    - **Call 2** also returns one suggestion per fillable step of every structure in its cell.
+      - They're written for the research offer, which is the one a Market campaign takes.
+      - The similar businesses' lines go in their own `<untrusted_competitor_examples>` block.
+      - Both seller blocks and the site block are angle-bracket escaped (`escaped_json`).
+      - Setup still makes two calls under $0.25. Call 2's output cap is now 6,000.
+    - **Rule:** every suggestion passes `post_suggestions.validate` before it's saved. It's
+      dropped if it holds a number, quote, claim word, web address, competitor name or 5-word
+      competitor run that the seller's data doesn't hold. Steps that need a quote, excerpt, proof
+      or result never get one. Never loosen this without re-reading
+      `tests/test_post_suggestions.py`.
+    - **Rule:** `document.post_suggestions` is written only by setup's posts step.
+      `PUT /api/v1/account/workspace` keeps it as stored, like outcomes, campaigns,
+      campaign_posts and starter_posts.
+    - **Drafts:** saved facts still come first. Once none is left, a draft opens with the
+      suggestion for the same audience, offer, channel, cell, structure and step, unless an
+      earlier post in the campaign used it; otherwise it falls back to the ask.
+      - Posts record `hook_source`, `caption_source` and `suggestion_ids`.
+      - Create says when we suggested words (`today.js` `20261227-ps2`).
+  - **Checks:** see the release entry once it ships. Branch results before the merge:
+    - seller asks: gate 2,565 passed, audits 27/27 and 20/20, 8/8 contracts, 24/24 mutations;
+    - post suggestions: gate 2,658 passed, audits and contracts, 43/43 mutations.
+  - **Open:**
+    - Before `RESEARCH_RUN_LIVE`, two fixes (`NAV_GO_LIVE.md` step 7):
+      - Call 2's `[:18_000]` cut can split the seller JSON when fields are full of control
+        characters;
+      - Call 1's worst case with a retry is over its 125,000-micro lease.
+    - A campaign on a channel or cell without suggestions keeps the asks.
+    - Watchlist checks could add example lines later.
+    - `content_plan.py` and `seller_profile.py` still send unescaped seller blocks (PR #84's
+      files).
+  - **Lesson (Dec 27):** a subagent imported every script in `.coordinator/mutations/`.
+    - Twelve older ones mutate their own worktrees when imported, and they reset seven old Dec 9
+      and Dec 22 worktrees. Every commit in them was on GitHub.
+    - Those twelve now raise `ImportError` unless run directly.
+    - Agents read other mutation scripts as text only.
 - Production (`meta-smb-gtm.vercel.app`) runs `15bda31`, deployment `dpl_2QKxkeuAu7dDcsYPpiSVA6PYz4HS` (`meta-smb-3ed0h3pi3`), released Dec 26 (10:05 AM PT) as PR #78 by Claude in a cloud session. Nav approved the exact release command.
   - **Before, on `15bda31`:**
     - gate 2,282 of 2,282, nothing skipped;

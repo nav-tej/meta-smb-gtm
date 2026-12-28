@@ -132,6 +132,10 @@ Antigravity built it (Dec 3). Claude's review added:
   production.
 
 **Cost:** two Muse Spark calls per onboarding, about $0.03 to $0.05 together.
+- **Since Dec 27, the second call also writes post suggestions.** It returns one line per playbook
+  step, which campaign drafts use once saved facts run out (`CLAUDE_POST_SUGGESTIONS_DEC27.md`).
+  Its output cap went from 4,096 to 6,000 tokens. The worst case of both calls with a retry each
+  is about $0.237, still under the $0.25 cap.
 - **Limits:**
   - capped at 2 free calls and $0.25;
   - each call counts toward the existing 10-per-account and 120-overall hourly limits and the
@@ -152,6 +156,13 @@ Antigravity built it (Dec 3). Claude's review added:
   refused check keeps the paid result and says "We couldn't check similar websites right now."
   The editor import and the YouTube title reads now use the seller's own scan budget. The
   stricter account budgets still need the separate abuse v2 SQL and flag (step 2).
+
+**Before the flag (found in Claude's Dec 27 review; Claude fixes both in code first, and any SQL the
+reservation needs waits for your OK):**
+- Call 2 cuts its prompt data at 18,000 characters (`[:18_000]`). A seller field full of
+  control characters can push the data over and split its JSON. Real text stays near 7,400.
+- Call 1's worst case, one completion plus a retry, is about $0.146. That's over its own
+  125,000-micro reservation.
 
 **What's left, in order (each needs your OK):**
 1. **SQL: all done** (your OK each time). Claude applied each file in the Supabase SQL editor
@@ -177,6 +188,8 @@ Antigravity built it (Dec 3). Claude's review added:
 2. **The flag:** set `RESEARCH_RUN_LIVE=true` for Production, then Claude redeploys.
 3. **One live test on your account:**
    - steps 2 and 4 on `/welcome`, about $0.05;
+   - read the saved post suggestions (`post_suggestions`) and check each one is true for
+     nplusalpha.com;
    - then a reload, which must show both steps and make no new call;
    - if anything looks wrong, the flag goes off again.
 4. **Claude:** run the checker with `--research on` (`setup_research` expects a signed-out 401).
