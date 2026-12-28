@@ -263,7 +263,9 @@ def result_flags(label: str, doc: dict) -> list[Flag]:
 
 
 DIGITS = re.compile(r"\d+")
-QUOTED = re.compile(r'"([^"]+)"|“([^”]+)”|(?<!\w)[\'‘]([^\'‘’\n]+)[\'’](?!\w)')
+QUOTED = re.compile(
+    r'"([^"]+)"|\u201c([^\u201d]+)\u201d|(?<!\w)[\'\u2018]([^\'\u2018\u2019\n]+)[\'\u2019](?!\w)'
+)
 WORD = re.compile(r"\w+")
 
 

@@ -40,7 +40,9 @@ EXAMPLE_LINE_MAX = 160
 # over 160 characters on the page.
 HEADING_CUT = 160
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f​-‏ -‮﻿]")
+_CONTROL = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]"
+)
 
 
 def _word_set(*groups: str) -> frozenset[str]:
@@ -268,13 +270,13 @@ def fillable_steps(cell: PlaybookCell) -> list[dict[str, Any]]:
 _NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
 _QUOTE_PAIRS = (
     re.compile(r'"([^"]*)"'),
-    re.compile(r"“([^“”]*)”"),
-    re.compile(r"«([^«»]*)»"),
-    re.compile(r"„([^“”„]*)[“”]"),
+    re.compile(r"\u201c([^\u201c\u201d]*)\u201d"),
+    re.compile(r"\u00ab([^\u00ab\u00bb]*)\u00bb"),
+    re.compile(r"\u201e([^\u201c\u201d\u201e]*)[\u201c\u201d]"),
     # Single quotes only around words, never an apostrophe inside or after a word.
-    re.compile(r"(?<!\w)['‘]([^'‘’\n]+?)['’](?!\w)"),
+    re.compile(r"(?<!\w)['\u2018]([^'\u2018\u2019\n]+?)['\u2019](?!\w)"),
 )
-_DASHES = re.compile(r"[–—]")
+_DASHES = re.compile(r"[\u2013\u2014]")
 _BRACKETS = re.compile(r"[\[\]{}<>]")
 # The starter-hook bans (tests/test_brand_tone.py: facts the seller never gave), the claims
 # the playbook cells' avoid lists name, and the humanizer's inflated claims. Each is allowed
@@ -364,9 +366,9 @@ def invented_numbers(text: str, seller_text: str) -> list[str]:
 def unmatched_quote(text: str, seller_text: str) -> bool:
     """A quotation (straight or curly quotes) whose words aren't verbatim in the seller's data,
     or a quotation mark left open."""
-    if text.count('"') % 2 or text.count("“") != text.count("”"):
+    if text.count('"') % 2 or text.count("\u201c") != text.count("\u201d"):
         return True
-    if text.count("«") != text.count("»"):
+    if text.count("\u00ab") != text.count("\u00bb"):
         return True
     seller = " ".join(seller_text.split())
     for pattern in _QUOTE_PAIRS:
