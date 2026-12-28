@@ -102,19 +102,45 @@ The playbook structures map onto these labels, which lets results be compared ac
   - the three first posts framed as the first experiments.
 
   This stays inside the 2-call, $0.25 setup cap.
-- **Refresh, a paid call behind `GROWTH_MEMORY_LIVE` (off):**
-  - **When:** there's new evidence since the last version (a result, two new posts, or a weekly
-    check that found changes on a watched site), at most once a week per seller, plus once right
-    after the first result.
-  - **Input:** the previous memory plus only the new evidence.
+- **Every Muse run also checks the memory (Nav, Dec 28: "muse should also evaluate on each run
+  whether there is new context to incorporate").** No extra call:
+  - every run a seller already makes gets the memory in its prompt, so its output is shaped by
+    it. That covers setup's two calls, a competitor analysis, finding similar businesses, a live
+    post or plan in Create, and the profile summary;
+  - the run returns an optional `memory_updates` block: new learnings, each pointing only at ids
+    in that run's own input or output;
+  - `growth_memory.merge` checks them and merges them. A bad update is dropped and never fails
+    the run's own result;
+  - one shared helper (`src/services/growth_memory.py`: `memory_context`, `MEMORY_UPDATES`,
+    `merge`) is adopted run by run: setup's Call 2 first, then the competitor analysis and
+    Create's live runs;
+  - **cost:** about 500 more input tokens and 300 more output tokens per run, roughly $0.002.
+- **Paid subscribers: a refresh with each weekly or biweekly check (Nav, Dec 28: "for paid
+  subscribers it should run with the weekly/biweekly checks and scans and update learnings and
+  new hook concepts to test"):**
+  - **When:** right after the account's scheduled watched-site checks finish, on the seller's own
+    weekly or biweekly schedule (weekly by default). Skipped with no call when there's nothing
+    new: no new result, post or site change since the last version.
+  - **Input:** the previous memory plus only the new evidence: results, posts with their
+    rewrites and skips, and the checks' new pages, removed pages and price changes.
   - **Output:**
     - learnings to add, update or retire, each with a reason;
-    - updated experiments;
-    - fresh suggestions for the active campaign. These go through `post_suggestions.validate`
-      and replace the used ones.
-  - **Limits:** output capped at 2,000 tokens. Reserved and settled through the usage meter like
-    setup calls, inside the account's spend cap. Skipped with no call when nothing is new.
-  - **Cost:** about $0.01 to $0.02 per refresh.
+    - **new hook concepts to test:** 2 to 4 per active campaign, each with an angle, a line, the
+      reason and the evidence (often a competitor change). They're checked by
+      `post_suggestions.validate`, stored as suggestions marked `experiment`, and used by the
+      next drafts. Their results come back by angle, so each test feeds the next learning;
+    - the updated next experiments.
+  - **Limits:**
+    - paid plans only;
+    - output capped at 2,000 tokens;
+    - reserved and settled through the usage meter, inside the plan's spend cap.
+
+    About $0.01 to $0.02 per refresh, so roughly $0.06 a month weekly or $0.03 biweekly per seller.
+  - **Depends on:** the scheduled checks running for paid accounts. That means
+    `WATCHLIST_AUTO_CHECK_ENABLED`, which is off, and `watchlist_checks.sql`, which isn't applied.
+    Both need Nav's OK. The refresh ships behind its own flag, `GROWTH_MEMORY_LIVE`, also off.
+- **Free accounts:** the memory is written at setup and checked on each run they use. There's no
+  scheduled refresh.
 - **Validation (never trust the model):**
   - a learning whose evidence ids don't exist is dropped;
   - so is one with a number that doesn't match a stored result, or a claim of a result the
@@ -132,6 +158,69 @@ The playbook structures map onto these labels, which lets results be compared ac
   - the next angle (layer 2 reads the active learnings);
   - suggestion refreshes;
   - the next experiment.
+
+### Voice: write the way each seller writes (Nav, Dec 28)
+
+Nav: "similar to the humanizer repo we want to also adapt the voice we use to write per each
+user's tone and existing requirements and let them modify this and weigh that into our own
+understanding of suggestions for each".
+
+- **What exists:** `VoiceProfile` (`src/models/voice.py`), read from the seller's pages
+  (`build_voice_profile`) and adjusted through `src/api/voice.py`. It holds:
+  - sentence length, formality, emojis, hashtags;
+  - `recurring_words`, `words_to_avoid`, `phrases_to_avoid`;
+  - `preferred_cta_style`, `caption_length`, `sample_lines` and "Sounds like you?" adjustments.
+
+  Around it sit the humanizer rules in `src/utils/humanizer.py` (banned AI words, inflated claims,
+  em dashes, rule of three) and the four brand tones. Home's ideas, the daily brief and the digest
+  use it. Setup's posts and suggestions, campaign drafts and the planned refreshes don't.
+- **The voice guide is that profile, made editable and used everywhere:**
+  - **New fields:**
+    - `rules`: up to 10 short lines in the seller's words, such as "Say clients, not customers"
+      or "No exclamation marks";
+    - `sign_off`;
+    - the brand tone.
+
+    Each item records where it came from: `read` from their pages, `seller`, or `learned` and
+    then confirmed by the seller.
+  - **Seller control:** Profile gets "Your voice". It covers tone, formality, emojis and hashtags
+    on or off, caption length, words to use and avoid, rules and example lines, all in plain
+    words. The seller's edits always win over what we read or learned.
+    - **Rule:** the profile has its own route, so `PUT /api/v1/account/workspace` keeps it as
+      stored, like the other server-written keys.
+- **Every place we write applies it:**
+  - every Muse prompt gets the voice guide, through `memory_context`: setup's calls, every run
+    and the paid refresh;
+  - every generated line passes a deterministic voice check before it's saved:
+    - the humanizer's banned AI words and inflated claims;
+    - the seller's words and phrases to avoid;
+    - their emoji, hashtag and length choices;
+    - their rules, where a rule is mechanical, such as a word swap or "no exclamation marks";
+  - a line that breaks an avoid-list item or a rule is dropped. Mechanical fixes such as a word
+    swap or removing an em dash are applied, then checked again.
+- **Weighed into suggestions:**
+  - each suggestion gets a voice-fit score: their vocabulary, sentence length near their
+    average, formality, and no avoid-list words;
+  - the score and the growth memory's angle score together pick which suggestion a draft uses
+    when there's more than one, such as a refresh's 2 to 4 new hook concepts.
+- **Built on over time:**
+  - when a seller makes the same edit three times (for example "customers" to "clients"), we
+    offer it as a rule: "Use 'clients' from now on?" A yes makes it `learned`. A no is
+    remembered, so we don't ask again;
+  - "Sounds like you?" moves from Home's ideas onto drafts and suggestions. Answers are saved as
+    `voice` learnings with the draft as evidence;
+  - lines a seller rewrote and posted become example lines (their own words, in their
+    workspace).
+- **Phases:**
+  - **P0:** the existing `words_to_avoid`, `phrases_to_avoid` and the humanizer lists go into
+    `post_suggestions.validate` and campaign drafts, and the voice guide goes into Call 2's
+    prompt.
+  - **P1:**
+    - Profile's "Your voice" editor;
+    - rules and the sign-off;
+    - voice-fit ranking;
+    - learning from repeated edits;
+    - "Sounds like you?" on drafts.
 
 ### Across sellers: what works (counts only, operator-only)
 
@@ -159,21 +248,26 @@ The playbook structures map onto these labels, which lets results be compared ac
 |---|---|---|---|
 | P0 | Signals: `generated`, server `edited_share`, skip reasons, `angle` labels on posts and suggestions, competitor lines with dates and labels. The "what works" report and analytics labels | None | Codex (server, report), agy (skip chips) |
 | P0 | Personal curation: angle scoring from the seller's own posts, and Create's "why this angle" line | None | Claude (rules), agy (UI) |
-| P1 | Growth memory seed in setup's Call 2, its validator and storage, Profile's "What we've learned" | None beyond setup's 2 calls | Claude (service), agy (Profile) |
-| P1 | Memory refresh behind `GROWTH_MEMORY_LIVE`, with suggestion refresh | ~$0.01 to $0.02 per refresh, off until Nav's OK | Claude |
-| P2 | Weekly-check changes turned into `market_trend` learnings; the weekly email section | Within the refresh | Claude, Codex (email) |
+| P1 | Growth memory seeded in setup's Call 2; `growth_memory.py` (context, updates, merge, validator); Profile's "What we've learned" | None beyond setup's 2 calls | Claude (service), agy (Profile) |
+| P1 | Every Muse run checks the memory: the competitor analysis, finding similar businesses, Create's live runs, the profile summary | About $0.002 more per run | Claude |
+| P2 | Paid refresh with the weekly or biweekly checks: learnings, `market_trend` from site changes, new hook concepts to test, behind `GROWTH_MEMORY_LIVE` | ~$0.01 to $0.02 per refresh; needs the checks on (SQL and flag, Nav's OK) | Claude, Codex (check scheduling, email section) |
 | P3 | Cross-seller priors, after 50 sellers return in week 2 | n/a | Later |
 
 Each phase ships behind the existing gate, audits, contracts, mutation checks and preview check.
 The live switch is Nav's.
 
-## Decisions for Nav
+## Decisions
 
-1. **Refresh policy.** Recommended: free accounts get the seed (inside setup's calls) plus one
-   refresh after their first result. Paid accounts get a weekly refresh when there's new
-   evidence, about $0.06 a month each, inside the spend cap.
-2. **Show the memory to the seller and let them correct it.** Recommended yes: Profile's "What
-   we've learned", with evidence and "Not true".
-3. **Plan v2 put the auto-research engine and the context network on hold.** This is a lean
-   version: per-seller memory and an operator report, with no shared network and no automatic
-   playbook changes. Recommended: build P0 and P1 now and keep cross-seller learning on hold.
+1. **Refresh policy (Nav, Dec 28):**
+   - the memory is written at setup;
+   - every Muse run checks for new context to add;
+   - paid subscribers get a refresh with each weekly or biweekly check, which updates the
+     learnings and adds new hook concepts to test.
+
+   Free accounts get no scheduled refresh. One refresh after a free seller's first result stays
+   an option if Nav wants it.
+2. **Show the memory to the seller and let them correct it.** Taken as the default (Nav didn't
+   object): Profile's "What we've learned", with evidence and "Not true".
+3. **Plan v2's hold on the auto-research engine and context network.** Default: build this lean
+   version now (per-seller memory, the operator report). Learning across sellers stays on hold
+   until 50 sellers return in week 2.
