@@ -218,7 +218,8 @@ assert.equal(reviewed({needPhoto: false}), false);
 assert.match(warning, /280 characters/);
 state.channel = 'email';
 
-// 6. Another post asks again, and an old button can't accept it.
+// 6. Another post asks again, and a button left from the post before runs nothing: it accepts
+//    neither post and doesn't run the action (no copy, no new notice).
 const stale = (() => {
   campaignPostState = draft();
   words = {hook: prompts[0], caption: 'My own caption', cta: 'Get in touch'};
@@ -226,6 +227,7 @@ const stale = (() => {
   copyPost();
   return offered;
 })();
+const before = campaignPostState;
 campaignPostState = draft();
 const second = campaignPostState;
 reset();
@@ -233,9 +235,11 @@ copyPost();
 assert.equal(copies, 2);
 assert.equal(warning, PROMPT);
 assert.equal(offered.text, 'Copy anyway');
+reset();
 stale.onClick();
 assert.equal(copies, 2);
-assert.ok(!second.promptsAccepted);
+assert.equal(warning, '');
+assert.ok(!second.promptsAccepted && !before.promptsAccepted);
 
 // 7. A draft made before Dec 27 (steps only) offers it too, for Get post and Share as well.
 for (const text of ['Copy anyway', 'Get post anyway', 'Share anyway']) {
