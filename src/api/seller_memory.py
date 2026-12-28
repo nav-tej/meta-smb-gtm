@@ -56,6 +56,7 @@ from src.services.seller_memory import (
     suggest_memory_updates,
 )
 from src.services.social_extract import extract_social_handles
+from src.services.voice_profile import preserve_seller_voice_fields
 from src.services.youtube_videos import (
     ERR_TOO_MANY,
     MAX_VIDEOS,
@@ -335,7 +336,11 @@ async def save_seller_memory(
         )
 
     next_pref = body.preferences.model_copy(deep=True) if body.preferences else cur_pref
-    next_voice = body.voice_profile.model_copy(deep=True) if body.voice_profile else cur_voice
+    next_voice = (
+        preserve_seller_voice_fields(cur_voice, body.voice_profile)
+        if body.voice_profile
+        else cur_voice
+    )
 
     if body.memory_entries is not None:
         # Replace accepted entries explicitly reviewed while keeping dismissed filter clean

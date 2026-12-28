@@ -1108,12 +1108,15 @@
 
   function renderGuestOrSample(isSample) {
     window.museCampaignWorkspace?.clear?.();
+    window.museVoiceEditor?.clear?.();
     const notice = $('pfGuestNotice');
     const cardsSec = $('pfCardsSection');
+    const voiceSec = $('voice');
     const ctxSec = $('pfContextSection');
     const compSec = $('competitors');
     const cmpSec = $('campaigns');
     if (cardsSec) cardsSec.hidden = true;
+    if (voiceSec) voiceSec.hidden = true;
     if (ctxSec) ctxSec.hidden = true;
     if (compSec) compSec.hidden = true;
     if (cmpSec) cmpSec.hidden = true;
@@ -1221,6 +1224,8 @@
 
       $('pfGuestNotice').hidden = true;
       $('pfCardsSection').hidden = false;
+      const voiceSec = $('voice');
+      if (voiceSec) voiceSec.hidden = false;
       const ctxSec = $('pfContextSection');
       if (ctxSec) ctxSec.hidden = false;
       $('competitors').hidden = false;
@@ -1228,6 +1233,11 @@
       if (cmpSec) cmpSec.hidden = false;
 
       renderProfileCards();
+      window.museVoiceEditor?.sync?.({
+        ownerId: ownerAtStart,
+        doc: workspaceDoc,
+        version: workspaceVersion,
+      });
       renderCompetitors();
       if (typeof window.museCampaignWorkspace?.sync === 'function') {
         await window.museCampaignWorkspace.sync({
@@ -1285,6 +1295,7 @@
       workspaceDoc = null;
       profileData = null;
       window.museCampaignWorkspace?.clear?.();
+      window.museVoiceEditor?.clear?.();
       syncProfilePage({ force: true });
     }
   });

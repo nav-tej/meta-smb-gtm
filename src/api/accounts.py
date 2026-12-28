@@ -432,11 +432,18 @@ async def update_workspace(
         ) from None
     existing_doc = existing.get("document") or {}
     next_doc = dict(body.document)
-    # Results, campaigns, campaign posts, starter posts and post suggestions (Dec 27, written
-    # only by setup's posts step) have their own routes, so this save never changes them. A
+    # Results, campaigns, campaign posts, starter posts, post suggestions (Dec 27) and the
+    # seller's voice profile (Dec 28) have their own routes, so this save never changes them. A
     # page that sends none (setup's save after a failed reload, Dec 9), an old copy (a page
     # that took a newer version without reloading, Dec 22) or its own leaves them as stored.
-    for key in ("outcomes", "campaigns", "campaign_posts", "starter_posts", "post_suggestions"):
+    for key in (
+        "outcomes",
+        "campaigns",
+        "campaign_posts",
+        "starter_posts",
+        "post_suggestions",
+        "voice_profile",
+    ):
         if key in existing_doc:
             next_doc[key] = existing_doc[key]
         else:

@@ -60,7 +60,7 @@ def test_part1_static_asset_version_and_safety_contracts() -> None:
     assert "outline: none" not in cw_css
     assert "campaign-workspace.css?v=20261224-ch1" in profile_html
     assert "campaign-workspace.js?v=20261226-recheck1" in profile_html
-    assert "profile.js?v=20261222-r2r1" in profile_html
+    assert "profile.js?v=20261228-ve1" in profile_html
 
 
 def test_shared_stage_nav_and_market_e2e(monkeypatch: pytest.MonkeyPatch) -> None:
