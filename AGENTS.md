@@ -1,5 +1,9 @@
 # AGENTS.md
 
+For the Dec 27 follow-up on top of #82, read
+[Return visits and result accuracy](docs/launch/CODEX_RETURN_DEC27.md).
+This is a feature branch. Claude coordinates the separate release.
+
 ## Production and releases — November 28
 
 - **Shipping rules (Nav, Nov 30: "we can automate pushing prs i'm good with faster shipping we can always revert or roll back", then "start auto releasing be faster"):**

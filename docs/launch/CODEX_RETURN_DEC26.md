@@ -1,6 +1,10 @@
 # Muse first post and return visit
 
-## Latest handoff for PR #81
+**Dec 27 update.** #81 is in the integration branch through #82. Continue from
+[the return and result handoff](CODEX_RETURN_DEC27.md). The notes below describe
+the Dec 26 build.
+
+## Dec 26 handoff for PR #81
 
 Use [the PR branch](https://github.com/nav-tej/meta-smb-gtm/pull/81) for the
 combined changes. The channel recovery worktree is
