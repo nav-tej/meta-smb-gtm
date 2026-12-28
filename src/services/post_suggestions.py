@@ -479,6 +479,13 @@ def validate(raw: Any, *, cell: PlaybookCell, checks: Checks) -> list[Suggestion
 
 SUGGESTION_ID = re.compile(r"^sug_[0-9a-f]{12}$")
 MAX_STORED = 40
+OFFER_REF_MAX = 200
+
+
+def offer_key(value: Any) -> str:
+    """An offer the way a campaign stores it (`campaigns.create`: trimmed, 200 characters), so a
+    suggestion and a campaign started from Market name the same offer the same way."""
+    return value.strip()[:OFFER_REF_MAX] if isinstance(value, str) else ""
 
 
 def records(
@@ -498,7 +505,7 @@ def records(
             "id": "sug_" + secrets.token_hex(6),
             "run_tag": run_tag,
             "audience_id": audience_id,
-            "offer_ref": offer_ref,
+            "offer_ref": offer_key(offer_ref),
             "channel": channel,
             "cell_id": cell_id,
             "structure_id": s.structure_id,
@@ -548,14 +555,16 @@ def for_draft(
     structure_id: str | None,
 ) -> dict[int, dict[str, Any]]:
     """The saved suggestion for each step of one structure, keyed by step, only when it was
-    written for this audience, offer, channel and cell. Never another one's."""
-    if not cell_id or not structure_id:
+    written for this audience, offer (compared the way campaigns store it), channel and cell.
+    Never another one's."""
+    offer = offer_key(offer_ref)
+    if not cell_id or not structure_id or not offer:
         return {}
     found: dict[int, dict[str, Any]] = {}
     for item in stored(document):
         if (
             item["audience_id"] == audience_id
-            and item["offer_ref"] == offer_ref
+            and offer_key(item["offer_ref"]) == offer
             and item["channel"] == channel
             and item["cell_id"] == cell_id
             and item["structure_id"] == structure_id

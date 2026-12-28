@@ -72,8 +72,9 @@ FIRST_POSTS_SYSTEM_PROMPT = (
     "SUGGESTIONS: also return `suggestions`, one item for every entry in `suggestion_steps`, "
     "with that entry's `structure_id` and `step` copied exactly, plus `text` and "
     "`inspired_by`.\n"
-    "- `text` is one line for that step, written for this seller's offer and audience in their "
-    "first-person voice, at most `max_chars` characters, or null.\n"
+    "- `text` is one line for that step, written about `suggestion_offer` (which may differ "
+    "from the drafts' `offer`) for this seller's audience in their first-person voice, at most "
+    "`max_chars` characters, or null.\n"
     "- Borrow only the shape or angle of the competitor examples, never their words, names, "
     "claims or numbers. `inspired_by` lists the ids of the similar businesses whose examples "
     "shaped the line, or is empty.\n"
@@ -101,7 +102,8 @@ class FirstPostsResult:
     cost_usd: float
     model_id: str
     run_tag: str = ""
-    offer_ref: str = ""
+    # The offer the suggestions were written for, as a Market campaign stores it.
+    suggestion_offer_ref: str = ""
     # Checked suggestions only (`post_suggestions.validate`), at most one per structure and step.
     suggestions: list[post_suggestions.Suggestion] = field(default_factory=list)
 
@@ -132,6 +134,13 @@ def _clean_caption(value: str | None, max_len: int = 2200) -> str:
     while "\n\n\n" in text:
         text = text.replace("\n\n\n", "\n\n")
     return text[:max_len]
+
+
+def _bullet_texts(raw: Any) -> list[str]:
+    """Up to 3 saved offer bullets as plain lines ({text, source_url} or older plain strings)."""
+    items = raw if isinstance(raw, list) else []
+    texts = (b.get("text") if isinstance(b, dict) else b for b in items[:3])
+    return [t for t in (_clean_text(x, 260) for x in texts if isinstance(x, str)) if t]
 
 
 def _safe_http_url(url: str | None) -> str | None:
@@ -374,6 +383,18 @@ async def run_first_posts(
         if top_offer is not None
         else _safe_http_url((meta.get("offer") or {}).get("source_url"))
     )
+    # The suggestions are written for the offer a campaign started from Market takes: the
+    # research offer's title as `campaigns.create` stores it, else the posts' offer. The three
+    # first posts keep their own offer (Dec 27, coordinator).
+    research_offer = meta.get("offer") if isinstance(meta.get("offer"), dict) else {}
+    research_title = post_suggestions.offer_key(research_offer.get("title"))
+    suggestion_offer = {
+        "title": research_title or offer_title,
+        "bullets": _bullet_texts(research_offer.get("bullets")) if research_title else [],
+        "source_url": (
+            _safe_http_url(research_offer.get("source_url")) if research_title else offer_src
+        ),
+    }
 
     # Resolve channel & goal (explicit request -> saved/presets -> audience hint -> kind default).
     presets = meta.get("presets") if isinstance(meta.get("presets"), dict) else {}
@@ -441,8 +462,9 @@ async def run_first_posts(
             }
             for idx, (struct, angle) in enumerate(slots)
         ],
-        # After the requested structures: one suggested line per fillable step of every
-        # structure in the cell (Dec 27), each with its limit.
+        # After the requested structures: the offer the suggestions are for, and one suggested
+        # line per fillable step of every structure in the cell (Dec 27), each with its limit.
+        "suggestion_offer": suggestion_offer,
         "suggestion_steps": post_suggestions.fillable_steps(cell),
     }
     payload_json = json.dumps(payload, ensure_ascii=False)[:18_000]
@@ -452,6 +474,8 @@ async def run_first_posts(
         payload["business_name"],
         offer_title,
         offer_price,
+        suggestion_offer["title"],
+        *suggestion_offer["bullets"],
         *payload["offer"]["other_active_offers"],
         *(v for k, v in payload["audience"].items() if k != "fit_signs"),
         *payload["audience"]["fit_signs"],
@@ -597,6 +621,6 @@ async def run_first_posts(
         cost_usd=cost_usd,
         model_id=model_id,
         run_tag=run_tag,
-        offer_ref=offer_title,
+        suggestion_offer_ref=suggestion_offer["title"],
         suggestions=suggestions,
     )

@@ -498,7 +498,7 @@ async def setup_posts_step(
         result.suggestions,
         run_tag=result.run_tag,
         audience_id=result.audience_id,
-        offer_ref=result.offer_ref,
+        offer_ref=result.suggestion_offer_ref,
         channel=result.channel,
         cell_id=result.playbook_cell_id,
         written_at=completed_at,

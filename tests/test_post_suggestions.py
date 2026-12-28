@@ -34,7 +34,7 @@ from src.clients.meta import (
     SPARK_OUTPUT_MICROS_PER_TOKEN,
     _inject_schema_instruction,
 )
-from src.models.campaigns import CampaignPostUpdateRequest
+from src.models.campaigns import CampaignCreateRequest, CampaignPostUpdateRequest
 from src.models.research_posts import FirstPostsLLMOutput
 from src.models.research_run import MarketResearchLLMOutput, SimilarBusinessCandidateLLM
 from src.models.seller import SellerMemoryEntry
@@ -388,7 +388,41 @@ def test_call2_sends_competitor_lines_only_in_their_own_escaped_block() -> None:
     assert len(result.drafts) == 3
     assert {(s.structure_id, s.step): s.text for s in result.suggestions} == GOOD_LINES
     assert all(s.inspired_by == ("research-similar-kalungi-com",) for s in result.suggestions)
-    assert result.run_tag and result.offer_ref == "Fractional VP Marketing + RevOps"
+    # Without a research offer, the suggestions are for the posts' offer.
+    assert payload["suggestion_offer"] == {
+        "title": "Fractional VP Marketing + RevOps",
+        "bullets": [],
+        "source_url": "https://nplusalpha.com/services",
+    }
+    assert result.run_tag and result.suggestion_offer_ref == "Fractional VP Marketing + RevOps"
+
+
+RECORDED_OFFER = _load_nplusalpha_fixture()["offer"]  # Call 1's offer card for nplusalpha.com
+
+
+def test_call2_writes_suggestions_for_the_offer_a_market_campaign_takes() -> None:
+    """The recorded nplusalpha.com case: Call 1's offer ("Part time marketing leader for
+    software firms") isn't the top saved entry ("Fractional VP Marketing + RevOps"). The posts
+    keep the entry; the suggestions are written for the research offer, as Market proposes it."""
+    fake = FakeMuse()
+    result = _run_call2(fake, {**_research_meta(), "offer": RECORDED_OFFER})
+    payload, _, _ = _user_parts(fake.calls[0]["messages"])
+    title = "Part time marketing leader for software firms"
+    assert RECORDED_OFFER["title"] == title
+    assert payload["offer"]["title"] == "Fractional VP Marketing + RevOps"
+    assert {d.offer_ref for d in result.drafts} == {"Fractional VP Marketing + RevOps"}
+    assert payload["suggestion_offer"] == {
+        "title": title,
+        "bullets": [b["text"] for b in RECORDED_OFFER["bullets"]],
+        "source_url": RECORDED_OFFER["source_url"],
+    }
+    assert result.suggestion_offer_ref == title
+    assert "suggestion_offer" in fake.calls[0]["messages"][0]["content"]
+    # Normalized exactly as campaigns.create stores an offer: trimmed, 200 characters.
+    long_title = "  " + "Fractional GTM leadership " * 12 + " "
+    meta = {**_research_meta(), "offer": {**RECORDED_OFFER, "title": long_title}}
+    stored_as = _run_call2(FakeMuse(), meta).suggestion_offer_ref
+    assert stored_as == campaigns._text(long_title, 200)[:200] == long_title.strip()[:200]
 
 
 def test_call2_without_similar_businesses_sends_no_block_and_still_suggests() -> None:
@@ -963,7 +997,9 @@ def test_setup_saves_example_lines_and_checked_suggestions_and_a_rerun_replaces_
         assert re.fullmatch(r"sug_[0-9a-f]{12}", item["id"])
         assert item["run_tag"] == run_tag
         assert item["audience_id"] == posts.json()["audience_id"]
-        assert item["offer_ref"] == drafts[0]["offer_ref"]
+        # Written for Call 1's offer, the one Market proposes; the posts keep the saved entry.
+        assert item["offer_ref"] == "Part time marketing leader for software firms"
+        assert drafts[0]["offer_ref"] == "Fractional VP Marketing + RevOps"
         assert (item["channel"], item["cell_id"]) == ("linkedin", "linkedin.post.leads")
         assert item["inspired_by"] == ["research-similar-kalungi-com"]
         assert item["written_at"] == drafts[0]["written_at"]
@@ -986,6 +1022,88 @@ def test_setup_saves_example_lines_and_checked_suggestions_and_a_rerun_replaces_
     )
     assert third.status_code == 200 and len(third.json()["drafts"]) == 3
     assert store["document"]["post_suggestions"] == []
+
+
+def test_a_campaign_started_from_market_uses_the_suggestions_another_offer_gets_the_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The recorded nplusalpha.com run end to end: setup's two calls through the routes, then a
+    campaign started the way Market starts one, and one named for another offer."""
+    store = _setup_server(monkeypatch, FakeMuse())
+    client = TestClient(app)
+    assert client.post("/api/v1/setup/market", json={}, headers=HEADERS).status_code == 200
+    posts = client.post("/api/v1/setup/posts", json={}, headers=HEADERS)
+    assert posts.status_code == 200, posts.text
+    audience_id = posts.json()["audience_id"]
+    doc = copy.deepcopy(store["document"])
+    # The audience's saved facts are used up, so the drafts reach the steps facts can't fill.
+    research = campaigns.research(doc)
+    audience = next(a for a in research["audiences"] if a["id"] == audience_id)
+    audience.pop("what_to_make")
+    audience.pop("why_they_buy")
+    research["offer"]["bullets"] = []
+    proposed = next(
+        o.proposed for o in campaigns.market(doc).opportunities if o.audience_id == audience_id
+    )
+    assert proposed.offer_ref == "Part time marketing leader for software firms"
+    assert proposed.channel == "linkedin"
+
+    def first_draft(offer_ref: str) -> dict[str, Any]:
+        body = CampaignCreateRequest(
+            audience_id=audience_id, request_id=f"market-{len(offer_ref):04}", offer_ref=offer_ref
+        )
+        started, campaign, created = campaigns.create(copy.deepcopy(doc), body)
+        assert created and (campaign.channel, campaign.goal) == ("linkedin", "leads")
+        return campaigns.create_post(started, campaign.id, "request000")[1]
+
+    from_market = first_draft(proposed.offer_ref)
+    assert from_market["offer_ref"] == "Part time marketing leader for software firms"
+    assert from_market["hook"] == GOOD_LINES[("problem-change-lesson", 0)]
+    assert (from_market["hook_source"], from_market["caption_source"]) == (
+        "suggestion",
+        "suggestion",
+    )
+    other = first_draft("Fractional VP Marketing + RevOps")
+    assert (other["hook_source"], other["caption_source"]) == ("ask", "ask")
+    assert other["hook"] == _asks("problem-change-lesson")[0]
+
+
+def test_offers_are_compared_the_way_campaigns_store_them() -> None:
+    doc = _services(facts=0)
+    long_offer = "Fractional GTM leadership " * 12
+    doc["campaigns"][0]["offer_ref"] = long_offer.strip()[:200]
+    doc["post_suggestions"] = [
+        {**s, "offer_ref": "  " + long_offer + "  "} for s in _all_suggestions()
+    ]
+    _, (first,) = _drafts(doc, 1)
+    assert first["hook_source"] == "suggestion"
+    # An empty offer never matches, even an empty one.
+    doc = _services(facts=0)
+    doc["post_suggestions"] = [{**s, "offer_ref": " "} for s in _all_suggestions()]
+    assert (
+        post_suggestions.for_draft(
+            doc,
+            audience_id="aud-seed-founders",
+            offer_ref=" ",
+            channel="linkedin",
+            cell_id="linkedin.post.leads",
+            structure_id="problem-change-lesson",
+        )
+        == {}
+    )
+    # Records store the campaign form.
+    kept = post_suggestions.Suggestion("myth-reality", 1, GOOD, ())
+    (record,) = post_suggestions.records(
+        [kept],
+        run_tag="abc123",
+        audience_id="a",
+        offer_ref="  " + long_offer,
+        channel="linkedin",
+        cell_id="linkedin.post.leads",
+        written_at="t",
+        model_id="m",
+    )
+    assert record["offer_ref"] == long_offer.strip()[:200]
 
 
 def test_a_workspace_put_never_changes_post_suggestions(monkeypatch: pytest.MonkeyPatch) -> None:
