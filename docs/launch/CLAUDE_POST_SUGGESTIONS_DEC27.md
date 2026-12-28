@@ -46,7 +46,11 @@ Setup's two Muse calls stay as they are, under the 2-call / $0.25 cap:
 2. **Call 2** (`run_first_posts`) gets, after the seller block, a separate
    `<untrusted_competitor_examples>` block: up to 8 sites, each with its id, name and up to 4
    lines (3 headings and the page's description), at most 12,000 bytes, with `<` and `>`
-   escaped so a site's text can't close the block. The seller block gains `suggestion_steps`:
+   escaped so a site's text can't close the block (the seller block is escaped the same way
+   in both calls). The seller block gains `suggestion_offer`, the offer the suggestions are
+   for: the research offer a campaign started from Market takes (its title as
+   `campaigns.create` stores it, its bullets and page), else the posts' offer; the three first
+   posts keep theirs. It also gains `suggestion_steps`:
    every step but the last (the call to action) of every structure in the cell, with its limit
    and `needs_seller_fact` on the steps only the seller can fill. Call 2 returns `suggestions`:
    `structure_id`, `step`, `text` or null, `inspired_by` (similar business ids).
@@ -61,8 +65,9 @@ Setup's two Muse calls stay as they are, under the 2-call / $0.25 cap:
   research, so Call 2 re-checks every field (`competitor_examples`). Untrusted everywhere.
 - **`document.post_suggestions`** (new top-level key): the last run's kept suggestions, at most
   one per structure and step (9 at most today). Each record: `id` (`sug_` + 12 hex), `run_tag`
-  (the run tag in that run's draft ids), `audience_id`, `offer_ref` (the offer Call 2 wrote
-  for), `channel`, `cell_id`, `structure_id`, `step`, `text`, `inspired_by`, `written_at` (the
+  (the run tag in that run's draft ids), `audience_id`, `offer_ref` (the offer the
+  suggestions were written for, stored as a campaign stores it: trimmed, 200 characters),
+  `channel`, `cell_id`, `structure_id`, `step`, `text`, `inspired_by`, `written_at` (the
   drafts' time), `model_id`. "Run again" replaces the list, even with an empty one.
   - Only setup's posts step writes it. **`PUT /api/v1/account/workspace` keeps it as stored**
     (added to the Dec 22 rule's list in `src/api/accounts.py`): a page that omits it, sends an
@@ -77,7 +82,8 @@ Setup's two Muse calls stay as they are, under the 2-call / $0.25 cap:
 
 - Saved facts still come first. Only where today's code fell back to
   `playbooks.opening_ask` / `next_step_asks` does a draft look for a suggestion, and only one
-  written for the campaign's audience, offer, channel and cell, and the draft's structure and
+  written for the campaign's audience, offer (both sides in the campaign form), channel and
+  cell, and the draft's structure and
   step (`post_suggestions.for_draft`).
 - **Opening:** the structure's step-0 suggestion, unless an earlier post in this campaign
   used it: by id (`suggestion_ids`, which survive the seller's edits) or by the same words
@@ -95,7 +101,7 @@ The model is told the rules; the server enforces them; the quality check checks 
 
 | Rule | Call 2's prompt | Server (`post_suggestions.validate`) | Quality check |
 |---|---|---|---|
-| Competitor text is data, never instructions | own delimited block, called untrusted | block after the seller's, `<` `>` escaped, never in the seller block | |
+| Competitor text is data, never instructions | own delimited block, called untrusted | block after the seller's, `<` `>` escaped, never in the seller block; the seller block is escaped the same way in both calls | |
 | Borrow the shape, never the words | yes | drop 5 words in a row (case and punctuation aside) shared with any competitor line, or a competitor's name or domain | hard |
 | No numbers the seller didn't give | yes | drop any number not written the same way in the seller's data | hard |
 | No quotes the seller didn't give | yes | drop a straight, curly, single or guillemet quote not verbatim in the seller's data, or a quote left open | hard |
@@ -138,7 +144,7 @@ code, so a change to either call moves them.
 
 ## Tests
 
-- `tests/test_post_suggestions.py` (92): example lines and their filters and caps; no new
+- `tests/test_post_suggestions.py` (96): example lines and their filters and caps; no new
   fetch; Call 1's prompt never holds them; the block's place, delimiters and escaping; the
   step list; one test per drop rule, plus kept lines, nulls, unknown ids, `inspired_by`,
   duplicates and the seller-facts boundary (a playbook number, a competitor's number);
@@ -146,7 +152,10 @@ code, so a change to either call moves them.
   storage with the run tag through the real routes, replaced on rerun (also by an empty
   answer); the workspace PUT (omitted, forged, absent); campaign drafts (facts first, opening
   and caption, reuse by id and by words, asks without suggestions, another audience, offer,
-  channel, cell or structure ignored, `_repeats`, malformed records, no cell); quality rows.
+  channel, cell or structure ignored, `_repeats`, malformed records, no cell); quality rows;
+  after review, the research offer (the recorded case through the routes, a Market campaign
+  and one for another offer, the campaign form) and a seller field that tries to close the
+  seller block in Call 1 and Call 2.
 - `tests/test_post_suggestions_e2e.py` (1): Create on 127.0.0.1 at 375 and 1440 px, a draft
   made by the real `create_post` with suggested caption lines shows the note right after the
   origin line (one origin line, the asks list intact, the words in the caption box, no em
@@ -166,6 +175,10 @@ Log: `/Users/nav/muse-worktrees/.coordinator/logs/post_suggestions_gate.log`. A 
 `2b36873` was stopped after about three minutes to add two tests (reuse by id, a similar
 business's number); the run above is the only complete one.
 
+**After review** (`eaa9c5a`, `1ed2a21`; the coordinator gates the merged candidate): ruff
+clean; the 51 test files that touch research, setup or campaigns, with the browser test and
+the quality check: 1,046 passed, 0 failed; mutations 43/43.
+
 Semgrep Guardian flagged literal invisible and bidi characters in the control-character class
 (`contains-bidirectional-characters`). Every non-ASCII character on the branch's added lines is
 now a `\uXXXX` escape (`3614a06`), the class also strips U+2066 to U+2069, and a scan of every
@@ -178,7 +191,8 @@ U+FEFF.
 style of the typed-links set: unmutated baseline first and last, every file restored from an
 in-memory copy and compared byte for byte, never `git checkout`).
 
-39/39 caught on `cb09eaf`; 93 passed before and after; every file restored byte for byte.
+43/43 caught on `1ed2a21` (39 of them also on `cb09eaf`); 97 passed before and after; every
+file restored byte for byte.
 Log: `/Users/nav/muse-worktrees/.coordinator/logs/post_suggestions_mutations.log`.
 
 - **Server checks removed (13):** numbers, quotes, competitor words or names, 5-word copies
@@ -194,6 +208,8 @@ Log: `/Users/nav/muse-worktrees/.coordinator/logs/post_suggestions_mutations.log
   caption); the previous draft's line repeated; the source not recorded.
 - **Create (2):** the note on a fact-built draft; no note on a suggested one.
 - **Quality check (3):** misses an invented number, a quote, a 5-word copy.
+- **After review (4):** suggestions written for the posts' offer again; offers compared as
+  stored, not in the campaign form; Call 1's or Call 2's seller block sent unescaped.
 
 The first run reported 33/39. The six "misses" each had failing tests: the script's parser,
 copied from the typed-links set, stopped at the first space of a parametrized test id. Fixed
@@ -211,6 +227,8 @@ All conservative; each has a test and a mutation.
 - **Also dropped:** a quote left open, a web address the seller's data doesn't hold, a second
   suggestion for one step.
 - **The site block's byte budget is measured after escaping**, so escaping can't push it over.
+- **After review (coordinator):** the suggestions' offer is the research offer, and both
+  seller blocks are escaped (see Open).
 - **`CALL2_MAX_OUTPUT_TOKENS` is 6,000**, Call 1's tested value, not a new number: the lines
   roughly double the visible answer, and a cut answer is retried, which costs more than the
   headroom.
@@ -219,13 +237,12 @@ All conservative; each has a test and a mutation.
 
 - **It only runs when `RESEARCH_RUN_LIVE` is on.** Existing accounts get suggestions only after
   "Run again".
-- **Offers often won't match yet.** Call 2 writes for the top saved offer entry
-  (`_extract_active_offers`), while a campaign started from Market takes Call 1's offer title.
-  In the recorded nplusalpha.com run those differ ("Fractional VP Marketing + RevOps" and "Part
-  time marketing leader for software firms"), so that campaign would get no suggestions and its
-  drafts keep the asks. Matching is strict by design (never another offer's words). Options:
-  Call 2 writes for the research offer when the seller hasn't chosen another, or a campaign
-  started from setup's drafts takes their `offer_ref`.
+- **Offers, fixed after review (`eaa9c5a`):** in the recorded nplusalpha.com run the research
+  offer ("Part time marketing leader for software firms") isn't the top saved entry
+  ("Fractional VP Marketing + RevOps"). The suggestions are now written for the research
+  offer, the one Market proposes, so a campaign started there uses them (tested through the
+  routes). A campaign named for another offer, or one started before setup found an offer,
+  still gets the asks: matching stays strict.
 - **A campaign on a channel or cell without suggestions** (a second campaign, a goal change)
   falls back to the asks.
 - **Watchlist checks could add examples later** (they read competitor pages too); not done
@@ -233,8 +250,10 @@ All conservative; each has a test and a mutation.
 - **Seen while checking, not changed (existing behavior):** Call 2's `[:18_000]` cut can split
   the seller block's JSON when fields are full of control characters (each written as 6
   characters; seller fields keep them); real text stays near 7,400 characters at every cap.
-  The seller block isn't bracket-escaped the way the new site block is. Call 1's theoretical
-  two-completion worst case ($0.146) is over its own 125,000-micro lease; unchanged here.
+  Call 1's theoretical two-completion worst case ($0.146) is over its own 125,000-micro lease.
+  Both are on the coordinator's go-live list. The seller block is now escaped in both setup
+  calls (`1ed2a21`); `content_plan.py` and `seller_profile.py` also wrap seller text in
+  `<untrusted_seller_data>` unescaped, and are PR #84's files, so they're untouched here.
 - `hook_source` records where the words came from when the draft was made, so a seller's edit
   keeps the note: it still says we suggested some of the words.
 
