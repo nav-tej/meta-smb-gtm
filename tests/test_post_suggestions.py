@@ -34,6 +34,7 @@ from src.clients.meta import (
     SPARK_OUTPUT_MICROS_PER_TOKEN,
     _inject_schema_instruction,
 )
+from src.models.campaigns import CampaignPostUpdateRequest
 from src.models.research_posts import FirstPostsLLMOutput
 from src.models.research_run import MarketResearchLLMOutput, SimilarBusinessCandidateLLM
 from src.models.seller import SellerMemoryEntry
@@ -328,7 +329,10 @@ def _research_meta(similar: list[dict[str, Any]] | None = None) -> dict[str, Any
                 "domain": "gtmpartners.com",
                 "url": "https://gtmpartners.com/",
                 "page_description": "Go-to-market advisory for B2B software.",
-                "example_lines": ["Plans your sales team will actually use"],
+                "example_lines": [
+                    "Plans your sales team will actually use",
+                    "Advisory for 50 software teams a year",
+                ],
             },
             {"id": "bad id with spaces", "example_lines": ["Never sent anywhere at all"]},
             {"id": "research-similar-unverified", "verified": False, "example_lines": ["Nope x"]},
@@ -687,10 +691,11 @@ def test_nulls_duplicates_and_inspired_by_ids_are_filtered() -> None:
 
 def test_call2_checks_against_the_seller_s_words_only_never_the_playbook_or_a_competitor() -> None:
     """A number the cell's own words hold ("the first 140 characters") isn't the seller's, and a
-    similar business's words or name are never allowed because Call 2 saw them."""
+    similar business's words, numbers ("Advisory for 50 software teams a year") or name are
+    never allowed because Call 2 saw them."""
 
-    def item(step: int, text: str) -> dict[str, Any]:
-        return {"structure_id": "myth-reality", "step": step, "text": text, "inspired_by": []}
+    def item(step: int, text: str, structure: str = "myth-reality") -> dict[str, Any]:
+        return {"structure_id": structure, "step": step, "text": text, "inspired_by": []}
 
     fake = FakeMuse(
         "custom",
@@ -698,6 +703,7 @@ def test_call2_checks_against_the_seller_s_words_only_never_the_playbook_or_a_co
             item(0, "Founders read the first 140 words of a post."),
             item(1, "Plans your sales team will actually use, every week."),
             item(2, "Kalungi would hire first; I write the plan first."),
+            item(0, "I take on 50 founders a year.", "problem-change-lesson"),
         ],
     )
     result = _run_call2(fake)
@@ -1131,6 +1137,22 @@ def test_a_suggestion_an_earlier_post_used_is_never_used_again() -> None:
     _, (fourth,) = _drafts(doc, 1)
     assert fourth["structure_id"] == "myth-reality"
     assert (fourth["hook"], fourth["hook_source"]) == (_asks("myth-reality")[0], "ask")
+
+
+def test_a_suggestion_stays_used_after_the_seller_rewrites_the_post_that_used_it() -> None:
+    doc = _services(facts=0)
+    doc["post_suggestions"] = _all_suggestions()
+    doc, (first,) = _drafts(doc, 1)
+    assert first["hook"] == GOOD_LINES[("problem-change-lesson", 0)]
+    # The seller replaces the suggested opening; the post still records which one it used.
+    doc, edited, _ = campaigns.update_post(
+        doc, SERVICES_CAMPAIGN, first["id"], {"hook": "My own opening line."}
+    )
+    assert edited["suggestion_ids"] == first["suggestion_ids"]
+    assert "suggestion_ids" not in CampaignPostUpdateRequest.model_fields
+    _, (_second, third) = _drafts(doc, 2)
+    assert third["structure_id"] == "problem-change-lesson"
+    assert (third["hook"], third["hook_source"]) == (_asks("problem-change-lesson")[0], "ask")
 
 
 def test_drafts_fall_back_to_the_asks_without_suggestions() -> None:
