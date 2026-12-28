@@ -18,8 +18,9 @@ offer's `reading`.
 |---|---|---|
 | 3 | Drafts built per structure step: suggestion, else the seller's own words, else the ask. Research becomes `evidence` | in progress |
 | 4 | Suggestions first; no line repeats across a campaign | in progress |
-| 5 | The seller's real channel, with `channel_source` and `guess` on Market's proposal | in progress |
-| 8 | `generated`, server `edited_share`, `skip_reason`, curation by score, `angle_reason` | in progress |
+| 5 | The seller's real channel, with `channel_source` and `channel_guess` on Market's proposal | done, `ec99220` |
+| 8a | `generated`, server `edited_share` (checked against today.js in Node), `skip_reason` + `skipped_at` | done, `c85a7d4` |
+| 8b | Curation by score from the campaign's own posts, `angle_reason` | in progress |
 
 ## Plan (how each fix works)
 
