@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import secrets
+from collections import Counter
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
@@ -39,6 +40,7 @@ from src.models.campaigns import (
     NextChange,
     Observed,
     PostResultAction,
+    SkipReason,
 )
 from src.models.content_plan import Channel
 from src.models.outcome import (
@@ -1561,6 +1563,9 @@ def create_post(
         "hook": hook,
         "caption": caption,
         "cta": cta[:220],
+        # The words as first written (Dec 28). A PATCH never changes them, so "posted" can
+        # measure the seller's rewrite (`edited_share`) and later drafts know what was said.
+        "generated": {"hook": hook, "caption": caption, "cta": cta[:220]},
         # The saved fact the draft opened with ("" when it asked for its first step). Not
         # editable, so a seller's edit never frees the fact for another angle.
         "opened_with": opened_with,
@@ -1586,6 +1591,53 @@ def create_post(
     if len(json.dumps(raw, separators=(",", ":"), ensure_ascii=False).encode()) > POSTS_BYTE_BUDGET:
         raise CampaignError(409, "Your saved campaign posts are full.")
     return {**document, "campaign_posts": raw}, post, True
+
+
+# What a PATCH may change on a campaign post (`CampaignPostUpdateRequest`).
+EDITABLE = frozenset(
+    {
+        "hook",
+        "caption",
+        "cta",
+        "destination_url",
+        "destination_source",
+        "photo_url",
+        "status",
+        "skip_reason",
+    }
+)
+SKIP_REASONS = frozenset(SkipReason.__args__)  # type: ignore[attr-defined]
+# JavaScript's `\s`, which `computeEditedShare` in today.js trims and collapses.
+_JS_SPACE = re.compile(r"[\t\n\v\f\r    -     　﻿]+")
+
+
+def _post_words(post: dict[str, Any]) -> str:
+    """A post's opening line and caption, the words Create measures a rewrite on."""
+    hook = post.get("hook") if isinstance(post.get("hook"), str) else ""
+    caption = post.get("caption") if isinstance(post.get("caption"), str) else ""
+    return f"{hook}\n{caption}"
+
+
+def edited_share(generated: str, final: str) -> float:
+    """How much the seller rewrote, 0 to 1: `computeEditedShare` in today.js before its buckets,
+    so the server and the analytics agree. Both texts are trimmed with whitespace runs made one
+    space, then split on spaces; the share is 1 minus the final words found among ours (each as
+    often as ours had it) over the longer word count. No words of ours, or the same text, is 0."""
+    ours = _JS_SPACE.sub(" ", generated).strip(" ")
+    theirs = _JS_SPACE.sub(" ", final).strip(" ")
+    if not ours or ours == theirs:
+        return 0.0
+    ours_words, their_words = ours.split(" "), theirs.split(" ")
+    left = Counter(ours_words)
+    kept = 0
+    for word in their_words:
+        if left[word] > 0:
+            kept += 1
+            left[word] -= 1
+    changed = 1 - kept / max(len(ours_words), len(their_words), 1)
+    # Four places keep every bucket edge (0.5, and curation's 0.6) on the same side for any
+    # post a draft can hold.
+    return round(max(changed, 0.0), 4)
 
 
 def update_post(
@@ -1620,7 +1672,9 @@ def update_post(
         raise CampaignError(409, "This post is already posted. Its words are saved.")
     updated = dict(post)
     for key, value in changes.items():
-        if value is None:
+        # Only what Create edits. `generated`, `edited_share`, `skipped_at` and where the words
+        # came from are written here or by `create_post`, never by a PATCH.
+        if value is None or key not in EDITABLE or key == "skip_reason":
             continue
         if key in ("hook", "caption", "cta"):
             value = _clean_text(value)
@@ -1643,6 +1697,20 @@ def update_post(
         updated[key] = value
     if updated.get("status") == "posted" and post.get("status") != "posted":
         updated["posted_at"] = _now(now)
+        # How much of our words the seller rewrote (Dec 28): the words as first written against
+        # the words posted. A post made before `generated` existed has nothing to compare.
+        generated = post.get("generated")
+        if isinstance(generated, dict):
+            updated["edited_share"] = edited_share(_post_words(generated), _post_words(updated))
+    if updated.get("status") == "skipped":
+        if post.get("status") != "skipped":
+            updated["skipped_at"] = _now(now)
+        if changes.get("skip_reason") in SKIP_REASONS:
+            updated["skip_reason"] = changes["skip_reason"]
+    elif post.get("status") == "skipped":
+        # Brought back: the skip and its reason no longer describe the post.
+        updated.pop("skipped_at", None)
+        updated.pop("skip_reason", None)
     if updated == post:
         return document, post, False
     raw[index] = updated

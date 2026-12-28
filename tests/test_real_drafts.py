@@ -10,13 +10,22 @@ call, no account.
 from __future__ import annotations
 
 import copy
+import json
+import random
+import shutil
+import subprocess
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from src.models.campaigns import CampaignCreateRequest
-from src.services import campaigns, playbooks
+from src.models.campaigns import CampaignCreateRequest, CampaignPostUpdateRequest
+from src.models.starter_posts import StarterPostRequest
+from src.services import campaigns, playbooks, starter_posts
+from tests.test_campaigns import OWNER, SAME_ORIGIN, client, server  # noqa: F401
 
+STATIC = Path(__file__).resolve().parent.parent / "src" / "api" / "static"
 STAMP = "2026-12-20T09:00:00+00:00"
 SVC_CAMPAIGN = "cmp_0c0a5e1f2a3b"
 ART_CAMPAIGN = "cmp_0a7e1f2a3b4c"
@@ -399,3 +408,207 @@ def test_markets_proposal_says_when_the_channel_is_a_guess() -> None:
     unchanged = copy.deepcopy(doc)
     campaigns.market(doc)
     assert doc == unchanged
+
+
+# ---------- fix 8: signals on each campaign post ----------
+
+EDITS = {"hook": "My own first line.", "caption": "My own caption.", "cta": "Write to me."}
+
+
+def test_generated_keeps_the_first_words_and_no_patch_changes_it() -> None:
+    doc = consultant()
+    doc, post, _ = campaigns.create_post(doc, SVC_CAMPAIGN, "request-001")
+    first = copy.deepcopy(post["generated"])
+    assert first == {"hook": post["hook"], "caption": post["caption"], "cta": post["cta"]}
+    forged = {
+        "generated": {"hook": "forged"},
+        "edited_share": 0,
+        "skipped_at": STAMP,
+        "posted_at": STAMP,
+        "hook_source": "suggestion",
+    }
+    doc, edited, _ = campaigns.update_post(doc, SVC_CAMPAIGN, post["id"], {**EDITS, **forged})
+    assert edited["generated"] == first
+    assert (edited["hook"], edited["caption"], edited["cta"]) == tuple(EDITS.values())
+    assert "edited_share" not in edited and "skipped_at" not in edited
+    assert (edited["posted_at"], edited["hook_source"]) == (None, post["hook_source"])
+    doc, posted, _ = campaigns.update_post(doc, SVC_CAMPAIGN, post["id"], {"status": "posted"})
+    assert posted["generated"] == first
+    for field in ("generated", "edited_share", "skipped_at", "posted_at"):
+        assert field not in CampaignPostUpdateRequest.model_fields
+
+
+def _posted_share(hook: str, caption: str) -> float:
+    doc = consultant()
+    doc, post, _ = campaigns.create_post(doc, SVC_CAMPAIGN, "request-001")
+    post_id = post["id"]
+    doc, _, _ = campaigns.update_post(
+        doc, SVC_CAMPAIGN, post_id, {"hook": hook, "caption": caption}
+    )
+    _, posted, _ = campaigns.update_post(doc, SVC_CAMPAIGN, post_id, {"status": "posted"})
+    return posted["edited_share"]
+
+
+def test_posting_stores_how_much_of_our_words_the_seller_rewrote() -> None:
+    doc = consultant()
+    doc, post, _ = campaigns.create_post(doc, SVC_CAMPAIGN, "request-001")
+    _, posted, _ = campaigns.update_post(doc, SVC_CAMPAIGN, post["id"], {"status": "posted"})
+    assert posted["edited_share"] == 0.0
+    ours = f"{post['hook']}\n{post['caption']}"
+    assert _posted_share("Totally new words here.", "Nothing kept.") == campaigns.edited_share(
+        ours, "Totally new words here.\nNothing kept."
+    )
+    assert _posted_share("Totally", "new") == 1.0
+    # A post made before Dec 28 has no first words to compare: unknown, never 0.
+    doc, post, _ = campaigns.create_post(consultant(), SVC_CAMPAIGN, "request-001")
+    del doc["campaign_posts"][-1]["generated"]
+    _, old, _ = campaigns.update_post(doc, SVC_CAMPAIGN, post["id"], {"status": "posted"})
+    assert "edited_share" not in old
+
+
+@pytest.mark.parametrize(
+    "ours,theirs,share",
+    [
+        ("a b c d", "a b c d", 0.0),
+        ("a b c d", "  a\n b  c\td ", 0.0),
+        ("a b c d", "a b c", 0.25),
+        ("a b", "a b c d", 0.5),
+        ("a a b", "a b b", 0.3333),
+        ("a b c d", "w x y z", 1.0),
+        ("", "anything at all", 0.0),
+        # JavaScript's \s has no U+0085, so it stays inside the word, as on the page.
+        ("a\x85b c", "a b c", 0.6667),
+    ],
+)
+def test_edited_share_is_the_pages_formula(ours: str, theirs: str, share: float) -> None:
+    assert campaigns.edited_share(ours, theirs) == share
+
+
+def _bucket(share: float) -> str:
+    return "none" if share <= 0 else "under_half" if share < 0.5 else "over_half"
+
+
+def _js_function(src: str, name: str) -> str:
+    start = src.index(f"  function {name}(")
+    end = src.index("\n  }\n", start) + len("\n  }\n")
+    return src[start:end]
+
+
+def test_the_server_and_the_analytics_put_every_rewrite_in_the_same_bucket() -> None:
+    """`edited_share` on the post and `post_marked_posted`'s bucket come from one formula: the
+    page's own function, run in Node on the same pairs."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    rng = random.Random(28)
+    words = ["pipeline", "stage", "report", "I", "we", "the", "a", "CRM", "team", "call"]
+    cases = [
+        ["one two three four five six seven eight nine ten", "one two three four five"],
+        ["one two three four", "one two three four five six seven eight"],
+        ["Same words﻿here", "Same words here"],
+        ["line\nbreak", "line break"],
+        ["", ""],
+        [" ", "x"],
+    ]
+    for _ in range(200):
+        ours = [rng.choice(words) for _ in range(rng.randint(1, 14))]
+        theirs = [w for w in ours if rng.random() > 0.4] + [
+            rng.choice(words) for _ in range(rng.randint(0, 6))
+        ]
+        rng.shuffle(theirs)
+        cases.append([" ".join(ours), "  ".join(theirs)])
+    script = (
+        _js_function((STATIC / "today.js").read_text(encoding="utf-8"), "computeEditedShare")
+        + "\nconst cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
+        + "\nprocess.stdout.write(JSON.stringify(cases.map(([a, b]) => computeEditedShare(a, b))));"
+    )
+    run = subprocess.run(
+        [node, "-e", script],
+        input=json.dumps(cases),
+        capture_output=True,
+        text=True,
+        timeout=20,
+        check=True,
+    )
+    page = json.loads(run.stdout)
+    assert len(page) == len(cases)
+    for (ours, theirs), bucket in zip(cases, page, strict=True):
+        assert _bucket(campaigns.edited_share(ours, theirs)) == bucket, (ours, theirs)
+
+
+def test_a_skip_keeps_its_reason_and_time_and_bringing_it_back_clears_both() -> None:
+    when = datetime(2026, 12, 21, 10, tzinfo=UTC)
+    later = when + timedelta(hours=1)
+    doc, post, _ = campaigns.create_post(consultant(), SVC_CAMPAIGN, "request-001")
+    pid = post["id"]
+    doc, skipped, _ = campaigns.update_post(
+        doc, SVC_CAMPAIGN, pid, {"status": "skipped", "skip_reason": "not_my_voice"}, now=when
+    )
+    assert (skipped["skip_reason"], skipped["skipped_at"]) == ("not_my_voice", when.isoformat())
+    # A reason picked after the skip changes the reason, not when it was skipped.
+    doc, again, _ = campaigns.update_post(
+        doc, SVC_CAMPAIGN, pid, {"skip_reason": "no_time"}, now=later
+    )
+    assert (again["skip_reason"], again["skipped_at"]) == ("no_time", when.isoformat())
+    doc, back, _ = campaigns.update_post(doc, SVC_CAMPAIGN, pid, {"status": "draft"}, now=later)
+    assert "skip_reason" not in back and "skipped_at" not in back
+    # A skip without a reason is still a skip.
+    doc, plain, _ = campaigns.update_post(doc, SVC_CAMPAIGN, pid, {"status": "skipped"}, now=later)
+    assert plain["skipped_at"] == later.isoformat() and "skip_reason" not in plain
+    # A reason without a skip is ignored, never a refusal that loses the seller's post.
+    doc, other, _ = campaigns.create_post(doc, SVC_CAMPAIGN, "request-002")
+    _, kept, changed = campaigns.update_post(
+        doc, SVC_CAMPAIGN, other["id"], {"skip_reason": "other"}
+    )
+    assert "skip_reason" not in kept and not changed
+    assert set(campaigns.SKIP_REASONS) == {
+        "not_my_voice",
+        "not_true",
+        "wrong_audience",
+        "no_time",
+        "other",
+    }
+
+
+def test_the_route_keeps_a_skip_reason_and_refuses_an_unknown_one(server: dict[str, Any]) -> None:  # noqa: F811
+    doc, draft, _ = campaigns.create_post(art_shop(), ART_CAMPAIGN, "request-001")
+    server["doc"] = doc
+    path = f"/api/v1/campaigns/{ART_CAMPAIGN}/posts/{draft['id']}"
+    with client() as c:
+        for bad in ("bored", "NOT_TRUE", "", 3):
+            refused = c.patch(
+                path,
+                json={
+                    "status": "skipped",
+                    "skip_reason": bad,
+                    "expected_owner": OWNER,
+                    "expected_version": 7,
+                },
+                headers=SAME_ORIGIN,
+            )
+            assert refused.status_code == 422, (bad, refused.text)
+        assert server["saves"] == []
+        kept = c.patch(
+            path,
+            json={
+                "status": "skipped",
+                "skip_reason": "not_true",
+                "generated": {"hook": "forged"},
+                "expected_owner": OWNER,
+                "expected_version": 7,
+            },
+            headers=SAME_ORIGIN,
+        )
+        assert kept.status_code == 200, kept.text
+    stored = server["doc"]["campaign_posts"][-1]
+    assert stored["skip_reason"] == "not_true" and stored["skipped_at"]
+    assert stored["generated"] == draft["generated"]
+
+
+def test_starter_posts_never_get_the_new_fields() -> None:
+    """A starter's words never leave the browser (Dec 26): none of the signals go there."""
+    new = {"generated", "edited_share", "skip_reason", "skipped_at", "evidence", "angle_reason"}
+    assert not new & set(StarterPostRequest.model_fields)
+    body = StarterPostRequest(flow_id="flow-abc123", title="Indigo Tide", channel="instagram")
+    _, post, _ = starter_posts.with_post({}, body, datetime(2026, 12, 21, tzinfo=UTC))
+    assert not new & set(post)
