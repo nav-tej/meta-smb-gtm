@@ -625,6 +625,7 @@ def test_corrections_stop_stale_claims_entering_context() -> None:
     doc_one["outcomes"][0]["inquiries"] = 1
     doc_one["outcomes"][0]["updated_at"] = (NOW + timedelta(hours=1)).isoformat()
     ctx_one = gm.memory_context(doc_one)
+    assert gm.read_memory(doc_one).learnings[0].status == "retired"
     assert [row["text"] for row in ctx_one["learnings"]] == [
         "Problem-first posts brought in inquiries.",
         "Short direct sentences fit best.",
@@ -833,6 +834,7 @@ def test_market_trends_reject_unverified_peers_and_error_only_checks() -> None:
             "id": "chk-unchanged",
             "status": "unchanged",
             "checked_at": NOW.isoformat(),
+            "new_pages": [{"loc": "https://unchanged-check.test/old-diff"}],
         },
         "https://empty-diff-check.test": {
             "id": "chk-empty-diff",
