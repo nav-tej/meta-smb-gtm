@@ -422,3 +422,254 @@ def test_weekly_plan_email_shows_escaped_growth_memory_section_when_present(
         {**doc, "mode": "sample"}, "https://app.invalid/unsubscribe"
     )
     assert "What we learned" not in sample_html
+
+
+def test_collect_new_evidence_preserves_competitor_price_changes_and_hints() -> None:
+    """old_price, new_price, and price_hint from competitor_checks survive into refresh input."""
+    doc = _paid_workspace_doc()
+    checks = [
+        {
+            "url": "https://peerrevops.example",
+            "name": "Peer RevOps",
+            "status": "changed",
+            "checked_at": "2026-12-29T10:00:00+00:00",
+            "new_pages": [
+                {
+                    "loc": "https://peerrevops.example/audit",
+                    "title": "Pipeline Audit",
+                    "price_hint": "$2,500",
+                }
+            ],
+            "price_changes": [
+                {
+                    "loc": "https://peerrevops.example/sprint",
+                    "title": "RevOps Sprint",
+                    "old_price": "$4,000",
+                    "new_price": "$4,500",
+                }
+            ],
+        }
+    ]
+    ev = growth_memory_refresh.collect_new_evidence(doc, check_results=checks)
+    assert len(ev.site_changes) == 1
+    assert ev.site_changes[0]["new_pages"][0]["price_hint"] == "$2,500"
+    assert ev.site_changes[0]["price_changes"][0]["old_price"] == "$4,000"
+    assert ev.site_changes[0]["price_changes"][0]["new_price"] == "$4,500"
+
+
+@pytest.mark.asyncio
+async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Invalid hook concepts dropped by validate() still allow up to 4 valid ones to survive."""
+    monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
+    get_settings.cache_clear()
+
+    async def fake_auth(**kwargs):
+        return "op-starve-1"
+
+    async def fake_finish(status, *, operation_id=None):
+        return None
+
+    monkeypatch.setattr(growth_memory_refresh.usage_meter, "authorize_operation", fake_auth)
+    monkeypatch.setattr(growth_memory_refresh.usage_meter, "finish_operation", fake_finish)
+
+    doc = _paid_workspace_doc()
+    client = _ScriptedClient(
+        {
+            "memory_updates": {},
+            "hook_concepts": [
+                # Invalid #1 (avoid word "synergy") and Invalid #2 (fabricated number 99%)
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "myth-reality",
+                    "angle": "belief_vs_reality",
+                    "text": "Our synergy model fixes everything.",
+                },
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "myth-reality",
+                    "angle": "belief_vs_reality",
+                    "text": "99% of SaaS teams miss this stage bug.",
+                },
+                # 4 valid hooks after the 2 invalid ones
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "myth-reality",
+                    "angle": "belief_vs_reality",
+                    "text": "Most teams think more leads fix broken pipeline handoffs.",
+                },
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "problem-change-lesson",
+                    "angle": "client_problem",
+                    "text": (
+                        "Pipeline reviews stall when marketing and sales use different "
+                        "stage labels."
+                    ),
+                },
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "myth-reality",
+                    "angle": "belief_vs_reality",
+                    "text": "Adding another dashboard rarely fixes messy handoff notes.",
+                },
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "problem-change-lesson",
+                    "angle": "client_problem",
+                    "text": "We map every handoff stage before touching CRM automation.",
+                },
+            ],
+        }
+    )
+    try:
+        res = await growth_memory_refresh.run_paid_refresh(
+            "user-paid-1", doc, plan="starter", client=client, now=NOW
+        )
+    finally:
+        get_settings.cache_clear()
+    assert res.status == "refreshed"
+    assert res.experiments_added == 4
+
+
+def test_weekly_plan_email_prioritizes_works_learning_over_open_question(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cfg = Settings(
+        app_url="https://app.invalid",
+        email_postal_address="123 Example Street",
+        email_reply_to="hello@example.invalid",
+    )
+    monkeypatch.setattr(weekly_plan_email, "get_settings", lambda: cfg)
+    monkeypatch.setattr(digest_email, "get_settings", lambda: cfg)
+
+    doc = _paid_workspace_doc()
+    doc, _, _ = growth_memory.merge(
+        doc,
+        {
+            "learnings_to_add": [
+                {
+                    "kind": "open_question",
+                    "text": "Should we try shorter captions on Tuesdays?",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
+                },
+                {
+                    "kind": "works",
+                    "text": "Stage teardown posts brought in 2 inquiries.",
+                    "evidence": ["cpost_aaaaaaaaaaaa", "out-new-1"],
+                },
+            ]
+        },
+        now=NOW,
+    )
+    _, html_body, text_body = weekly_plan_email.render_weekly_plan(
+        doc, "https://app.invalid/unsubscribe"
+    )
+    assert "Stage teardown posts brought in 2 inquiries." in html_body
+    assert "Should we try shorter captions on Tuesdays?" not in text_body
+
+
+def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cron refresh skips when live_available=False and does not count 409 conflict saves."""
+    from fastapi.testclient import TestClient
+
+    from src.api.main import app
+
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-test-32-chars-minimum-ok")
+    monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ENABLED", "true")
+    monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
+    get_settings.cache_clear()
+
+    refresh_calls: list[str] = []
+    save_calls: list[str] = []
+
+    async def fake_claim_due(limit: int, lease_seconds: int):
+        return [
+            {"user_id": "user-exhausted-1"},
+            {"user_id": "user-conflict-2"},
+        ]
+
+    async def fake_confirmed(user_id: str) -> bool:
+        return True
+
+    async def fake_load_doc(user_id: str):
+        return {
+            "onboarding": {
+                "business_name": "Harbor",
+                "competitors": [{"name": "Peer", "url": "https://peerrevops.example"}],
+            },
+            "preferences": {
+                "competitor_entries": [
+                    {"name": "Peer", "url": "https://peerrevops.example", "selected": True}
+                ]
+            },
+        }
+
+    async def fake_get_checks(user_id: str, **kwargs):
+        return {}
+
+    async def fake_run_checks(*args, **kwargs):
+        return (
+            [
+                {
+                    "url": "https://peerrevops.example",
+                    "status": "changed",
+                    "checked_at": NOW.isoformat(),
+                    "new_pages": [{"loc": "https://peerrevops.example/new", "title": "New"}],
+                }
+            ],
+            {},
+            {},
+        )
+
+    async def fake_save_checks(*args, **kwargs):
+        return None
+
+    class _FakeSupabase:
+        async def rpc(self, name: str, params: dict[str, Any]):
+            uid = params.get("p_user_id")
+            if name == "muse_usage_status":
+                if uid == "user-exhausted-1":
+                    return {"allowed": True, "plan": "starter", "live_available": False}
+                return {"allowed": True, "plan": "starter", "live_available": True}
+            if name == "muse_save_workspace":
+                save_calls.append(str(uid))
+                return {"allowed": False, "status_code": 409}
+            return {"allowed": True}
+
+        async def workspace(self, user_id: str):
+            return [{"document": _paid_workspace_doc(), "version": 5}]
+
+    async def fake_run_paid_refresh(user_id: str, ws_doc: dict[str, Any], **kwargs):
+        refresh_calls.append(user_id)
+        return growth_memory_refresh.RefreshOutcome(status="refreshed", document=ws_doc)
+
+    monkeypatch.setattr("src.services.watchlist_store.claim_due", fake_claim_due)
+    monkeypatch.setattr("src.services.watchlist_store.is_email_confirmed", fake_confirmed)
+    monkeypatch.setattr("src.services.watchlist_store.load_workspace_document", fake_load_doc)
+    monkeypatch.setattr("src.services.watchlist_store.get_checks", fake_get_checks)
+    monkeypatch.setattr("src.services.watchlist_store.save_checks", fake_save_checks)
+    monkeypatch.setattr("src.api.intel.run_watchlist_checks", fake_run_checks)
+    monkeypatch.setattr("src.clients.supabase.get_supabase_client", lambda: _FakeSupabase())
+    monkeypatch.setattr(
+        "src.services.growth_memory_refresh.run_paid_refresh", fake_run_paid_refresh
+    )
+
+    try:
+        client = TestClient(app)
+        resp = client.get(
+            "/api/v1/watchlist/run",
+            headers={"Authorization": "Bearer cron-secret-test-32-chars-minimum-ok"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["sellers_checked"] == 2
+    assert resp.json()["errors"] == 0
+    # Exhausted quota user was skipped; conflict user ran refresh, got 409 on save, did not crash.
+    assert refresh_calls == ["user-conflict-2"]
+    assert save_calls == ["user-conflict-2"]

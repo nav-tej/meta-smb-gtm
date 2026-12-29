@@ -250,7 +250,26 @@ def collect_new_evidence(
                 {
                     "loc": p.get("loc"),
                     "title": str(p.get("title") or "")[:140],
-                    **({"price": p.get("price")} if p.get("price") else {}),
+                    **(
+                        {"price_hint": str(p["price_hint"])[:60]}
+                        if isinstance(p.get("price_hint"), str) and p["price_hint"].strip()
+                        else {}
+                    ),
+                    **(
+                        {"old_price": str(p["old_price"])[:60]}
+                        if isinstance(p.get("old_price"), str) and p["old_price"].strip()
+                        else {}
+                    ),
+                    **(
+                        {"new_price": str(p["new_price"])[:60]}
+                        if isinstance(p.get("new_price"), str) and p["new_price"].strip()
+                        else {}
+                    ),
+                    **(
+                        {"price": str(p["price"])[:60]}
+                        if isinstance(p.get("price"), str) and p["price"].strip()
+                        else {}
+                    ),
                 }
                 for p in (check.get(k) or [])[:5]
                 if isinstance(p, dict) and p.get("loc")
@@ -386,7 +405,7 @@ def _validate_and_store_experiments(
         struct_ids = {s.id for s in cell.structures}
         raw_for_validate: list[dict[str, Any]] = []
         meta_by_text: dict[str, HookConceptLLM] = {}
-        for item in items[:MAX_EXPERIMENTS_PER_CAMPAIGN]:
+        for item in items:
             if item.structure_id not in struct_ids or item.angle not in ANGLE_LABELS:
                 continue
             raw_for_validate.append(
@@ -553,6 +572,8 @@ async def run_paid_refresh(
                 )
             except Exception as err:
                 logger.warning("Failed finishing refresh operation (%s)", type(err).__name__)
+        else:
+            usage_meter.clear_request_context()
 
     now_iso = current.isoformat()
     changed_comp_ids: list[str] = []

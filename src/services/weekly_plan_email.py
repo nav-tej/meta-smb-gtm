@@ -264,7 +264,20 @@ def render_weekly_plan(
         text.append(f"{label}\n{content}\n{action}: {link}")
     if own_document(document):
         mem = growth_memory.read_memory(document)
-        active_learnings = [item for item in mem.learnings if item.status == "active"]
+        kind_rank = {
+            "works": 0,
+            "doesnt_work": 1,
+            "voice": 2,
+            "audience": 3,
+            "market_trend": 4,
+            "competitor_pattern": 5,
+            "open_question": 6,
+        }
+        conf_rank = {"strong": 0, "repeated": 1, "early": 2}
+        active_learnings = sorted(
+            (item for item in mem.learnings if item.status == "active"),
+            key=lambda item: (kind_rank.get(item.kind, 9), conf_rank.get(item.confidence, 9)),
+        )
         learned_lines: list[str] = []
         if active_learnings:
             learned_lines.append(active_learnings[0].text)
