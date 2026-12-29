@@ -13,7 +13,11 @@ from typing import Any, Literal
 
 from src.clients.supabase import SupabaseError, get_supabase_client
 from src.config import get_settings
-from src.services.competitor_checks import MAX_STORED_PAGES_PER_COMPETITOR, normalize_competitor_url
+from src.services.competitor_checks import (
+    MAX_STORED_PAGES_PER_COMPETITOR,
+    competitor_lines,
+    normalize_competitor_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +31,18 @@ def auto_check_enabled() -> bool:
     return bool(get_settings().watchlist_auto_check_enabled)
 
 
-def _normalize_table_checks(raw_checks: Any) -> dict[str, dict[str, Any]]:
+def display_check(check: dict[str, Any]) -> dict[str, Any]:
+    """Never copy private snapshot fields into a result or browser response."""
+    return {
+        k: v
+        for k, v in check.items()
+        if k not in ("pages", "competitor_lines", "snapshot_trimmed", "snapshot")
+    }
+
+
+def _normalize_table_checks(
+    raw_checks: Any, *, with_snapshots: bool = False
+) -> dict[str, dict[str, Any]]:
     by_url: dict[str, dict[str, Any]] = {}
     if not isinstance(raw_checks, list):
         return by_url
@@ -38,7 +53,7 @@ def _normalize_table_checks(raw_checks: Any) -> dict[str, dict[str, Any]]:
         if not site_url:
             continue
         result = row.get("result") if isinstance(row.get("result"), dict) else {}
-        merged = dict(result)
+        merged = display_check(result)
         merged["url"] = site_url
         merged["status"] = str(row.get("status") or merged.get("status") or "")
         merged["source"] = str(row.get("source") or merged.get("source") or "manual")
@@ -47,8 +62,16 @@ def _normalize_table_checks(raw_checks: Any) -> dict[str, dict[str, Any]]:
         merged["error"] = str(row.get("error") or merged.get("error") or "")
         merged["partial"] = bool(row.get("partial", merged.get("partial", False)))
         snap = row.get("snapshot")
-        if isinstance(snap, dict) and isinstance(snap.get("pages"), list):
-            merged["pages"] = snap["pages"]
+        if with_snapshots and isinstance(snap, dict):
+            if isinstance(snap.get("pages"), list):
+                merged["pages"] = snap["pages"]
+            if snap.get("snapshot_trimmed") is True:
+                merged["snapshot_trimmed"] = True
+            lines = competitor_lines(
+                site_url, snap.get("competitor_lines"), checked_at=merged["checked_at"]
+            )
+            if lines:
+                merged["competitor_lines"] = lines
         by_url[site_url] = merged
     return by_url
 
@@ -82,7 +105,7 @@ async def get_checks(
     sched_raw = data.get("schedule") if isinstance(data.get("schedule"), dict) else {}
     return {
         "enabled": True,
-        "checks": _normalize_table_checks(data.get("checks")),
+        "checks": _normalize_table_checks(data.get("checks"), with_snapshots=with_snapshots),
         "schedule": {
             "paused": bool(sched_raw.get("paused", False)),
             "next_check_at": sched_raw.get("next_check_at"),
@@ -176,7 +199,16 @@ def _trim_snapshot_to_budget(snapshot: dict[str, Any], max_bytes: int) -> dict[s
     trimmed = dict(snapshot)
     pages = list(trimmed.get("pages") or []) if isinstance(trimmed.get("pages"), list) else []
     trimmed["pages"] = pages
+    # Keep the diff baseline intact whenever possible. Lines are newest first.
+    lines = list(trimmed.get("competitor_lines") or [])
+    if lines:
+        trimmed["competitor_lines"] = lines
+    while lines and _json_byte_len(trimmed) > max_bytes:
+        lines.pop()
+    if not lines:
+        trimmed.pop("competitor_lines", None)
     while pages and _json_byte_len(trimmed) > max_bytes:
+        trimmed["snapshot_trimmed"] = True
         pages.pop()
     return trimmed
 
@@ -194,14 +226,18 @@ def build_db_check_rows(
         stored = stored_by_url.get(site_url) or {}
         pages = stored.get("pages") if isinstance(stored.get("pages"), list) else []
         display_result = _trim_result_to_budget(
-            {k: v for k, v in item.items() if k != "pages"},
+            display_check(item),
             MAX_RESULT_JSON_BYTES,
         )
+        checked_at = str(stored.get("checked_at") or item.get("checked_at") or "")
+        lines = competitor_lines(site_url, stored.get("competitor_lines"), checked_at=checked_at)
         snapshot_obj = _trim_snapshot_to_budget(
             {
                 "pages": pages[:MAX_STORED_PAGES_PER_COMPETITOR],
-                "checked_at": str(stored.get("checked_at") or item.get("checked_at") or ""),
+                "checked_at": checked_at,
                 "partial": bool(stored.get("partial", item.get("partial", False))),
+                "competitor_lines": lines,
+                **({"snapshot_trimmed": True} if stored.get("snapshot_trimmed") else {}),
             },
             MAX_SNAPSHOT_JSON_BYTES,
         )
@@ -232,7 +268,7 @@ def merge_checks_for_display(
                 continue
             key = normalize_competitor_url(str(raw_key or val.get("url") or ""))
             if key:
-                entry = {k: v for k, v in val.items() if k != "pages"}
+                entry = display_check(val)
                 entry.setdefault("source", "manual")
                 merged[key] = entry
 
@@ -240,7 +276,7 @@ def merge_checks_for_display(
     if enabled and isinstance(table_data, dict):
         for key, val in (table_data.get("checks") or {}).items():
             if isinstance(val, dict):
-                merged[key] = {k: v for k, v in val.items() if k != "pages"}
+                merged[key] = display_check(val)
 
     sched = (
         table_data.get("schedule")

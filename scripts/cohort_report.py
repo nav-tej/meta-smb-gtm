@@ -33,6 +33,7 @@ from scripts.creator_test_report import (  # noqa: E402
     starter_publications,
     timestamp,
 )
+from scripts.what_works import WhatWorks  # noqa: E402
 
 # Deliberately constant: no account id, date, file contents or CLI text enters HogQL.
 EVENT_QUERY = (
@@ -213,6 +214,7 @@ async def build_report(
             if event["event"] == "post_marked_posted" and event["workspace"] == "own":
                 post_events[event["owner"]].append(event)
     cohorts: dict[datetime, list[dict[str, bool]]] = defaultdict(list)
+    works = WhatWorks()
     for account in accounts:
         owner = account["id"]
         document = await backend.document(owner)
@@ -220,6 +222,7 @@ async def build_report(
             continue
         all_posts = posts(document)
         signup = timestamp(account["created_at"])
+        works.add(document, signup, now)
         goal = goal_result(document, start=signup, end=now)
         cohorts[week_start(signup)].append(
             {
@@ -276,6 +279,7 @@ async def build_report(
             "",
         )
     )
+    summary.extend(works.markdown())
     return output.getvalue(), "\n".join(summary)
 
 
