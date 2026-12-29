@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Muse Growth Studio · What should I do next?</title>
+<style>
+* { box-sizing:border-box }
+:root { --ink:#123d33; --paper:#f7f5ee; --line:#d6d9ce; --lime:#e2f4ab; --muted:#576a61 }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.53 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
+main { max-width:1136px; padding:0 30px 32px; margin:auto }
+header, .row, nav, .tools, .check { display:flex; align-items:center; gap:12px; flex-wrap:wrap }
+header, .row { justify-content:space-between }
+header { padding:22px 0 16px; border-bottom:1px solid var(--line) }
+.logo { display:flex; align-items:center; gap:9px; font:600 26px Georgia,serif; letter-spacing:-1px }
+.logo svg { color:#39745b }
+.small, small, footer { font-size:13px; color:var(--muted) }
+h1,h2,p,blockquote { margin:0 }
+h1,h2,blockquote { font-family:Georgia,serif; font-weight:normal; line-height:1.12; text-wrap:pretty }
+h1 { font-size:clamp(35px,4.3vw,52px); letter-spacing:-.045em; margin:30px 0 10px }
+h2 { font-size:clamp(28px,3vw,37px); letter-spacing:-.035em }
+button,input { color:inherit; font:inherit }
+button { border:1px solid var(--line); padding:9px 16px; min-height:44px; font-weight:550; background:transparent; font-size:14px; border-radius:24px; cursor:pointer }
+button:hover { border-color:#427e61; background:#edf3df }
+button[aria-pressed="true"] { background:var(--ink); border-color:var(--ink); color:white }
+:focus-visible { outline:3px solid #c56829; outline-offset:3px }
+.reset { border:none; text-decoration:underline; text-underline-offset:4px; padding:8px }
+nav { margin:22px 0 18px; gap:8px }
+.grid { display:grid; grid-template-columns:1fr 1fr; gap:18px }
+.panel { padding:clamp(20px,3.2vw,34px); border-radius:22px; min-width:0 }
+.paper { background:#fffefa; border:1px solid var(--line) }
+.label { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.135em }
+.place { background:#eef1e9; padding:5px 10px; font-size:12px; font-weight:600; border-radius:8px }
+blockquote { font-size:clamp(22px,2.3vw,28px); margin:18px 0 16px; line-height:1.24; letter-spacing:-.025em }
+.line { border-top:1px solid var(--line); margin:21px 0 16px }
+.meta { font-size:14px; color:var(--muted); margin-top:6px }
+.meta b { font-weight:600; color:var(--ink) }
+.inputs { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:12px 0 8px }
+.inputs label { font-size:14px; font-weight:550 }
+input[type=number] { display:block; background:white; border:1px solid #a9b8af; border-radius:10px; margin-top:5px; padding:9px 12px; width:100%; min-width:0; font-size:23px; font-weight:600; font-variant-numeric:tabular-nums }
+.tools { gap:6px; margin-top:14px }
+.tools button { font-size:13px; padding:8px 12px }
+.green { background:#113f33; color:white; display:flex; flex-direction:column; gap:16px }
+.green .label { color:var(--lime) }
+#reason,.green .small { color:#daebe2 }
+.move { padding:17px 19px; border-radius:13px; background:var(--lime); color:var(--ink) }
+.move b { display:block; font-size:13px; margin-bottom:4px }
+#keep { margin-top:auto; font-size:14px; border-top:1px solid #447061; padding-top:13px }
+.memory { margin-top:18px; padding:20px 25px; display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:20px }
+.check { flex-wrap:nowrap; gap:11px; font-size:15px; cursor:pointer; min-height:44px }
+.check input { flex-shrink:0; width:21px; height:21px; margin:0; accent-color:var(--ink) }
+#example { border-left:2px solid #8fa195; padding-left:16px; font-family:Georgia,serif; font-size:18px }
+footer { margin-top:17px }
+@media (max-width:800px) {
+ main { padding:0 16px 24px } header { padding:12px 0 }
+ .grid,.memory { grid-template-columns:1fr; gap:12px }
+ .logo { font-size:23px } nav { gap:6px }
+ nav button { flex:1; padding:8px 9px; font-size:13px } .memory { padding:18px }
+ .reset { margin-left:auto }
+ h1 { margin-top:22px } .inputs label { font-size:13px }
+}
+@media (max-width:460px) {
+ header .small { max-width:110px; font-size:12px; text-align:right }
+ .tools { display:grid; grid-template-columns:repeat(2,1fr) }
+ .tools button { padding:8px 5px }
+ .row { gap:6px }
+ .inputs { gap:9px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+ <div class="logo"><svg width="28" height="28" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M16 1v30M1 16h30M5 5l22 22M5 27 27 5"/><circle cx="16" cy="16" r="4" fill="#e2f4ab"/></svg>Muse</div>
+ <span class="small">Product concept · Fictional results</span>
+</header>
+<h1>What should I do next?</h1>
+<p>Choose a seller and change the results. See what Muse would keep, change or check.</p>
+<nav aria-label="Example campaign">
+ <button aria-pressed="true" data-key="author">Author</button>
+ <button aria-pressed="false" data-key="artist">Artist</button>
+ <button aria-pressed="false" data-key="consultant">Consultant</button>
+ <button class="reset" id="reset">Reset</button>
+</nav>
+<div class="grid">
+ <section class="panel paper" aria-labelledby="prior">
+  <div class="row"><span class="label" id="prior">Last post</span><span class="place" id="place"></span></div>
+  <blockquote id="post"></blockquote>
+  <p class="meta"><b>Where you shared</b> · <span id="where"></span></p>
+  <p class="meta"><b>Where buyers went</b> · <span id="target"></span></p>
+  <div class="line"></div>
+  <p class="label" id="window"></p>
+  <div class="inputs">
+   <label><span>Page visits</span><input type="number" inputmode="numeric" id="visits" min="0" max="999999" placeholder="Unknown"></label>
+   <label><span id="metric"></span><input type="number" inputmode="numeric" id="goals" min="0" max="999999" placeholder="Unknown"></label>
+  </div>
+  <div class="small">Count each visitor once. Leave unknown counts blank.</div>
+  <div class="tools">
+   <button id="unknown">Unknown</button><button id="none">No visits</button>
+   <button id="zero">Visits only</button><button id="some">Converted</button>
+  </div>
+ </section>
+ <section class="panel green" aria-live="polite" aria-atomic="true" aria-labelledby="headline">
+  <div class="label" id="step"></div>
+  <h2 id="headline"></h2>
+  <p id="reason"></p>
+  <div class="move"><b id="change"></b><p id="action"></p></div>
+  <p id="keep"></p>
+  <p class="small" id="review"></p>
+ </section>
+</div>
+<section class="panel paper memory" aria-label="Preview a channel preference">
+ <div>
+  <span class="label">What Muse remembers</span>
+  <label class="check"><input type="checkbox" id="pref"><span id="preference"></span></label>
+  <p class="small">Switch sellers to see who this applies to. Uncheck to undo.</p>
+ </div>
+ <div><p id="example"></p><p class="meta" id="exampleNote"></p></div>
+</section>
+<footer>This offline demo uses sample data. Nothing is sent or posted. Refresh to clear your choices. Each suggestion is a test you can try.</footer>
+</main>
+<script>
+"use strict";
+const seller = {
+ author: {
+   place:"Instagram", post:"The lighthouse went dark at noon. Get the first chapter of Low Tide by email.",
+   where:"An excerpt on your feed", target:"The “Join my newsletter” form",
+   metric:"New subscribers", outcome:"new subscribers", days:7, visits:18, goals:0,
+   issue:"Check the signup page first.",
+   evidence:"The post promises a chapter. The form only mentions a newsletter. A reader might wonder what they’ll get.",
+   fix:"Try “Get chapter one of Low Tide by email” above the form. Test the opt-in and chapter delivery on your phone.",
+   retry:"Test another opening with the same chapter offer.",
+   hook:"Lead with the mystery in the first line. Keep one instruction for finding the signup link.",
+   repeat:"Keep the chapter offer. Try a different line from the same scene with the same signup link.",
+   extra:"If the next post also brings signups, try a guest excerpt in a partner newsletter with permission and its own link.",
+   short:"The lighthouse went dark at noon.",
+   long:"Low Tide begins on a quiet stretch of coast, just as the lighthouse goes dark at noon.",
+   pref:"Keep Instagram openings under ten words."
+ },
+ artist: {
+   place:"Pinterest", post:"A quiet corner for your morning coffee. See the speckled stoneware mug in my shop.",
+   where:"A pin on your handmade gifts board", target:"The full ceramics collection",
+   metric:"Orders", outcome:"orders", days:21, visits:26, goals:0,
+   issue:"Send buyers to the exact mug.",
+   evidence:"The pin features one mug and the link opens a collection. Visitors have to find it again.",
+   fix:"Point the pin at the mug’s listing. Check stock, shipping and checkout on mobile before sharing again.",
+   retry:"Test a more specific pin title.",
+   hook:"Try “Speckled stoneware mug for a coffee nook”. Keep the photo, item and listing unchanged.",
+   repeat:"Keep the mug and listing. Test a new photo of the same mug beside a coffee pot.",
+   extra:"If orders repeat, try an approved maker gift guide. Give it a separate listing link so you can check the source.",
+   short:"Speckled stoneware mug for your coffee nook",
+   long:"A quiet corner for morning coffee with a speckled stoneware mug",
+   pref:"Name the item first in Pinterest titles."
+ },
+ consultant: {
+   place:"LinkedIn", post:"Hiring your first marketer? Book a 20-minute call about what that person should own.",
+   where:"A post for founders on your profile", target:"Your general consulting page",
+   metric:"Qualified bookings", outcome:"qualified bookings", days:7, visits:12, goals:2,
+   issue:"Make the call easy to book.",
+   evidence:"The post offers a hiring conversation. The page lists all your consulting services without a direct way to book the call.",
+   fix:"Link straight to the matching appointment type. State who it fits and check that times are available.",
+   retry:"Open with the hiring decision.",
+   hook:"Try “Should your first marketer own pipeline or brand?” Keep the audience and call invitation the same.",
+   repeat:"Keep the founder audience and call offer. Open the next post with a question about what the first hire should own.",
+   extra:"If qualified calls repeat, ask a founder group that permits promotion about a short Q&A. Track its bookings separately.",
+   short:"What should your first marketer own?",
+   long:"Before you hire your first marketer, decide which business result they should own.",
+   pref:"Start LinkedIn posts with one question."
+ }
+};
+const $ = id => document.getElementById(id);
+const text = (id, value) => { $(id).textContent = value; };
+let current = "author";
+const memory = {};
+function draw() {
+ const s = seller[current];
+ const v = $("visits").valueAsNumber, n = $("goals").valueAsNumber;
+ const missing = Number.isNaN(n) || Number.isNaN(v);
+ const keep = "Keep the offer, audience and channel the same.";
+ const next = "Review after " + s.days + " days. Compare " + s.outcome + " and visits for the same period.";
+ let result;
+ if (!$("visits").validity.valid || !$("goals").validity.valid || n > v) {
+   result = ["Check the counts","These numbers need a second look.",
+     "In this example each visit can lead to at most one completed action.",
+     "Before deciding","Use whole numbers from 0 to 999,999 for the same page and period. Leave a number blank if it is missing.",
+     "No strategy change yet.",""];
+ } else if (missing) {
+   result = ["Missing evidence","Find the missing count.",
+     "An empty answer means you don’t know yet. It won’t count as a failed post.",
+     "Next step","Check the page report and the number of " + s.outcome + " for this link. If you can’t tell, use a separate link next time.",
+     "Keep your current post.","You can still plan another post while you wait."];
+ } else if (v === 0) {
+   result = ["Distribution","Find out who saw the post.",
+     "You reported no visits. We need to know whether the post reached anyone and whether the link worked.",
+     s.retry,s.hook + " Try this only after confirming exposure and a working link.",
+     "If reach was low, test one eligible placement with the same post first.", next];
+ } else if (n === 0) {
+   result = ["Customer experience",s.issue,
+     "You reported " + v + (v === 1 ? " visit" : " visits") + " and no " + s.outcome + ". " + s.evidence,
+     "Try one change",s.fix,"Keep the post and audience the same.",next];
+ } else {
+   result = ["Repeat the test","Try the same offer again.",
+     "You reported " + n + " of " + v + " visitors completed the action (" + (100*n/v).toLocaleString("en-US",{maximumSignificantDigits:3}) + "%). One post gives us a reason to try again.",
+     "Change one thing",s.repeat,keep + " " + s.extra,next];
+ }
+ ["step","headline","reason","change","action","keep","review"].forEach((id,i)=>text(id,result[i]));
+ text("example", "“" + (memory[current].short ? s.short : s.long) + "”");
+ text("exampleNote", (memory[current].short ? "Using your saved choice" : "Original style") +
+    " · Future " + s.place + " drafts only");
+}
+function select(key) {
+ current = key;
+ const s = seller[key];
+ if (!memory[key]) memory[key] = {visits:s.visits, goals:s.goals, short:false};
+ document.querySelectorAll("[data-key]").forEach(b => b.setAttribute("aria-pressed",String(b.dataset.key === key)));
+ for (const id of ["place","where","target","metric"]) text(id,s[id]);
+ text("post","“" + s.post + "”");
+ text("window", "Your last " + s.days + " days");
+ text("preference", s.pref);
+ $("pref").checked = memory[key].short;
+ for (const field of ["visits","goals"]) $(field).value = memory[key][field];
+ draw();
+}
+document.querySelectorAll("[data-key]").forEach(b => b.onclick = () => select(b.dataset.key));
+for (const id of ["visits","goals"]) $(id).oninput = () => {
+  memory[current][id] = $(id).value;
+  draw();
+};
+$("pref").onchange = () => { memory[current].short = $("pref").checked; draw(); };
+$("reset").onclick = () => { for (const key of Object.keys(memory)) delete memory[key]; select("author"); };
+for (const id of ["unknown","none","zero","some"]) $(id).onclick = () => {
+  const v = seller[current].visits;
+  const [visits,goals] = {unknown:["",""],none:[0,0],zero:[v,0],some:[v,3]}[id];
+  Object.assign(memory[current],{visits,goals});
+  select(current);
+};
+select(current);
+</script>
+</body>
+</html>
