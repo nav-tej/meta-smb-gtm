@@ -268,6 +268,7 @@
       buyer: { text: starterText(raw.buyer?.text, 120), from: ['site', 'guess', 'you'].includes(raw.buyer?.from) ? raw.buyer.from : '' },
       action,
       opening,
+      photo_url: starterLink(raw.photo_url),
       reason: starterText(raw.reason, 300),
       restored_at: Number(raw.restored_at) > 0 ? Number(raw.restored_at) : null,
     };
@@ -831,7 +832,12 @@
       return node;
     }
     function starterPostText(starter) {
-      const action = starter.action.kind === 'link' ? `${starter.action.label}: ${starter.action.url}` : starter.action.label;
+      let action = starter.action.label;
+      if (starter.action.kind === 'link') {
+        action = starter.channel === 'instagram'
+          ? `${starter.action.label} (link in bio).`
+          : `${starter.action.label}: ${starter.action.url}`;
+      }
       return `${starter.opening}\n\n${action}`;
     }
     // One panel above setup: the yes-or-no question, or the starter to review.
@@ -918,6 +924,15 @@
       }
       addFact('Goal', own.goal_label);
       addFact('Channel', STARTER_CHANNELS[own.channel] || 'Not picked yet');
+      if (own.channel === 'instagram' && own.action?.kind === 'link' && own.action.url) {
+        const bioDd = starterNode('dd');
+        const bioA = starterNode('a', '', own.action.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''));
+        bioA.href = own.action.url;
+        bioA.target = '_blank';
+        bioA.rel = 'noopener noreferrer';
+        bioDd.appendChild(bioA);
+        addFact('Link for your bio', bioDd);
+      }
       addFact("Who it's for", own.buyer.text || 'Not set yet');
       addFact('Why this post', own.reason);
       panel.appendChild(facts);
@@ -1665,7 +1680,7 @@
     // "We think you offer services: <reason>. Change". Opinionated like Explee: the answer arrives
     // chosen, with its evidence; the seller's own choice always wins.
     const KIND_GUESS_WORDS = {
-      art: 'products',
+      art: 'art or handmade work',
       books: 'books',
       services: 'services',
       creator: 'content as a creator',
@@ -2954,11 +2969,15 @@
         const shownType = savedWon
           ? state.business_type || btPreset.value
           : btPreset.value;
+        const typeLabel =
+          shownType === 'products' && state.creator_kind === 'art'
+            ? 'art or handmade work'
+            : BIZ_TYPE_LABELS[shownType] || shownType;
         rows.push({
           key: 'business_type',
           lead: savedWon
-            ? `You offer ${BIZ_TYPE_LABELS[shownType] || shownType}.`
-            : `We think you offer ${BIZ_TYPE_LABELS[shownType] || shownType}.`,
+            ? `You offer ${typeLabel}.`
+            : `We think you offer ${typeLabel}.`,
           reason: savedWon ? 'Keeping your saved choice.' : btPreset.reason,
           sourceUrl: savedWon ? '' : btPreset.source_url,
           options: Object.entries(BIZ_TYPE_LABELS),

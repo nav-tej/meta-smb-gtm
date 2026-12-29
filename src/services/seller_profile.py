@@ -333,6 +333,74 @@ _BOOK_PATH_RE = re.compile(r"/(?:books|novels?|publications?)(?:/|\.html?$|$)", 
 _BOOK_NOTES_PATH_RE = re.compile(
     r"/(?:book-notes|book-summar(?:y|ies)|book-reviews?|reading-list)\b", re.IGNORECASE
 )
+_SKETCHBOOK_ITEM_RE = re.compile(r"\bsketchbooks?\b", re.IGNORECASE)
+_SELF_ROLE_ONLY_RE = re.compile(
+    r"(?:^|[,;\-|/·—–]\s*)"
+    r"(?:(?:co-?)?founder|owner|artist|author|creator|maker|principal|"
+    r"managing\s+partner|partner|ceo|president|director)"
+    r"(?:\s*(?:&|and|/|,)\s*(?:(?:co-?)?founder|owner|artist|author|creator|maker|principal|"
+    r"managing\s+partner|partner|ceo|president|director))*\s*$",
+    re.IGNORECASE,
+)
+_EXTERNAL_ORG_PREP_RE = re.compile(r"\b(?:at|of|from)\s+[A-Za-z0-9]", re.IGNORECASE)
+
+
+def _is_self_attributed_quote(
+    author: str,
+    *,
+    business_name: str,
+    primary_url: str,
+    story_text: str,
+    root_title: str,
+) -> bool:
+    """Return True when a quote's attribution points to this site's own founder/owner/maker
+    rather than a client or customer."""
+    clean_author = " ".join(author.split()).strip()
+    if not clean_author:
+        return False
+    author_low = clean_author.lower()
+
+    # 1. Mentions this site's own business name or primary domain stem (e.g. "Jane, Harbor Lane").
+    biz_clean = " ".join(business_name.split()).strip().lower()
+    if len(biz_clean) >= 4 and re.search(r"(?<!\w)" + re.escape(biz_clean) + r"(?!\w)", author_low):
+        return True
+    host_stem = (urlparse(primary_url).hostname or "").lower().removeprefix("www.").split(".")[0]
+    host_compact = re.sub(r"[^a-z0-9]+", "", host_stem)
+    author_name_part = re.split(r"[,;\-|/·—–]", clean_author, maxsplit=1)[0].strip()
+    author_name_compact = re.sub(r"[^a-z0-9]+", "", author_name_part.lower())
+    if (
+        len(author_name_compact) >= 6
+        and host_compact
+        and (author_name_compact in host_compact or host_compact in author_name_compact)
+    ):
+        return True
+
+    # 2. Bare self-role with no other company (e.g. "Nav Singh, Founder" or "Founder & Managing
+    # Partner"). Client quotes like "Jordan Lee, Founder at BrightLeaf" keep an external org.
+    if _SELF_ROLE_ONLY_RE.search(clean_author) and not _EXTERNAL_ORG_PREP_RE.search(clean_author):
+        return True
+
+    # 3. Full personal name (2+ words) matches the subject of the site's own About story or title.
+    name_tokens = [t for t in re.findall(r"[A-Za-z]{2,}", author_name_part)]
+    if len(name_tokens) >= 2:
+        full_name = " ".join(name_tokens[:3]).lower()
+        story_low = " ".join((story_text or "").split()).lower()
+        title_low = " ".join((root_title or "").split()).lower()
+        if full_name and (
+            re.search(r"(?<!\w)" + re.escape(full_name) + r"(?!\w)", title_low)
+            or re.search(
+                r"(?:^|\b(?:i'?m|i\s+am|meet|about|by)\s+)"
+                + re.escape(full_name)
+                + r"(?!\w)|"
+                + re.escape(full_name)
+                + r"\s+(?:is|was|founded|started|runs|creates|paints|writes)\b",
+                story_low,
+            )
+        ):
+            return True
+    return False
+
+
 _SERVICE_ITEM_RE = re.compile(
     r"\b(?:workshop|coaching|course|training|program|masterclass|retainer|consulting"
     r"|advisory|mentorship|audit|session|webinar|cohort|b-?school|reset|challenge)\b",
@@ -911,6 +979,8 @@ async def scan_site_for_profile(
         or _clean_business_title(root_meta.title, host)
     )
     page_headings: list[tuple[str, str, list[tuple[int, str]]]] = []  # (url, bucket, headings)
+    page_heading_descs: dict[tuple[str, str], str] = {}
+    page_descriptions: dict[str, str] = {}
     cta_counts: dict[str, dict[str, Any]] = {}
     discovered_items: list[dict[str, Any]] = []
     seen_item_titles: set[str] = set()
@@ -995,6 +1065,11 @@ async def scan_site_for_profile(
 
         if meta.headings:
             page_headings.append((page_url, effective_bucket, list(meta.headings)))
+        if meta.heading_descriptions:
+            for h_key, h_desc in meta.heading_descriptions.items():
+                page_heading_descs.setdefault((page_url, h_key), h_desc)
+        if meta.description:
+            page_descriptions.setdefault(page_url, meta.description.strip()[:240])
         if is_nl_post_page:
             post_h1 = next((t for lvl, t in meta.headings if lvl == 1), "")
             post_title = (post_h1 or meta.title or "").strip().rstrip(".")
@@ -1015,7 +1090,7 @@ async def scan_site_for_profile(
         for q in meta.testimonials:
             # The same quote often appears on several pages with different spacing or quotes.
             q_key = re.sub(r"[\W_]+", " ", q.get("quote", "").lower()).strip()[:120]
-            if q_key and q_key not in seen_quotes and len(testimonials) < 5:
+            if q_key and q_key not in seen_quotes and len(testimonials) < 8:
                 seen_quotes.add(q_key)
                 testimonials.append(
                     {
@@ -1110,8 +1185,10 @@ async def scan_site_for_profile(
             if item_title and norm_t not in seen_item_titles:
                 seen_item_titles.add(norm_t)
                 inferred_schema = meta.schema_type
-                if not inferred_schema and (
-                    _BOOK_PATH_RE.search(page_path) or meta.book_retailer_links
+                if (
+                    not inferred_schema
+                    and not _SKETCHBOOK_ITEM_RE.search(f"{item_title} {page_path}")
+                    and (_BOOK_PATH_RE.search(page_path) or meta.book_retailer_links)
                 ):
                     inferred_schema = "Book"
                 if meta.price_hint and meta.price_hint not in price_hints:
@@ -1144,6 +1221,7 @@ async def scan_site_for_profile(
                 page_pool.append(
                     {
                         "url": gi.get("url") or page_url,
+                        "source_url": page_url,
                         "title": gi["title"],
                         "bucket": "products"
                         if gi.get("schema_type") == "Book"
@@ -1209,6 +1287,20 @@ async def scan_site_for_profile(
         and len(root_meta.description.strip()) >= 30
     ):
         story_about = {"text": root_meta.description.strip()[:600], "source_url": normalized}
+
+    # Drop quotes attributed to the site's own founder/owner/maker so only client quotes remain.
+    story_text_for_filter = str((story_about or {}).get("text") or "")
+    testimonials = [
+        q
+        for q in testimonials
+        if not _is_self_attributed_quote(
+            str(q.get("author") or ""),
+            business_name=resolved_biz,
+            primary_url=normalized,
+            story_text=story_text_for_filter,
+            root_title=str(root_meta.title or ""),
+        )
+    ][:5]
 
     # The seller's own choice always wins. With neither kind nor type, guess from evidence.
     kind_reason: dict[str, str] | None = None
@@ -1281,9 +1373,15 @@ async def scan_site_for_profile(
                 if len(discovered_items) >= 12:
                     break
                 slug = re.sub(r"[^a-z0-9]+", "-", offer["title"].lower()).strip("-")[:60]
+                offer_desc = (
+                    page_heading_descs.get((offer["url"], offer["title"].rstrip(".").lower()))
+                    or page_descriptions.get(offer["url"])
+                    or None
+                )
                 discovered_items.append(
                     {
                         "url": f"{offer['url']}#{slug}",
+                        "source_url": offer["url"],
                         "title": offer["title"],
                         "bucket": "services",
                         "price_hint": None,
@@ -1292,7 +1390,7 @@ async def scan_site_for_profile(
                         "availability": None,
                         "isbn": None,
                         "author": None,
-                        "description": None,
+                        "description": offer_desc,
                     }
                 )
 

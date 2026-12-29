@@ -445,7 +445,7 @@ def test_setup_v2_full_browser_flows_at_375_and_1440(
                 assert scan_body.get("creator_kind") is None and scan_body.get("business_type") is None, scan_body
                 page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=15000)
                 guess = page.locator("#wkKindGuess").inner_text()
-                assert "We think you offer products." in guess and "Misty Harbor" in guess, guess
+                assert "We think you offer art or handmade work." in guess and "Misty Harbor" in guess, guess
                 guess_href = page.locator("#wkKindGuess a.wk-source-link").get_attribute("href") or ""
                 assert guess_href.startswith("https://cedar-ridge-prints.test/"), guess_href
                 assert page.locator("#wkKindGuess .wk-kind-guess-options").is_hidden()

@@ -164,6 +164,7 @@
       action,
       opening,
       reason: starterText(raw.reason, 300),
+      photo_url: starterLink(raw.photo_url),
     };
   }
   function readOwnStarter(ownerId) {
@@ -202,6 +203,13 @@
     if (!host.includes('.') || /\.(?:localhost|local|internal|arpa|lan)$/.test(host)) return '';
     if (/^[\d.]+$/.test(host) || host.startsWith('[')) return '';
     return href;
+  }
+  // A photo loads automatically. Also reject local subdomains and trailing-dot local names.
+  function starterPhotoLink(raw) {
+    const href = publicLink(raw);
+    if (!href) return '';
+    const host = new URL(href).hostname.replace(/\.+$/, '');
+    return host.includes('.') && !/\.(localhost|local)$/.test(host) ? href : '';
   }
   // A buyer's link we pick: a public page, never a place to share (buyerLink in demo-run.js).
   function pickedBuyerLink(raw) {
@@ -2181,9 +2189,8 @@
   function openStarter(starter, shopName, savedChannel) {
     const link = starter.action.kind === 'link' ? publicLink(starter.action.url) : '';
     const refused = starter.action.kind === 'link' && !link;
-    const actionLine = link ? `${starter.action.label}: ${link}` : starter.action.label;
+    const photo = starterPhotoLink(starter.photo_url);
     const { hook, rest } = splitStarterOpening(starter.opening, starter.title);
-    const caption = rest ? `${rest}\n\n${actionLine}` : actionLine;
     campaignPostState = null;
     linkedCampaignEvidence = null;
     applyingDraft = true;
@@ -2194,6 +2201,9 @@
       } else if (savedChannel) {
         state.channel = savedChannel;
       }
+      let actionLine = starter.action.label;
+      if (link) actionLine += state.channel === 'instagram' ? ' (link in bio).' : ': ' + link;
+      const caption = rest ? rest + '\n\n' + actionLine : actionLine;
       state.format = defaultFormat(state.channel);
       state.selected = 0;
       state.product = {
@@ -2206,8 +2216,8 @@
         destination: link && starter.goal === 'call' ? 'booking' : 'website',
         placeholder: false,
       };
-      state.original = '';
-      state.image = '';
+      state.original = photo;
+      state.image = photo;
       state.imageMode = 'original';
       state.imageMeta = null;
       state.imageFrame = { fit: 'contain', x: 0, y: 0 };
@@ -2450,7 +2460,24 @@
     for (const source of plan?.sources || []) { const url = safeURL(source.url); if (!url) continue; const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = source.title; $('sources').append(a); }
     paint();
   }
-  function loadImage(src) { return new Promise((resolve, reject) => { const image = new Image(); image.onload = () => resolve(image); image.onerror = () => reject(new Error('We could not open the photo. Choose a JPEG, PNG or WebP.')); image.src = src; }); }
+  function isStarterPhoto(src) {
+    return Boolean(state.starterPost && !state.imageMeta && src === state.original && safeURL(src));
+  }
+  function prepareStarterPhoto(image, src) {
+    if (!isStarterPhoto(src)) return;
+    // Allow canvas export without third-party credentials or a referring page.
+    image.crossOrigin = 'anonymous';
+    image.referrerPolicy = 'no-referrer';
+  }
+  function loadImage(src) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      prepareStarterPhoto(image, src);
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('We could not open the photo. Choose a JPEG, PNG or WebP.'));
+      image.src = src;
+    });
+  }
   function fitText(ctx, text, x, y, width, size, maxLines = 2) {
     ctx.font = `${size}px Georgia`; const words = String(text).split(/\s+/); const lines = []; let line = '';
     for (const word of words) { const next = line ? `${line} ${word}` : word; if (ctx.measureText(next).width > width && line) { lines.push(line); line = word; } else line = next; }
@@ -2484,13 +2511,45 @@
     ctx.font = '24px sans-serif'; ctx.fillText(canvasCta.slice(0, 55), 80, height - 95); return canvas;
   }
   function canvasHeight() { return state.format === 'video' ? 1920 : state.channel === 'pinterest' ? 1620 : 1350; }
-  function paint() { const token = ++state.paint; const height = canvasHeight(); layout(height).then(canvas => { if (token !== state.paint) return; const preview = $('postCanvas'); preview.width = canvas.width; preview.height = canvas.height; preview.getContext('2d').drawImage(canvas, 0, 0); }).catch(error => notice(error.message, true)); }
+  function paint() {
+    const token = ++state.paint;
+    const src = state.image;
+    layout(canvasHeight(), src).then(canvas => {
+      if (token !== state.paint) return;
+      const preview = $('postCanvas');
+      preview.width = canvas.width;
+      preview.height = canvas.height;
+      preview.getContext('2d').drawImage(canvas, 0, 0);
+    }).catch(error => {
+      if (token !== state.paint) return;
+      // A site can allow a preview but refuse canvas export. Offer an upload and keep the words.
+      if (src === state.image && isStarterPhoto(src)) {
+        state.original = '';
+        state.image = '';
+        render();
+        persist();
+      }
+      notice(error.message, true);
+    });
+  }
   function exportFilename(suffix) {
     const stem = String(state.product?.title || 'post').replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 45) || 'post';
     return `${stem}-${state.channel}-${suffix}`;
   }
   function saveBlob(blob, suffix) { const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = exportFilename(suffix); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000); }
-  function captionText() { const copy = currentCopy(); const url = safeURL(state.product.destination_url); let text = `${copy.hook}\n\n${copy.caption}`; const cta = state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta); if (cta && !text.includes(cta)) text += `\n\n${cta}`; if (url && ['facebook', 'x', 'linkedin', 'email'].includes(state.channel) && !text.includes(url)) text += `\n\n${url}`; if (url && ['instagram', 'tiktok'].includes(state.channel) && !/profile link|link in my profile/i.test(text)) text += isEffectiveSample() ? '\n\nExplore the work through the link in my profile.' : `\n\nLearn more about this ${offerWords()} through the link in my profile.`; return text; }
+  function captionText() {
+    const copy = currentCopy();
+    const url = safeURL(state.product.destination_url);
+    let text = `${copy.hook}\n\n${copy.caption}`;
+    const cta = state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta);
+    if (cta && !text.includes(cta)) text += `\n\n${cta}`;
+    if (url && ['facebook', 'x', 'linkedin', 'email'].includes(state.channel) && !text.includes(url)) text += `\n\n${url}`;
+    const hasBioCue = /profile link|link in my profile/i.test(text) || (isStarterPost() && /link in bio/i.test(text));
+    if (url && ['instagram', 'tiktok'].includes(state.channel) && !hasBioCue) {
+      text += isEffectiveSample() ? '\n\nExplore the work through the link in my profile.' : `\n\nLearn more about this ${offerWords()} through the link in my profile.`;
+    }
+    return text;
+  }
   async function tryClipboardCopy(text) {
     if (typeof navigator === 'undefined' || typeof navigator.clipboard?.writeText !== 'function') return false;
     let timeout;
@@ -2861,6 +2920,7 @@
     const card = document.createElement('div');
     card.className = 'muse-image-card' + (state.original && state.original === item.image_data_url ? ' is-selected' : '');
     const img = document.createElement('img');
+    prepareStarterPhoto(img, item.image_data_url);
     img.src = item.image_data_url;
     img.alt = String(item.title || 'Product candidate');
     card.append(img);

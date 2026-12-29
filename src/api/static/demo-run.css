@@ -738,6 +738,31 @@
   overflow-wrap: anywhere;
 }
 .demo-post-action[data-kind="missing"] { background: var(--demo-mint); }
+.demo-preview-photo {
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--demo-line);
+  border-radius: 10px;
+  background: var(--demo-stone);
+  display: grid;
+  gap: 6px;
+}
+.demo-preview-photo-img {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--demo-surface);
+}
+.demo-bio-link {
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--demo-surface);
+  border: 1px solid var(--demo-line);
+}
 .demo-link-box { display: grid; gap: 6px; }
 .demo-link-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .demo-btn-text {

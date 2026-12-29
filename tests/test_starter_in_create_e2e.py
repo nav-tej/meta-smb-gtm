@@ -165,7 +165,7 @@ EXPECT = {
     "art": {
         "title": "Ash Glaze Serving Bowl",
         "hook": "Ash Glaze Serving Bowl.",
-        "caption": "Wheel-thrown stoneware with a soft ash glaze, fired in our studio kiln.\n\nSee Ash Glaze Serving Bowl: https://saffronclay.test/shop/ash-glaze-serving-bowl",
+        "caption": "Wheel-thrown stoneware with a soft ash glaze, fired in our studio kiln.\n\nSee Ash Glaze Serving Bowl (link in bio).",
         "channel": "instagram",
         "format": "image",
         "link": "https://saffronclay.test/shop/ash-glaze-serving-bowl",
@@ -428,6 +428,10 @@ def test_starter_opens_in_create_with_the_visitors_own_words(
                 assert stored(page, "muse.starter.v1:st-art") is not None  # setup keeps its copy
                 if width == 375:
                     assert no_overflow(page)
+                copied = copy_post(page)
+                exp = EXPECT["art"]
+                assert copied == exp["hook"] + "\\n\\n" + exp["caption"], copied
+                assert exp["link"] not in copied
                 page.screenshot(path=f"{SHOTS}/art-{width}.png")
                 ctx.close()
 
@@ -469,6 +473,41 @@ def test_starter_opens_in_create_with_the_visitors_own_words(
         print("STARTER_FIELDS_OK")
         """,
         "STARTER_FIELDS_OK",
+    )
+
+
+def test_unsafe_or_unavailable_photo_keeps_the_starter_words_and_upload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _browser_test(
+        monkeypatch,
+        """
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            ctx, page, log = new_page(browser, 375, "st-new")
+            failed = "https://images.shop.test/unavailable.jpg"
+            external = []
+            def offline(route):
+                external.append(route.request.url)
+                route.abort()
+            page.route(lambda url: url.startswith("http") and not url.startswith(BASE), offline)
+            for n, photo in enumerate(("http://127.0.0.1/no.jpg", "http://shop.local/file", "https://images.localhost./x", failed)):
+                starter = dict(STARTERS["services"], flow_id=f"flowphoto{n:03d}", photo_url=photo)
+                seed(page, "st-new", starter)
+                go(page)
+                wait_opened(page)
+                if photo == failed:
+                    wait_notice(page, "We could not open the photo.")
+                assert page.is_visible("#noPhoto")
+                assert page.input_value("#postCaption") == EXPECT["services"]["caption"]
+                assert page.get_attribute("#destinationLink", "href") == EXPECT["services"]["link"]
+                assert external == ([failed] if photo == failed else []), external
+                assert not log["errors"], log["errors"]
+            ctx.close()
+            browser.close()
+        print("STARTER_PHOTO_OK")
+        """,
+        "STARTER_PHOTO_OK",
     )
 
 
@@ -811,6 +850,10 @@ def test_create_checks_a_starter_the_way_setup_does() -> None:
         {**good, "opening": "First line\tstays.\nSecond line\u0000 too."},
         {**good, "offer": {"title": ""}},
         {**good, "offer": {"title": "  A\u0001title   with  gaps " + "y" * 200}},
+        {**good, "photo_url": "https://SHOP.test/bowl photo.jpg"},
+        {**good, "photo_url": "https://name:pass@shop.test/bowl.jpg"},
+        {**good, "photo_url": "data:image/png;base64,not-an-inline-image"},
+        {**good, "photo_url": "javascript:alert(1)"},
         {**good, "channel": "tiktok"},
         {**good, "channel": "pinterest"},
         {**good, "flow_id": "f" * 80},
@@ -838,7 +881,7 @@ def test_create_checks_a_starter_the_way_setup_does() -> None:
       return validStarter; }})();
     const cases = {json.dumps(cases)};
     const shared = (s, title) => s && {{ saved_at: s.saved_at, flow_id: s.flow_id, title, opening: s.opening, goal: s.goal,
-      channel: s.channel, reason: s.reason, action: {{ kind: s.action.kind, label: s.action.label, url: s.action.url || '' }} }};
+      channel: s.channel, photo_url: s.photo_url, reason: s.reason, action: {{ kind: s.action.kind, label: s.action.label, url: s.action.url || '' }} }};
     console.log(JSON.stringify(cases.map((c) => {{
       const s = setupCheck(c, {{ ignoreAge: true }});
       const t = createCheck(c);
@@ -921,7 +964,7 @@ def test_starter_contracts_match_setup_and_the_home_page() -> None:
     welcome = (STATIC / "welcome.js").read_text(encoding="utf-8")
     demo = (STATIC / "demo-run.js").read_text(encoding="utf-8")
     page = (STATIC / "today.html").read_text(encoding="utf-8")
-    assert "today.js?v=20261228-ev1" in page
+    assert "today.js?v=20261229-sh1" in page
 
     # The same key setup writes, and the same places to share the home page never picks.
     assert "const STARTER_KEY_PREFIX = 'muse.starter.v1:';" in today
