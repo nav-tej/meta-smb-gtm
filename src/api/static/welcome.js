@@ -3804,8 +3804,10 @@
       if (researchBusy) return null;
       researchBusy = true;
       const errEl = document.getElementById('wkPostsError');
+      const retryBox = document.getElementById('wkPostsRetryBox');
       const busyLogs = document.getElementById('wkPostsBusyLogs');
       if (errEl) errEl.hidden = true;
+      if (retryBox) retryBox.hidden = true;
       railLogs = ['Picking your channel playbook…', 'Drafting your first 3 posts…'];
       showScreen('posts');
       if (busyLogs) {
@@ -3819,36 +3821,24 @@
         });
       }
 
-      try {
-        await pendingEntrySaves;
-        const resp = await fetch('/api/v1/setup/posts', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: authHeaders(),
-          body: JSON.stringify({
-            audience_id: selectedAudienceId || undefined,
-            channel: chosenMainChannel || undefined,
-            goal: selectedGoal || state.goal || undefined,
-            rerun: Boolean(rerun),
-            expected_owner: currentUser.id,
-            expected_version: workspaceVersion || undefined,
-          }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) {
-          if (busyLogs) busyLogs.hidden = true;
-          if (postsData) renderPostsScreen();
-          if (errEl) {
-            errEl.textContent = data.detail || 'We could not draft your first posts right now. Please try again.';
-            errEl.hidden = false;
-          }
-          return null;
+      async function completeSetupOnServer(fallbackIso, serverCompleted = false, serverVer = null) {
+        if (Number.isFinite(Number(serverVer)) && Number(serverVer) > workspaceVersion) {
+          workspaceVersion = Number(serverVer);
         }
-        postsData = {
-          ...data,
-          posts_completed_at: data.posts_completed_at || new Date().toISOString(),
-        };
-        workspaceVersion = Number(data.version || workspaceVersion);
+        if (serverCompleted) {
+          if (!state.completed_at) state.completed_at = fallbackIso;
+          writeLocalOnboarding(state, currentUser);
+          window.museModes?.noteSetup?.(currentUser.id, { document: { onboarding: state } });
+          if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+            window.dispatchEvent(
+              new CustomEvent('muse:workspace-version', {
+                detail: { owner: currentUser.id, version: workspaceVersion },
+              })
+            );
+          }
+          renderStarterPanel();
+          return;
+        }
         if (!state.completed_at && isVerifiedUser(currentUser)) {
           const kind = selectedKind();
           const bizType = state.business_type || KIND_TO_TYPE[kind] || 'products';
@@ -3876,7 +3866,7 @@
             });
             if (buildResp.ok) {
               const built = await buildResp.json().catch(() => ({}));
-              state.completed_at = built.completed_at || postsData.posts_completed_at;
+              state.completed_at = built.completed_at || fallbackIso;
               if (Number.isFinite(Number(built.workspace?.version))) {
                 workspaceVersion = Number(built.workspace.version);
               }
@@ -3892,14 +3882,59 @@
               }
             }
           } catch (_) {
-            /* non-blocking: first posts are already persisted */
+            /* non-blocking */
           }
-          if (!state.completed_at) state.completed_at = postsData.posts_completed_at;
+          if (!state.completed_at) state.completed_at = fallbackIso;
           writeLocalOnboarding(state, currentUser);
           renderStarterPanel();
         }
+      }
+
+      try {
+        await pendingEntrySaves;
+        const resp = await fetch('/api/v1/setup/posts', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(),
+          body: JSON.stringify({
+            audience_id: selectedAudienceId || undefined,
+            channel: chosenMainChannel || undefined,
+            goal: selectedGoal || state.goal || undefined,
+            rerun: Boolean(rerun),
+            expected_owner: currentUser.id,
+            expected_version: workspaceVersion || undefined,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          if (busyLogs) busyLogs.hidden = true;
+          if (!rerun) {
+            await completeSetupOnServer(
+              new Date().toISOString(),
+              Boolean(data.setup_completed),
+              data.version
+            );
+          }
+          if (postsData) renderPostsScreen();
+          if (errEl) {
+            errEl.textContent = data.detail || 'We could not draft your first posts right now. Please try again.';
+            errEl.hidden = false;
+          }
+          if (retryBox) {
+            retryBox.hidden = false;
+            retryBox.dataset.rerun = rerun ? '1' : '0';
+          }
+          return null;
+        }
+        postsData = {
+          ...data,
+          posts_completed_at: data.posts_completed_at || new Date().toISOString(),
+        };
+        workspaceVersion = Number(data.version || workspaceVersion);
+        await completeSetupOnServer(postsData.posts_completed_at, false, workspaceVersion);
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
+        if (retryBox) retryBox.hidden = true;
         if (!rerun) {
           // Timed from the first setup start only. Step 2's finish is later than the start, so
           // using it made a slow setup look fast.
@@ -3911,10 +3946,17 @@
         return data;
       } catch (_) {
         if (busyLogs) busyLogs.hidden = true;
+        if (!rerun) {
+          await completeSetupOnServer(new Date().toISOString(), false, null);
+        }
         if (postsData) renderPostsScreen();
         if (errEl) {
           errEl.textContent = 'We could not draft your first posts right now. Please try again.';
           errEl.hidden = false;
+        }
+        if (retryBox) {
+          retryBox.hidden = false;
+          retryBox.dataset.rerun = rerun ? '1' : '0';
         }
         return null;
       } finally {
@@ -3922,6 +3964,11 @@
         updateRail(currentScreenName);
       }
     }
+
+    document.getElementById('wkPostsTryAgainBtn')?.addEventListener('click', () => {
+      const box = document.getElementById('wkPostsRetryBox');
+      startStep4Posts({ rerun: box?.dataset?.rerun === '1' });
+    });
 
     // Clear hook for Claude's sign-up carry-over (setup_runs + email code):
     // once the account is verified, call window.museSetupResearch.startStep2(account).
@@ -4754,11 +4801,31 @@
     });
   }
 
+  function hasSavedProfile(onboarding, doc) {
+    const onb = onboarding || doc?.onboarding || null;
+    if (onb && typeof onb === 'object') {
+      if (typeof onb.website_url === 'string' && onb.website_url.trim()) return true;
+      if (Array.isArray(onb.shop_urls) && onb.shop_urls.some((u) => typeof u === 'string' && u.trim())) {
+        return true;
+      }
+    }
+    const entries = doc?.preferences?.memory_entries;
+    if (Array.isArray(entries) && entries.some((e) => e && typeof e === 'object' && e.status !== 'dismissed')) {
+      return true;
+    }
+    const research = doc?.preferences?.profile_meta?.research;
+    if (research && typeof research === 'object' && (research.market_completed_at || research.offer)) {
+      return true;
+    }
+    return false;
+  }
+
   function hasCompletedSetup(onboarding, doc) {
     return Boolean(
       onboarding?.completed_at ||
       doc?.onboarding?.completed_at ||
-      doc?.preferences?.profile_meta?.research?.posts_completed_at
+      doc?.preferences?.profile_meta?.research?.posts_completed_at ||
+      hasSavedProfile(onboarding, doc)
     );
   }
 
@@ -5435,6 +5502,9 @@
 
     const isSignedIn = Boolean(server.user && server.user.id);
     const onboarding = isSignedIn ? (server.doc?.onboarding || null) : null;
+    if (isSignedIn) {
+      window.museModes?.noteOwnSite?.(server.user.id, server.doc);
+    }
 
     const setupPending = isSignedIn && !hasCompletedSetup(onboarding, server.doc);
     const showStarter = Boolean(setupPending && !modeState.isSample && server.starterNext?.post_id);
@@ -5476,7 +5546,12 @@
         const wsBar = document.getElementById('workspaceBar');
         const wsLabel = document.getElementById('activeWorkspaceLabel');
         if (wsBar) wsBar.hidden = false;
-        if (wsLabel) wsLabel.textContent = 'Art of Sarabjit Singh · Sample shop';
+        if (wsLabel) {
+          const ownIsSample = Boolean(window.museModes?.isOwnSiteSample?.(server.user.id));
+          wsLabel.textContent = ownIsSample
+            ? 'Art of Sarabjit Singh · Saved Nov 3 snapshot'
+            : 'Art of Sarabjit Singh · Sample shop';
+        }
       }
       window.museModes?.renderModeBanners?.();
     } else if (isSignedIn) {

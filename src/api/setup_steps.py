@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from src.api.intel import reserve_scan_crawls
 from src.api.seller_memory import _dump_preserving_workspace_extras, _load_account_state
+from src.clients.meta import track_billed_micros
 from src.config import get_settings
 from src.models.research_posts import (
     MarkPostedRequest,
@@ -48,6 +49,7 @@ from src.services.research_run import (
     run_market_research,
     settle_setup_call,
 )
+from src.services.voice_profile import build_voice_from_entries
 
 logger = logging.getLogger(__name__)
 
@@ -242,6 +244,7 @@ async def setup_market_step(
         }
     runs_used = 0
     succeeded = False
+    billed_micros = track_billed_micros()
     try:
         async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
             operation_id = await _open_operation(account, request)
@@ -273,11 +276,12 @@ async def setup_market_step(
     finally:
         try:
             if reservation is not None:
+                failed_cost_usd = sum(billed_micros) / 1_000_000 if billed_micros else 0.0
                 ledger = await settle_setup_call(
                     account.user_id,
                     reservation,
                     success=succeeded,
-                    cost_usd=result.cost_usd if succeeded else 0,
+                    cost_usd=result.cost_usd if succeeded else failed_cost_usd,
                 )
         except ResearchRunError as err:
             raise HTTPException(err.status_code, err.detail) from err
@@ -311,7 +315,8 @@ async def setup_market_step(
     }
     next_meta = {**existing_meta, "research": next_research}
 
-    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, cur_voice)
+    next_voice = build_voice_from_entries(merged_entries, existing=cur_voice)
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
     merged_pref["profile_meta"] = next_meta
     doc["preferences"] = merged_pref
     doc["voice_profile"] = merged_voice
@@ -344,6 +349,47 @@ async def setup_market_step(
         runs_used=runs_used,
         version=new_version,
     )
+
+
+async def _finish_setup_without_posts(
+    account: Any,
+    ws: dict[str, Any],
+    doc: dict[str, Any],
+    onb: dict[str, Any],
+    cur_pref: Any,
+    next_voice: Any,
+) -> tuple[int, bool]:
+    """Mark setup finished when initial Call 2 fails so Home never traps the seller in sample."""
+    ws_version = int(ws.get("version") or 0)
+    if onb.get("completed_at"):
+        return ws_version, True
+    try:
+        next_onb = {
+            **onb,
+            "completed": True,
+            "completed_at": datetime.now(UTC).isoformat(),
+            "used_run": bool(onb.get("used_run", False)),
+        }
+        merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, cur_pref, next_voice)
+        next_doc = {
+            **doc,
+            "onboarding": next_onb,
+            "preferences": merged_pref,
+            "voice_profile": merged_voice,
+        }
+        saved = await save_workspace(
+            account,
+            next_doc,
+            expected_version=ws.get("version"),
+            expected_owner=account.user_id,
+        )
+        return int(saved.get("version") or ws_version + 1), True
+    except Exception as err:
+        # The page then finishes setup through /onboarding/build instead.
+        logger.warning(
+            "Could not save setup as finished after Call 2 failed (%s)", type(err).__name__
+        )
+        return ws_version, False
 
 
 @router.post("/posts", response_model=SetupPostsResponse)
@@ -409,8 +455,10 @@ async def setup_posts_step(
             "onboarding_calls_used": ledger["calls_used"],
             "onboarding_cost_usd": ledger["cost_micros"] / 1_000_000,
         }
+    next_voice = build_voice_from_entries(list(cur_pref.memory_entries), existing=cur_voice)
     runs_used = 0
     succeeded = False
+    billed_micros = track_billed_micros()
     try:
         async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
             operation_id = await _open_operation(account, request)
@@ -422,6 +470,8 @@ async def setup_posts_step(
                 goal=goal,
                 channel=body.channel,
                 audience_id=body.audience_id,
+                voice_profile=next_voice,
+                brand_tone=cur_pref.taste.tone,
                 rerun=body.rerun,
                 user_id=account.user_id,
             )
@@ -429,26 +479,37 @@ async def setup_posts_step(
         if operation_id is not None and body.rerun:
             runs_used = 1
     except ResearchRunError as err:
-        return JSONResponse(
-            status_code=err.status_code,
-            content={"detail": err.detail, "runs_used": 0},
-        )
+        content: dict[str, Any] = {"detail": err.detail, "runs_used": 0}
+        if not body.rerun and err.status_code in {502, 503}:
+            new_ver, done = await _finish_setup_without_posts(
+                account, ws, doc, onb, cur_pref, next_voice
+            )
+            content["setup_completed"] = done
+            content["can_retry"] = True
+            content["version"] = new_ver
+        return JSONResponse(status_code=err.status_code, content=content)
     except TimeoutError:
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": "This setup step took too long. Please try again.",
-                "runs_used": 0,
-            },
-        )
+        content_to: dict[str, Any] = {
+            "detail": "This setup step took too long. Please try again. No run was used.",
+            "runs_used": 0,
+        }
+        if not body.rerun:
+            new_ver, done = await _finish_setup_without_posts(
+                account, ws, doc, onb, cur_pref, next_voice
+            )
+            content_to["setup_completed"] = done
+            content_to["can_retry"] = True
+            content_to["version"] = new_ver
+        return JSONResponse(status_code=503, content=content_to)
     finally:
         try:
             if reservation is not None:
+                failed_cost_usd = sum(billed_micros) / 1_000_000 if billed_micros else 0.0
                 ledger = await settle_setup_call(
                     account.user_id,
                     reservation,
                     success=succeeded,
-                    cost_usd=result.cost_usd if succeeded else 0,
+                    cost_usd=result.cost_usd if succeeded else failed_cost_usd,
                 )
         except ResearchRunError as err:
             raise HTTPException(err.status_code, err.detail) from err
@@ -486,9 +547,12 @@ async def setup_posts_step(
         "onboarding_cost_usd": total_cost,
         "posts_completed_at": completed_at,
     }
+    if result.research_offer is not None:
+        # One offer everywhere: a Market campaign takes the offer the suggestions were for.
+        next_research["offer"] = result.research_offer
     next_meta = {**existing_meta, "research": next_research}
 
-    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, cur_voice)
+    merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
     merged_pref["profile_meta"] = next_meta
     doc["preferences"] = merged_pref
     doc["voice_profile"] = merged_voice

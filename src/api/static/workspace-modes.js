@@ -255,6 +255,47 @@
   // sample banner then says the data is a demo, not theirs, and points to the setup wizard.
   // The home page decides from the workspace it already reads. The editors (/today, /create)
   // ask through checkSetupPending; they also work before setup, so their notice keeps a way in.
+  const SAMPLE_SHOP_HOST = 'artofsarabjitsingh.com';
+  let ownSiteIsSampleOwner = null;
+  function hostOfUrl(raw) {
+    const t = String(raw || '').trim();
+    if (!t) return '';
+    try {
+      const u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`);
+      return u.hostname.toLowerCase().replace(/^www\./, '');
+    } catch {
+      return '';
+    }
+  }
+  function docMatchesSampleSite(doc) {
+    const onb = doc && typeof doc === 'object' ? doc.onboarding : null;
+    if (!onb || typeof onb !== 'object') return false;
+    const urls = [];
+    if (typeof onb.website_url === 'string') urls.push(onb.website_url);
+    if (Array.isArray(onb.shop_urls)) urls.push(...onb.shop_urls);
+    return urls.some((u) => {
+      const h = hostOfUrl(u);
+      return h === SAMPLE_SHOP_HOST || h.endsWith(`.${SAMPLE_SHOP_HOST}`);
+    });
+  }
+  function noteOwnSite(ownerId, doc) {
+    if (typeof ownerId !== 'string' || !ownerId) return;
+    const matches = docMatchesSampleSite(doc);
+    if (matches) {
+      if (ownSiteIsSampleOwner !== ownerId) {
+        ownSiteIsSampleOwner = ownerId;
+        renderModeBanners();
+      }
+    } else if (ownSiteIsSampleOwner === ownerId) {
+      ownSiteIsSampleOwner = null;
+      renderModeBanners();
+    }
+  }
+  function isOwnSiteSample(ownerId) {
+    const id = ownerId || current().ownerId;
+    return Boolean(id) && ownSiteIsSampleOwner === id;
+  }
+
   let setupPendingOwner = null;
   let setupPendingEditor = false;
   function setSetupPending(ownerId, options = {}) {
@@ -272,6 +313,7 @@
     try {
       const ws = await window.museAccount?.loadWorkspace?.(ownerId);
       if (!ws || current().ownerId !== ownerId) return;
+      noteOwnSite(ownerId, ws.document);
       setSetupPending(ws.document?.onboarding?.completed_at ? null : ownerId, { editor: true });
     } catch {
       setupCheckedOwner = null; // Not known: keep the ordinary sample notice, ask again next time.
@@ -281,6 +323,7 @@
   function noteSetup(ownerId, workspace) {
     if (typeof ownerId !== 'string' || !ownerId || !workspace || current().ownerId !== ownerId) return;
     setupCheckedOwner = ownerId;
+    noteOwnSite(ownerId, workspace.document);
     setSetupPending(workspace.document?.onboarding?.completed_at ? null : ownerId, { editor: true });
   }
   function isSetupPending(stateObj) {
@@ -517,6 +560,11 @@
       msg.textContent = 'Your session ended. Sign in again to open your workspace; your unsaved device edits are safe.';
       actions.appendChild(buildButton('Sign in again', 'signin', 'primary'));
       actions.appendChild(buildButton('Retry', 'retry-auth', 'secondary'));
+    } else if (s.state === 'account_sample' && s.ownerId && s.ownerId === ownSiteIsSampleOwner) {
+      banner.className = 'muse-mode-banner is-sample';
+      badge.textContent = 'Saved snapshot';
+      msg.textContent = 'Viewing the saved Nov 3 snapshot of your shop, Art of Sarabjit Singh. Open your workspace to work with your latest scan and posts.';
+      actions.appendChild(buildButton('Back to my workspace', 'back-to-own', 'primary'));
     } else if (setupPending) {
       banner.className = 'muse-mode-banner is-sample';
       badge.textContent = 'Demo data';
@@ -588,6 +636,8 @@
     setSetupPending,
     checkSetupPending,
     noteSetup,
+    noteOwnSite,
+    isOwnSiteSample,
     isSetupPending
   });
 })();

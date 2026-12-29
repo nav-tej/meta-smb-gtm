@@ -19,6 +19,7 @@ import wave
 import zlib
 from collections.abc import Sequence
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, TypeVar
 
 import httpx
@@ -63,9 +64,27 @@ class MetaAPIError(Exception):
     """Raised when a Meta Model API request or structured-output parse fails."""
 
 
+class MetaOutputCutError(MetaAPIError):
+    """The answer came back empty because the model spent the whole output cap reasoning
+    (`finish_reason: length`). Billed like any answer. Only a caller that passes a `CutRetry`
+    gets a second attempt; every other caller fails as before."""
+
+
+@dataclass
+class CutRetry:
+    """A smaller request `chat_structured` sends once, instead of failing, when the first answer
+    is cut off at the output cap or doesn't validate. With it the one retry is always this
+    request and never sends the first answer back, so it can't cost more input than the first
+    attempt. `used` is set once it is sent (callers price the extra attempt from it)."""
+
+    messages: Sequence[ChatCompletionMessageParam]
+    used: bool = False
+
+
 # Per-request record of billed provider calls actually sent and of fallbacks served. The live
 # gate (src/api/demo.py) reads it to refund a run when nothing billable happened.
 _call_log: ContextVar[dict[str, list[str]] | None] = ContextVar("muse_call_log", default=None)
+_billed_micros: ContextVar[list[int] | None] = ContextVar("muse_billed_micros", default=None)
 
 
 def track_provider_calls() -> dict[str, list[str]]:
@@ -73,6 +92,38 @@ def track_provider_calls() -> dict[str, list[str]]:
     log: dict[str, list[str]] = {"calls": [], "fallbacks": [], "hits": []}
     _call_log.set(log)
     return log
+
+
+def track_billed_micros() -> list[int]:
+    """Start recording estimated billed micro-dollars per dispatched provider attempt."""
+    costs: list[int] = []
+    _billed_micros.set(costs)
+    return costs
+
+
+def _record_billed_micros(micros: int) -> int | None:
+    costs = _billed_micros.get()
+    if costs is None:
+        return None
+    idx = len(costs)
+    costs.append(max(0, int(micros)))
+    return idx
+
+
+def _update_billed_micros(idx: int | None, micros: int) -> None:
+    costs = _billed_micros.get()
+    if costs is not None and idx is not None and 0 <= idx < len(costs):
+        costs[idx] = max(0, int(micros))
+
+
+def _estimate_attempt_micros(
+    messages: list[ChatCompletionMessageParam], max_output_tokens: int
+) -> int:
+    in_tokens = max(200, _message_text_bytes(messages) // 3)
+    return math.ceil(
+        in_tokens * SPARK_INPUT_MICROS_PER_TOKEN
+        + max(200, max_output_tokens) * SPARK_OUTPUT_MICROS_PER_TOKEN
+    )
 
 
 def _note_provider_call(kind: str) -> None:
@@ -418,6 +469,7 @@ class MetaClient:
         model: str | None = None,
         temperature: float = 0.2,
         max_output_tokens: int = MAX_SPARK_OUTPUT_TOKENS,
+        cut_retry: CutRetry | None = None,
     ) -> ModelT:
         """Call Muse Spark and validate JSON output into `response_model`.
 
@@ -425,6 +477,10 @@ class MetaClient:
         response fails `model_validate_json`, per AGENTS.md section 6. A response cut off at
         the output cap is not echoed back (that doubles input cost); the retry asks for a
         shorter answer instead. Identical requests are answered from the call-level cache.
+
+        With `cut_retry`, the one retry is that smaller request instead, and an empty answer
+        cut at the cap (`MetaOutputCutError`) is retried too. Without it, an empty answer
+        fails at once, as before. Never more than two attempts either way.
         """
         if not 256 <= max_output_tokens <= SPARK_OUTPUT_TOKEN_CEILING:
             raise MetaAPIError("Unsupported output token limit for Muse Spark.")
@@ -448,13 +504,26 @@ class MetaClient:
 
         last_validation_err: Exception | None = None
         for attempt in range(2):
-            raw_content, finish_reason = await self._create_chat_completion(
-                client=client,
-                model=target_model,
-                messages=conversation,
-                temperature=temperature,
-                max_output_tokens=max_output_tokens,
-            )
+            try:
+                raw_content, finish_reason = await self._create_chat_completion(
+                    client=client,
+                    model=target_model,
+                    messages=conversation,
+                    temperature=temperature,
+                    max_output_tokens=max_output_tokens,
+                )
+            except MetaOutputCutError:
+                if attempt == 0 and cut_retry is not None:
+                    logger.warning(
+                        "Muse Spark used the whole %d-token cap before answering %s; "
+                        "retrying once with a smaller request.",
+                        max_output_tokens,
+                        response_model.__name__,
+                    )
+                    conversation = _inject_schema_instruction(cut_retry.messages, response_model)
+                    cut_retry.used = True
+                    continue
+                raise
             cleaned = _strip_code_fences(raw_content)
             try:
                 result = response_model.model_validate_json(cleaned)
@@ -467,7 +536,12 @@ class MetaClient:
                         response_model.__name__,
                         " (hit the output token cap)" if truncated else "",
                     )
-                    if truncated:
+                    if cut_retry is not None:
+                        conversation = _inject_schema_instruction(
+                            cut_retry.messages, response_model
+                        )
+                        cut_retry.used = True
+                    elif truncated:
                         retry_note = (
                             "Your previous JSON was cut off at the output length limit. "
                             "Return the complete JSON object again, more concisely: shorter "
@@ -560,6 +634,7 @@ class MetaClient:
         call_client = client.with_options(max_retries=0) if metered else client
         started = time.monotonic()
         _note_provider_call("chat")
+        billed_idx = _record_billed_micros(_estimate_attempt_micros(messages, max_output_tokens))
         try:
             completion = await call_client.chat.completions.create(
                 model=model,
@@ -569,6 +644,8 @@ class MetaClient:
                 max_completion_tokens=max_output_tokens,
             )
         except APIError as err:
+            if getattr(err, "status_code", None) in {400, 401, 403, 404, 429}:
+                _update_billed_micros(billed_idx, 0)
             logger.warning(
                 "Meta API call failed: chat %s in %.1fs", model, time.monotonic() - started
             )
@@ -580,6 +657,17 @@ class MetaClient:
             raise MetaAPIError(f"Meta Model API transport failure: {type(err).__name__}") from err
 
         usage = completion.usage
+        if (
+            usage is not None
+            and isinstance(getattr(usage, "prompt_tokens", None), int)
+            and isinstance(getattr(usage, "completion_tokens", None), int)
+            and (usage.prompt_tokens > 0 or usage.completion_tokens > 0)
+        ):
+            actual_micros = math.ceil(
+                max(0, usage.prompt_tokens) * SPARK_INPUT_MICROS_PER_TOKEN
+                + max(0, usage.completion_tokens) * SPARK_OUTPUT_MICROS_PER_TOKEN
+            )
+            _update_billed_micros(billed_idx, actual_micros)
         logger.info(
             "Meta API call: chat %s in %.1fs (tokens in=%s out=%s)",
             model,
@@ -598,6 +686,11 @@ class MetaClient:
                 max_output_tokens,
             )
         if not isinstance(content, str) or not content.strip():
+            if finish_reason == "length":
+                # Every output token went on reasoning (Dec 28 eval: Call 2, twice).
+                raise MetaOutputCutError(
+                    "Meta Model API returned an empty message content (output cap reached)."
+                )
             raise MetaAPIError("Meta Model API returned an empty message content.")
         return content, finish_reason if isinstance(finish_reason, str) else None
 

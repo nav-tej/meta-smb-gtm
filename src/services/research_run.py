@@ -14,8 +14,10 @@ Built on top of Setup v2's deterministic profile scan:
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -62,6 +64,9 @@ logger = logging.getLogger(__name__)
 # Dec 3 call-1 test on nplusalpha.com: Muse Spark spent 4,402 of 5,236 output tokens reasoning.
 # At 3,000 it returned empty message content; 6,000 gives reliable completion under ~$0.03.
 CALL1_MAX_OUTPUT_TOKENS = 6000
+# UTF-8 byte budget for Call 1's seller block, never slicing JSON mid-value. Keeps Call 1's
+# worst case (including a validation retry) comfortably under SETUP_RESERVED_MICROS ($0.125).
+CALL1_SELLER_BLOCK_MAX_BYTES = 24_000
 MAX_ONBOARDING_MUSE_CALLS = 2
 ONBOARDING_COST_CEILING_USD = 0.25
 MAX_SIMILAR_BUSINESSES = 8
@@ -152,9 +157,10 @@ MARKET_RESEARCH_SYSTEM_PROMPT = (
     "instagram, pinterest, linkedin, email, google_business, youtube, website). For EACH preset, "
     "return an object `{text, source_url}` where `source_url` is copied verbatim from "
     "`allowed_source_urls`.\n"
-    "- Offer: give a concise title using the seller's own terms, a `source_url` from "
-    "`allowed_source_urls`, and up to 3 bullets, EACH citing a verbatim `source_url` from "
-    "`allowed_source_urls`.\n"
+    "- Offer: pick ONE primary offer from `profile_entries` and copy its exact title verbatim "
+    "(never paraphrase it into generic words, and never join several products or services into "
+    "a comma-separated list), with a `source_url` from `allowed_source_urls` and up to 3 "
+    "bullets, EACH citing a verbatim `source_url` from `allowed_source_urls`.\n"
     "- Buyer searches: 3 to 5 phrases buyers actually type, each with a one-line `why`.\n"
     "- Similar businesses: suggest up to 8 real, independent businesses with their own public "
     "domains. Never include marketplaces, directories, social profiles, or the seller's own "
@@ -273,13 +279,18 @@ async def read_setup_budget(user_id: str, research_meta: dict[str, Any]) -> dict
 async def settle_setup_call(
     user_id: str, reservation: dict[str, Any], *, success: bool, cost_usd: float
 ) -> dict[str, Any]:
-    """Settle by reservation id before saving, so failed saves cannot erase paid calls."""
+    """Settle by reservation id before saving, so failed saves cannot erase paid calls.
+
+    On a billed failure (`success=False`, `cost_usd > 0`), pass the estimated provider cost to
+    SQL so `setup_daily_pool_billed_failures.sql` counts it against the shared $5/day pool
+    without deducting from the seller's personal retry allowance.
+    """
     usage_meter.clear_setup_reservation()
-    cost = max(0, math.ceil(cost_usd * 1_000_000)) if success else 0
+    cost = max(0, math.ceil(cost_usd * 1_000_000))
     if reservation.get("local"):
         return {
             "calls_used": reservation["calls_used"] + int(success),
-            "cost_micros": reservation["cost_micros"] + cost,
+            "cost_micros": reservation["cost_micros"] + (cost if success else 0),
         }
     result = await _setup_rpc(
         "muse_settle_setup_call",
@@ -388,31 +399,151 @@ def _normalize_channel(raw: str | None) -> str | None:
 
 
 def filter_presets(raw: MarketResearchLLMOutput, allowed_map: dict[str, str]) -> ResearchPresets:
-    """Keep ONLY presets whose value is valid AND whose source_url is in the scanned list."""
+    """Keep business_type and goal only with a verified scanned source_url.
+
+    For main_channel, keep a verified citation as observed (`guessed=False`), and keep a valid
+    channel with a reason and no verified source_url as a labelled guess (`guessed=True`,
+    `source_url=None`) so Market still proposes the seller's real channel instead of falling back
+    to Instagram (Dec 28 eval, fix 5).
+    """
     biz_preset: VerifiedPreset | None = None
     if raw.business_type in {"products", "services", "both"}:
         reason, src = _extract_reason_and_url(raw.business_type_evidence, allowed_map)
         if src and reason:
-            biz_preset = VerifiedPreset(value=raw.business_type, reason=reason, source_url=src)
+            biz_preset = VerifiedPreset(
+                value=raw.business_type, reason=reason, source_url=src, guessed=False
+            )
 
     goal_preset: VerifiedPreset | None = None
     goal_val = (raw.goal or "").strip().lower()
     if goal_val in VALID_GOALS:
         reason, src = _extract_reason_and_url(raw.goal_why, allowed_map)
         if src and reason:
-            goal_preset = VerifiedPreset(value=goal_val, reason=reason, source_url=src)
+            goal_preset = VerifiedPreset(
+                value=goal_val, reason=reason, source_url=src, guessed=False
+            )
 
     channel_preset: VerifiedPreset | None = None
     channel_val = _normalize_channel(raw.main_channel)
     if channel_val:
         reason, src = _extract_reason_and_url(raw.main_channel_why, allowed_map)
-        if src and reason:
-            channel_preset = VerifiedPreset(value=channel_val, reason=reason, source_url=src)
+        if reason:
+            channel_preset = VerifiedPreset(
+                value=channel_val,
+                reason=reason,
+                source_url=src,
+                guessed=src is None,
+            )
 
     return ResearchPresets(
         business_type=biz_preset,
         goal=goal_preset,
         main_channel=channel_preset,
+    )
+
+
+def _norm_offer_key(text: str) -> str:
+    """An offer name's words (any script) and its + or &, case and punctuation aside."""
+    # Python's word-character class discards vowel marks in scripts such as Devanagari.
+    normalized = unicodedata.normalize("NFC", (text or "").casefold())
+    chars = []
+    for char in normalized:
+        if char.isalnum() or unicodedata.category(char).startswith("M"):
+            chars.append(char)
+        else:
+            chars.append(f" {char} " if char in "+&" else " ")
+    return " ".join("".join(chars).split())
+
+
+def _scanned_offer_entries(entries: list[SellerMemoryEntry]) -> list[SellerMemoryEntry]:
+    """Non-dismissed scanned or seller-edited offer/service/book entries (never setup_run)."""
+    offers = [
+        e
+        for e in entries
+        if e.status != "dismissed"
+        and e.source != "setup_run"
+        and (e.key.startswith(("offer.item.", "services.", "books.")) or e.key == "offer.entry")
+    ]
+    offers.sort(
+        key=lambda e: (
+            0 if e.seller_edited else 1,
+            0 if e.status == "accepted" else 1,
+            0 if e.key.startswith(("offer.item.", "services.", "books.")) else 1,
+        )
+    )
+    return offers
+
+
+def _entry_offer_title(entry: SellerMemoryEntry) -> str:
+    raw = entry.title or entry.value or ""
+    return _clean_text(raw, 180)
+
+
+def reconcile_offer(
+    offer: VerifiedOfferCard,
+    entries: list[SellerMemoryEntry],
+) -> VerifiedOfferCard:
+    """Keep the seller's own scanned offer name; label any Call 1 paraphrase as `reading`.
+
+    Dec 28 eval (fix 6): Call 1 paraphrased "Fractional VP Marketing + RevOps" into "Part time
+    marketing leader for software firms", and turned an art shop's pieces into a comma list.
+    When Call 1's title does not match one scanned offer verbatim, replace `title` with the
+    matched (or primary) scanned offer name and keep Call 1's wording in `reading`.
+    """
+    scanned = _scanned_offer_entries(entries)
+    if not scanned:
+        return offer
+
+    candidates: list[tuple[SellerMemoryEntry, str, str]] = []
+    for entry in scanned:
+        title = _entry_offer_title(entry)
+        norm = _norm_offer_key(title)
+        if title and norm:
+            candidates.append((entry, title, norm))
+    if not candidates:
+        return offer
+
+    raw_title = _clean_text(offer.title, 180)
+    raw_norm = _norm_offer_key(raw_title)
+
+    # 1. Exact normalized match against a single scanned offer: keep the seller's exact casing.
+    for entry, title, norm in candidates:
+        if raw_norm and raw_norm == norm:
+            src = offer.source_url or entry.source_url or entry.url
+            return offer.model_copy(
+                update={"title": title, "source_url": src, "reading": None, "title_observed": True}
+            )
+
+    # 2. Paraphrase or multi-item list: pick the scanned offer mentioned inside Call 1's title
+    #    (best token overlap, favoring earliest mention), else the top scanned offer.
+    raw_tokens = set(raw_norm.split())
+    best_entry, best_title, _ = candidates[0]
+    best_score: tuple[int, int] = (0, 0)
+    for entry, title, norm in candidates:
+        cand_tokens = [t for t in norm.split() if len(t) >= 3]
+        if not cand_tokens:
+            continue
+        overlap = sum(1 for t in cand_tokens if t in raw_tokens)
+        exact_sub = 1 if norm in raw_norm else 0
+        score = (exact_sub, overlap)
+        if score > best_score and overlap >= 2:
+            best_score = score
+            best_entry = entry
+            best_title = title
+
+    chosen_src = offer.source_url or best_entry.source_url or best_entry.url
+    reading = (
+        raw_title
+        if raw_title and _norm_offer_key(raw_title) != _norm_offer_key(best_title)
+        else None
+    )
+    return offer.model_copy(
+        update={
+            "title": best_title,
+            "source_url": chosen_src,
+            "reading": reading[:240] if reading else None,
+            "title_observed": True,
+        }
     )
 
 
@@ -662,6 +793,9 @@ def build_market_profile_entries(
     if offer.title:
         bullet_lines = "; ".join(b.text for b in offer.bullets[:3])
         offer_val = f"{offer.title}: {bullet_lines}" if bullet_lines else offer.title
+        offer_data: dict[str, Any] = {"bullets": [b.model_dump(mode="json") for b in offer.bullets]}
+        if offer.reading:
+            offer_data["reading"] = offer.reading
         entries.append(
             SellerMemoryEntry(
                 id="setup-run-offer-summary",
@@ -676,10 +810,14 @@ def build_market_profile_entries(
                 url=offer.source_url,
                 scan_date=when,
                 confidence="inferred",
-                uncertainty="Proposed from your website. Confirm, edit, or remove it.",
+                uncertainty=(
+                    "Our reading from your pages. Confirm, edit, or remove it."
+                    if offer.reading
+                    else "Proposed from your website. Confirm, edit, or remove it."
+                ),
                 status="proposed",
                 updated_at=when,
-                data={"bullets": [b.model_dump(mode="json") for b in offer.bullets]},
+                data=offer_data,
             )
         )
 
@@ -705,11 +843,21 @@ def build_market_profile_entries(
         )
 
     if presets.main_channel is not None:
+        ch_label = (
+            "Main channel (our guess)"
+            if presets.main_channel.guessed
+            else "Main channel (suggested)"
+        )
+        ch_uncertainty = (
+            "Our guess from your pages. Confirm or change it."
+            if presets.main_channel.guessed
+            else "Suggested from your website. Confirm or change it."
+        )
         entries.append(
             SellerMemoryEntry(
                 id="setup-run-preset-channel",
                 key="channels.main",
-                label="Main channel (suggested)",
+                label=ch_label,
                 value=f"{presets.main_channel.value}: {presets.main_channel.reason}"[:800],
                 kind="interpretation",
                 scope="shop_default",
@@ -718,10 +866,13 @@ def build_market_profile_entries(
                 url=presets.main_channel.source_url,
                 scan_date=when,
                 confidence="inferred",
-                uncertainty="Suggested from your website. Confirm or change it.",
+                uncertainty=ch_uncertainty,
                 status="proposed",
                 updated_at=when,
-                data={"channel": presets.main_channel.value},
+                data={
+                    "channel": presets.main_channel.value,
+                    "guessed": presets.main_channel.guessed,
+                },
             )
         )
 
@@ -748,6 +899,54 @@ def build_market_profile_entries(
         )
 
     return entries
+
+
+def _fits_market_block(text: str) -> bool:
+    return len(text.encode("utf-8")) <= CALL1_SELLER_BLOCK_MAX_BYTES
+
+
+def market_block_json(payload: dict[str, Any]) -> str:
+    """Call 1 seller block JSON, angle brackets escaped, within `CALL1_SELLER_BLOCK_MAX_BYTES`.
+
+    Never slices JSON mid-value. Drops trailing profile entries first, then unreferenced extra
+    URLs, then shortens long string fields until the UTF-8 byte length fits.
+    """
+    text = post_suggestions.escaped_json(payload)
+    if _fits_market_block(text):
+        return text
+    trimmed = copy.deepcopy(payload)
+    entries = trimmed.get("profile_entries")
+    if isinstance(entries, list):
+        while len(entries) > 1 and not _fits_market_block(text):
+            entries.pop()
+            text = post_suggestions.escaped_json(trimmed)
+    urls = trimmed.get("allowed_source_urls")
+    if isinstance(urls, list) and not _fits_market_block(text):
+        referenced = {
+            e.get("source_url")
+            for e in (entries if isinstance(entries, list) else [])
+            if isinstance(e, dict) and e.get("source_url")
+        }
+        website = trimmed.get("website_url")
+        if isinstance(website, str) and website:
+            referenced.add(website)
+        kept = [u for u in urls if u in referenced]
+        trimmed["allowed_source_urls"] = kept or urls[:1]
+        text = post_suggestions.escaped_json(trimmed)
+    limit = 240
+    while not _fits_market_block(text) and limit >= 12:
+        if isinstance(trimmed.get("business_name"), str):
+            trimmed["business_name"] = trimmed["business_name"][:limit]
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                for field in ("value", "title", "label", "price"):
+                    if isinstance(entry.get(field), str):
+                        entry[field] = entry[field][:limit]
+        limit //= 2
+        text = post_suggestions.escaped_json(trimmed)
+    return text
 
 
 async def run_market_research(
@@ -797,8 +996,8 @@ async def run_market_research(
             for e in active_entries[:30]
         ],
     }
-    # Escaped so the seller's page text can't close the block (Dec 27, as Call 2).
-    payload_json = post_suggestions.escaped_json(payload)[:24_000]
+    # Escaped and byte-bounded as valid JSON (never cut mid-value; fits 2-attempt cost bound).
+    payload_json = market_block_json(payload)
     messages: list[dict[str, str]] = [
         {"role": "system", "content": MARKET_RESEARCH_SYSTEM_PROMPT},
         {
@@ -845,7 +1044,7 @@ async def run_market_research(
     )
 
     presets = filter_presets(raw_out, allowed_map)
-    offer = filter_offer(raw_out, allowed_map)
+    offer = reconcile_offer(filter_offer(raw_out, allowed_map), active_entries)
     buyer_searches = filter_buyer_searches(raw_out)
     audiences = filter_audiences(raw_out, allowed_map)
 

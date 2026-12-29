@@ -173,15 +173,29 @@ async def test_local_no_accounts_keeps_document_budget_without_pool(
 
 
 @pytest.mark.asyncio
-async def test_failed_settlement_sends_zero_even_when_provider_cost_given(
+async def test_failed_settlement_reports_billed_cost_without_charging_seller(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls = record_rpcs(monkeypatch)
     reservation = await research_run.reserve_setup_call(USER, "posts", {})
-    await research_run.settle_setup_call(USER, reservation, success=False, cost_usd=0.09)
+    await research_run.settle_setup_call(USER, reservation, success=False, cost_usd=0.0)
     assert calls[-1][1]["p_cost_micros"] == 0
     assert calls[-1][1]["p_success"] is False
+
+    reservation2 = await research_run.reserve_setup_call(USER, "posts", {})
+    await research_run.settle_setup_call(USER, reservation2, success=False, cost_usd=0.09)
+    assert calls[-1][1]["p_cost_micros"] == 90000
+    assert calls[-1][1]["p_success"] is False
     assert usage_meter._setup_context.get() is None
+
+    # Local no-accounts mode never penalizes the seller's personal totals on failure.
+    local_totals = await research_run.settle_setup_call(
+        USER,
+        {"local": True, "calls_used": 0, "cost_micros": 0},
+        success=False,
+        cost_usd=0.09,
+    )
+    assert local_totals == {"calls_used": 0, "cost_micros": 0}
 
 
 @pytest.mark.asyncio

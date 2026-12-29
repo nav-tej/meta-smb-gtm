@@ -155,6 +155,7 @@ class _FakeCall1AndCall2Client:
         model: str | None = None,
         temperature: float = 0.2,
         max_output_tokens: int = 4096,
+        cut_retry: Any = None,
     ) -> Any:
         name = response_model.__name__
         self.calls.append(
@@ -162,6 +163,7 @@ class _FakeCall1AndCall2Client:
                 "model": name,
                 "messages": messages,
                 "max_output_tokens": max_output_tokens,
+                "cut_retry": cut_retry,
             }
         )
         if name == "MarketResearchLLMOutput":
