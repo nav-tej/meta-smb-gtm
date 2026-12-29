@@ -488,12 +488,157 @@
   justify-content: space-between;
 }
 
+/* Your voice editor (/profile#voice) */
+.pf-voice-card {
+  gap: var(--gs-space-4);
+}
+
+.pf-voice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gs-space-4);
+}
+
+.pf-voice-field {
+  display: grid;
+  gap: var(--gs-space-2);
+  align-content: start;
+  min-width: 0;
+}
+
+.pf-voice-full {
+  grid-column: 1 / -1;
+}
+
+.pf-voice-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gs-space-2);
+}
+
+.pf-voice-label {
+  font-size: var(--gs-text-14);
+  font-weight: 700;
+  color: var(--gs-color-ink);
+}
+
+.pf-voice-count {
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+}
+
+.pf-voice-origin.is-seller {
+  background: var(--gs-color-stone);
+  border: 1px solid #b7c3bc;
+  color: var(--gs-color-ink);
+}
+
+.pf-voice-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gs-space-2);
+}
+
+.pf-voice-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--gs-target);
+  padding: 8px 14px;
+  border-radius: var(--gs-rounded-pill);
+  border: 1.5px solid #b7c3bc;
+  background: var(--gs-color-surface);
+  color: var(--gs-color-ink);
+  font-family: var(--gs-font);
+  font-size: var(--gs-text-14);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.pf-voice-chip:hover {
+  border-color: var(--gs-color-primary);
+  background: var(--gs-color-mint);
+}
+
+.pf-voice-chip.is-selected {
+  border-color: var(--gs-color-primary);
+  background: var(--gs-color-mint);
+  color: var(--gs-color-primary);
+}
+
+.pf-voice-chip:focus-visible {
+  outline: 3px solid var(--gs-color-focus);
+  outline-offset: 2px;
+}
+
+.pf-voice-hint {
+  margin: 0;
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-muted);
+}
+
+.pf-voice-textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.pf-voice-rule-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--gs-space-2);
+}
+
+.pf-voice-rule-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gs-space-2);
+  padding: 8px 12px;
+  border-radius: var(--gs-rounded-md);
+  border: 1px solid var(--gs-color-line);
+  background: var(--gs-color-stone);
+}
+
+.pf-voice-rule-text {
+  font-size: var(--gs-text-14);
+  color: var(--gs-color-ink);
+  overflow-wrap: anywhere;
+  flex: 1 1 200px;
+}
+
+.pf-voice-rule-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gs-space-2);
+  align-items: stretch;
+}
+
+.pf-voice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gs-space-3);
+  padding-top: var(--gs-space-2);
+  border-top: 1px solid var(--gs-color-line);
+}
+
 @media (max-width: 640px) {
   .pf-cards-grid {
     grid-template-columns: 1fr;
   }
 
-  .pf-add-form {
+  .pf-voice-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pf-add-form,
+  .pf-voice-rule-add {
     flex-direction: column;
   }
 
@@ -502,13 +647,16 @@
     width: 100%;
   }
 
-  .pf-add-form .pf-btn {
+  .pf-add-form .pf-btn,
+  .pf-voice-rule-add .pf-btn,
+  .pf-voice-actions .pf-btn {
     width: 100%;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pf-btn {
+  .pf-btn,
+  .pf-voice-chip {
     transition: none;
   }
 }

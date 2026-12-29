@@ -7,9 +7,106 @@ from collections import Counter
 from typing import Any
 
 from src.models.seller import SellerMemoryEntry
-from src.models.voice import FormalityLevel, VoiceAdjustment, VoiceProfile
-from src.services.brand_tone import tone_prompt_line
+from src.models.voice import (
+    MAX_RULE_LENGTH,
+    MAX_SIGN_OFF_LENGTH,
+    MAX_VOICE_RULES,
+    FormalityLevel,
+    VoiceAdjustment,
+    VoiceProfile,
+    VoiceSource,
+)
+from src.services.brand_tone import normalize_tone, tone_prompt_line
 from src.utils.humanizer import BANNED_AI_WORDS, clean_text
+
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+
+SELLER_EDITABLE_VOICE_FIELDS: frozenset[str] = frozenset(
+    {
+        "tone",
+        "avg_sentence_words",
+        "formality",
+        "uses_emojis",
+        "common_emojis",
+        "avg_hashtags",
+        "common_hashtags",
+        "recurring_words",
+        "words_to_avoid",
+        "phrases_to_avoid",
+        "preferred_cta_style",
+        "caption_length",
+        "sample_lines",
+        "rules",
+        "sign_off",
+    }
+)
+
+_READ_DERIVED_FIELDS: tuple[str, ...] = (
+    "avg_sentence_words",
+    "formality",
+    "uses_emojis",
+    "common_emojis",
+    "avg_hashtags",
+    "common_hashtags",
+    "recurring_words",
+    "sample_lines",
+)
+
+
+def _clean_line(raw: str, max_len: int) -> str:
+    cleaned = _CTRL_RE.sub(" ", str(raw or "")).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned[:max_len].strip()
+
+
+def _clean_list(items: list[str], *, max_items: int, max_len: int) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        cleaned = _clean_line(item, max_len)
+        if not cleaned:
+            continue
+        key = cleaned.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cleaned)
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def _clean_hashtags(items: list[str], *, max_items: int = 10) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in items:
+        cleaned = _clean_line(item, 40).replace(" ", "")
+        if not cleaned:
+            continue
+        if not cleaned.startswith("#"):
+            cleaned = f"#{cleaned}"
+        key = cleaned.lower()
+        if len(cleaned) <= 1 or key in seen:
+            continue
+        seen.add(key)
+        out.append(cleaned)
+        if len(out) >= max_items:
+            break
+    return out
+
+
+def clean_voice_rules(items: list[str]) -> list[str]:
+    """Sanitize and deduplicate seller writing rules (preserving up to MAX_VOICE_RULES)."""
+    return _clean_list(items, max_items=MAX_VOICE_RULES, max_len=MAX_RULE_LENGTH)
+
+
+def clean_voice_sign_off(raw: str | None) -> str | None:
+    """Sanitize an optional seller sign-off line; blank returns None."""
+    if raw is None:
+        return None
+    cleaned = _clean_line(raw, MAX_SIGN_OFF_LENGTH)
+    return cleaned or None
+
 
 # Common stopwords to exclude from recurring vocabulary
 _STOPWORDS = frozenset(
@@ -155,6 +252,11 @@ def build_voice_profile(
         if len(insp_emojis) >= 3:
             uses_emojis = True
 
+    read_sources: dict[str, VoiceSource] = {}
+    if all_seller_text.strip():
+        for field_name in _READ_DERIVED_FIELDS:
+            read_sources[field_name] = "read"
+
     return VoiceProfile(
         avg_sentence_words=avg_words,
         formality=formality,
@@ -165,28 +267,205 @@ def build_voice_profile(
         recurring_words=recurring_words,
         words_to_avoid=sorted(list(BANNED_AI_WORDS))[:15],
         sample_lines=sample_lines[:8],
+        field_sources=read_sources,
         sources=list(sources or ["shop bio & catalog"])[:5],
     )
+
+
+def apply_seller_voice_edit(
+    current: VoiceProfile,
+    updates: dict[str, Any],
+    *,
+    edited_fields: set[str] | None = None,
+) -> VoiceProfile:
+    """Apply seller edits to a VoiceProfile and mark edited fields as seller-owned.
+
+    Seller edits always win over read or learned values. Only fields whose value changed or that
+    were explicitly listed in `edited_fields` are tagged `"seller"`; untouched read/learned
+    fields keep their origin.
+    """
+    updated = current.model_copy(deep=True)
+    sources: dict[str, VoiceSource] = dict(updated.field_sources)
+    touched = {f for f in (edited_fields or set()) if f in SELLER_EDITABLE_VOICE_FIELDS}
+    if "uses_hashtags" in (edited_fields or set()):
+        touched.add("avg_hashtags")
+
+    # Apply hashtag on/off convenience toggle before explicit avg_hashtags override.
+    if "uses_hashtags" in updates:
+        wants_hashtags = bool(updates["uses_hashtags"])
+        if not wants_hashtags:
+            updated.avg_hashtags = 0
+        elif updated.avg_hashtags <= 0 and updates.get("avg_hashtags") is None:
+            updated.avg_hashtags = max(len(updated.common_hashtags), 3)
+
+    if "tone" in updates:
+        raw_tone = updates["tone"]
+        if raw_tone is None or (isinstance(raw_tone, str) and not raw_tone.strip()):
+            updated.tone = None
+        else:
+            norm = normalize_tone(str(raw_tone))
+            if norm is None:
+                raise ValueError("Choose one of the listed brand tones or leave tone unset.")
+            updated.tone = norm
+
+    if "formality" in updates and updates["formality"] is not None:
+        updated.formality = updates["formality"]
+
+    if "avg_sentence_words" in updates and updates["avg_sentence_words"] is not None:
+        updated.avg_sentence_words = max(3.0, min(50.0, float(updates["avg_sentence_words"])))
+
+    if "uses_emojis" in updates and updates["uses_emojis"] is not None:
+        updated.uses_emojis = bool(updates["uses_emojis"])
+
+    if "common_emojis" in updates and updates["common_emojis"] is not None:
+        updated.common_emojis = _clean_list(
+            list(updates["common_emojis"]), max_items=10, max_len=16
+        )
+
+    if "avg_hashtags" in updates and updates["avg_hashtags"] is not None:
+        updated.avg_hashtags = max(0, min(30, int(updates["avg_hashtags"])))
+
+    if "common_hashtags" in updates and updates["common_hashtags"] is not None:
+        updated.common_hashtags = _clean_hashtags(list(updates["common_hashtags"]), max_items=10)
+
+    if "caption_length" in updates:
+        raw_len = updates["caption_length"]
+        if raw_len is None or (isinstance(raw_len, str) and not raw_len.strip()):
+            updated.caption_length = None
+        else:
+            updated.caption_length = raw_len
+
+    if "recurring_words" in updates and updates["recurring_words"] is not None:
+        updated.recurring_words = _clean_list(
+            list(updates["recurring_words"]), max_items=20, max_len=60
+        )
+
+    if "words_to_avoid" in updates and updates["words_to_avoid"] is not None:
+        updated.words_to_avoid = _clean_list(
+            list(updates["words_to_avoid"]), max_items=30, max_len=60
+        )
+
+    if "phrases_to_avoid" in updates and updates["phrases_to_avoid"] is not None:
+        updated.phrases_to_avoid = _clean_list(
+            list(updates["phrases_to_avoid"]), max_items=30, max_len=120
+        )
+
+    if "preferred_cta_style" in updates:
+        raw_cta = updates["preferred_cta_style"]
+        cleaned_cta = _clean_line(raw_cta, 120) if isinstance(raw_cta, str) else ""
+        updated.preferred_cta_style = cleaned_cta or None
+
+    if "sample_lines" in updates and updates["sample_lines"] is not None:
+        updated.sample_lines = _clean_list(list(updates["sample_lines"]), max_items=8, max_len=240)
+
+    if "rules" in updates and updates["rules"] is not None:
+        raw_rules = [
+            _clean_line(item, MAX_RULE_LENGTH)
+            for item in updates["rules"]
+            if _clean_line(item, MAX_RULE_LENGTH)
+        ]
+        deduped_count = len({r.lower() for r in raw_rules})
+        if deduped_count > MAX_VOICE_RULES:
+            raise ValueError(f"Keep up to {MAX_VOICE_RULES} writing rules.")
+        updated.rules = clean_voice_rules(raw_rules)
+
+    if "sign_off" in updates:
+        updated.sign_off = clean_voice_sign_off(updates["sign_off"])
+
+    for field_name in SELLER_EDITABLE_VOICE_FIELDS:
+        if field_name in touched or getattr(updated, field_name) != getattr(current, field_name):
+            sources[field_name] = "seller"
+
+    updated.field_sources = sources
+    return updated
+
+
+def merge_read_voice_profile(
+    existing: VoiceProfile | None,
+    scanned: VoiceProfile,
+) -> VoiceProfile:
+    """Merge a freshly scanned VoiceProfile into an existing one without overwriting seller edits.
+
+    Precedence: seller > learned > read. Seller-only fields (`rules`, `sign_off`, `tone`,
+    `phrases_to_avoid`, `preferred_cta_style`, `caption_length`, `adjustments`) are preserved.
+    """
+    if existing is None:
+        return scanned.model_copy(deep=True)
+
+    merged = existing.model_copy(deep=True)
+    merged_sources: dict[str, VoiceSource] = dict(existing.field_sources)
+
+    for field_name in _READ_DERIVED_FIELDS:
+        origin = existing.field_sources.get(field_name)
+        if origin in {"seller", "learned"}:
+            continue
+        setattr(merged, field_name, getattr(scanned, field_name))
+        if scanned.field_sources.get(field_name) == "read":
+            merged_sources[field_name] = "read"
+
+    # Keep any seller-added avoid words; if untouched and empty, inherit scanned defaults.
+    if (
+        existing.field_sources.get("words_to_avoid") not in {"seller", "learned"}
+        and not existing.words_to_avoid
+        and scanned.words_to_avoid
+    ):
+        merged.words_to_avoid = list(scanned.words_to_avoid)
+        merged_sources["words_to_avoid"] = "read"
+
+    if scanned.sources:
+        seen_src = {s.lower() for s in merged.sources}
+        for src in scanned.sources:
+            if src.lower() not in seen_src and len(merged.sources) < 5:
+                merged.sources.append(src)
+                seen_src.add(src.lower())
+
+    merged.field_sources = merged_sources
+    return merged
+
+
+def preserve_seller_voice_fields(
+    current: VoiceProfile,
+    incoming: VoiceProfile,
+) -> VoiceProfile:
+    """Keep seller-edited voice fields intact across non-voice saves (e.g. seller-memory)."""
+    merged = incoming.model_copy(deep=True)
+    merged_sources: dict[str, VoiceSource] = dict(incoming.field_sources)
+    for field_name, origin in current.field_sources.items():
+        if field_name not in SELLER_EDITABLE_VOICE_FIELDS:
+            continue
+        if origin == "seller" and incoming.field_sources.get(field_name) != "seller":
+            setattr(merged, field_name, getattr(current, field_name))
+            merged_sources[field_name] = "seller"
+    merged.field_sources = merged_sources
+    return merged
 
 
 def adjust_voice_profile(profile: VoiceProfile, adjustment: VoiceAdjustment) -> VoiceProfile:
     """Apply seller tuning ('casual', 'formal', 'shorter') to an existing VoiceProfile."""
     updated = profile.model_copy(deep=True)
+    sources = dict(updated.field_sources)
     if adjustment not in updated.adjustments:
         updated.adjustments.append(adjustment)
 
     if adjustment == "casual":
         updated.formality = "casual"
         updated.uses_emojis = True
+        sources["formality"] = "seller"
+        sources["uses_emojis"] = "seller"
         if updated.avg_sentence_words > 12.0:
             updated.avg_sentence_words = max(8.0, round(updated.avg_sentence_words * 0.85, 1))
+            sources["avg_sentence_words"] = "seller"
     elif adjustment == "formal":
         updated.formality = "formal"
+        sources["formality"] = "seller"
         if updated.avg_sentence_words < 16.0:
             updated.avg_sentence_words = min(25.0, round(updated.avg_sentence_words * 1.2, 1))
+            sources["avg_sentence_words"] = "seller"
     elif adjustment == "shorter":
         updated.avg_sentence_words = max(6.0, round(updated.avg_sentence_words * 0.75, 1))
+        sources["avg_sentence_words"] = "seller"
 
+    updated.field_sources = sources
     return updated
 
 

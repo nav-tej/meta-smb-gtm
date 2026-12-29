@@ -121,7 +121,7 @@ def test_profile_buttons_are_outlined_in_the_markup_and_styles() -> None:
     profile.css carries a new version."""
     profile_html = (STATIC / "profile.html").read_text(encoding="utf-8")
     assert 'class="pf-btn pf-btn-outline" id="pfEditSetupLink"' in profile_html
-    assert "profile.css?v=20261226-sg1" in profile_html
+    assert "profile.css?v=20261228-ve1" in profile_html
     css = (STATIC / "profile.css").read_text(encoding="utf-8")
     rule = css.split("#smContextMount .sm-btn-primary {", 1)[1].split("}", 1)[0]
     assert "background: var(--gs-color-surface);" in rule, rule

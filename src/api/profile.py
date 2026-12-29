@@ -138,8 +138,10 @@ def _sync_accepted_entry_to_prefs(
     if entry.key == "voice.tone":
         raw = entry.value.strip().lower()
         tone_id = _TONE_LABEL_TO_ID.get(raw) or (raw if raw in _TONE_IDS else None)
-        if tone_id:
+        if tone_id and voice.field_sources.get("tone") != "seller":
             pref.taste.tone = tone_id
+            voice.tone = tone_id
+            voice.field_sources["tone"] = "seller" if entry.seller_edited else "read"
     elif entry.key in {"audience.who", "audience"}:
         pref.audience = entry.value[:180]
     elif entry.key == "channels.active":
