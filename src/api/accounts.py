@@ -443,6 +443,7 @@ async def update_workspace(
         "starter_posts",
         "post_suggestions",
         "voice_profile",
+        "growth_memory",
     ):
         if key in existing_doc:
             next_doc[key] = existing_doc[key]

@@ -4947,6 +4947,20 @@
     pinterest: 'Pinterest',
     google_business: 'Google Business',
   };
+  const EXPERIMENT_ANGLE_LABELS = {
+    question: 'Question opener',
+    belief_vs_reality: 'Belief vs reality',
+    client_problem: 'Client problem',
+    behind_the_making: 'Behind the making',
+    scene_or_use: 'Scene or use',
+    gift_idea: 'Gift idea',
+    detail_or_spec: 'Detail or spec',
+    story_or_why: 'Story or why',
+    seasonal_or_new: 'Seasonal or new',
+    proof_or_result: 'Proof or result',
+    excerpt: 'Excerpt',
+    offer_or_cta: 'Offer or call to action',
+  };
   // The Monday email's order: stored order, with a campaign that only asks for a review last.
   function campaignOrder(views) {
     return (Array.isArray(views) ? views : [])
@@ -5268,6 +5282,25 @@
     }
     row('result', 'Result', resultText.filter(Boolean), link(resultLinkLabel, resultHref, postRowHasButton ? 'first-move-btn' : 'first-move-btn primary'));
 
+    // 5. Next test (Growth Memory P1): surface growth_memory.next_experiments[0] when present.
+    const rawExps = Array.isArray(doc?.growth_memory?.next_experiments) ? doc.growth_memory.next_experiments : [];
+    const nextExp = rawExps.find(
+      (item) => item && typeof item === 'object' && typeof item.angle === 'string' && item.angle.trim() && typeof item.reason === 'string' && item.reason.trim()
+    ) || null;
+    if (nextExp) {
+      const expAngle = nextExp.angle.trim().toLowerCase();
+      const angleLabel = EXPERIMENT_ANGLE_LABELS[expAngle] || expAngle.replace(/_/g, ' ');
+      const expReason = nextExp.reason.replace(/\u2014/g, ', ').replace(/\s+/g, ' ').trim().slice(0, 220);
+      const expLi = row(
+        'experiment',
+        'Next test',
+        [`Try: ${angleLabel}`, expReason],
+        link("What we've learned", own('/profile#learned'), 'first-move-btn tw-quiet')
+      );
+      expLi.id = 'thisWeekExperimentRow';
+      expLi.dataset.experimentAngle = expAngle;
+    }
+
     // Campaign next change (Dec 22): show the server's why, keep, change, and wait check_after
     // date (never for other kinds). For measure_next_time, offer the safe log link.
     let nextChangeBox = null;
@@ -5336,6 +5369,7 @@
       move: 'this_week_move_opened',
       post: 'this_week_post_opened',
       result: 'this_week_result_opened',
+      experiment: 'this_week_experiment_opened',
     };
     rows.querySelectorAll('li.tw-row').forEach((li) => {
       const event = tracked[li.dataset.row];
@@ -5344,8 +5378,11 @@
       // Dec 22: the Post button opened the active campaign's next step, or the Result link
       // logs a campaign's post.
       const fromCampaign = li.dataset.row === 'post' ? Boolean(focus || reviewFocus) : li.dataset.row === 'result' ? Boolean(logView) : false;
+      const extraProps = li.dataset.row === 'experiment' && li.dataset.experimentAngle
+        ? { angle: li.dataset.experimentAngle }
+        : {};
       li.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => {
-        trackEvent(event, { from_move: fromMove, from_campaign: fromCampaign });
+        trackEvent(event, { from_move: fromMove, from_campaign: fromCampaign, ...extraProps });
       }));
     });
     if (nextChangeBox) card.append(title, nextChangeBox, rows);
