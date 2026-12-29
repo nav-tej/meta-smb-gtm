@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,7 +39,9 @@ class VoiceProfile(BaseModel):
     caption_length: CaptionLengthPref | None = None
     sample_lines: list[str] = Field(default_factory=list, max_length=8)
     rules: list[str] = Field(default_factory=list, max_length=MAX_VOICE_RULES)
+    declined_rules: list[str] = Field(default_factory=list, max_length=30)
     sign_off: str | None = Field(default=None, max_length=MAX_SIGN_OFF_LENGTH)
     field_sources: dict[str, VoiceSource] = Field(default_factory=dict)
     sources: list[str] = Field(default_factory=list, max_length=5)
     adjustments: list[VoiceAdjustment] = Field(default_factory=list, max_length=10)
+    feedback_log: list[dict[str, Any]] = Field(default_factory=list, max_length=30)

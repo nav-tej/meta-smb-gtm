@@ -1,0 +1,105 @@
+/* Create "Sounds like you?" voice feedback bar (/today), Voice P1 (Dec 29) */
+
+.vf-bar {
+  margin: 14px 0 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(15, 42, 29, 0.16);
+  border-radius: 10px;
+  background: #fbfaf7;
+}
+
+.vf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vf-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f2a1d;
+}
+
+.vf-guide-link {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f4d2e;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.vf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vf-chip {
+  appearance: none;
+  border: 1px solid rgba(15, 42, 29, 0.24);
+  background: #ffffff;
+  color: #0f2a1d;
+  border-radius: 999px;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  min-height: 36px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.vf-chip:hover {
+  background: #eef7ea;
+  border-color: #0f4d2e;
+}
+
+.vf-chip[aria-pressed="true"] {
+  background: #c9efb6;
+  border-color: #0f4d2e;
+  color: #0f2a1d;
+}
+
+.vf-chip-quiet {
+  border-color: rgba(15, 42, 29, 0.14);
+  color: #42564a;
+}
+
+.vf-status {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #0f4d2e;
+}
+
+.vf-status.is-error {
+  color: #8f2a1c;
+}
+
+.vf-rule-prompt {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(15, 42, 29, 0.12);
+}
+
+.vf-rule-text {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f2a1d;
+}
+
+.vf-rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .vf-chip {
+    min-height: 44px;
+    padding: 10px 14px;
+  }
+}
