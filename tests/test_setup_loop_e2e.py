@@ -747,6 +747,7 @@ def setup_loop_server(monkeypatch: pytest.MonkeyPatch) -> Any:
         audience_id: str | None = None,
         rerun: bool = False,
         user_id: str | None = None,
+        **_extra: Any,
     ) -> FirstPostsResult:
         blob = (
             str(business_name or "") + " " + str(creator_kind or "") + " " + str(audience_id or "")
