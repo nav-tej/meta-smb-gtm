@@ -14,6 +14,7 @@ Built on top of Setup v2's deterministic profile scan:
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import math
 import unicodedata
@@ -63,6 +64,9 @@ logger = logging.getLogger(__name__)
 # Dec 3 call-1 test on nplusalpha.com: Muse Spark spent 4,402 of 5,236 output tokens reasoning.
 # At 3,000 it returned empty message content; 6,000 gives reliable completion under ~$0.03.
 CALL1_MAX_OUTPUT_TOKENS = 6000
+# UTF-8 byte budget for Call 1's seller block, never slicing JSON mid-value. Keeps Call 1's
+# worst case (including a validation retry) comfortably under SETUP_RESERVED_MICROS ($0.125).
+CALL1_SELLER_BLOCK_MAX_BYTES = 24_000
 MAX_ONBOARDING_MUSE_CALLS = 2
 ONBOARDING_COST_CEILING_USD = 0.25
 MAX_SIMILAR_BUSINESSES = 8
@@ -275,13 +279,18 @@ async def read_setup_budget(user_id: str, research_meta: dict[str, Any]) -> dict
 async def settle_setup_call(
     user_id: str, reservation: dict[str, Any], *, success: bool, cost_usd: float
 ) -> dict[str, Any]:
-    """Settle by reservation id before saving, so failed saves cannot erase paid calls."""
+    """Settle by reservation id before saving, so failed saves cannot erase paid calls.
+
+    On a billed failure (`success=False`, `cost_usd > 0`), pass the estimated provider cost to
+    SQL so `setup_daily_pool_billed_failures.sql` counts it against the shared $5/day pool
+    without deducting from the seller's personal retry allowance.
+    """
     usage_meter.clear_setup_reservation()
-    cost = max(0, math.ceil(cost_usd * 1_000_000)) if success else 0
+    cost = max(0, math.ceil(cost_usd * 1_000_000))
     if reservation.get("local"):
         return {
             "calls_used": reservation["calls_used"] + int(success),
-            "cost_micros": reservation["cost_micros"] + cost,
+            "cost_micros": reservation["cost_micros"] + (cost if success else 0),
         }
     result = await _setup_rpc(
         "muse_settle_setup_call",
@@ -892,6 +901,54 @@ def build_market_profile_entries(
     return entries
 
 
+def _fits_market_block(text: str) -> bool:
+    return len(text.encode("utf-8")) <= CALL1_SELLER_BLOCK_MAX_BYTES
+
+
+def market_block_json(payload: dict[str, Any]) -> str:
+    """Call 1 seller block JSON, angle brackets escaped, within `CALL1_SELLER_BLOCK_MAX_BYTES`.
+
+    Never slices JSON mid-value. Drops trailing profile entries first, then unreferenced extra
+    URLs, then shortens long string fields until the UTF-8 byte length fits.
+    """
+    text = post_suggestions.escaped_json(payload)
+    if _fits_market_block(text):
+        return text
+    trimmed = copy.deepcopy(payload)
+    entries = trimmed.get("profile_entries")
+    if isinstance(entries, list):
+        while len(entries) > 1 and not _fits_market_block(text):
+            entries.pop()
+            text = post_suggestions.escaped_json(trimmed)
+    urls = trimmed.get("allowed_source_urls")
+    if isinstance(urls, list) and not _fits_market_block(text):
+        referenced = {
+            e.get("source_url")
+            for e in (entries if isinstance(entries, list) else [])
+            if isinstance(e, dict) and e.get("source_url")
+        }
+        website = trimmed.get("website_url")
+        if isinstance(website, str) and website:
+            referenced.add(website)
+        kept = [u for u in urls if u in referenced]
+        trimmed["allowed_source_urls"] = kept or urls[:1]
+        text = post_suggestions.escaped_json(trimmed)
+    limit = 240
+    while not _fits_market_block(text) and limit >= 12:
+        if isinstance(trimmed.get("business_name"), str):
+            trimmed["business_name"] = trimmed["business_name"][:limit]
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                for field in ("value", "title", "label", "price"):
+                    if isinstance(entry.get(field), str):
+                        entry[field] = entry[field][:limit]
+        limit //= 2
+        text = post_suggestions.escaped_json(trimmed)
+    return text
+
+
 async def run_market_research(
     entries: list[SellerMemoryEntry],
     *,
@@ -939,8 +996,8 @@ async def run_market_research(
             for e in active_entries[:30]
         ],
     }
-    # Escaped so the seller's page text can't close the block (Dec 27, as Call 2).
-    payload_json = post_suggestions.escaped_json(payload)[:24_000]
+    # Escaped and byte-bounded as valid JSON (never cut mid-value; fits 2-attempt cost bound).
+    payload_json = market_block_json(payload)
     messages: list[dict[str, str]] = [
         {"role": "system", "content": MARKET_RESEARCH_SYSTEM_PROMPT},
         {

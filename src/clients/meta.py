@@ -84,6 +84,7 @@ class CutRetry:
 # Per-request record of billed provider calls actually sent and of fallbacks served. The live
 # gate (src/api/demo.py) reads it to refund a run when nothing billable happened.
 _call_log: ContextVar[dict[str, list[str]] | None] = ContextVar("muse_call_log", default=None)
+_billed_micros: ContextVar[list[int] | None] = ContextVar("muse_billed_micros", default=None)
 
 
 def track_provider_calls() -> dict[str, list[str]]:
@@ -91,6 +92,38 @@ def track_provider_calls() -> dict[str, list[str]]:
     log: dict[str, list[str]] = {"calls": [], "fallbacks": [], "hits": []}
     _call_log.set(log)
     return log
+
+
+def track_billed_micros() -> list[int]:
+    """Start recording estimated billed micro-dollars per dispatched provider attempt."""
+    costs: list[int] = []
+    _billed_micros.set(costs)
+    return costs
+
+
+def _record_billed_micros(micros: int) -> int | None:
+    costs = _billed_micros.get()
+    if costs is None:
+        return None
+    idx = len(costs)
+    costs.append(max(0, int(micros)))
+    return idx
+
+
+def _update_billed_micros(idx: int | None, micros: int) -> None:
+    costs = _billed_micros.get()
+    if costs is not None and idx is not None and 0 <= idx < len(costs):
+        costs[idx] = max(0, int(micros))
+
+
+def _estimate_attempt_micros(
+    messages: list[ChatCompletionMessageParam], max_output_tokens: int
+) -> int:
+    in_tokens = max(200, _message_text_bytes(messages) // 3)
+    return math.ceil(
+        in_tokens * SPARK_INPUT_MICROS_PER_TOKEN
+        + max(200, max_output_tokens) * SPARK_OUTPUT_MICROS_PER_TOKEN
+    )
 
 
 def _note_provider_call(kind: str) -> None:
@@ -601,6 +634,7 @@ class MetaClient:
         call_client = client.with_options(max_retries=0) if metered else client
         started = time.monotonic()
         _note_provider_call("chat")
+        billed_idx = _record_billed_micros(_estimate_attempt_micros(messages, max_output_tokens))
         try:
             completion = await call_client.chat.completions.create(
                 model=model,
@@ -610,6 +644,8 @@ class MetaClient:
                 max_completion_tokens=max_output_tokens,
             )
         except APIError as err:
+            if getattr(err, "status_code", None) in {400, 401, 403, 404, 429}:
+                _update_billed_micros(billed_idx, 0)
             logger.warning(
                 "Meta API call failed: chat %s in %.1fs", model, time.monotonic() - started
             )
@@ -621,6 +657,17 @@ class MetaClient:
             raise MetaAPIError(f"Meta Model API transport failure: {type(err).__name__}") from err
 
         usage = completion.usage
+        if (
+            usage is not None
+            and isinstance(getattr(usage, "prompt_tokens", None), int)
+            and isinstance(getattr(usage, "completion_tokens", None), int)
+            and (usage.prompt_tokens > 0 or usage.completion_tokens > 0)
+        ):
+            actual_micros = math.ceil(
+                max(0, usage.prompt_tokens) * SPARK_INPUT_MICROS_PER_TOKEN
+                + max(0, usage.completion_tokens) * SPARK_OUTPUT_MICROS_PER_TOKEN
+            )
+            _update_billed_micros(billed_idx, actual_micros)
         logger.info(
             "Meta API call: chat %s in %.1fs (tokens in=%s out=%s)",
             model,

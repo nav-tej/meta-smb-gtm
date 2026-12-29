@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 
 from src.api.intel import reserve_scan_crawls
 from src.api.seller_memory import _dump_preserving_workspace_extras, _load_account_state
+from src.clients.meta import track_billed_micros
 from src.config import get_settings
 from src.models.research_posts import (
     MarkPostedRequest,
@@ -243,6 +244,7 @@ async def setup_market_step(
         }
     runs_used = 0
     succeeded = False
+    billed_micros = track_billed_micros()
     try:
         async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
             operation_id = await _open_operation(account, request)
@@ -274,11 +276,12 @@ async def setup_market_step(
     finally:
         try:
             if reservation is not None:
+                failed_cost_usd = sum(billed_micros) / 1_000_000 if billed_micros else 0.0
                 ledger = await settle_setup_call(
                     account.user_id,
                     reservation,
                     success=succeeded,
-                    cost_usd=result.cost_usd if succeeded else 0,
+                    cost_usd=result.cost_usd if succeeded else failed_cost_usd,
                 )
         except ResearchRunError as err:
             raise HTTPException(err.status_code, err.detail) from err
@@ -455,6 +458,7 @@ async def setup_posts_step(
     next_voice = build_voice_from_entries(list(cur_pref.memory_entries), existing=cur_voice)
     runs_used = 0
     succeeded = False
+    billed_micros = track_billed_micros()
     try:
         async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
             operation_id = await _open_operation(account, request)
@@ -500,11 +504,12 @@ async def setup_posts_step(
     finally:
         try:
             if reservation is not None:
+                failed_cost_usd = sum(billed_micros) / 1_000_000 if billed_micros else 0.0
                 ledger = await settle_setup_call(
                     account.user_id,
                     reservation,
                     success=succeeded,
-                    cost_usd=result.cost_usd if succeeded else 0,
+                    cost_usd=result.cost_usd if succeeded else failed_cost_usd,
                 )
         except ResearchRunError as err:
             raise HTTPException(err.status_code, err.detail) from err
