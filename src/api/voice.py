@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -18,10 +19,10 @@ from src.models.voice import (
     VoiceAdjustment,
     VoiceProfile,
 )
+from src.services import accounts as accounts_service
+from src.services import growth_memory as growth_memory_service
 from src.services.accounts import (
-    load_workspace,
-    resolve_account,
-    save_workspace,
+    AccountSession,
     trusted_mutation,
     verify_workspace_owner,
 )
@@ -34,6 +35,80 @@ from src.services.voice_profile import (
 )
 
 logger = logging.getLogger(__name__)
+
+_ORIG_RESOLVE = accounts_service.resolve_account
+_ORIG_LOAD = accounts_service.load_workspace
+_ORIG_SAVE = accounts_service.save_workspace
+resolve_account = _ORIG_RESOLVE
+load_workspace = _ORIG_LOAD
+save_workspace = _ORIG_SAVE
+
+
+async def _resolve_account(*args: Any, **kwargs: Any) -> AccountSession | None:
+    fn = (
+        resolve_account
+        if resolve_account is not _ORIG_RESOLVE
+        else accounts_service.resolve_account
+    )
+    return await fn(*args, **kwargs)
+
+
+async def _load_workspace(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    fn = load_workspace if load_workspace is not _ORIG_LOAD else accounts_service.load_workspace
+    return await fn(*args, **kwargs)
+
+
+async def _save_workspace(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    fn = save_workspace if save_workspace is not _ORIG_SAVE else accounts_service.save_workspace
+    return await fn(*args, **kwargs)
+
+
+def _conflict_response(
+    response: Response, detail: str, server_version: int, server_profile: VoiceProfile
+) -> JSONResponse:
+    out = JSONResponse(
+        status_code=409,
+        content={
+            "detail": detail,
+            "server_version": server_version,
+            "server_profile": server_profile.model_dump(mode="json"),
+        },
+    )
+    for key, value in response.headers.items():
+        if key.lower() in {"cache-control", "set-cookie"}:
+            out.headers.append(key, value)
+    return out
+
+
+async def _save_voice_workspace(
+    account: AccountSession,
+    ws: dict[str, Any],
+    doc: dict[str, Any],
+    response: Response,
+    *,
+    conflict_detail: str,
+) -> int | JSONResponse:
+    ws_version = int(ws.get("version") or 0)
+    try:
+        saved = await _save_workspace(
+            account,
+            doc,
+            expected_version=ws.get("version"),
+            expected_owner=account.user_id,
+        )
+    except HTTPException as err:
+        if err.status_code != 409:
+            raise
+        fresh = await _load_workspace(account)
+        fresh_doc = dict(fresh.get("document") or {})
+        fresh_ver = int(fresh.get("version") or 0)
+        return _conflict_response(
+            response, conflict_detail, fresh_ver, _load_voice_with_tone_fallback(fresh_doc)
+        )
+    return int(saved.get("version") or ws_version + 1)
+
+
+_SAFE_EVIDENCE_ID_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
@@ -136,8 +211,8 @@ def _record_voice_learning(
     now_iso: str,
 ) -> None:
     """Save a 'Sounds like you?' answer as a voice learning in growth_memory with draft evidence."""
-    raw_gm = doc.get("growth_memory")
-    gm: dict[str, Any] = dict(raw_gm) if isinstance(raw_gm, dict) else {}
+    current_mem = growth_memory_service.read_memory(doc)
+    gm = current_mem.model_dump(mode="json")
     raw_learnings = gm.get("learnings")
     learnings: list[dict[str, Any]] = (
         [dict(item) for item in raw_learnings if isinstance(item, dict)]
@@ -145,16 +220,22 @@ def _record_voice_learning(
         else []
     )
     learning_id = f"voice-feedback-{choice}"
-    ev_id = (draft_id or "").strip()[:120]
+    raw_ev = (draft_id or "").strip()[:120]
+    ev_id = raw_ev if _SAFE_EVIDENCE_ID_RE.fullmatch(raw_ev) else ""
+    if ev_id:
+        index = growth_memory_service.collect_evidence_index(doc)
+        if ev_id in index["competitor_ids"] and ev_id not in index["seller_ids"]:
+            ev_id = ""
     existing = next((item for item in learnings if item.get("id") == learning_id), None)
     if existing is not None:
         evidence = list(existing.get("evidence") or [])
         if ev_id and ev_id not in evidence:
             evidence.append(ev_id)
-        count = max(1, len(evidence))
-        existing["evidence"] = evidence[:12]
-        existing["confidence"] = "strong" if count >= 4 else ("repeated" if count >= 2 else "early")
+        evidence = evidence[:12]
+        existing["evidence"] = evidence
+        existing["confidence"] = growth_memory_service.compute_confidence(evidence)
         existing["status"] = "active"
+        existing["dismissed_at"] = None
         existing["last_confirmed"] = now_iso
     else:
         evidence = [ev_id] if ev_id else []
@@ -164,13 +245,14 @@ def _record_voice_learning(
                 "kind": "voice",
                 "text": _FEEDBACK_LEARNING_TEXT[choice],
                 "evidence": evidence,
-                "confidence": "early",
+                "confidence": growth_memory_service.compute_confidence(evidence),
                 "status": "active",
                 "first_seen": now_iso,
                 "last_confirmed": now_iso,
             }
         )
-    gm["learnings"] = learnings[:40]
+    gm["learnings"] = learnings[:30]
+    gm["version"] = int(gm.get("version") or 0) + 1
     gm["updated_at"] = now_iso
     doc["growth_memory"] = gm
 
@@ -205,13 +287,13 @@ async def get_voice_profile(
 ) -> VoiceProfileResponse:
     """Retrieve seller's VoiceProfile from workspace or return default profile."""
     response.headers["Cache-Control"] = "no-store"
-    account = await resolve_account(request, response, require_verified=False)
+    account = await _resolve_account(request, response, require_verified=False)
     if not account:
         return VoiceProfileResponse(profile=VoiceProfile())
 
     verify_workspace_owner(account, x_muse_owner)
     try:
-        ws = await load_workspace(account)
+        ws = await _load_workspace(account)
         doc = ws.get("document") or {}
         profile = _load_voice_with_tone_fallback(doc)
         pending_rules = detect_repeated_edit_rules(_collect_workspace_posts(doc), profile)
@@ -238,25 +320,21 @@ async def update_voice_profile(
     """Save seller edits to their VoiceProfile. Seller edits always win over read/learned traits."""
     trusted_mutation(request)
     response.headers["Cache-Control"] = "no-store"
-    account = await resolve_account(request, response, require_verified=True)
+    account = await _resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)
 
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     ws_version = int(ws.get("version") or 0)
     doc = dict(ws.get("document") or {})
     current_profile = _load_voice_with_tone_fallback(doc)
 
     if body.expected_version is not None and body.expected_version != ws_version:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "detail": (
-                    "Your voice settings changed in another tab. Reload them before saving."
-                ),
-                "server_version": ws_version,
-                "server_profile": current_profile.model_dump(mode="json"),
-            },
+        return _conflict_response(
+            response,
+            "Your voice settings changed in another tab. Reload them before saving.",
+            ws_version,
+            current_profile,
         )
 
     updates: dict[str, Any] = {}
@@ -305,17 +383,19 @@ async def update_voice_profile(
         prefs["taste"] = taste
         doc["preferences"] = prefs
 
-    saved = await save_workspace(
+    saved_ver = await _save_voice_workspace(
         account,
+        ws,
         doc,
-        expected_version=ws.get("version"),
-        expected_owner=account.user_id,
+        response,
+        conflict_detail="Your voice settings changed in another tab. Reload them before saving.",
     )
-    new_version = int(saved.get("version") or ws_version + 1)
+    if isinstance(saved_ver, JSONResponse):
+        return saved_ver
     return VoiceProfileResponse(
         profile=updated_profile,
         status="saved",
-        version=new_version,
+        version=saved_ver,
         owner_id=account.user_id,
     )
 
@@ -329,7 +409,7 @@ async def tune_voice_profile(
 ) -> VoiceProfileResponse:
     """Apply seller feedback (thumbs up/down, more casual, more formal, shorter)."""
     response.headers["Cache-Control"] = "no-store"
-    account = await resolve_account(request, response, require_verified=False)
+    account = await _resolve_account(request, response, require_verified=False)
     if not account:
         default_prof = VoiceProfile()
         if body.adjustment:
@@ -337,7 +417,7 @@ async def tune_voice_profile(
         return VoiceProfileResponse(profile=default_prof, status="tuned_locally")
 
     verify_workspace_owner(account, x_muse_owner)
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     doc = dict(ws.get("document") or {})
 
     current_profile = _load_voice_with_tone_fallback(doc)
@@ -346,7 +426,7 @@ async def tune_voice_profile(
         current_profile = adjust_voice_profile(current_profile, body.adjustment)
 
     doc["voice_profile"] = _dump_voice_preserving_extras(doc.get("voice_profile"), current_profile)
-    saved = await save_workspace(
+    saved = await _save_workspace(
         account,
         doc,
         expected_version=ws.get("version"),
@@ -371,23 +451,21 @@ async def record_draft_voice_feedback(
     """Save 'Sounds like you?' feedback on a draft with the draft as evidence."""
     trusted_mutation(request)
     response.headers["Cache-Control"] = "no-store"
-    account = await resolve_account(request, response, require_verified=True)
+    account = await _resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)
 
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     ws_version = int(ws.get("version") or 0)
     doc = dict(ws.get("document") or {})
     current_profile = _load_voice_with_tone_fallback(doc)
 
     if body.expected_version is not None and body.expected_version != ws_version:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "detail": "Your voice settings changed in another tab. Reload before saving.",
-                "server_version": ws_version,
-                "server_profile": current_profile.model_dump(mode="json"),
-            },
+        return _conflict_response(
+            response,
+            "Your voice settings changed in another tab. Reload before saving.",
+            ws_version,
+            current_profile,
         )
 
     now_iso = datetime.now(UTC).isoformat()
@@ -420,18 +498,20 @@ async def record_draft_voice_feedback(
     doc["voice_profile"] = _dump_voice_preserving_extras(doc.get("voice_profile"), updated)
     _record_voice_learning(doc, choice=body.choice, draft_id=body.draft_id, now_iso=now_iso)
 
-    saved = await save_workspace(
+    saved_ver = await _save_voice_workspace(
         account,
+        ws,
         doc,
-        expected_version=ws.get("version"),
-        expected_owner=account.user_id,
+        response,
+        conflict_detail="Your voice settings changed in another tab. Reload before saving.",
     )
-    new_version = int(saved.get("version") or ws_version + 1)
+    if isinstance(saved_ver, JSONResponse):
+        return saved_ver
     pending_rules = detect_repeated_edit_rules(_collect_workspace_posts(doc), updated)
     return VoiceProfileResponse(
         profile=updated,
         status="saved",
-        version=new_version,
+        version=saved_ver,
         owner_id=account.user_id,
         pending_rules=pending_rules,
     )
@@ -447,23 +527,21 @@ async def decide_learned_voice_rule(
     """Confirm or decline a learned voice rule proposed from repeated seller edits."""
     trusted_mutation(request)
     response.headers["Cache-Control"] = "no-store"
-    account = await resolve_account(request, response, require_verified=True)
+    account = await _resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, body.expected_owner, require_binding=True)
 
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     ws_version = int(ws.get("version") or 0)
     doc = dict(ws.get("document") or {})
     current_profile = _load_voice_with_tone_fallback(doc)
 
     if body.expected_version is not None and body.expected_version != ws_version:
-        return JSONResponse(
-            status_code=409,
-            content={
-                "detail": "Your voice settings changed in another tab. Reload before saving.",
-                "server_version": ws_version,
-                "server_profile": current_profile.model_dump(mode="json"),
-            },
+        return _conflict_response(
+            response,
+            "Your voice settings changed in another tab. Reload before saving.",
+            ws_version,
+            current_profile,
         )
 
     cleaned_rule = " ".join(body.rule.split()).strip()[:MAX_RULE_LENGTH]
@@ -494,18 +572,20 @@ async def decide_learned_voice_rule(
             updated.declined_rules = [*updated.declined_rules, cleaned_rule][-30:]
 
     doc["voice_profile"] = _dump_voice_preserving_extras(doc.get("voice_profile"), updated)
-    saved = await save_workspace(
+    saved_ver = await _save_voice_workspace(
         account,
+        ws,
         doc,
-        expected_version=ws.get("version"),
-        expected_owner=account.user_id,
+        response,
+        conflict_detail="Your voice settings changed in another tab. Reload before saving.",
     )
-    new_version = int(saved.get("version") or ws_version + 1)
+    if isinstance(saved_ver, JSONResponse):
+        return saved_ver
     pending_rules = detect_repeated_edit_rules(_collect_workspace_posts(doc), updated)
     return VoiceProfileResponse(
         profile=updated,
         status="saved",
-        version=new_version,
+        version=saved_ver,
         owner_id=account.user_id,
         pending_rules=pending_rules,
     )

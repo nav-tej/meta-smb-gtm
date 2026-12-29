@@ -354,3 +354,58 @@ def test_voice_rule_decision_accept_and_decline_persist(monkeypatch: pytest.Monk
     assert proposed_rule in a.json()["profile"]["rules"]
     assert proposed_rule not in a.json()["profile"]["declined_rules"]
     assert a.json()["profile"]["field_sources"]["rules"] == "learned"
+
+
+def test_voice_feedback_strips_competitor_only_id_and_handles_save_409_race(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    doc = {
+        "voice_profile": {"tone": "expert_clear"},
+        "preferences": {
+            "profile_meta": {
+                "research": {
+                    "similar_businesses": [{"id": "sim-only", "name": "Peer", "verified": True}]
+                }
+            }
+        },
+    }
+    client, store = _client_with_store(monkeypatch, doc=doc)
+    headers = {"X-Muse-Owner": "voice-u1"}
+
+    # Competitor-only ID must not be stored as seller voice evidence in growth_memory.
+    r = client.post(
+        "/api/v1/voice/feedback",
+        headers=headers,
+        json={
+            "choice": "shorter",
+            "draft_id": "sim-only",
+            "draft_kind": "draft",
+            "expected_owner": "voice-u1",
+            "expected_version": 4,
+        },
+    )
+    assert r.status_code == 200, r.text
+    learnings = store["document"]["growth_memory"]["learnings"]
+    shorter = next(item for item in learnings if item["id"] == "voice-feedback-shorter")
+    assert shorter["evidence"] == []
+
+    # Concurrent DB save race raising HTTPException(409) returns structured 409 with server_version.
+    async def _race_save(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        store["version"] = 9
+        raise HTTPException(status_code=409, detail="Workspace conflict")
+
+    monkeypatch.setattr(voice_api, "save_workspace", _race_save)
+    r_race = client.post(
+        "/api/v1/voice/feedback",
+        headers=headers,
+        json={
+            "choice": "more_casual",
+            "expected_owner": "voice-u1",
+            "expected_version": 5,
+        },
+    )
+    assert r_race.status_code == 409
+    assert r_race.json()["server_version"] == 9
+    assert "server_profile" in r_race.json()

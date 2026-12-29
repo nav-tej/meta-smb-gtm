@@ -25,12 +25,40 @@
     not_my_voice: 'Noted. You can tune your words and rules in your voice guide.',
   };
 
+  let sessionGen = 0;
   let activeOwner = '';
   let workspaceVersion = null;
   let selectedChoice = '';
   let pendingRules = [];
   let busy = false;
   let mounted = false;
+  let writeAbort = null;
+
+  function abortWrite() {
+    if (!writeAbort) return;
+    try {
+      writeAbort.abort();
+    } catch (_) {}
+    writeAbort = null;
+  }
+
+  function isCurrentSession(owner, gen) {
+    return Boolean(owner && activeOwner === owner && gen === sessionGen && !isSampleMode());
+  }
+
+  function clearSessionState() {
+    sessionGen += 1;
+    abortWrite();
+    activeOwner = '';
+    workspaceVersion = null;
+    selectedChoice = '';
+    pendingRules = [];
+    busy = false;
+    setStatus('');
+    const bar = $('voiceFeedbackBar');
+    if (bar) bar.hidden = true;
+    updateChipStates();
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -160,7 +188,9 @@
   }
 
   async function submitFeedback(choice) {
-    if (!activeOwner || busy) return;
+    if (!activeOwner || busy || isSampleMode()) return;
+    const ownerAtStart = activeOwner;
+    const genAtStart = sessionGen;
     busy = true;
     selectedChoice = choice;
     updateChipStates();
@@ -172,9 +202,13 @@
       draft_id: meta.draft_id,
       draft_kind: meta.draft_kind,
       sample_line: choice === 'sounds_like_me' ? meta.sample_line : null,
-      expected_owner: activeOwner,
+      expected_owner: ownerAtStart,
     };
     if (workspaceVersion !== null) payload.expected_version = workspaceVersion;
+
+    abortWrite();
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    writeAbort = ctrl;
 
     try {
       const resp = await fetch('/api/v1/voice/feedback', {
@@ -182,37 +216,54 @@
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          'X-Muse-Owner': activeOwner,
+          'X-Muse-Owner': ownerAtStart,
         },
         body: JSON.stringify(payload),
+        signal: ctrl ? ctrl.signal : undefined,
       });
       const data = await resp.json().catch(() => ({}));
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       if (resp.status === 409) {
         if (Number.isFinite(Number(data?.server_version))) {
-          emitVersion(activeOwner, Number(data.server_version));
+          emitVersion(ownerAtStart, Number(data.server_version));
+          setStatus('Your voice settings changed in another tab. Tap again to save.', true);
+        } else if (/account changed/i.test(String(data?.detail || ''))) {
+          clearSessionState();
+        } else {
+          setStatus(data?.detail || 'Your voice settings changed in another tab. Reload before saving.', true);
         }
-        setStatus('Your voice settings changed in another tab. Tap again to save.', true);
         return;
       }
       if (!resp.ok) {
         setStatus(data?.detail || 'We could not save your voice feedback right now.', true);
         return;
       }
+      if (data?.owner_id && data.owner_id !== ownerAtStart) {
+        clearSessionState();
+        return;
+      }
       if (Number.isFinite(Number(data?.version))) {
-        emitVersion(activeOwner, Number(data.version));
+        emitVersion(ownerAtStart, Number(data.version));
       }
       pendingRules = Array.isArray(data?.pending_rules) ? data.pending_rules : [];
       setStatus(CONFIRM_COPY[choice] || 'Saved to your voice guide.');
-    } catch (_) {
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       setStatus('We could not reach the server to save your voice feedback.', true);
     } finally {
-      busy = false;
-      updateChipStates();
+      if (writeAbort === ctrl) writeAbort = null;
+      if (isCurrentSession(ownerAtStart, genAtStart)) {
+        busy = false;
+        updateChipStates();
+      }
     }
   }
 
   async function decideRule(rule, decision) {
-    if (!activeOwner || busy || !rule) return;
+    if (!activeOwner || busy || !rule || isSampleMode()) return;
+    const ownerAtStart = activeOwner;
+    const genAtStart = sessionGen;
     busy = true;
     updateChipStates();
     setStatus(decision === 'accept' ? 'Saving rule...' : 'Dismissing suggestion...');
@@ -220,9 +271,13 @@
     const payload = {
       rule,
       decision,
-      expected_owner: activeOwner,
+      expected_owner: ownerAtStart,
     };
     if (workspaceVersion !== null) payload.expected_version = workspaceVersion;
+
+    abortWrite();
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    writeAbort = ctrl;
 
     try {
       const resp = await fetch('/api/v1/voice/rules/decide', {
@@ -230,24 +285,34 @@
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          'X-Muse-Owner': activeOwner,
+          'X-Muse-Owner': ownerAtStart,
         },
         body: JSON.stringify(payload),
+        signal: ctrl ? ctrl.signal : undefined,
       });
       const data = await resp.json().catch(() => ({}));
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       if (resp.status === 409) {
         if (Number.isFinite(Number(data?.server_version))) {
-          emitVersion(activeOwner, Number(data.server_version));
+          emitVersion(ownerAtStart, Number(data.server_version));
+          setStatus('Your voice settings changed in another tab. Try that choice again.', true);
+        } else if (/account changed/i.test(String(data?.detail || ''))) {
+          clearSessionState();
+        } else {
+          setStatus(data?.detail || 'Your voice settings changed in another tab. Reload before saving.', true);
         }
-        setStatus('Your voice settings changed in another tab. Try that choice again.', true);
         return;
       }
       if (!resp.ok) {
         setStatus(data?.detail || 'We could not save that rule right now.', true);
         return;
       }
+      if (data?.owner_id && data.owner_id !== ownerAtStart) {
+        clearSessionState();
+        return;
+      }
       if (Number.isFinite(Number(data?.version))) {
-        emitVersion(activeOwner, Number(data.version));
+        emitVersion(ownerAtStart, Number(data.version));
       }
       pendingRules = Array.isArray(data?.pending_rules) ? data.pending_rules : [];
       setStatus(
@@ -255,11 +320,16 @@
           ? `Added rule to your voice guide: ${rule}.`
           : 'Got it. We will not suggest that rule again.'
       );
-    } catch (_) {
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       setStatus('We could not reach the server to update that rule.', true);
     } finally {
-      busy = false;
-      updateChipStates();
+      if (writeAbort === ctrl) writeAbort = null;
+      if (isCurrentSession(ownerAtStart, genAtStart)) {
+        busy = false;
+        updateChipStates();
+      }
     }
   }
 
@@ -318,22 +388,35 @@
     mountBar();
     const owner = verifiedOwnerId();
     const show = Boolean(owner) && !isSampleMode();
+    if (!show) {
+      if (activeOwner || selectedChoice || pendingRules.length || busy) {
+        clearSessionState();
+      } else {
+        bar.hidden = true;
+      }
+      return;
+    }
     if (owner !== activeOwner) {
+      sessionGen += 1;
+      abortWrite();
       activeOwner = owner;
       workspaceVersion = null;
       selectedChoice = '';
       pendingRules = [];
+      busy = false;
       setStatus('');
     }
-    bar.hidden = !show;
+    bar.hidden = false;
     updateChipStates();
   }
 
   function init() {
     refreshVisibility();
     window.museAccount?.ready?.().then(refreshVisibility).catch(() => {});
+    window.museModes?.subscribe?.(() => refreshVisibility());
     window.addEventListener('muse:account-change', refreshVisibility);
     window.addEventListener('muse:workspace-mode', refreshVisibility);
+    window.addEventListener('muse:mode-change', refreshVisibility);
     window.addEventListener('muse:workspace-version', (ev) => {
       const owner = ev?.detail?.owner;
       const v = Number(ev?.detail?.version);

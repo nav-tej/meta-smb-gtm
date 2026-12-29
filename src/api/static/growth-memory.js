@@ -5,8 +5,12 @@
  * Contract: docs/launch/GROWTH_MEMORY_PLAN_DEC28.md (P1).
  * - DOM-only text rendering; zero HTML injection.
  * - Outlined/quiet buttons only (preserves Profile's single-filled-button rule).
- * - Hidden in guest/sample mode; owner-bound compare-and-set writes with 409 recovery.
- * - Broadcasts and listens for `muse:workspace-version`.
+ * - Hidden outside verified own-workspace mode; clears form, memory, version and pending
+ *   owner state immediately on mode/account/verification changes or logout.
+ * - Rejects stale responses or mismatching owners; blocks writes until loaded for that owner.
+ * - Owner-bound compare-and-set writes; on 409 reloads server state and shows conflict with
+ *   zero blind retry.
+ * - Publishes workspace versions after a validated response for the active owner.
  */
 (() => {
   const KIND_LABELS = {
@@ -25,13 +29,20 @@
     strong: 'Strong',
   };
 
+  let sessionGen = 0;
   let activeOwner = null;
-  let loadSeq = 0;
-  let workspaceVersion = 0;
+  let loadedOwner = null;
+  let pendingLoadOwner = null;
+  let attemptedOwner = null;
+  let workspaceVersion = null;
   let memoryState = null;
   let statusMessage = '';
   let statusIsError = false;
+  let hasConflict = false;
   let busy = false;
+  let loadAbort = null;
+  let writeAbort = null;
+  let currentObjectiveInput = null;
 
   function el(tag, attrs = {}, text = '') {
     const node = document.createElement(tag);
@@ -44,23 +55,6 @@
     return node;
   }
 
-  function publishVersion(version) {
-    const num = Number(version);
-    if (!Number.isFinite(num) || num < 0) return;
-    workspaceVersion = num;
-    if (activeOwner) {
-      window.dispatchEvent(
-        new CustomEvent('muse:workspace-version', {
-          detail: { owner: activeOwner, version: num },
-        })
-      );
-    }
-  }
-
-  function isCurrentOwner(owner) {
-    return Boolean(owner && activeOwner && owner === activeOwner);
-  }
-
   function sectionEl() {
     return document.getElementById('pfLearnedSection');
   }
@@ -69,19 +63,182 @@
     return document.getElementById('pfLearnedMount');
   }
 
+  function abortController(ctrl) {
+    if (!ctrl) return;
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  }
+
+  function clearDom() {
+    if (currentObjectiveInput) {
+      try {
+        currentObjectiveInput.value = '';
+      } catch (_) {}
+      currentObjectiveInput = null;
+    }
+    const section = sectionEl();
+    const mount = mountEl();
+    if (mount) {
+      if (typeof mount.querySelectorAll === 'function') {
+        const fields = mount.querySelectorAll('input, textarea, select');
+        for (const field of fields) {
+          try {
+            field.value = '';
+          } catch (_) {}
+        }
+      }
+      mount.textContent = '';
+    }
+    if (section) section.hidden = true;
+  }
+
+  function clearState() {
+    sessionGen += 1;
+    abortController(loadAbort);
+    abortController(writeAbort);
+    loadAbort = null;
+    writeAbort = null;
+    activeOwner = null;
+    loadedOwner = null;
+    pendingLoadOwner = null;
+    attemptedOwner = null;
+    workspaceVersion = null;
+    memoryState = null;
+    statusMessage = '';
+    statusIsError = false;
+    hasConflict = false;
+    busy = false;
+    clearDom();
+  }
+
+  function isSampleUrlFallback() {
+    try {
+      return (
+        typeof window !== 'undefined' &&
+        typeof window.location?.search === 'string' &&
+        new URLSearchParams(window.location.search).get('workspace') === 'sample'
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function resolveVerifiedOwner(modeOverride) {
+    const liveMode =
+      typeof window.museModes?.current === 'function' ? window.museModes.current() : null;
+    const mode = liveMode || modeOverride || null;
+    const liveSnap =
+      typeof window.museAccount?.getSnapshot === 'function'
+        ? window.museAccount.getSnapshot()
+        : null;
+    const snap = liveSnap || mode?.snapshot || null;
+
+    if (window.museModes?.isSampleMode?.()) return null;
+    if (!window.museModes && isSampleUrlFallback()) return null;
+
+    if (mode) {
+      if (mode.isLoading || mode.isError || mode.isExpired) return null;
+      if (mode.isSample || mode.mode === 'sample') return null;
+      if (mode.state && mode.state !== 'account_own') return null;
+      if (mode.isOwnWorkspace === false) return null;
+      if (mode.authStatus && mode.authStatus !== 'authenticated') return null;
+    }
+
+    if (snap && snap.auth_status && snap.auth_status !== 'authenticated') return null;
+
+    const modeOwner =
+      typeof mode?.ownerId === 'string' && mode.ownerId.trim() ? mode.ownerId.trim() : null;
+    const snapUser = snap?.user || null;
+    const modeUser = mode?.user || null;
+    const user = snapUser || modeUser || null;
+    const userId = typeof user?.id === 'string' && user.id.trim() ? user.id.trim() : null;
+
+    if (modeOwner && userId && modeOwner !== userId) return null;
+    if (
+      snapUser &&
+      modeUser &&
+      snapUser.id &&
+      modeUser.id &&
+      String(snapUser.id) !== String(modeUser.id)
+    ) {
+      return null;
+    }
+
+    const owner = userId || modeOwner;
+    if (!owner) return null;
+
+    // Require an explicitly verified account before loading or writing growth memory.
+    if (!user || user.email_verified !== true) return null;
+    if (snapUser && snapUser.email_verified !== true) return null;
+    if (modeUser && modeUser.email_verified !== true) return null;
+
+    return owner;
+  }
+
+  function isCurrentSession(gen, owner) {
+    if (!owner || gen !== sessionGen || activeOwner !== owner) return false;
+    return resolveVerifiedOwner() === owner;
+  }
+
+  function isLoadedForActiveOwner() {
+    return Boolean(
+      activeOwner &&
+        loadedOwner === activeOwner &&
+        !pendingLoadOwner &&
+        memoryState &&
+        typeof workspaceVersion === 'number' &&
+        Number.isInteger(workspaceVersion) &&
+        workspaceVersion >= 0 &&
+        resolveVerifiedOwner() === activeOwner
+    );
+  }
+
+  function isValidResponseForOwner(data, owner) {
+    if (!data || typeof data !== 'object') return false;
+    if (typeof data.owner_id !== 'string' || data.owner_id !== owner) return false;
+    if (!data.memory || typeof data.memory !== 'object') return false;
+    if (
+      typeof data.version !== 'number' ||
+      !Number.isInteger(data.version) ||
+      data.version < 0
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  function publishVersion(version, owner = activeOwner) {
+    const num = Number(version);
+    if (!Number.isInteger(num) || num < 0) return;
+    if (!owner || owner !== activeOwner || loadedOwner !== owner) return;
+    workspaceVersion = num;
+    window.dispatchEvent(
+      new CustomEvent('muse:workspace-version', {
+        detail: { owner, version: num },
+      })
+    );
+  }
+
   function render() {
     const section = sectionEl();
     const mount = mountEl();
     if (!section || !mount) return;
-    mount.textContent = '';
+    clearDom();
 
-    if (!activeOwner || !memoryState) {
-      section.hidden = true;
+    const renderOwner = activeOwner;
+    const renderGen = sessionGen;
+    if (!renderOwner || !memoryState || resolveVerifiedOwner() !== renderOwner) {
       return;
     }
 
+    const canWrite = isLoadedForActiveOwner() && !busy;
     section.hidden = false;
-    const root = el('div', { class: 'gm-root', id: 'gmRoot' });
+    const root = el('div', {
+      class: 'gm-root',
+      id: 'gmRoot',
+      'data-gm-owner': renderOwner,
+    });
 
     if (statusMessage) {
       root.appendChild(
@@ -90,8 +247,9 @@
           {
             class: `gm-status${statusIsError ? ' is-error' : ''}`,
             id: 'gmStatus',
-            role: 'status',
+            role: statusIsError ? 'alert' : 'status',
             'aria-live': 'polite',
+            'data-gm-conflict': hasConflict ? 'true' : null,
           },
           statusMessage
         )
@@ -99,24 +257,31 @@
     }
 
     // 1. Editable objective
-    const objForm = el('form', { class: 'gm-objective-form', id: 'gmObjectiveForm', novalidate: true });
-    objForm.appendChild(el('label', { class: 'gm-label', for: 'gmObjectiveInput' }, 'Your goal in your own words'));
+    const objForm = el('form', {
+      class: 'gm-objective-form',
+      id: 'gmObjectiveForm',
+      novalidate: true,
+    });
+    objForm.appendChild(
+      el('label', { class: 'gm-label', for: 'gmObjectiveInput' }, 'Your goal in your own words')
+    );
     const objRow = el('div', { class: 'gm-objective-row' });
     const objInput = el('input', {
       type: 'text',
       id: 'gmObjectiveInput',
       class: 'pf-input gm-objective-input',
       maxlength: '240',
-      placeholder: 'For example: Book two discovery calls a month from LinkedIn.',
+      placeholder: 'Book two discovery calls a month from LinkedIn',
     });
     objInput.value = String(memoryState.objective || '');
+    currentObjectiveInput = objInput;
     const objBtn = el(
       'button',
       {
         type: 'submit',
         class: 'pf-btn pf-btn-outline gm-action-btn',
         id: 'gmSaveObjectiveBtn',
-        disabled: busy,
+        disabled: !canWrite,
       },
       'Save objective'
     );
@@ -124,7 +289,8 @@
     objForm.appendChild(objRow);
     objForm.addEventListener('submit', (ev) => {
       ev.preventDefault();
-      saveObjective(objInput.value);
+      if (objInput !== currentObjectiveInput) return;
+      saveObjective(objInput.value, renderOwner, renderGen);
     });
     root.appendChild(objForm);
 
@@ -143,9 +309,7 @@
         });
         const body = el('div', { class: 'gm-item-body' });
         const meta = el('div', { class: 'gm-item-meta' });
-        meta.appendChild(
-          el('span', { class: 'gm-tag' }, KIND_LABELS[item.kind] || 'Learning')
-        );
+        meta.appendChild(el('span', { class: 'gm-tag' }, KIND_LABELS[item.kind] || 'Learning'));
         meta.appendChild(
           el(
             'span',
@@ -164,7 +328,9 @@
           );
         }
         body.appendChild(meta);
-        body.appendChild(el('p', { class: 'gm-item-text', 'data-learning-text': '' }, String(item.text || '')));
+        body.appendChild(
+          el('p', { class: 'gm-item-text', 'data-learning-text': '' }, String(item.text || ''))
+        );
 
         const acts = el('div', { class: 'gm-item-actions' });
         const dismissBtn = el(
@@ -173,11 +339,14 @@
             type: 'button',
             class: 'pf-btn pf-btn-outline pf-btn-sm gm-action-btn',
             'data-dismiss-learning': item.id || '',
-            disabled: busy,
+            disabled: !canWrite,
           },
           'Not true'
         );
-        dismissBtn.addEventListener('click', () => learningAction(item.id, 'dismiss'));
+        dismissBtn.addEventListener('click', () => {
+          if (objInput !== currentObjectiveInput) return;
+          learningAction(item.id, 'dismiss', renderOwner, renderGen);
+        });
         acts.appendChild(dismissBtn);
 
         li.append(body, acts);
@@ -195,7 +364,9 @@
     }
 
     // 3. Next experiments
-    const experiments = Array.isArray(memoryState.next_experiments) ? memoryState.next_experiments : [];
+    const experiments = Array.isArray(memoryState.next_experiments)
+      ? memoryState.next_experiments
+      : [];
     if (experiments.length) {
       const expBlock = el('div', { class: 'gm-experiments', id: 'gmExperiments' });
       expBlock.appendChild(el('h3', { class: 'gm-subhead' }, 'Next experiments to try'));
@@ -214,9 +385,7 @@
     // 4. Dismissed learnings (collapsible with Bring back)
     if (dismissed.length) {
       const details = el('details', { class: 'gm-dismissed-wrap', id: 'gmDismissedWrap' });
-      details.appendChild(
-        el('summary', {}, `Marked not true (${dismissed.length})`)
-      );
+      details.appendChild(el('summary', {}, `Marked not true (${dismissed.length})`));
       const ul = el('ul', { class: 'gm-list' });
       dismissed.forEach((item) => {
         const li = el('li', {
@@ -232,11 +401,14 @@
             type: 'button',
             class: 'pf-btn pf-btn-outline pf-btn-sm gm-action-btn',
             'data-restore-learning': item.id || '',
-            disabled: busy,
+            disabled: !canWrite,
           },
           'Bring back'
         );
-        restoreBtn.addEventListener('click', () => learningAction(item.id, 'restore'));
+        restoreBtn.addEventListener('click', () => {
+          if (objInput !== currentObjectiveInput) return;
+          learningAction(item.id, 'restore', renderOwner, renderGen);
+        });
         acts.appendChild(restoreBtn);
         li.append(body, acts);
         ul.appendChild(li);
@@ -248,87 +420,218 @@
     mount.appendChild(root);
   }
 
-  async function loadMemory(owner, seq) {
-    if (!owner) return;
+  async function loadMemory(owner, gen) {
+    if (!owner || !isCurrentSession(gen, owner)) return;
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    loadAbort = controller;
+    pendingLoadOwner = owner;
+    attemptedOwner = owner;
     try {
       const resp = await fetch('/api/v1/growth-memory', {
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'X-Muse-Owner': owner },
+        ...(controller ? { signal: controller.signal } : {}),
       });
-      if (seq !== loadSeq || !isCurrentOwner(owner)) return;
-      if (resp.status === 404 || resp.status === 401 || resp.status === 403) {
-        memoryState = null;
-        render();
+      if (!isCurrentSession(gen, owner)) return;
+      if (!resp.ok) {
+        if (gen === sessionGen) {
+          loadedOwner = null;
+          workspaceVersion = null;
+          memoryState = null;
+          pendingLoadOwner = null;
+          render();
+        }
         return;
       }
-      if (!resp.ok) return;
       const data = await resp.json().catch(() => null);
-      if (seq !== loadSeq || !isCurrentOwner(owner) || !data?.memory) return;
+      if (!isCurrentSession(gen, owner)) return;
+      if (!isValidResponseForOwner(data, owner)) {
+        if (gen === sessionGen) {
+          loadedOwner = null;
+          workspaceVersion = null;
+          memoryState = null;
+          pendingLoadOwner = null;
+          render();
+        }
+        return;
+      }
+      if (loadAbort === controller) loadAbort = null;
+      pendingLoadOwner = null;
       memoryState = data.memory;
-      if (typeof data.version === 'number') workspaceVersion = data.version;
+      workspaceVersion = data.version;
+      loadedOwner = owner;
+      hasConflict = false;
       render();
     } catch (_) {
-      // Quietly keep panel hidden on network failure.
+      if (gen === sessionGen && activeOwner === owner) {
+        loadedOwner = null;
+        workspaceVersion = null;
+        memoryState = null;
+        pendingLoadOwner = null;
+        render();
+      }
+    } finally {
+      if (loadAbort === controller) loadAbort = null;
+      if (gen === sessionGen && pendingLoadOwner === owner) {
+        pendingLoadOwner = null;
+      }
     }
   }
 
-  async function mutate(path, method, payload, successText) {
+  async function reloadAfterConflict(ownerAtStart, startGen, conflictDetail, controller) {
+    try {
+      const resp = await fetch('/api/v1/growth-memory', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-Muse-Owner': ownerAtStart },
+        ...(controller ? { signal: controller.signal } : {}),
+      });
+      if (!isCurrentSession(startGen, ownerAtStart)) return;
+      if (resp.status === 401 || resp.status === 403 || resp.status === 404 || resp.status === 409) {
+        clearState();
+        return;
+      }
+      if (!resp.ok) {
+        loadedOwner = null;
+        workspaceVersion = null;
+        hasConflict = true;
+        statusMessage =
+          'Your workspace changed in another tab, and we could not reload it right now. Reload the page before saving again.';
+        statusIsError = true;
+        return;
+      }
+      const data = await resp.json().catch(() => null);
+      if (!isCurrentSession(startGen, ownerAtStart)) return;
+      if (!isValidResponseForOwner(data, ownerAtStart)) {
+        clearState();
+        return;
+      }
+      memoryState = data.memory;
+      loadedOwner = ownerAtStart;
+      workspaceVersion = data.version;
+      publishVersion(data.version, ownerAtStart);
+      hasConflict = true;
+      statusMessage = conflictDetail
+        ? `${conflictDetail} Review the latest version before saving again.`
+        : 'Your workspace changed in another tab. Review the latest version before saving again.';
+      statusIsError = true;
+    } catch (_) {
+      if (!isCurrentSession(startGen, ownerAtStart)) return;
+      loadedOwner = null;
+      workspaceVersion = null;
+      hasConflict = true;
+      statusMessage =
+        'Your workspace changed in another tab, and we could not reload it right now. Reload the page before saving again.';
+      statusIsError = true;
+    }
+  }
+
+  async function mutate(path, method, payload, successText, expectedOwner, expectedGen) {
+    if (busy || !isLoadedForActiveOwner()) return;
     const ownerAtStart = activeOwner;
-    if (!ownerAtStart || busy) return;
+    const startGen = sessionGen;
+    if (expectedOwner && expectedOwner !== ownerAtStart) return;
+    if (expectedGen !== undefined && expectedGen !== startGen) return;
+    const expectedVersion = workspaceVersion;
+    if (
+      typeof expectedVersion !== 'number' ||
+      !Number.isInteger(expectedVersion) ||
+      expectedVersion < 0
+    ) {
+      return;
+    }
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    writeAbort = controller;
     busy = true;
     statusMessage = '';
     statusIsError = false;
+    hasConflict = false;
     render();
-    const send = async (ver) => {
+
+    try {
       const resp = await fetch(path, {
         method,
         credentials: 'same-origin',
+        cache: 'no-store',
         headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': ownerAtStart },
         body: JSON.stringify({
           ...payload,
           expected_owner: ownerAtStart,
-          expected_version: ver,
+          expected_version: expectedVersion,
         }),
+        ...(controller ? { signal: controller.signal } : {}),
       });
+      if (!isCurrentSession(startGen, ownerAtStart)) return;
       const data = await resp.json().catch(() => ({}));
-      return { ok: resp.ok, status: resp.status, data };
-    };
-    try {
-      let res = await send(workspaceVersion);
-      if (!isCurrentOwner(ownerAtStart)) return;
-      if (res.status === 409 && typeof res.data?.server_version === 'number') {
-        publishVersion(res.data.server_version);
-        if (res.data.server_memory) memoryState = res.data.server_memory;
-        res = await send(res.data.server_version);
-        if (!isCurrentOwner(ownerAtStart)) return;
+      if (!isCurrentSession(startGen, ownerAtStart)) return;
+
+      if (resp.status === 401 || resp.status === 403) {
+        clearState();
+        return;
       }
-      if (!res.ok) {
+      if (resp.status === 409) {
+        const detail = typeof data?.detail === 'string' ? data.detail.trim() : '';
+        if (
+          (typeof data?.owner_id === 'string' && data.owner_id !== ownerAtStart) ||
+          /account changed/i.test(detail)
+        ) {
+          clearState();
+          return;
+        }
+        // Never blind-retry on 409; reload fresh state and surface the conflict.
+        await reloadAfterConflict(ownerAtStart, startGen, detail, controller);
+        return;
+      }
+      if (!resp.ok) {
         statusMessage =
-          typeof res.data?.detail === 'string' && res.data.detail.trim()
-            ? res.data.detail.trim()
+          typeof data?.detail === 'string' && data.detail.trim()
+            ? data.detail.trim()
             : 'We could not save that change right now. Try again.';
         statusIsError = true;
         return;
       }
-      if (res.data?.memory) memoryState = res.data.memory;
-      if (typeof res.data?.version === 'number') publishVersion(res.data.version);
+      if (!isValidResponseForOwner(data, ownerAtStart)) {
+        if (typeof data?.owner_id === 'string' && data.owner_id !== ownerAtStart) {
+          clearState();
+          return;
+        }
+        loadedOwner = null;
+        workspaceVersion = null;
+        statusMessage = 'We received an unexpected response. Reload before trying again.';
+        statusIsError = true;
+        return;
+      }
+      memoryState = data.memory;
+      loadedOwner = ownerAtStart;
+      workspaceVersion = data.version;
+      publishVersion(data.version, ownerAtStart);
       statusMessage = successText;
       statusIsError = false;
+      hasConflict = false;
     } catch (_) {
-      if (!isCurrentOwner(ownerAtStart)) return;
+      if (!isCurrentSession(startGen, ownerAtStart)) return;
       statusMessage = 'We could not reach the server right now. Try again.';
       statusIsError = true;
     } finally {
-      busy = false;
-      if (isCurrentOwner(ownerAtStart)) render();
+      if (writeAbort === controller) writeAbort = null;
+      if (startGen === sessionGen) {
+        busy = false;
+        if (isCurrentSession(startGen, ownerAtStart)) render();
+      }
     }
   }
 
-  function saveObjective(rawValue) {
+  function saveObjective(rawValue, expectedOwner, expectedGen) {
+    if (busy || !isLoadedForActiveOwner()) return;
+    if (expectedOwner && expectedOwner !== activeOwner) return;
+    if (expectedGen !== undefined && expectedGen !== sessionGen) return;
     const cleaned = String(rawValue || '').trim();
     if (!cleaned) {
       statusMessage = 'Write a short objective before saving.';
       statusIsError = true;
+      hasConflict = false;
       render();
       return;
     }
@@ -336,12 +639,16 @@
       '/api/v1/growth-memory/objective',
       'PUT',
       { objective: cleaned },
-      'Saved your objective.'
+      'Saved your objective.',
+      expectedOwner,
+      expectedGen
     );
   }
 
-  function learningAction(learningId, action) {
-    if (!learningId) return;
+  function learningAction(learningId, action, expectedOwner, expectedGen) {
+    if (!learningId || busy || !isLoadedForActiveOwner()) return;
+    if (expectedOwner && expectedOwner !== activeOwner) return;
+    if (expectedGen !== undefined && expectedGen !== sessionGen) return;
     const isDismiss = action === 'dismiss';
     mutate(
       `/api/v1/growth-memory/learnings/${encodeURIComponent(learningId)}/${isDismiss ? 'dismiss' : 'restore'}`,
@@ -349,40 +656,91 @@
       {},
       isDismiss
         ? 'Marked not true. We will not use this unless new evidence shows up.'
-        : 'Brought that learning back.'
+        : 'Brought that learning back.',
+      expectedOwner,
+      expectedGen
     );
   }
 
-  function handleMode(modeState) {
-    if (!modeState || modeState.isLoading) return;
-    const isSample = Boolean(
-      modeState.isSample || modeState.mode === 'sample' || window.museModes?.isSampleMode?.()
-    );
-    const nextOwner = !isSample && modeState.ownerId ? String(modeState.ownerId) : null;
-    if (nextOwner === activeOwner && memoryState) return;
-    activeOwner = nextOwner;
-    loadSeq += 1;
-    statusMessage = '';
-    statusIsError = false;
-    if (!activeOwner) {
-      memoryState = null;
-      render();
+  function syncMode(modeState) {
+    const nextOwner = resolveVerifiedOwner(modeState);
+    if (!nextOwner) {
+      if (
+        activeOwner !== null ||
+        loadedOwner !== null ||
+        pendingLoadOwner !== null ||
+        attemptedOwner !== null ||
+        memoryState !== null ||
+        workspaceVersion !== null ||
+        busy ||
+        statusMessage
+      ) {
+        clearState();
+      } else {
+        clearDom();
+      }
       return;
     }
-    loadMemory(activeOwner, loadSeq);
+    if (nextOwner === activeOwner) {
+      if (
+        loadedOwner === activeOwner ||
+        pendingLoadOwner === activeOwner ||
+        attemptedOwner === activeOwner
+      ) {
+        return;
+      }
+      loadMemory(activeOwner, sessionGen);
+      return;
+    }
+    // Owner changed (null -> A or A -> B): wipe all prior form, memory, version & pending state.
+    clearState();
+    activeOwner = nextOwner;
+    loadMemory(activeOwner, sessionGen);
   }
 
-  window.addEventListener('muse:workspace-version', (ev) => {
+  function handleAccountEvent(ev) {
     const detail = ev?.detail;
-    if (detail && detail.owner === activeOwner && typeof detail.version === 'number') {
-      if (detail.version > workspaceVersion) workspaceVersion = detail.version;
+    if (detail && typeof detail === 'object') {
+      const detailUser = detail.user;
+      const detailStatus = detail.auth_status;
+      const loggedOutOrInvalid =
+        detailUser === null ||
+        (detailUser && detailUser.email_verified !== true) ||
+        (detailStatus && detailStatus !== 'authenticated') ||
+        (detailUser && typeof detailUser.id === 'string' && activeOwner && detailUser.id !== activeOwner);
+      if (loggedOutOrInvalid) {
+        clearState();
+      }
     }
+    syncMode();
+  }
+
+  // A version broadcast by another panel does not include the memory we
+  // rendered. Keep our own read version until we fetch or save this memory.
+  window.addEventListener('muse:account-change', handleAccountEvent);
+  window.addEventListener('account-change', handleAccountEvent);
+  window.addEventListener('muse:mode-change', (ev) => {
+    syncMode(ev?.detail);
+  });
+  window.addEventListener('popstate', () => {
+    syncMode();
   });
 
   if (window.museModes?.subscribe) {
-    window.museModes.subscribe(handleMode);
+    window.museModes.subscribe((modeState) => {
+      syncMode(modeState);
+    });
   }
   if (window.museModes?.resolve) {
-    window.museModes.resolve().then(handleMode).catch(() => {});
+    window.museModes
+      .resolve()
+      .then(() => {
+        syncMode();
+      })
+      .catch(() => {
+        clearState();
+      });
+  } else {
+    syncMode();
   }
 })();

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -38,11 +39,28 @@ def test_voice_editor_static_safety_and_copy_contracts() -> None:
     # Seller-facing strings in voice-editor.js must say "we", never "Muse" (ignore header/event names).
     cleaned_js = js.replace("X-Muse-Owner", "").replace("museVoiceEditor", "").replace("muse:", "")
     assert "Muse" not in cleaned_js
-    assert "voice-editor.js?v=20261228-ve1" in html
+    assert "voice-editor.js?v=20261229-ve2" in html
     assert "profile.js?v=20261228-ve1" in html
     assert "profile.css?v=20261228-ve1" in html
     assert "prefers-reduced-motion" in css
     assert "outline: none" not in css
+
+
+def test_voice_ui_contract_node() -> None:
+    """Node VM contract for voice-editor.js and voice-feedback.js owner/409 safety."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node runtime not installed in this environment")
+    contract = REPO_ROOT / "tests" / "voice_ui_contract.cjs"
+    proc = subprocess.run(
+        [node, str(contract)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 0, f"STDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+    assert "VOICE UI CONTRACT PASSED" in proc.stdout
 
 
 def test_profile_your_voice_editor_e2e_375_and_1440(monkeypatch: pytest.MonkeyPatch) -> None:

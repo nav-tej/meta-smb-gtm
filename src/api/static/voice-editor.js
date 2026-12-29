@@ -61,12 +61,26 @@
     learned: 'Learned and confirmed',
   };
 
+  let sessionGen = 0;
   let activeOwner = '';
   let workspaceVersion = 0;
   let draft = null;
   let touched = new Set();
   let pendingRuleText = '';
   let saving = false;
+  let reloadAbort = null;
+  let saveAbort = null;
+
+  function abortCtrl(ctrl) {
+    if (!ctrl) return;
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  }
+
+  function isCurrentSession(owner, gen) {
+    return Boolean(owner && activeOwner === owner && gen === sessionGen);
+  }
 
   function $(id) {
     return document.getElementById(id);
@@ -319,18 +333,30 @@
 
   async function reloadFromServer() {
     if (!activeOwner) return;
+    const ownerAtStart = activeOwner;
+    const genAtStart = sessionGen;
+    abortCtrl(reloadAbort);
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    reloadAbort = ctrl;
     setVoiceStatus('Reloading your saved voice...');
     try {
       const resp = await fetch('/api/v1/voice/profile', {
         credentials: 'same-origin',
         cache: 'no-store',
-        headers: { 'X-Muse-Owner': activeOwner },
+        headers: { 'X-Muse-Owner': ownerAtStart },
+        signal: ctrl ? ctrl.signal : undefined,
       });
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       if (!resp.ok) {
         setVoiceStatus('We could not reload your voice right now. Try again.', true);
         return;
       }
       const data = await resp.json();
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
+      if (data?.owner_id && data.owner_id !== ownerAtStart) {
+        clear();
+        return;
+      }
       if (Number.isFinite(Number(data?.version)) && Number(data.version) > workspaceVersion) {
         workspaceVersion = Number(data.version);
       }
@@ -338,14 +364,20 @@
       touched = new Set();
       render();
       setVoiceStatus('Reloaded your saved voice.');
-    } catch (_) {
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       setVoiceStatus('We could not reach the server to reload your voice.', true);
+    } finally {
+      if (reloadAbort === ctrl) reloadAbort = null;
     }
   }
 
   async function saveVoice(ev) {
     ev.preventDefault();
     if (!activeOwner || !draft || saving) return;
+    const ownerAtStart = activeOwner;
+    const genAtStart = sessionGen;
 
     // Sync any typed text fields before sending.
     const wordsUseEl = $('pfVoiceRecurringInput');
@@ -400,9 +432,13 @@
       sign_off: draft.sign_off || null,
       sample_lines: draft.sample_lines,
       edited_fields: Array.from(touched),
-      expected_owner: activeOwner,
+      expected_owner: ownerAtStart,
       expected_version: Number.isInteger(workspaceVersion) ? workspaceVersion : 0,
     };
+
+    abortCtrl(saveAbort);
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    saveAbort = ctrl;
 
     try {
       const resp = await fetch('/api/v1/voice/profile', {
@@ -410,20 +446,32 @@
         credentials: 'same-origin',
         headers: {
           'Content-Type': 'application/json',
-          'X-Muse-Owner': activeOwner,
+          'X-Muse-Owner': ownerAtStart,
         },
         body: JSON.stringify(payload),
+        signal: ctrl ? ctrl.signal : undefined,
       });
       const data = await resp.json().catch(() => ({}));
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       if (resp.status === 409) {
-        if (Number.isFinite(Number(data?.server_version)) && Number(data.server_version) > workspaceVersion) {
-          workspaceVersion = Number(data.server_version);
+        const hasServerVer = Number.isFinite(Number(data?.server_version));
+        if (!hasServerVer && /account changed/i.test(String(data?.detail || ''))) {
+          clear();
+          return;
         }
-        renderConflict(data?.detail || 'Your voice settings changed in another tab. Reload before saving.', data?.server_profile);
+        renderConflict(
+          data?.detail || 'Your voice settings changed in another tab. Reload before saving.',
+          data?.server_profile,
+          hasServerVer ? Number(data.server_version) : null
+        );
         return;
       }
       if (!resp.ok) {
         setVoiceStatus(data?.detail || 'We could not save your voice right now. Try again.', true);
+        return;
+      }
+      if (data?.owner_id && data.owner_id !== ownerAtStart) {
+        clear();
         return;
       }
       draft = normalizeProfile(data?.profile);
@@ -432,25 +480,31 @@
       publishWorkspaceVersion(data?.version, data?.profile);
       render();
       setVoiceStatus('Saved your voice. Your edits will guide future posts.');
-    } catch (_) {
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      if (!isCurrentSession(ownerAtStart, genAtStart)) return;
       setVoiceStatus('We could not reach the server to save your voice. Try again.', true);
     } finally {
-      saving = false;
-      const btn = $('pfVoiceSaveBtn');
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = 'Save voice';
+      if (saveAbort === ctrl) saveAbort = null;
+      if (isCurrentSession(ownerAtStart, genAtStart)) {
+        saving = false;
+        const btn = $('pfVoiceSaveBtn');
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = 'Save voice';
+        }
       }
     }
   }
 
-  function renderConflict(message, serverProfile) {
+  function renderConflict(message, serverProfile, serverVersion = null) {
     const box = $('pfVoiceConflict');
     if (!box) {
       setVoiceStatus(message, true);
       return;
     }
     box.textContent = '';
+    box.setAttribute('data-voice-conflict', 'true');
     box.hidden = false;
     box.appendChild(el('span', {}, message));
     const reloadBtn = el(
@@ -460,7 +514,11 @@
     );
     reloadBtn.addEventListener('click', () => {
       box.hidden = true;
+      box.removeAttribute('data-voice-conflict');
       if (serverProfile && typeof serverProfile === 'object') {
+        if (Number.isFinite(Number(serverVersion)) && Number(serverVersion) > workspaceVersion) {
+          workspaceVersion = Number(serverVersion);
+        }
         draft = normalizeProfile(serverProfile);
         touched = new Set();
         render();
@@ -701,22 +759,40 @@
   }
 
   function clear() {
+    sessionGen += 1;
+    abortCtrl(reloadAbort);
+    abortCtrl(saveAbort);
+    reloadAbort = null;
+    saveAbort = null;
     activeOwner = '';
     workspaceVersion = 0;
     draft = null;
     touched = new Set();
     pendingRuleText = '';
+    saving = false;
     const mount = $('pfVoiceMount');
-    if (mount) mount.textContent = '';
+    if (mount) {
+      if (typeof mount.querySelectorAll === 'function') {
+        mount.querySelectorAll('input, textarea, select').forEach((field) => {
+          try {
+            field.value = '';
+          } catch (_) {}
+        });
+      }
+      mount.textContent = '';
+    }
   }
 
   function sync({ ownerId, doc, version } = {}) {
-    if (!ownerId) {
+    if (!ownerId || window.museModes?.isSampleMode?.()) {
       clear();
       return;
     }
     const ownerChanged = ownerId !== activeOwner;
-    activeOwner = ownerId;
+    if (ownerChanged) {
+      clear();
+      activeOwner = ownerId;
+    }
     const v = Number(version || 0);
     if (ownerChanged || v > workspaceVersion) workspaceVersion = v;
     const fallbackTone = doc?.preferences?.taste?.tone || '';
@@ -725,6 +801,26 @@
     pendingRuleText = '';
     render();
   }
+
+  window.addEventListener('muse:account-change', (ev) => {
+    const detail = ev?.detail;
+    const user = detail?.user;
+    if (
+      !user ||
+      !user.id ||
+      user.email_verified === false ||
+      (activeOwner && String(user.id) !== activeOwner)
+    ) {
+      clear();
+    }
+  });
+
+  window.addEventListener('muse:mode-change', (ev) => {
+    const mode = ev?.detail;
+    if (mode?.isSample || mode?.mode === 'sample' || (activeOwner && mode?.ownerId && mode.ownerId !== activeOwner)) {
+      clear();
+    }
+  });
 
   window.addEventListener('muse:workspace-version', (ev) => {
     const owner = ev?.detail?.owner;

@@ -7,9 +7,11 @@ setup seeder, and seller correction actions (`set_objective`, `dismiss_learning`
 
 from __future__ import annotations
 
+import math
 import re
 import secrets
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
@@ -17,6 +19,7 @@ from pydantic import ValidationError
 
 from src.models.growth_memory import (
     ANGLE_LABELS,
+    LEARNING_ID_PATTERN,
     MAX_EVIDENCE_PER_ITEM,
     MAX_EXPERIMENTS,
     MAX_HISTORY,
@@ -27,7 +30,7 @@ from src.models.growth_memory import (
     MemoryHistoryEntry,
     NextExperiment,
 )
-from src.models.outcome import COUNT_FIELDS, decided_counts
+from src.models.outcome import COUNT_FIELDS, OutcomeCount, decided_counts
 
 GOAL_OBJECTIVES: dict[str, str] = {
     "sales": "Bring in steady orders and sales.",
@@ -50,18 +53,92 @@ VALID_KINDS: frozenset[str] = frozenset(
         "open_question",
     }
 )
+MARKET_KINDS: frozenset[str] = frozenset({"competitor_pattern", "market_trend"})
 VALID_ANGLES: frozenset[str] = frozenset(ANGLE_LABELS)
-
+_EARLIEST = datetime.min.replace(tzinfo=UTC)
+_LEARNING_ID_RE = re.compile(LEARNING_ID_PATTERN)
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 _EM_DASH_RE = re.compile(r"\s*\u2014\s*")
-_RESULT_CLAIM_RE = re.compile(
-    r"(?i)(?:\b(\d+(?:\.\d+)?)\s+(?:orders?|sales?|inquir(?:y|ies)|bookings?|"
-    r"sign-?ups?|subscribers?|clicks?|copies|leads?|clients?|views?|reach(?:ed)?)\b"
-    r"|\$\s?(\d+(?:,\d{3})*(?:\.\d{1,2})?))"
+
+_NUM = r"(\d+(?:,\d{3})*(?:\.\d+)?)"
+_MONEY = r"(\d+(?:,\d{3})*(?:\.\d{1,2})?)"
+_MOD = (
+    r"(?:(?:new|qualified|direct|link|total|paid|organic|warm|inbound|"
+    r"unique|extra|more|discovery|intro|email|newsletter)\s+)?"
 )
-_UNLOGGED_RESULT_WORD_RE = re.compile(
-    r"(?i)\b(?:brought\s+in|generated|drove|resulted\s+in|earned|converted)\s+"
-    r"(?:orders?|sales?|inquir(?:y|ies)|bookings?|sign-?ups?|revenue|clients?)\b"
+_METRIC_NOUN_GROUP = (
+    r"(orders?|sales?|purchases?|copies(?:\s+sold)?|copy\s+sold|"
+    r"inquir(?:y|ies)|leads?|clients?|"
+    r"bookings?|booked\s+calls?|appointments?|"
+    r"sign-?ups?|subscribers?|opt-?ins?|"
+    r"clicks?|revenue|views?|impressions?|reach)"
+)
+
+_NUMERIC_CLAIM_PATTERNS: tuple[tuple[OutcomeCount, re.Pattern[str]], ...] = (
+    ("revenue", re.compile(rf"(?i)\$\s*{_MONEY}")),
+    ("revenue", re.compile(rf"(?i)\bUSD\s*{_MONEY}\b")),
+    ("revenue", re.compile(rf"(?i)\b{_MONEY}\s+(?:in\s+)?revenue\b")),
+    ("revenue", re.compile(rf"(?i)\brevenue\s+(?:of\s+)?\$?\s*{_MONEY}\b")),
+    (
+        "orders",
+        re.compile(
+            rf"(?i)\b{_NUM}\s+{_MOD}(?:orders?|sales?|purchases?|copies(?:\s+sold)?|copy\s+sold)\b"
+        ),
+    ),
+    (
+        "orders",
+        re.compile(rf"(?i)\bsold\s+{_NUM}\s+(?:copies|copy|orders?|units?|prints?|books?)\b"),
+    ),
+    (
+        "inquiries",
+        re.compile(rf"(?i)\b{_NUM}\s+{_MOD}(?:inquir(?:y|ies)|leads?|clients?)\b"),
+    ),
+    (
+        "bookings",
+        re.compile(
+            rf"(?i)\b{_NUM}\s+{_MOD}(?:bookings?|booked\s+calls?|appointments?|calls?\s+booked)\b"
+        ),
+    ),
+    (
+        "bookings",
+        re.compile(rf"(?i)\bbooked\s+{_NUM}\s+{_MOD}(?:calls?|bookings?|appointments?|clients?)\b"),
+    ),
+    (
+        "signups",
+        re.compile(rf"(?i)\b{_NUM}\s+{_MOD}(?:sign-?ups?|subscribers?|opt-?ins?)\b"),
+    ),
+    ("signups", re.compile(rf"(?i)\b{_NUM}\s+(?:people|person)\s+signed\s+up\b")),
+    ("clicks", re.compile(rf"(?i)\b{_NUM}\s+{_MOD}clicks?\b")),
+    ("clicks", re.compile(rf"(?i)\b{_NUM}\s+(?:people|person)\s+clicked\b")),
+    ("reach", re.compile(rf"(?i)\b{_NUM}\s+{_MOD}(?:views?|impressions?|reach(?:ed)?)\b")),
+    ("reach", re.compile(rf"(?i)\breached\s+{_NUM}\b")),
+    ("reach", re.compile(rf"(?i)\b{_NUM}\s+(?:people|person)\s+saw\b")),
+)
+
+_COLON_NUMERIC_CLAIM_RE = re.compile(rf"(?i)\b{_METRIC_NOUN_GROUP}\s*[:=]\s*\$?\s*{_NUM}\b")
+
+_NOBODY_ZERO_PATTERNS: tuple[tuple[OutcomeCount, re.Pattern[str]], ...] = (
+    ("orders", re.compile(r"(?i)\bnobody\s+(?:ordered|bought)\b")),
+    ("inquiries", re.compile(r"(?i)\bnobody\s+(?:inquired|sent\s+an?\s+inquiry)\b")),
+    ("bookings", re.compile(r"(?i)\bnobody\s+booked\b")),
+    ("signups", re.compile(r"(?i)\bnobody\s+signed\s+up\b")),
+    ("clicks", re.compile(r"(?i)\bnobody\s+clicked\b")),
+    ("reach", re.compile(r"(?i)\bnobody\s+saw\b")),
+)
+
+_ZERO_WORD_CLAIM_RE = re.compile(
+    rf"(?i)\b(?:zero|(?:got|had|brought\s+in|received|generated|drove|resulted\s+in|earned)"
+    rf"\s+no)\s+{_MOD}{_METRIC_NOUN_GROUP}\b"
+)
+
+_POS_MOD = (
+    r"(?:(?:more|new|qualified|steady|strong|direct|real|extra|some|several|"
+    r"multiple|higher|link|paid|organic|warm|inbound)\s+){0,2}"
+)
+_POSITIVE_RESULT_CLAIM_RE = re.compile(
+    rf"(?i)\b(?:brought\s+in|generated|drove|resulted\s+in|earned|converted|"
+    rf"got|received|landed|produced|yielded)\s+{_POS_MOD}{_METRIC_NOUN_GROUP}\b"
 )
 
 # Shared schema/instruction snippet any Muse run can append to request optional memory_updates.
@@ -118,6 +195,13 @@ class GrowthMemoryError(Exception):
         self.detail = detail
 
 
+@dataclass(frozen=True)
+class _ResultClaim:
+    metric: OutcomeCount
+    amount: float | None = None
+    positive_only: bool = False
+
+
 def _dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -130,21 +214,198 @@ def _now(now: datetime | None) -> str:
     return (now or datetime.now(UTC)).astimezone(UTC).isoformat()
 
 
+def _parse_time(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    if _CONTROL_RE.search(value) or _SURROGATE_RE.search(value):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _outcome_time(out: dict[str, Any]) -> datetime:
+    return (
+        _parse_time(out.get("updated_at"))
+        or _parse_time(out.get("created_at"))
+        or _parse_time(out.get("date"))
+        or _EARLIEST
+    )
+
+
 def _clean_line(raw: Any, limit: int) -> str:
     if not isinstance(raw, str):
         return ""
+    if _SURROGATE_RE.search(raw):
+        return ""
     cleaned = _CONTROL_RE.sub("", raw)
     cleaned = _EM_DASH_RE.sub(", ", cleaned)
-    return " ".join(cleaned.split()).strip()[:limit]
+    return " ".join(cleaned.split()).strip()[:limit].strip()
+
+
+def _strict_text(raw: Any, *, min_len: int, max_len: int) -> str:
+    """Validate untrusted model text strictly; reject non-strings, control chars, and surrogates."""
+    if not isinstance(raw, str):
+        return ""
+    if _CONTROL_RE.search(raw) or _SURROGATE_RE.search(raw):
+        return ""
+    cleaned = _EM_DASH_RE.sub(", ", raw)
+    normalized = " ".join(cleaned.split()).strip()
+    if len(normalized) < min_len or len(normalized) > max_len:
+        return ""
+    return normalized
+
+
+def _strict_id(raw: Any, limit: int = 160) -> str:
+    """Validate an identifier strictly, rejecting non-strings, controls, and surrogates."""
+    if not isinstance(raw, str):
+        return ""
+    if _CONTROL_RE.search(raw) or _SURROGATE_RE.search(raw):
+        return ""
+    if any(ch in raw for ch in ("\n", "\r", "\t")):
+        return ""
+    cleaned = raw.strip()
+    if not cleaned or len(cleaned) > limit:
+        return ""
+    return cleaned
+
+
+def _parse_evidence_list(raw_ev: Any, *, max_items: int) -> list[str] | None:
+    """Parse an evidence ID list strictly; any malformed element drops the whole update."""
+    if not isinstance(raw_ev, list) or not raw_ev or len(raw_ev) > max_items * 4:
+        return None
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw_eid in raw_ev:
+        eid = _strict_id(raw_eid, 160)
+        if not eid:
+            return None
+        if eid not in seen:
+            seen.add(eid)
+            out.append(eid)
+    if not out or len(out) > max_items:
+        return None
+    return out
 
 
 def _norm(text: str) -> str:
     return " ".join(text.split()).casefold().rstrip(" .!?;:")
 
 
-def compute_confidence(evidence_ids: Iterable[str]) -> ConfidenceLevel:
-    """Server-only confidence tier from evidence count (1=early, 2-3=repeated, 4+=strong)."""
-    count = len({str(eid).strip() for eid in evidence_ids if str(eid).strip()})
+def _noun_to_metric(noun: str) -> OutcomeCount | None:
+    low = " ".join(noun.casefold().split())
+    if low.startswith(("order", "sale", "purchase", "cop")):
+        return "orders"
+    if low.startswith(("inquir", "lead", "client")):
+        return "inquiries"
+    if low.startswith(("book", "appoint")):
+        return "bookings"
+    if low.startswith(("sign", "subscrib", "opt")):
+        return "signups"
+    if low.startswith("click"):
+        return "clicks"
+    if low == "revenue":
+        return "revenue"
+    if low.startswith(("view", "impression", "reach")):
+        return "reach"
+    return None
+
+
+def _parse_claimed_number(raw: str) -> float | None:
+    try:
+        num = float(raw.replace(",", ""))
+    except ValueError:
+        return None
+    return num if math.isfinite(num) else None
+
+
+def _extract_result_claims(text: str) -> tuple[list[_ResultClaim], bool]:
+    """Extract all metric/amount and qualitative result claims from a sentence."""
+    claims: list[_ResultClaim] = []
+    seen: set[_ResultClaim] = set()
+    amounts: set[int] = set()
+
+    def add(claim: _ResultClaim) -> None:
+        if claim not in seen:
+            seen.add(claim)
+            claims.append(claim)
+
+    for metric, pattern in _NUMERIC_CLAIM_PATTERNS:
+        for match in pattern.finditer(text):
+            amounts.update(range(*match.span(1)))
+            num = _parse_claimed_number(match.group(1))
+            if num is None:
+                return [], True
+            add(_ResultClaim(metric=metric, amount=num))
+
+    for match in _COLON_NUMERIC_CLAIM_RE.finditer(text):
+        metric = _noun_to_metric(match.group(1))
+        if metric is None:
+            continue
+        amounts.update(range(*match.span(2)))
+        num = _parse_claimed_number(match.group(2))
+        if num is None:
+            return [], True
+        add(_ResultClaim(metric=metric, amount=num))
+
+    for metric, pattern in _NOBODY_ZERO_PATTERNS:
+        if pattern.search(text):
+            add(_ResultClaim(metric=metric, amount=0.0))
+
+    for match in _ZERO_WORD_CLAIM_RE.finditer(text):
+        metric = _noun_to_metric(match.group(1))
+        if metric is not None:
+            add(_ResultClaim(metric=metric, amount=0.0))
+
+    for match in _POSITIVE_RESULT_CLAIM_RE.finditer(text):
+        metric = _noun_to_metric(match.group(1))
+        if metric is not None:
+            add(_ResultClaim(metric=metric, positive_only=True))
+
+    # Do not turn an unsupported number into a nonnumeric claim just because
+    # its phrasing is unfamiliar. Keep words like B2B intact.
+    unparsed = any(m.start() not in amounts for m in re.finditer(r"(?<!\w)\d+", text))
+    return claims, unparsed
+
+
+def compute_confidence(
+    evidence_ids: Iterable[str],
+    *,
+    index: dict[str, Any] | None = None,
+) -> ConfidenceLevel:
+    """Server-only confidence tier (1=early, 2-3=repeated, 4+=strong).
+
+    When workspace `index` is supplied, outcome-backed evidence counts distinct linked posts
+    (never raw IDs), and post-backed evidence counts distinct posts so pairing a post ID with
+    its own outcome ID or unrelated card IDs never inflates confidence.
+    """
+    if isinstance(evidence_ids, (str, bytes, dict)) or not isinstance(evidence_ids, Iterable):
+        return "early"
+    unique: list[str] = []
+    seen: set[str] = set()
+    for raw_eid in evidence_ids:
+        eid = _strict_id(raw_eid, 160)
+        if eid and eid not in seen:
+            seen.add(eid)
+            unique.append(eid)
+
+    if index is not None:
+        outcome_to_post: dict[str, str | None] = index.get("all_outcome_to_post") or {}
+        post_ids: set[str] = index.get("post_ids") or set()
+        cited_outcomes = [eid for eid in unique if eid in outcome_to_post]
+        if cited_outcomes:
+            distinct_posts = {
+                outcome_to_post[oid] for oid in cited_outcomes if outcome_to_post.get(oid)
+            }
+            count = len(distinct_posts)
+        else:
+            cited_posts = {eid for eid in unique if eid in post_ids}
+            count = len(cited_posts) if cited_posts else len(unique)
+    else:
+        count = len(unique)
+
     if count >= 4:
         return "strong"
     if count >= 2:
@@ -154,31 +415,112 @@ def compute_confidence(evidence_ids: Iterable[str]) -> ConfidenceLevel:
 
 def default_objective(document: dict[str, Any]) -> str:
     """Derive a plain default objective from onboarding when the seller hasn't written one."""
-    onb = _dict(document.get("onboarding"))
+    doc = _dict(document)
+    onb = _dict(doc.get("onboarding"))
     for key in ("goal_text", "objective", "custom_goal"):
         typed = _clean_line(onb.get(key), 240)
         if typed:
             return typed
-    goal = str(onb.get("goal") or "").strip().lower()
+    raw_goal = onb.get("goal")
+    goal = raw_goal.strip().lower() if isinstance(raw_goal, str) else ""
     return GOAL_OBJECTIVES.get(goal, "")
 
 
 def read_memory(document: dict[str, Any]) -> GrowthMemory:
     """Read stored growth memory safely, filling default objective on read without mutating doc."""
-    raw = document.get("growth_memory")
+    doc = _dict(document)
+    raw = doc.get("growth_memory")
     memory = GrowthMemory()
     if isinstance(raw, dict):
         try:
             memory = GrowthMemory.model_validate(raw)
-        except ValidationError:
+        except (ValidationError, TypeError, ValueError):
             memory = GrowthMemory()
+    index = collect_evidence_index(doc)
     # Recompute server confidence on every read so corrupted or old stored tiers stay truthful.
-    recomputed = [
-        item.model_copy(update={"confidence": compute_confidence(item.evidence)})
-        for item in memory.learnings
+    recomputed = []
+    for item in memory.learnings:
+        status = item.status
+        # A correction must stop a stale claim on Profile as well as in prompts.
+        if status == "active" and not _still_grounded(item.text, item.evidence, index):
+            status = "retired"
+        recomputed.append(
+            item.model_copy(
+                update={
+                    "status": status,
+                    "confidence": compute_confidence(item.evidence, index=index),
+                }
+            )
+        )
+    experiments = [
+        exp
+        for exp in memory.next_experiments
+        if exp.angle in VALID_ANGLES and _still_grounded(exp.reason, exp.evidence, index)
     ]
-    objective = memory.objective or default_objective(document)
-    return memory.model_copy(update={"objective": objective, "learnings": recomputed})
+    objective = _clean_line(memory.objective, 240) or default_objective(doc)
+    return memory.model_copy(
+        update={"objective": objective, "learnings": recomputed, "next_experiments": experiments}
+    )
+
+
+def _measured_counts(out: dict[str, Any]) -> dict[str, int | float]:
+    """Return measured finite counts for an outcome, or {} if unknown/unmeasured/malformed."""
+    raw_status = out.get("status")
+    if raw_status is not None and (
+        not isinstance(raw_status, str) or raw_status not in ("reported", "unknown")
+    ):
+        return {}
+    if raw_status == "unknown":
+        return {}
+    known = decided_counts(out)
+    return {
+        field_name: val
+        for field_name, val in known.items()
+        if field_name in COUNT_FIELDS
+        and isinstance(val, (int, float))
+        and not isinstance(val, bool)
+        and (field_name == "revenue" or isinstance(val, int))
+        and val <= 2**53 - 1
+    }
+
+
+def _iter_extra_ids(values: Iterable[str] | None) -> list[str]:
+    if values is None or isinstance(values, (str, bytes, dict)):
+        return []
+    out: list[str] = []
+    for raw in values:
+        cleaned = _strict_id(raw, 160)
+        if cleaned:
+            out.append(cleaned)
+    return out
+
+
+def _is_valid_competitor_check(comp_val: Any) -> bool:
+    """A baseline, unchanged, or error check is not evidence of a new trend."""
+    if not isinstance(comp_val, dict):
+        return False
+    raw_status = comp_val.get("status")
+    if not isinstance(raw_status, str):
+        return False
+    status = raw_status.strip().lower()
+    if status != "changed" or not _parse_time(comp_val.get("checked_at")):
+        return False
+    if not any(
+        _strict_id(page.get("loc"), 500)
+        for key in ("new_pages", "removed_pages", "price_changes")
+        for page in _records(comp_val.get(key))
+    ):
+        return False
+    err = comp_val.get("error")
+    err_kind = comp_val.get("error_kind")
+    if isinstance(err, str) and err.strip():
+        return False
+    if isinstance(err_kind, str) and err_kind.strip():
+        return False
+    return not (
+        (err is not None and not isinstance(err, str))
+        or (err_kind is not None and not isinstance(err_kind, str))
+    )
 
 
 def collect_evidence_index(
@@ -187,93 +529,132 @@ def collect_evidence_index(
     extra_evidence_ids: Iterable[str] | None = None,
     extra_competitor_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
-    """Inventory every verified evidence ID and logged outcome number in the workspace."""
-    prefs = _dict(document.get("preferences"))
+    """Inventory verified workspace evidence IDs and current linked measured outcomes."""
+    doc = _dict(document)
+    prefs = _dict(doc.get("preferences"))
     research = _dict(_dict(prefs.get("profile_meta")).get("research"))
+    setup_posts_at = _parse_time(research.get("posts_completed_at"))
 
-    post_ids: set[str] = set()
-    for pool in (
-        research.get("first_posts"),
-        research.get("past_posts"),
-        document.get("campaign_posts"),
-        document.get("starter_posts"),
+    posts_by_id: dict[str, dict[str, Any]] = {}
+    post_written_at: dict[str, datetime | None] = {}
+    for pool_name, pool in (
+        ("first_posts", research.get("first_posts")),
+        ("past_posts", research.get("past_posts")),
+        ("campaign_posts", doc.get("campaign_posts")),
+        ("starter_posts", doc.get("starter_posts")),
     ):
-        for p in _records(pool):
-            pid = _clean_line(p.get("id"), 120)
-            if pid:
-                post_ids.add(pid)
+        for post in _records(pool):
+            pid = _strict_id(post.get("id"), 120)
+            if not pid or pid in posts_by_id:
+                continue
+            posts_by_id[pid] = post
+            if pool_name == "starter_posts":
+                post_written_at[pid] = _parse_time(post.get("posted_at"))
+            else:
+                fallback = setup_posts_at if pool_name == "first_posts" else None
+                post_written_at[pid] = (
+                    _parse_time(post.get("written_at"))
+                    or _parse_time(post.get("created_at"))
+                    or fallback
+                )
+    post_ids = set(posts_by_id)
 
+    # Track every outcome ID -> linked post_id (or None), and resolve the single current
+    # outcome per linked post so superseded or unlinked rows can never ground a claim.
+    all_outcome_to_post: dict[str, str | None] = {}
+    latest_by_post: dict[str, tuple[datetime, int, str, dict[str, Any]]] = {}
+    for idx, out in enumerate(_records(doc.get("outcomes"))):
+        oid = _strict_id(out.get("id"), 120)
+        if not oid:
+            continue
+        pid = _strict_id(out.get("post_id"), 120)
+        if not pid or pid not in posts_by_id:
+            all_outcome_to_post[oid] = None
+            continue
+        post = posts_by_id[pid]
+        post_cid = _strict_id(post.get("campaign_id"), 64)
+        raw_out_cid = out.get("campaign_id")
+        if raw_out_cid is not None:
+            out_cid = _strict_id(raw_out_cid, 64)
+            if not out_cid or (post_cid and out_cid != post_cid):
+                all_outcome_to_post[oid] = None
+                continue
+        boundary = post_written_at.get(pid)
+        created = _parse_time(out.get("created_at"))
+        if boundary is not None and created is not None and created < boundary:
+            all_outcome_to_post[oid] = None
+            continue
+        all_outcome_to_post[oid] = pid
+        stamp = _outcome_time(out)
+        prev = latest_by_post.get(pid)
+        if prev is None or (stamp, idx) >= (prev[0], prev[1]):
+            latest_by_post[pid] = (stamp, idx, oid, out)
+
+    current_outcomes: dict[str, dict[str, Any]] = {}
     outcome_ids: set[str] = set()
-    outcome_numbers: set[float] = set()
-    for out in _records(document.get("outcomes")):
-        oid = _clean_line(out.get("id"), 120)
-        if oid:
-            outcome_ids.add(oid)
-        known = decided_counts(out)
-        for field_name in COUNT_FIELDS:
-            val = known.get(field_name)
-            if isinstance(val, (int, float)) and not isinstance(val, bool):
-                outcome_numbers.add(float(val))
-        rev = out.get("revenue")
-        if isinstance(rev, (int, float)) and not isinstance(rev, bool):
-            outcome_numbers.add(float(rev))
+    for pid, (_, _, oid, out) in latest_by_post.items():
+        counts = _measured_counts(out)
+        if not counts:
+            continue
+        current_outcomes[oid] = {"post_id": pid, "counts": counts}
+        outcome_ids.add(oid)
 
     competitor_ids: set[str] = set()
     for sim in _records(research.get("similar_businesses")):
-        sid = _clean_line(sim.get("id"), 120)
+        # Only explicitly verified peers qualify as competitor evidence.
+        if sim.get("verified") is not True:
+            continue
+        sid = _strict_id(sim.get("id"), 120)
         if sid:
             competitor_ids.add(sid)
     for comp_key, comp_val in _dict(prefs.get("competitor_checks")).items():
-        if isinstance(comp_key, str) and comp_key.strip():
-            competitor_ids.add(comp_key.strip()[:160])
-        if isinstance(comp_val, dict):
-            cid = _clean_line(comp_val.get("id"), 120)
-            if cid:
-                competitor_ids.add(cid)
+        if not _is_valid_competitor_check(comp_val):
+            continue
+        cleaned_key = _strict_id(comp_key, 160)
+        if cleaned_key:
+            competitor_ids.add(cleaned_key)
+        cid = _strict_id(comp_val.get("id"), 120)
+        if cid:
+            competitor_ids.add(cid)
     for line in _records(prefs.get("competitor_lines")):
-        lid = _clean_line(line.get("id"), 120)
+        if line.get("verified") is False:
+            continue
+        lid = _strict_id(line.get("id"), 120)
         if lid:
             competitor_ids.add(lid)
-    for extra_c in extra_competitor_ids or ():
-        cleaned = _clean_line(extra_c, 160)
-        if cleaned:
-            competitor_ids.add(cleaned)
+    for extra_c in _iter_extra_ids(extra_competitor_ids):
+        competitor_ids.add(extra_c)
 
     entry_ids: set[str] = set()
     for entry in _records(prefs.get("memory_entries")):
         if entry.get("status") == "dismissed":
             continue
-        eid = _clean_line(entry.get("id"), 120)
+        eid = _strict_id(entry.get("id"), 120)
         if eid:
             entry_ids.add(eid)
 
     audience_ids: set[str] = set()
     for aud in _records(research.get("audiences")):
-        aid = _clean_line(aud.get("id"), 120)
+        aid = _strict_id(aud.get("id"), 120)
         if aid:
             audience_ids.add(aid)
 
     suggestion_ids: set[str] = set()
-    for sug in _records(document.get("post_suggestions")):
-        sid = _clean_line(sug.get("id"), 120)
+    for sug in _records(doc.get("post_suggestions")):
+        sid = _strict_id(sug.get("id"), 120)
         if sid:
             suggestion_ids.add(sid)
 
-    extra_ids = {_clean_line(e, 160) for e in (extra_evidence_ids or ()) if _clean_line(e, 160)}
-    all_ids = (
-        post_ids
-        | outcome_ids
-        | competitor_ids
-        | entry_ids
-        | audience_ids
-        | suggestion_ids
-        | extra_ids
-    )
+    extra_ids = set(_iter_extra_ids(extra_evidence_ids))
+    seller_ids = post_ids | outcome_ids | entry_ids | audience_ids | suggestion_ids | extra_ids
+    all_ids = seller_ids | competitor_ids
     return {
         "all_ids": all_ids,
+        "seller_ids": seller_ids,
         "post_ids": post_ids,
         "outcome_ids": outcome_ids,
-        "outcome_numbers": outcome_numbers,
+        "current_outcomes": current_outcomes,
+        "all_outcome_to_post": all_outcome_to_post,
         "competitor_ids": competitor_ids,
         "entry_ids": entry_ids,
         "audience_ids": audience_ids,
@@ -281,29 +662,74 @@ def collect_evidence_index(
     }
 
 
-def _claims_unverified_result(text: str, index: dict[str, Any]) -> bool:
-    """Drop claims of numeric results that don't match any stored outcome, or any claimed result
-    when the seller has logged zero outcomes."""
-    outcome_numbers: set[float] = index["outcome_numbers"]
-    has_outcomes = bool(index["outcome_ids"] or outcome_numbers)
-    matches = list(_RESULT_CLAIM_RE.finditer(text))
-    if matches:
-        if not has_outcomes:
-            return True
-        for m in matches:
-            raw_num = (m.group(1) or m.group(2) or "").replace(",", "")
-            try:
-                num = float(raw_num)
-            except ValueError:
-                return True
-            if num not in outcome_numbers:
-                return True
-    return bool(not has_outcomes and _UNLOGGED_RESULT_WORD_RE.search(text))
+def _result_claims_grounded(text: str, evidence: list[str], index: dict[str, Any]) -> bool:
+    """Verify every numeric or qualitative result claim against cited, linked current results."""
+    claims, has_invalid_num = _extract_result_claims(text)
+    if has_invalid_num:
+        return False
+    if not claims:
+        return True
+
+    current_outcomes: dict[str, dict[str, Any]] = index["current_outcomes"]
+    all_outcome_to_post: dict[str, str | None] = index["all_outcome_to_post"]
+    post_ids: set[str] = index["post_ids"]
+
+    # Any cited outcome that is superseded, unlinked, unknown, or unmeasured fails grounding.
+    if any(eid in all_outcome_to_post and eid not in current_outcomes for eid in evidence):
+        return False
+
+    cited_outcomes = [current_outcomes[eid] for eid in evidence if eid in current_outcomes]
+    if not cited_outcomes:
+        return False
+
+    # Cited posts must match the cited outcomes' posts so Post A's result cannot back Post B.
+    cited_posts = {eid for eid in evidence if eid in post_ids}
+    outcome_posts = {out["post_id"] for out in cited_outcomes}
+    if cited_posts and cited_posts != outcome_posts:
+        return False
+
+    claimed_metrics = {claim.metric for claim in claims}
+    if any(not (claimed_metrics & set(out["counts"])) for out in cited_outcomes):
+        return False
+
+    for claim in claims:
+        vals = [
+            out["counts"][claim.metric] for out in cited_outcomes if claim.metric in out["counts"]
+        ]
+        if not vals:
+            return False
+        if claim.positive_only:
+            if not any(v > 0 for v in vals):
+                return False
+        else:
+            assert claim.amount is not None
+            matches_single = any(
+                math.isclose(claim.amount, float(v), rel_tol=0.0, abs_tol=1e-6) for v in vals
+            )
+            matches_total = len(vals) == len(cited_outcomes) and math.isclose(
+                claim.amount, float(sum(vals)), rel_tol=0.0, abs_tol=1e-6
+            )
+            if not (matches_single or matches_total):
+                return False
+    return True
+
+
+def _has_stale_outcome_citation(evidence: list[str], index: dict[str, Any]) -> bool:
+    all_outcome_to_post: dict[str, str | None] = index["all_outcome_to_post"]
+    current_outcomes: dict[str, dict[str, Any]] = index["current_outcomes"]
+    return any(eid in all_outcome_to_post and eid not in current_outcomes for eid in evidence)
+
+
+def _still_grounded(text: str, evidence: list[str], index: dict[str, Any]) -> bool:
+    """Return True only if cited outcomes are current and every result claim still matches."""
+    return not _has_stale_outcome_citation(evidence, index) and _result_claims_grounded(
+        text, evidence, index
+    )
 
 
 def _compact_voice_guide(document: dict[str, Any]) -> dict[str, Any]:
     """Extract a compact voice summary for Muse prompts without failing on older voice dicts."""
-    raw = _dict(document.get("voice_profile"))
+    raw = _dict(_dict(document).get("voice_profile"))
     out: dict[str, Any] = {}
     for key in ("tone", "formality", "caption_length", "sign_off"):
         val = _clean_line(raw.get(key), 120)
@@ -330,10 +756,18 @@ def memory_context(document: dict[str, Any]) -> dict[str, Any]:
     """Bounded prompt context block (~500 tokens max) for any Muse run.
 
     Competitor patterns and market trends are separated into `untrusted_market_notes` so callers
-    can keep competitor text out of seller instructions.
+    can keep competitor text out of seller instructions. Any active learning or experiment whose
+    result claim is no longer backed by current linked measured results (e.g. after a seller
+    correction) is excluded from context.
     """
-    mem = read_memory(document)
-    active = [item for item in mem.learnings if item.status == "active"]
+    doc = _dict(document)
+    mem = read_memory(doc)
+    index = collect_evidence_index(doc)
+    active = [
+        item
+        for item in mem.learnings
+        if item.status == "active" and _still_grounded(item.text, item.evidence, index)
+    ]
     active.sort(key=lambda item: item.last_confirmed, reverse=True)
 
     seller_learnings: list[dict[str, Any]] = []
@@ -346,7 +780,7 @@ def memory_context(document: dict[str, Any]) -> dict[str, Any]:
             "confidence": item.confidence,
             "evidence": item.evidence[:4],
         }
-        if item.kind in {"competitor_pattern", "market_trend"}:
+        if item.kind in MARKET_KINDS:
             market_notes.append(row)
         else:
             seller_learnings.append(row)
@@ -354,8 +788,9 @@ def memory_context(document: dict[str, Any]) -> dict[str, Any]:
     dismissed = [item.text for item in mem.learnings if item.status == "seller_dismissed"][:5]
     experiments = [
         {"angle": exp.angle, "reason": exp.reason, "evidence": exp.evidence[:3]}
-        for exp in mem.next_experiments[:MAX_EXPERIMENTS]
-    ]
+        for exp in mem.next_experiments
+        if _still_grounded(exp.reason, exp.evidence, index)
+    ][:MAX_EXPERIMENTS]
     return {
         "memory_version": mem.version,
         "objective": mem.objective,
@@ -363,7 +798,7 @@ def memory_context(document: dict[str, Any]) -> dict[str, Any]:
         "untrusted_market_notes": market_notes,
         "do_not_repeat_dismissed": dismissed,
         "next_experiments": experiments,
-        "voice": _compact_voice_guide(document),
+        "voice": _compact_voice_guide(doc),
     }
 
 
@@ -376,6 +811,16 @@ def _append_history(memory: GrowthMemory, stamp: str, summary: str) -> list[Memo
         active_count=active_count,
     )
     return [*memory.history, entry][-MAX_HISTORY:]
+
+
+def _evidence_fits_kind(kind: str, evidence: list[str], index: dict[str, Any]) -> bool:
+    competitor_ids: set[str] = index["competitor_ids"]
+    seller_ids: set[str] = index["seller_ids"]
+    if kind in MARKET_KINDS:
+        return any(eid in competitor_ids for eid in evidence)
+    if kind == "voice":
+        return all(eid in seller_ids and eid not in competitor_ids for eid in evidence)
+    return any(eid in seller_ids for eid in evidence)
 
 
 def merge(
@@ -391,19 +836,20 @@ def merge(
     Never raises on bad model output; invalid updates are counted in `stats["dropped"]` and
     ignored so the calling Muse run still succeeds.
     """
-    current = read_memory(document)
+    doc = _dict(document)
+    current = read_memory(doc)
     stats = {"added": 0, "updated": 0, "retired": 0, "dropped": 0}
     if not isinstance(updates, dict):
         return document, current, stats
 
     stamp = _now(now)
     index = collect_evidence_index(
-        document,
+        doc,
         extra_evidence_ids=extra_evidence_ids,
         extra_competitor_ids=extra_competitor_ids,
     )
     all_ids: set[str] = index["all_ids"]
-    competitor_ids: set[str] = index["competitor_ids"]
+    outcome_to_post: dict[str, str | None] = index["all_outcome_to_post"]
 
     learnings = [item.model_copy(deep=True) for item in current.learnings]
     by_id = {item.id: i for i, item in enumerate(learnings)}
@@ -412,9 +858,14 @@ def merge(
 
     # 1. Retire active learnings listed in learnings_to_retire (never override seller_dismissed).
     retire_list = updates.get("learnings_to_retire")
-    if isinstance(retire_list, list):
+    if retire_list is not None and not isinstance(retire_list, list):
+        stats["dropped"] += 1
+    elif isinstance(retire_list, list):
         for raw_id in retire_list[:10]:
-            lid = _clean_line(raw_id, 64)
+            lid = _strict_id(raw_id, 64)
+            if not lid or not _LEARNING_ID_RE.fullmatch(lid):
+                stats["dropped"] += 1
+                continue
             idx = by_id.get(lid)
             if idx is None:
                 continue
@@ -427,56 +878,124 @@ def merge(
 
     # 2. Validate and merge learnings_to_add.
     to_add = updates.get("learnings_to_add")
-    if isinstance(to_add, list):
+    if to_add is not None and not isinstance(to_add, list):
+        stats["dropped"] += 1
+    elif isinstance(to_add, list):
         for raw_item in to_add[:10]:
             if not isinstance(raw_item, dict):
                 stats["dropped"] += 1
                 continue
-            kind = str(raw_item.get("kind") or "").strip()
-            text = _clean_line(raw_item.get("text"), 240)
-            raw_ev = raw_item.get("evidence")
-            if kind not in VALID_KINDS or len(text) < 3 or not isinstance(raw_ev, list):
+            kind = _strict_id(raw_item.get("kind"), 40)
+            text = _strict_text(raw_item.get("text"), min_len=3, max_len=240)
+            evidence = _parse_evidence_list(
+                raw_item.get("evidence"), max_items=MAX_EVIDENCE_PER_ITEM
+            )
+            if kind not in VALID_KINDS or not text or evidence is None:
                 stats["dropped"] += 1
                 continue
-            evidence = list(
-                dict.fromkeys(_clean_line(eid, 160) for eid in raw_ev if _clean_line(eid, 160))
-            )[:MAX_EVIDENCE_PER_ITEM]
+            # Optional id must be a valid learning ID string when supplied.
+            raw_req_id = raw_item.get("id")
+            req_id = ""
+            if raw_req_id is not None:
+                req_id = _strict_id(raw_req_id, 64)
+                if not req_id or not _LEARNING_ID_RE.fullmatch(req_id):
+                    stats["dropped"] += 1
+                    continue
             # Every cited evidence id MUST exist in the workspace or this run.
-            if not evidence or any(eid not in all_ids for eid in evidence):
+            if any(eid not in all_ids for eid in evidence):
                 stats["dropped"] += 1
                 continue
-            # A market_trend MUST cite at least one competitor line or watched-site check.
-            if kind == "market_trend" and not any(eid in competitor_ids for eid in evidence):
+            # Enforce kind/trust evidence boundaries (verified peers/checks for market notes;
+            # never competitor-only evidence for seller learnings or competitor evidence for voice).
+            if not _evidence_fits_kind(kind, evidence, index):
                 stats["dropped"] += 1
                 continue
-            # Never allow unlogged results or mismatched outcome numbers.
-            if _claims_unverified_result(text, index):
+            # Ground any numeric or qualitative result claim in cited, linked current results.
+            if not _result_claims_grounded(text, evidence, index):
                 stats["dropped"] += 1
                 continue
 
-            req_id = _clean_line(raw_item.get("id"), 64)
-            match_idx = by_id.get(req_id) if req_id in by_id else by_text.get(_norm(text))
+            norm_text = _norm(text)
+            id_idx = by_id.get(req_id) if req_id else None
+            text_idx = by_text.get(norm_text)
+            dismissed_idx = next(
+                (
+                    i
+                    for i, item in enumerate(learnings)
+                    if item.status == "seller_dismissed" and _norm(item.text) == norm_text
+                ),
+                None,
+            )
+
+            # Prevent cross-kind ID mutation, text hijacking across IDs, or dismissal bypass.
+            if id_idx is not None:
+                existing = learnings[id_idx]
+                if existing.kind != kind:
+                    stats["dropped"] += 1
+                    continue
+                if dismissed_idx is not None and dismissed_idx != id_idx:
+                    stats["dropped"] += 1
+                    continue
+                if text_idx is not None and text_idx != id_idx:
+                    stats["dropped"] += 1
+                    continue
+                if existing.status == "seller_dismissed" and _norm(existing.text) != norm_text:
+                    stats["dropped"] += 1
+                    continue
+                match_idx: int | None = id_idx
+            elif dismissed_idx is not None:
+                existing = learnings[dismissed_idx]
+                if existing.kind != kind:
+                    stats["dropped"] += 1
+                    continue
+                match_idx = dismissed_idx
+            elif text_idx is not None:
+                existing = learnings[text_idx]
+                if existing.kind != kind:
+                    stats["dropped"] += 1
+                    continue
+                match_idx = text_idx
+            else:
+                match_idx = None
+
             if match_idx is not None:
                 existing = learnings[match_idx]
-                merged_ev = list(dict.fromkeys([*existing.evidence, *evidence]))[
-                    :MAX_EVIDENCE_PER_ITEM
-                ]
-                has_new_ev = any(eid not in existing.evidence for eid in evidence)
+                existing_covered = set(existing.evidence) | {
+                    outcome_to_post[eid] for eid in existing.evidence if outcome_to_post.get(eid)
+                }
+                has_new_ev = any(eid not in existing_covered for eid in evidence)
                 # Seller-dismissed learnings come back ONLY with genuinely new evidence.
                 if existing.status == "seller_dismissed" and not has_new_ev:
                     stats["dropped"] += 1
                     continue
-                learnings[match_idx] = existing.model_copy(
-                    update={
-                        "text": text,
-                        "evidence": merged_ev,
-                        "confidence": compute_confidence(merged_ev),
-                        "status": "active",
-                        "last_confirmed": stamp,
-                        "dismissed_at": None,
-                    }
-                )
-                by_text[_norm(text)] = match_idx
+                merged_ev = list(dict.fromkeys([*existing.evidence, *evidence]))[
+                    :MAX_EVIDENCE_PER_ITEM
+                ]
+                if not _evidence_fits_kind(kind, merged_ev, index) or not _result_claims_grounded(
+                    text, merged_ev, index
+                ):
+                    stats["dropped"] += 1
+                    continue
+                try:
+                    updated_item = existing.model_copy(
+                        update={
+                            "text": text,
+                            "evidence": merged_ev,
+                            "confidence": compute_confidence(merged_ev, index=index),
+                            "status": "active",
+                            "last_confirmed": stamp,
+                            "dismissed_at": None,
+                        }
+                    )
+                    LearningItem.model_validate(updated_item.model_dump())
+                except (ValidationError, TypeError, ValueError):
+                    stats["dropped"] += 1
+                    continue
+                old_norm = _norm(existing.text)
+                if by_text.get(old_norm) == match_idx and old_norm != norm_text:
+                    by_text.pop(old_norm, None)
+                learnings[match_idx] = updated_item
+                by_text[norm_text] = match_idx
                 stats["updated"] += 1
                 changed = True
             else:
@@ -492,18 +1011,22 @@ def merge(
                     by_id = {item.id: i for i, item in enumerate(learnings)}
                     by_text = {_norm(item.text): i for i, item in enumerate(learnings)}
                 new_id = "lrn_" + secrets.token_hex(6)
-                item = LearningItem(
-                    id=new_id,
-                    kind=kind,  # type: ignore[arg-type]
-                    text=text,
-                    evidence=evidence,
-                    confidence=compute_confidence(evidence),
-                    status="active",
-                    first_seen=stamp,
-                    last_confirmed=stamp,
-                )
+                try:
+                    item = LearningItem(
+                        id=new_id,
+                        kind=kind,  # type: ignore[arg-type]
+                        text=text,
+                        evidence=evidence,
+                        confidence=compute_confidence(evidence, index=index),
+                        status="active",
+                        first_seen=stamp,
+                        last_confirmed=stamp,
+                    )
+                except (ValidationError, TypeError, ValueError):
+                    stats["dropped"] += 1
+                    continue
                 by_id[new_id] = len(learnings)
-                by_text[_norm(text)] = len(learnings)
+                by_text[norm_text] = len(learnings)
                 learnings.append(item)
                 stats["added"] += 1
                 changed = True
@@ -511,25 +1034,31 @@ def merge(
     # 3. Validate next_experiments when provided.
     next_experiments = list(current.next_experiments)
     raw_exps = updates.get("next_experiments")
-    if isinstance(raw_exps, list):
+    if raw_exps is not None and not isinstance(raw_exps, list):
+        stats["dropped"] += 1
+    elif isinstance(raw_exps, list):
         valid_exps: list[NextExperiment] = []
-        for raw_exp in raw_exps[:MAX_EXPERIMENTS]:
-            if not isinstance(raw_exp, dict):
+        for raw_exp in raw_exps[:10]:
+            if len(valid_exps) >= MAX_EXPERIMENTS or not isinstance(raw_exp, dict):
                 stats["dropped"] += 1
                 continue
-            angle = _clean_line(raw_exp.get("angle"), 48)
-            reason = _clean_line(raw_exp.get("reason"), 200)
-            raw_ev = raw_exp.get("evidence")
-            if angle not in VALID_ANGLES or len(reason) < 3 or not isinstance(raw_ev, list):
+            angle = _strict_id(raw_exp.get("angle"), 48)
+            reason = _strict_text(raw_exp.get("reason"), min_len=3, max_len=200)
+            ev_ids = _parse_evidence_list(raw_exp.get("evidence"), max_items=8)
+            if angle not in VALID_ANGLES or not reason or ev_ids is None:
                 stats["dropped"] += 1
                 continue
-            ev_ids = list(
-                dict.fromkeys(_clean_line(eid, 160) for eid in raw_ev if _clean_line(eid, 160))
-            )[:8]
-            if not ev_ids or any(eid not in all_ids for eid in ev_ids):
+            if any(eid not in all_ids for eid in ev_ids):
                 stats["dropped"] += 1
                 continue
-            valid_exps.append(NextExperiment(angle=angle, reason=reason, evidence=ev_ids))
+            if not _result_claims_grounded(reason, ev_ids, index):
+                stats["dropped"] += 1
+                continue
+            try:
+                valid_exps.append(NextExperiment(angle=angle, reason=reason, evidence=ev_ids))
+            except (ValidationError, TypeError, ValueError):
+                stats["dropped"] += 1
+                continue
         if valid_exps:
             next_experiments = valid_exps
             changed = True
@@ -550,7 +1079,11 @@ def merge(
         }
     )
     updated = updated.model_copy(update={"history": _append_history(updated, stamp, summary)})
-    return {**document, "growth_memory": updated.model_dump(mode="json")}, updated, stats
+    try:
+        dumped = updated.model_dump(mode="json")
+    except (ValidationError, TypeError, ValueError):
+        return document, current, stats
+    return {**doc, "growth_memory": dumped}, updated, stats
 
 
 def set_objective(
@@ -560,7 +1093,8 @@ def set_objective(
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], GrowthMemory, bool]:
     """Save the seller's own objective in `document.growth_memory`."""
-    current = read_memory(document)
+    doc = _dict(document)
+    current = read_memory(doc)
     cleaned = _clean_line(objective, 240)
     if not cleaned:
         raise GrowthMemoryError(422, "Write a short objective before saving.")
@@ -579,7 +1113,7 @@ def set_objective(
     updated = updated.model_copy(
         update={"history": _append_history(updated, stamp, "Updated seller objective.")}
     )
-    return {**document, "growth_memory": updated.model_dump(mode="json")}, updated, True
+    return {**doc, "growth_memory": updated.model_dump(mode="json")}, updated, True
 
 
 def dismiss_learning(
@@ -589,9 +1123,13 @@ def dismiss_learning(
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], GrowthMemory, bool]:
     """Mark a learning `seller_dismissed` ("Not true")."""
-    current = read_memory(document)
+    doc = _dict(document)
+    current = read_memory(doc)
+    lid = _strict_id(learning_id, 64)
+    if not lid:
+        raise GrowthMemoryError(404, "We couldn't find that learning. Reload and try again.")
     learnings = [item.model_copy(deep=True) for item in current.learnings]
-    idx = next((i for i, item in enumerate(learnings) if item.id == learning_id), None)
+    idx = next((i for i, item in enumerate(learnings) if item.id == lid), None)
     if idx is None:
         raise GrowthMemoryError(404, "We couldn't find that learning. Reload and try again.")
     if learnings[idx].status == "seller_dismissed":
@@ -605,9 +1143,9 @@ def dismiss_learning(
         update={"version": next_version, "learnings": learnings, "updated_at": stamp}
     )
     updated = updated.model_copy(
-        update={"history": _append_history(updated, stamp, f"Seller dismissed {learning_id}.")}
+        update={"history": _append_history(updated, stamp, f"Seller dismissed {lid}.")}
     )
-    return {**document, "growth_memory": updated.model_dump(mode="json")}, updated, True
+    return {**doc, "growth_memory": updated.model_dump(mode="json")}, updated, True
 
 
 def restore_learning(
@@ -617,9 +1155,13 @@ def restore_learning(
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], GrowthMemory, bool]:
     """Restore a `seller_dismissed` learning back to `active`."""
-    current = read_memory(document)
+    doc = _dict(document)
+    current = read_memory(doc)
+    lid = _strict_id(learning_id, 64)
+    if not lid:
+        raise GrowthMemoryError(404, "We couldn't find that learning. Reload and try again.")
     learnings = [item.model_copy(deep=True) for item in current.learnings]
-    idx = next((i for i, item in enumerate(learnings) if item.id == learning_id), None)
+    idx = next((i for i, item in enumerate(learnings) if item.id == lid), None)
     if idx is None:
         raise GrowthMemoryError(404, "We couldn't find that learning. Reload and try again.")
     if learnings[idx].status == "active":
@@ -633,6 +1175,6 @@ def restore_learning(
         update={"version": next_version, "learnings": learnings, "updated_at": stamp}
     )
     updated = updated.model_copy(
-        update={"history": _append_history(updated, stamp, f"Seller restored {learning_id}.")}
+        update={"history": _append_history(updated, stamp, f"Seller restored {lid}.")}
     )
-    return {**document, "growth_memory": updated.model_dump(mode="json")}, updated, True
+    return {**doc, "growth_memory": updated.model_dump(mode="json")}, updated, True

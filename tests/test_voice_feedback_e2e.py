@@ -22,7 +22,7 @@ def test_voice_feedback_static_assets_and_copy_rules() -> None:
     html = (STATIC / "today.html").read_text(encoding="utf-8")
     js = (STATIC / "voice-feedback.js").read_text(encoding="utf-8")
     css = (STATIC / "voice-feedback.css").read_text(encoding="utf-8")
-    assert "voice-feedback.js?v=20261229-vf1" in html
+    assert "voice-feedback.js?v=20261229-vf2" in html
     assert "voice-feedback.css?v=20261229-vf1" in html
     assert 'id="voiceFeedbackBar"' in html
     assert "\u2014" not in js, "No em dashes in voice-feedback.js"
