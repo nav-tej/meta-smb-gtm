@@ -17,11 +17,13 @@ from urllib.parse import urlsplit, urlunsplit
 
 from src.models.intel import SitemapEntry
 from src.services import scan_guard
+from src.utils.sitemap import slug_to_title
 
 MAX_COMPETITORS_PER_CHECK = 6
 MAX_PAGES_PER_COMPETITOR = 30
 MAX_STORED_PAGES_PER_COMPETITOR = 30
 MAX_CHANGES_PER_KIND = 15
+MAX_COMPETITOR_LINES = 12
 MAX_TITLE_LENGTH = 140
 MAX_PRICE_HINT_LENGTH = 40
 MAX_URL_LENGTH = 500
@@ -35,7 +37,10 @@ def normalize_competitor_url(raw_url: str) -> str:
         return ""
     if "://" not in cleaned:
         cleaned = f"https://{cleaned.lstrip('@')}"
-    parts = urlsplit(cleaned)
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return ""
     scheme = (parts.scheme or "https").lower()
     netloc = parts.netloc.lower()
     path = parts.path.rstrip("/")
@@ -52,6 +57,135 @@ def _title_from_url(url: str) -> str:
     if not words:
         return (parts.hostname or url)[:MAX_TITLE_LENGTH]
     return words[:MAX_TITLE_LENGTH].strip().title()
+
+
+def _line_date(value: Any) -> datetime | None:
+    if not isinstance(value, str) or len(value) > 40 or not value.isprintable():
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+        return dt.astimezone(UTC) if dt.tzinfo else None
+    except (ValueError, OverflowError):
+        return None
+
+
+def _line_host(value: str) -> str:
+    if not isinstance(value, str):
+        return ""
+    try:
+        parts = urlsplit(value)
+        if parts.scheme not in ("http", "https") or parts.username is not None:
+            return ""
+        if parts.port not in (None, 80, 443) or re.search(r"[\s\\\x00-\x1f\ud800-\udfff]", value):
+            return ""
+        host = (parts.hostname or "").removeprefix("www.")
+        return host if re.fullmatch(r"[a-z0-9.-]+", host) else ""
+    except ValueError:
+        return ""
+
+
+def _title_angle(text: str) -> str | None:
+    """Only assign a growth-memory label when the wording supports one."""
+    if text.endswith("?"):
+        return "question"
+    if re.search(r"\b(?:gift guide|gift ideas?|gifts? for)\b", text, re.I):
+        return "gift_idea"
+    if re.search(r"\b(?:behind the scenes|how we make|making of)\b", text, re.I):
+        return "behind_the_making"
+    if re.search(r"\b(?:new arrivals|just launched|seasonal collection)\b", text, re.I):
+        return "seasonal_or_new"
+    return None
+
+
+def competitor_lines(
+    site: str, prior: Any, *, checked_at: str, additions: list[dict[str, Any]] | None = None
+) -> list[dict[str, Any]]:
+    """Validate the private history and add only first sightings from a weekly diff.
+
+    Rebuild each record from the allowed fields. Content is third-party, never a
+    seller fact. A returning URL keeps its original observation while retained.
+    """
+    now = _line_date(checked_at)
+    host = _line_host(site)
+    if not now or not host:
+        return []
+    by_url: dict[str, tuple[datetime, dict[str, Any]]] = {}
+
+    def add(raw_url: Any, title: Any, first_seen: Any) -> None:
+        if not isinstance(raw_url, str) or not isinstance(title, str):
+            return
+        at = _line_date(first_seen)
+        # At the snapshot URL ceiling we cannot distinguish a complete address
+        # from a truncated one. Neither its source nor its slug is reliable.
+        if not at or at > now or len(raw_url) >= MAX_URL_LENGTH or _line_host(raw_url) != host:
+            return
+        url = normalize_competitor_url(raw_url)
+        if not url or (url in by_url and by_url[url][0] <= at):
+            return
+        text = " ".join(title.split())[:MAX_TITLE_LENGTH].strip()
+        # The sitemap crawler and the watchlist can each synthesize a title.
+        # A matching slug is ambiguous, so keep neither as evidence of wording.
+        if not text or re.search(r"[\x00-\x1f\ud800-\udfff]", text):
+            return
+        if any(
+            text.casefold() == " ".join(fallback[:MAX_TITLE_LENGTH].split()).casefold()
+            for fallback in (_title_from_url(url), slug_to_title(url) or "")
+        ):
+            return
+        by_url[url] = (
+            at,
+            {
+                "site": site,
+                "source_url": url,
+                "text": text,
+                "first_seen": first_seen,
+                "untrusted": True,
+                "angle": _title_angle(text),
+            },
+        )
+
+    for item in prior[:MAX_COMPETITOR_LINES] if isinstance(prior, list) else []:
+        if isinstance(item, dict) and item.get("site") == site:
+            add(item.get("source_url"), item.get("text"), item.get("first_seen"))
+    for page in additions or []:
+        if isinstance(page, dict):
+            add(page.get("loc"), page.get("title"), checked_at)
+    newest = sorted(by_url.values(), key=lambda pair: pair[0], reverse=True)
+    return [line for _, line in newest[:MAX_COMPETITOR_LINES]]
+
+
+def _carry_lines(
+    stored: dict[str, Any], previous: dict[str, Any] | None, *, automatic: bool
+) -> None:
+    if not previous or previous.get("url", stored["url"]) != stored["url"]:
+        return
+    prior_at = _line_date(previous.get("checked_at"))
+    now = _line_date(stored["checked_at"])
+    baseline = previous.get("pages")
+    additions = []
+    if (
+        automatic
+        and prior_at
+        and now
+        and prior_at < now
+        and stored.get("status") == "changed"
+        and isinstance(baseline, list)
+        and any(
+            isinstance(p, dict) and _line_host(p.get("loc")) == _line_host(stored["url"])
+            for p in baseline
+        )
+    ):
+        # Reuse the bounded diff, including its date requirement on a partial
+        # window. A sitemap date is never itself the first_seen timestamp.
+        additions = stored["new_pages"]
+    lines = competitor_lines(
+        stored["url"],
+        previous.get("competitor_lines"),
+        checked_at=stored["checked_at"],
+        additions=additions,
+    )
+    if lines:
+        stored["competitor_lines"] = lines
 
 
 def extract_selected_competitors(doc: dict[str, Any]) -> list[dict[str, str]]:
@@ -103,10 +237,12 @@ def entries_to_snapshot_pages(entries: list[SitemapEntry]) -> list[dict[str, str
     seen_locs: set[str] = set()
     for entry in entries:
         loc = normalize_competitor_url(str(getattr(entry, "loc", "") or ""))
-        if not loc or loc in seen_locs:
+        if not loc or loc in seen_locs or re.search(r"[\x00\ud800-\udfff]", loc):
             continue
         seen_locs.add(loc)
         raw_title = str(getattr(entry, "title", "") or "").strip()
+        if re.search(r"[\x00\ud800-\udfff]", raw_title):
+            raw_title = ""
         title = (raw_title or _title_from_url(loc))[:MAX_TITLE_LENGTH]
         raw_price = str(getattr(entry, "price_hint", "") or "").strip()
         price_hint = raw_price[:MAX_PRICE_HINT_LENGTH]
@@ -241,14 +377,18 @@ def diff_competitor_pages(
 
     # A full previous window (an older snapshot has no `partial` flag) means the site was
     # bigger than the window then too.
-    partial = truncated or len(prev_by_loc) >= MAX_STORED_PAGES_PER_COMPETITOR
+    partial = (
+        truncated
+        or len(prev_by_loc) >= MAX_STORED_PAGES_PER_COMPETITOR
+        or bool(previous_snapshot and previous_snapshot.get("snapshot_trimmed"))
+    )
     since_day = prev_checked_at[:10]
 
     def _counts_as_new(page: dict[str, str]) -> bool:
         if not partial:
             return True
         lastmod = str(page.get("lastmod") or "")
-        return bool(lastmod and since_day and lastmod >= since_day)
+        return bool(lastmod and since_day and since_day <= lastmod <= checked_at[:10])
 
     all_new: list[dict[str, str]] = [
         {
@@ -414,6 +554,8 @@ def error_competitor_result(
     }
     if isinstance(previous_snapshot, dict) and isinstance(previous_snapshot.get("pages"), list):
         stored_snapshot["pages"] = previous_snapshot["pages"][:MAX_STORED_PAGES_PER_COMPETITOR]
+        if previous_snapshot.get("snapshot_trimmed"):
+            stored_snapshot["snapshot_trimmed"] = True
     return result_item, stored_snapshot
 
 
@@ -528,6 +670,7 @@ async def run_watchlist_checks(
             )
             item_res["source"] = source
             stored["source"] = source
+            _carry_lines(stored, prev, automatic=False)
             stored_by_url[key] = stored
             results.append(item_res)
             continue
@@ -588,6 +731,7 @@ async def run_watchlist_checks(
 
         item_res["source"] = source
         stored["source"] = source
+        _carry_lines(stored, prev, automatic=source == "auto")
         stored_by_url[key] = stored
         results.append(item_res)
 

@@ -524,7 +524,8 @@ def _merge_previous_snapshots(
                 continue
             key = normalize_competitor_url(str(raw_key or val.get("url") or ""))
             if key:
-                merged[key] = val
+                # A legacy client can supply baseline pages, never server-only history.
+                merged[key] = {k: v for k, v in val.items() if k != "competitor_lines"}
     if isinstance(table_data, dict) and table_data.get("enabled"):
         for key, val in (table_data.get("checks") or {}).items():
             if isinstance(val, dict):
@@ -688,7 +689,7 @@ async def check_own_competitors(
             )
         existing_checks = _merge_previous_snapshots(table_data, legacy_checks)
     else:
-        existing_checks = legacy_checks
+        existing_checks = _merge_previous_snapshots(None, legacy_checks)
 
     results, stored_by_url, _pages_fetched = await run_watchlist_checks(
         selected,
@@ -712,9 +713,7 @@ async def check_own_competitors(
             checks=rows,
             keep_urls=active_keys,
         )
-        display_checks = {
-            k: {fk: fv for fk, fv in v.items() if fk != "pages"} for k, v in pruned_checks.items()
-        }
+        display_checks = {k: watchlist_store.display_check(v) for k, v in pruned_checks.items()}
         return {
             "checked_at": checked_at,
             "version": ws_version,
