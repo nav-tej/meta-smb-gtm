@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from src.config import get_settings
 from src.models.campaigns import CampaignView
 from src.models.outcome import read_result
-from src.services import campaigns, digest_email, seller_memory, starter_posts
+from src.services import campaigns, digest_email, growth_memory, seller_memory, starter_posts
 
 # How the Post row names a campaign's channel (Create's channel ids).
 CHANNEL_NAMES = {
@@ -262,6 +262,24 @@ def render_weekly_plan(
             f'<p><a href="{html.escape(link, quote=True)}">{action}</a></p></section>'
         )
         text.append(f"{label}\n{content}\n{action}: {link}")
+    if own_document(document):
+        mem = growth_memory.read_memory(document)
+        active_learnings = [item for item in mem.learnings if item.status == "active"]
+        learned_lines: list[str] = []
+        if active_learnings:
+            learned_lines.append(active_learnings[0].text)
+        if mem.next_experiments:
+            learned_lines.append(f"Next test: {mem.next_experiments[0].reason}")
+        if learned_lines:
+            learned_text = "\n".join(learned_lines)
+            learned_link = get_settings().app_url.rstrip("/") + "/profile#learned"
+            body.append(
+                "<section><h2>What we learned</h2>"
+                f'<p style="white-space:pre-wrap">{html.escape(learned_text)}</p>'
+                f'<p><a href="{html.escape(learned_link, quote=True)}">'
+                "Review what we learned</a></p></section>"
+            )
+            text.append(f"What we learned\n{learned_text}\nReview what we learned: {learned_link}")
     if free_account:
         line = "3 free runs used? Starter is $12 a month"
         link = get_settings().app_url.rstrip("/") + "/?plans=1"

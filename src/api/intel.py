@@ -816,6 +816,11 @@ async def run_scheduled_watchlist_checks(
     errors = 0
     skipped_unconfirmed = 0
     stopped_for_budget = False
+    memory_refreshes = 0
+
+    from src.services import growth_memory_refresh
+
+    refresh_enabled = growth_memory_refresh.is_refresh_enabled()
 
     for seller in sellers:
         if time.monotonic() - started >= WATCHLIST_RUN_BUDGET_SECONDS:
@@ -875,6 +880,42 @@ async def run_scheduled_watchlist_checks(
                 checks=rows,
                 keep_urls=keep_urls,
             )
+            if refresh_enabled:
+                try:
+                    from src.clients.supabase import get_supabase_client
+
+                    sb = get_supabase_client()
+                    usage = await sb.rpc("muse_usage_status", {"p_user_id": user_id})
+                    plan = usage.get("plan") if isinstance(usage, dict) else None
+                    ws_rows = await sb.workspace(user_id)
+                    ws_row = ws_rows[0] if ws_rows and isinstance(ws_rows[0], dict) else None
+                    ws_doc = (
+                        ws_row.get("document")
+                        if ws_row and isinstance(ws_row.get("document"), dict)
+                        else doc
+                    )
+                    outcome = await growth_memory_refresh.run_paid_refresh(
+                        user_id,
+                        ws_doc,
+                        plan=plan,
+                        check_results=results,
+                    )
+                    if outcome.status == "refreshed" and outcome.document is not None:
+                        await sb.rpc(
+                            "muse_save_workspace",
+                            {
+                                "p_user_id": user_id,
+                                "p_document": outcome.document,
+                                "p_expected_version": (ws_row.get("version") if ws_row else None),
+                            },
+                        )
+                        memory_refreshes += 1
+                except Exception as refresh_err:
+                    logger.warning(
+                        "Growth memory refresh hook skipped for user=%s (%s)",
+                        user_id[:8],
+                        type(refresh_err).__name__,
+                    )
             sellers_checked += 1
             sites_checked += len(results)
         except Exception:
@@ -882,11 +923,12 @@ async def run_scheduled_watchlist_checks(
 
     logger.info(
         "Watchlist auto-check run finished: sellers_checked=%d sites_checked=%d "
-        "skipped_unconfirmed=%d errors=%d stopped_for_budget=%s",
+        "skipped_unconfirmed=%d errors=%d memory_refreshes=%d stopped_for_budget=%s",
         sellers_checked,
         sites_checked,
         skipped_unconfirmed,
         errors,
+        memory_refreshes,
         stopped_for_budget,
     )
     return {

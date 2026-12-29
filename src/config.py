@@ -115,6 +115,9 @@ class Settings(BaseModel):
     # the step-1 flow.
     research_run_live: bool = False
     setup_daily_pool_usd: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    # Paid-subscriber weekly/biweekly growth memory refresh (GROWTH_MEMORY_PLAN_DEC28.md P2).
+    # Runs after scheduled watchlist checks for paid plans only; off until Nav approves.
+    growth_memory_live: bool = False
 
 
 @lru_cache
