@@ -52,6 +52,12 @@ CHECKS = {
     "starter_posts",
     "cross_site_starter_posts",
     "market",
+    "growth_memory",
+    "cross_site_growth_memory",
+    "voice_profile_update",
+    "cross_site_voice_profile",
+    "voice_feedback",
+    "cross_site_voice_feedback",
 }
 SECRET_STATE = "fixture-private-oauth-state"
 SECRET_CHALLENGE = "fixture-private-code-challenge"
@@ -220,6 +226,28 @@ def release_server(
                 assert not request.headers.get("cookie")
                 if mutation.startswith("market_"):
                     return Response(status_code=int(mutation.removeprefix("market_")))
+            if path == "/api/v1/growth-memory":
+                assert request.method == "GET"
+                assert not request.headers.get("cookie")
+                if mutation.startswith("growth_memory_"):
+                    return Response(status_code=int(mutation.removeprefix("growth_memory_")))
+            if path == "/api/v1/growth-memory/objective":
+                assert request.method == "PUT"
+                assert request.headers.get("origin") == "https://release-check.example.invalid"
+                if mutation.startswith("cross_growth_memory_"):
+                    return Response(status_code=int(mutation.removeprefix("cross_growth_memory_")))
+            if path == "/api/v1/voice/profile" and request.method == "PUT":
+                assert not request.headers.get("cookie")
+                cross = request.headers.get("origin") == "https://release-check.example.invalid"
+                prefix = "cross_voice_profile_" if cross else "voice_profile_"
+                if mutation.startswith(prefix):
+                    return Response(status_code=int(mutation.removeprefix(prefix)))
+            if path == "/api/v1/voice/feedback" and request.method == "POST":
+                assert not request.headers.get("cookie")
+                cross = request.headers.get("origin") == "https://release-check.example.invalid"
+                prefix = "cross_voice_feedback_" if cross else "voice_feedback_"
+                if mutation.startswith(prefix):
+                    return Response(status_code=int(mutation.removeprefix(prefix)))
             if path == "/api/v1/campaigns":
                 assert not request.headers.get("authorization")
                 assert not request.headers.get("cookie")
@@ -626,9 +654,17 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
         ("POST", "/api/v1/starter-posts"): 401,
         ("POST", "/api/v1/setup/market"): 404,
         ("POST", "/api/v1/competitors/saved/remove"): 401,
+        ("PUT", "/api/v1/growth-memory/objective"): 403,
+        ("PUT", "/api/v1/voice/profile"): 401,
+        ("POST", "/api/v1/voice/feedback"): 401,
     }
     # Also sent from another site, where the refusal is 403.
-    cross_site_too = {"/api/v1/campaigns/cmp_000000000000/posts", "/api/v1/starter-posts"}
+    cross_site_too = {
+        "/api/v1/campaigns/cmp_000000000000/posts",
+        "/api/v1/starter-posts",
+        "/api/v1/voice/profile",
+        "/api/v1/voice/feedback",
+    }
     mutation_checks = {
         "ad_library",
         "saved_competitor",
@@ -645,6 +681,11 @@ def test_checker_mutations_all_expect_refusal(checker: dict[str, Any], accepted:
         "cross_site_campaigns",
         "setup_research",
         "remove_competitor",
+        "cross_site_growth_memory",
+        "voice_profile_update",
+        "cross_site_voice_profile",
+        "voice_feedback",
+        "cross_site_voice_feedback",
     }
 
     sent = []
@@ -1099,3 +1140,25 @@ def test_profile_confirm_status_contract(
         transport.base,
         "https://release-check.example.invalid",
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "mutation_prefix", "bad_status"),
+    [
+        ("growth_memory", "growth_memory_", 200),
+        ("cross_site_growth_memory", "cross_growth_memory_", 401),
+        ("voice_profile_update", "voice_profile_", 200),
+        ("cross_site_voice_profile", "cross_voice_profile_", 401),
+        ("voice_feedback", "voice_feedback_", 200),
+        ("cross_site_voice_feedback", "cross_voice_feedback_", 401),
+    ],
+)
+def test_growth_memory_and_voice_release_checks_reject_wrong_status(
+    release_server: Callable[..., Any],
+    name: str,
+    mutation_prefix: str,
+    bad_status: int,
+) -> None:
+    base, _ = release_server(f"{mutation_prefix}{bad_status}")
+    checks = report(run_check(base))
+    assert checks[name]["ok"] is False

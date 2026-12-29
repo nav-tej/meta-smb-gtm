@@ -302,6 +302,12 @@ def check_api(
         "starter_posts",
         "cross_site_starter_posts",
         "market",
+        "growth_memory",
+        "cross_site_growth_memory",
+        "voice_profile_update",
+        "cross_site_voice_profile",
+        "voice_feedback",
+        "cross_site_voice_feedback",
     ):
         try:
             if name == "account":
@@ -469,6 +475,55 @@ def check_api(
                 # The Market view of saved research (Dec 9): never readable signed out.
                 status = transport.request("/api/v1/market").status
                 check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "growth_memory":
+                # Seller growth memory (Dec 28): never readable signed out.
+                status = transport.request("/api/v1/growth-memory").status
+                check = Check(name, status == 401, f"HTTP {status}; expected signed-out 401")
+            elif name == "cross_site_growth_memory":
+                # Updating growth memory objective must refuse cross-site requests first.
+                status = transport.request(
+                    "/api/v1/growth-memory/objective",
+                    "PUT",
+                    {
+                        "objective": "Release check objective",
+                        "expected_owner": "release-check-signed-out",
+                        "expected_version": 0,
+                    },
+                    origin="https://release-check.example.invalid",
+                ).status
+                check = Check(name, status == 403, f"HTTP {status}; expected cross-site 403")
+            elif name in {"voice_profile_update", "cross_site_voice_profile"}:
+                cross_site = name == "cross_site_voice_profile"
+                expected = 403 if cross_site else 401
+                status = transport.request(
+                    "/api/v1/voice/profile",
+                    "PUT",
+                    {
+                        "tone": "expert_clear",
+                        "expected_owner": "release-check-signed-out",
+                        "expected_version": 0,
+                    },
+                    origin="https://release-check.example.invalid"
+                    if cross_site
+                    else transport.base,
+                ).status
+                check = Check(name, status == expected, f"HTTP {status}; expected {expected}")
+            elif name in {"voice_feedback", "cross_site_voice_feedback"}:
+                cross_site = name == "cross_site_voice_feedback"
+                expected = 403 if cross_site else 401
+                status = transport.request(
+                    "/api/v1/voice/feedback",
+                    "POST",
+                    {
+                        "choice": "sounds_like_me",
+                        "expected_owner": "release-check-signed-out",
+                        "expected_version": 0,
+                    },
+                    origin="https://release-check.example.invalid"
+                    if cross_site
+                    else transport.base,
+                ).status
+                check = Check(name, status == expected, f"HTTP {status}; expected {expected}")
             elif name == "cross_site_campaigns":
                 # Creating one must refuse another site before anything else.
                 status = transport.request(
@@ -529,6 +584,10 @@ def check_logs() -> Check:
         "/api/v1/watchlist/run",
         "/api/v1/competitors/saved",
         "/api/v1/competitors/saved/remove",
+        "/api/v1/growth-memory",
+        "/api/v1/growth-memory/objective",
+        "/api/v1/voice/profile",
+        "/api/v1/voice/feedback",
     }
     try:
         for _page in range(10):
