@@ -50,6 +50,7 @@
   let ownVoiceSamples = [];
   let ownSavedChannels = [];
   let setupPostChannel = '';
+  let setupPostLabels = null;
   let moreChannelsOpen = false;
   const offersServices = () => ownBusinessType === 'services';
   const isBooks = () => ownCreatorKind === 'books';
@@ -1048,6 +1049,7 @@
       state.campaignOfferRef = title;
       state.campaignPostId = campaignPostState.postId;
       state.setupPostId = null;
+      setupPostLabels = null;
       state.setupPostTitle = title.slice(0, 120);
       if (Object.hasOwn(names, cmpChannel)) {
         state.channel = cmpChannel;
@@ -1748,12 +1750,47 @@
     if (changed <= 0) return 'none';
     return changed < 0.5 ? 'under_half' : 'over_half';
   }
+  const ANALYTICS_LABEL_RE = /^[a-z0-9_.:-]{1,64}$/i;
+  function cleanAnalyticsLabel(val) {
+    const s = typeof val === 'string' ? val.trim() : '';
+    return ANALYTICS_LABEL_RE.test(s) ? s : '';
+  }
+  function draftAnalyticsLabels() {
+    const labels = {};
+    const post = campaignPostState?.serverPost || null;
+    if (post && typeof post === 'object') {
+      const angle = cleanAnalyticsLabel(post.angle);
+      const hookSource = cleanAnalyticsLabel(post.hook_source);
+      const cellId = cleanAnalyticsLabel(post.cell_id || campaignPostState?.campaign?.cell_id);
+      const structureId = cleanAnalyticsLabel(post.structure_id);
+      if (angle) labels.angle = angle;
+      if (hookSource) labels.hook_source = hookSource;
+      if (cellId) labels.cell_id = cellId;
+      if (structureId) labels.structure_id = structureId;
+      return labels;
+    }
+    if (state.setupPostId && setupPostLabels && typeof setupPostLabels === 'object') {
+      for (const key of ['angle', 'hook_source', 'cell_id', 'structure_id']) {
+        const val = cleanAnalyticsLabel(setupPostLabels[key]);
+        if (val) labels[key] = val;
+      }
+    }
+    return labels;
+  }
+  const LABELED_ACTIVATION_EVENTS = new Set([
+    'post_copied',
+    'post_downloaded',
+    'post_marked_posted',
+    'post_skipped',
+  ]);
   function trackActivation(eventName, extra = {}) {
+    const labels = LABELED_ACTIVATION_EVENTS.has(eventName) ? draftAnalyticsLabels() : {};
     window.museTrack?.(eventName, {
       page: 'today',
       workspace: isEffectiveSample() ? 'sample' : 'own',
       platform: state.channel || 'instagram',
       from_move: Boolean(state.handoffId || state.handoff || state.idea_id),
+      ...labels,
       ...extra,
     });
   }
@@ -1946,6 +1983,7 @@
       state.handoffId = null;
       state.handoff = null;
       state.setupPostId = null;
+      setupPostLabels = null;
       state.setupPostTitle = starter.title;
       state.starterPost = {
         flow: starterFlow(starter), title: starter.title, channel: state.channel,
@@ -3362,6 +3400,7 @@
       try {
         const res = await patchCampaignPost({ status: 'skipped' });
         if (!res.ok) return;
+        trackActivation('post_skipped');
         persist();
         render();
         const backHref = `/profile?campaign=${encodeURIComponent(campaignPostState.campaignId)}#campaigns`;
@@ -3970,6 +4009,12 @@
               }
               state.selected = 0;
               state.setupPostId = String(matchedSetupPost.id);
+              setupPostLabels = {
+                angle: matchedSetupPost.angle || '',
+                hook_source: matchedSetupPost.hook_source || '',
+                cell_id: matchedSetupPost.cell_id || matchedSetupPost.lineage_tag?.playbook_cell_id || '',
+                structure_id: matchedSetupPost.structure_id || matchedSetupPost.lineage_tag?.structure_id || '',
+              };
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();
               // The buyer's link: the post's offer page, else the first usable shop link. A place
@@ -4042,6 +4087,7 @@
               }
               state.selected = 0;
               state.setupPostId = null;
+              setupPostLabels = null;
               state.setupPostTitle = cmpTitle.slice(0, 120);
               const draftHook = String(audCard?.what_to_make || cmpTitle).trim().slice(0, 120);
               const draftCaption = String(

@@ -20,15 +20,40 @@ from src.models.growth_memory import (
     LearningActionRequest,
     ObjectiveUpdateRequest,
 )
+from src.services import accounts as accounts_service
 from src.services import growth_memory as service
 from src.services.accounts import (
     AccountSession,
-    load_workspace,
-    resolve_account,
-    save_workspace,
     trusted_mutation,
     verify_workspace_owner,
 )
+
+_ORIG_RESOLVE = accounts_service.resolve_account
+_ORIG_LOAD = accounts_service.load_workspace
+_ORIG_SAVE = accounts_service.save_workspace
+resolve_account = _ORIG_RESOLVE
+load_workspace = _ORIG_LOAD
+save_workspace = _ORIG_SAVE
+
+
+async def _resolve_account(*args: Any, **kwargs: Any) -> AccountSession | None:
+    fn = (
+        resolve_account
+        if resolve_account is not _ORIG_RESOLVE
+        else accounts_service.resolve_account
+    )
+    return await fn(*args, **kwargs)
+
+
+async def _load_workspace(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    fn = load_workspace if load_workspace is not _ORIG_LOAD else accounts_service.load_workspace
+    return await fn(*args, **kwargs)
+
+
+async def _save_workspace(*args: Any, **kwargs: Any) -> dict[str, Any]:
+    fn = save_workspace if save_workspace is not _ORIG_SAVE else accounts_service.save_workspace
+    return await fn(*args, **kwargs)
+
 
 router = APIRouter(prefix="/growth-memory", tags=["growth-memory"])
 
@@ -68,7 +93,7 @@ async def _guard(
 ) -> AccountSession:
     response.headers["Cache-Control"] = "no-store"
     trusted_mutation(request)
-    account = await resolve_account(request, response, require_verified=True)
+    account = await _resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner, expected_owner, require_binding=True)
     return account
@@ -78,13 +103,13 @@ async def _save(
     account: AccountSession, ws: dict[str, Any], doc: dict[str, Any], response: Response
 ) -> int | JSONResponse:
     try:
-        saved = await save_workspace(
+        saved = await _save_workspace(
             account, doc, expected_version=ws.get("version"), expected_owner=account.user_id
         )
     except HTTPException as err:
         if err.status_code != 409:
             raise
-        fresh = await load_workspace(account)
+        fresh = await _load_workspace(account)
         return _stale(response, int(fresh.get("version") or 0), _document(fresh))
     return int(saved.get("version") or int(ws.get("version") or 0) + 1)
 
@@ -97,10 +122,10 @@ async def get_growth_memory(
 ) -> GrowthMemoryResponse:
     """Read the owner's summarized growth memory (no crawl, no model call)."""
     response.headers["Cache-Control"] = "no-store"
-    account = await resolve_account(request, response, require_verified=True)
+    account = await _resolve_account(request, response, require_verified=True)
     assert account is not None
     verify_workspace_owner(account, x_muse_owner)
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     doc = _document(ws)
     return GrowthMemoryResponse(
         memory=service.read_memory(doc),
@@ -118,7 +143,7 @@ async def update_objective(
 ) -> GrowthMemoryResponse | JSONResponse:
     """Save the seller's own objective."""
     account = await _guard(request, response, x_muse_owner, body.expected_owner)
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     doc = _document(ws)
     version = int(ws.get("version") or 0)
     if body.expected_version != version:
@@ -145,7 +170,7 @@ async def dismiss_learning(
 ) -> GrowthMemoryResponse | JSONResponse:
     """Mark one learning as 'Not true' (seller_dismissed)."""
     account = await _guard(request, response, x_muse_owner, body.expected_owner)
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     doc = _document(ws)
     version = int(ws.get("version") or 0)
     if body.expected_version != version:
@@ -172,7 +197,7 @@ async def restore_learning(
 ) -> GrowthMemoryResponse | JSONResponse:
     """Restore a previously dismissed learning to active."""
     account = await _guard(request, response, x_muse_owner, body.expected_owner)
-    ws = await load_workspace(account)
+    ws = await _load_workspace(account)
     doc = _document(ws)
     version = int(ws.get("version") or 0)
     if body.expected_version != version:
