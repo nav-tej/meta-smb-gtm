@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -79,7 +78,7 @@ async def discover_targets(
     user_content = (
         (memory_block + "\n\n" if memory_block else "")
         + "<untrusted_data>"
-        + json.dumps(
+        + growth_memory._escaped_json(
             {
                 "website": body.website,
                 "direction": body.direction,

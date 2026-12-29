@@ -290,9 +290,10 @@ async def analyze_competitors(
             )
         return await service.analyze(request)
 
+    cache_payload = growth_memory.memory_cache_scope(account, mem_ctx, request)
     brief = await result_cache.cached(
         "analyze-competitors",
-        request,
+        cache_payload,
         CompetitorBrief,
         _run,
         response,

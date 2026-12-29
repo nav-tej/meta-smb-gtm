@@ -40,7 +40,10 @@ async def research_targets(
             )
         return await discover_targets(body)
 
-    result = await result_cache.cached("research-targets", body, ResearchTargets, _run, response)
+    cache_payload = growth_memory.memory_cache_scope(account, mem_ctx, body)
+    result = await result_cache.cached(
+        "research-targets", cache_payload, ResearchTargets, _run, response
+    )
     if memory_updates_out and account is not None:
         await growth_memory.best_effort_merge_account_memory(
             account,
