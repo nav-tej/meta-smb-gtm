@@ -24,7 +24,7 @@ def test_analytics_and_home_experiment_static_contracts() -> None:
     assert "trackActivation('post_skipped')" in today_js
     assert "thisWeekExperimentRow" in welcome_js
     assert "this_week_experiment_opened" in welcome_js
-    assert "today.js?v=20261229-rc1" in (STATIC / "today.html").read_text(encoding="utf-8")
+    assert "today.js?v=20261229-evidence2" in (STATIC / "today.html").read_text(encoding="utf-8")
     assert "welcome.js?v=20261229-rc1" in (STATIC / "index.html").read_text(encoding="utf-8")
 
 
@@ -59,7 +59,7 @@ def test_campaign_analytics_labels_and_home_next_experiment_e2e(
                 "channel": "linkedin",
                 "goal": "leads",
                 "offer_ref": "Pipeline Audit",
-                "cell_id": "services_linkedin_leads",
+                "cell_id": "linkedin.post.leads",
                 "request_id": "req_analytics123",
                 "created_at": "2026-12-21T00:00:00Z",
                 "updated_at": "2026-12-21T00:00:00Z",
@@ -73,8 +73,8 @@ def test_campaign_analytics_labels_and_home_next_experiment_e2e(
                 "status": "draft",
                 "channel": "linkedin",
                 "format": "text",
-                "cell_id": "services_linkedin_leads",
-                "structure_id": "belief_contrast_v1",
+                "cell_id": "linkedin.post.leads",
+                "structure_id": "myth-reality",
                 "structure_name": "Belief vs reality",
                 "playbook_version": "1.0",
                 "model_id": "deterministic",
@@ -205,8 +205,8 @@ with sync_playwright() as p:
                 props = matches[-1]
                 assert props["angle"] == "belief_vs_reality", props
                 assert props["hook_source"] == "suggestion", props
-                assert props["cell_id"] == "services_linkedin_leads", props
-                assert props["structure_id"] == "belief_contrast_v1", props
+                assert props["cell_id"] == "linkedin.post.leads", props
+                assert props["structure_id"] == "myth-reality", props
             assert errors == [], errors
             ctx.close()
     finally:
@@ -224,3 +224,23 @@ print("ANALYTICS_AND_HOME_EXP_OK")
     finally:
         server.should_exit = True
         thread.join(timeout=3)
+
+
+def test_only_reviewed_playbook_labels_reach_draft_analytics():
+    import json
+    import re
+
+    from src.models.post_angles import ANGLES
+    from src.services.playbooks import load_cells
+
+    cells = load_cells()
+    source = (STATIC / "today.js").read_text()
+    categories = source.split("const DRAFT_LABELS = {", 1)[1].split("};", 1)[0]
+    for key, allowed in {
+        "cell_id": set(cells),
+        "structure_id": {s.id for cell in cells.values() for s in cell.structures},
+        "angle": ANGLES,
+        "hook_source": {"ask", "fact", "none", "own_words", "suggestion"},
+    }.items():
+        match = re.search(rf"{key}: new Set\((\[.*?\])\)", categories)
+        assert match and set(json.loads(match.group(1))) == allowed

@@ -250,6 +250,8 @@ class Observed(BaseModel):
 
 class MarketOffer(BaseModel):
     title: str = ""
+    title_observed: bool = False
+    reading: str | None = None
     source_url: str | None = None
     bullets: list[dict[str, str]] = Field(default_factory=list)
 

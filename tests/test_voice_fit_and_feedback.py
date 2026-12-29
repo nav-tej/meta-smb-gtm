@@ -9,8 +9,10 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from src.api import growth_memory as memory_api
 from src.api import voice as voice_api
 from src.api.main import app
+from src.models.growth_memory import GrowthMemory
 from src.models.voice import VoiceProfile
 from src.services.accounts import AccountSession
 from src.services.voice_fit import (
@@ -56,10 +58,11 @@ def _client_with_store(
         store["version"] += 1
         return deepcopy(store)
 
-    monkeypatch.setattr(voice_api, "resolve_account", fake_resolve)
-    monkeypatch.setattr(voice_api, "load_workspace", fake_load)
-    monkeypatch.setattr(voice_api, "save_workspace", fake_save)
-    monkeypatch.setattr(voice_api, "trusted_mutation", lambda _req: None)
+    for api in (voice_api, memory_api):
+        monkeypatch.setattr(api, "resolve_account", fake_resolve)
+        monkeypatch.setattr(api, "load_workspace", fake_load)
+        monkeypatch.setattr(api, "save_workspace", fake_save)
+        monkeypatch.setattr(api, "trusted_mutation", lambda _req: None)
     return TestClient(app), store
 
 
@@ -227,7 +230,10 @@ def test_extract_posted_sample_lines_keeps_rewritten_seller_hooks() -> None:
 def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client, store = _client_with_store(monkeypatch)
+    client, store = _client_with_store(
+        monkeypatch,
+        doc={"campaign_posts": [{"id": f"cpost-{i}"} for i in (101, 102, 103)]},
+    )
     headers = {"X-Muse-Owner": "voice-u1"}
 
     # 1. Shorter adjustment with draft evidence
@@ -249,7 +255,8 @@ def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
     assert body1["profile"]["feedback_log"][-1]["draft_id"] == "cpost-101"
 
     learnings = store["document"]["growth_memory"]["learnings"]
-    shorter_learning = next(item for item in learnings if item["id"] == "voice-feedback-shorter")
+    (shorter_learning,) = learnings
+    assert "shorter" in shorter_learning["text"]
     assert shorter_learning["kind"] == "voice"
     assert shorter_learning["evidence"] == ["cpost-101"]
     assert shorter_learning["confidence"] == "early"
@@ -268,7 +275,8 @@ def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
     )
     assert r2.status_code == 200, r2.text
     learnings2 = store["document"]["growth_memory"]["learnings"]
-    shorter2 = next(item for item in learnings2 if item["id"] == "voice-feedback-shorter")
+    (shorter2,) = learnings2
+    assert shorter2["id"] == shorter_learning["id"]
     assert shorter2["evidence"] == ["cpost-101", "cpost-102"]
     assert shorter2["confidence"] == "repeated"
 
@@ -292,6 +300,14 @@ def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
     )
     assert r3.json()["profile"]["field_sources"]["sample_lines"] == "learned"
 
+    memory = GrowthMemory.model_validate(store["document"]["growth_memory"])
+    assert memory.version == 3
+    assert [entry.version for entry in memory.history] == [1, 2, 3]
+    assert [entry.active_count for entry in memory.history] == [1, 1, 2]
+    assert memory.learnings[1].evidence == ["cpost-103"]
+    assert memory.learnings[1].kind == "voice"
+    assert memory.updated_at == r3.json()["profile"]["feedback_log"][-1]["at"]
+
     # 4. Stale version returns 409
     r_stale = client.post(
         "/api/v1/voice/feedback",
@@ -299,6 +315,140 @@ def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
         json={"choice": "more_casual", "expected_owner": "voice-u1", "expected_version": 4},
     )
     assert r_stale.status_code == 409
+    assert store["document"]["growth_memory"]["version"] == 3
+
+
+def _post_shorter(client: TestClient, kind: str, draft_id: str | None) -> None:
+    response = client.post(
+        "/api/v1/voice/feedback",
+        headers={"X-Muse-Owner": "voice-u1"},
+        json={"choice": "shorter", "draft_kind": kind, "draft_id": draft_id},
+    )
+    assert response.status_code == 200, response.text
+    profile = response.json()["profile"]
+    assert "shorter" in profile["adjustments"]
+    assert profile["feedback_log"][-1]["choice"] == "shorter"
+
+
+@pytest.mark.parametrize(
+    ("kind", "draft_id"),
+    [
+        ("draft", None),
+        ("draft", ""),
+        ("draft", "   "),
+        ("campaign_post", "another-owner"),
+        ("campaign_post", "own-post\n"),
+        ("campaign_post", "own-setup"),
+        ("setup_post", "own-post"),
+        ("suggestion", "own-post"),
+        ("draft", "own-suggestion"),
+        ("draft", "own-audience"),
+        ("draft", "own-result"),
+    ],
+)
+def test_unverified_draft_saves_voice_without_learning(
+    monkeypatch: pytest.MonkeyPatch, kind: str, draft_id: str | None
+) -> None:
+    client, store = _client_with_store(
+        monkeypatch,
+        doc={
+            "campaign_posts": [{"id": "own-post"}],
+            "preferences": {
+                "profile_meta": {
+                    "research": {
+                        "first_posts": [{"id": "own-setup"}],
+                        "audiences": [{"id": "own-audience"}],
+                    }
+                }
+            },
+            "post_suggestions": [{"id": "own-suggestion"}],
+            "outcomes": [{"id": "own-result", "post_id": "own-post", "sales": 1}],
+        },
+    )
+    _post_shorter(client, kind, draft_id)
+    doc = store["document"]
+    assert "growth_memory" not in doc
+    assert doc["voice_profile"]["feedback_log"][0]["draft_kind"] == kind
+    assert "shorter" in doc["voice_profile"]["adjustments"]
+
+
+@pytest.mark.parametrize("legacy_id", [False, True])
+def test_voice_dismissal_requires_a_different_owner_post(
+    monkeypatch: pytest.MonkeyPatch, legacy_id: bool
+) -> None:
+    research = {"first_posts": [{"id": "new-post"}], "past_posts": [{"id": "prior-post"}]}
+    client, store = _client_with_store(
+        monkeypatch,
+        doc={"preferences": {"profile_meta": {"research": research}}},
+    )
+    _post_shorter(client, "setup_post", "prior-post")
+    learning = store["document"]["growth_memory"]["learnings"][0]
+    # A dismissal of an existing pre-integration learning must also be honored.
+    if legacy_id:
+        learning["id"] = "voice-feedback-shorter"
+    response = client.post(
+        f"/api/v1/growth-memory/learnings/{learning['id']}/dismiss",
+        headers={"X-Muse-Owner": "voice-u1"},
+        json={"expected_version": store["version"]},
+    )
+    assert response.status_code == 200, response.text
+    dismissed = GrowthMemory.model_validate(response.json()["memory"])
+    assert dismissed.learnings[0].status == "seller_dismissed"
+    _post_shorter(client, "setup_post", "prior-post")
+    _post_shorter(client, "setup_post", "unknown-post")
+    assert store["document"]["growth_memory"] == dismissed.model_dump(mode="json")
+    assert len(store["document"]["voice_profile"]["feedback_log"]) == 3
+
+    _post_shorter(client, "setup_post", "new-post")
+    memory = GrowthMemory.model_validate(store["document"]["growth_memory"])
+    assert memory.version == dismissed.version + 1
+    assert [entry.active_count for entry in memory.history] == [1, 0, 1]
+    (restored,) = memory.learnings
+    assert restored.id == learning["id"]
+    assert restored.status == "active"
+    assert restored.dismissed_at is None
+    assert restored.evidence == ["prior-post", "new-post"]
+    assert restored.confidence == "repeated"
+
+
+def test_voice_feedback_at_memory_limit_preserves_active_and_dismissed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stamp = "2026-12-20T00:00:00+00:00"
+    phrases = [
+        f"{adj} {noun}"
+        for adj in ("natural", "warm", "bright", "soft", "muted")
+        for noun in ("print", "shade", "color", "texture", "ink", "glaze")
+    ]
+    learnings = [
+        {
+            "id": f"rule-{i}",
+            "kind": "voice",
+            "text": f"Use the phrase {phrase}.",
+            "evidence": ["own-post"],
+            "first_seen": stamp,
+            "last_confirmed": stamp,
+            "status": "seller_dismissed" if i == 0 else "active",
+        }
+        for i, phrase in enumerate(phrases)
+    ]
+    memory = {"version": 12, "objective": "Find more collectors.", "learnings": learnings}
+    client, store = _client_with_store(
+        monkeypatch,
+        doc={"campaign_posts": [{"id": "own-post"}], "growth_memory": memory},
+    )
+    _post_shorter(client, "campaign_post", "own-post")
+    assert store["document"]["growth_memory"] == memory
+    store["document"]["growth_memory"]["learnings"][1]["status"] = "retired"
+    _post_shorter(client, "campaign_post", "own-post")
+    updated = GrowthMemory.model_validate(store["document"]["growth_memory"])
+    assert len(updated.learnings) == 30
+    assert updated.version == 13
+    assert updated.objective == memory["objective"]
+    assert updated.learnings[0].status == "seller_dismissed"
+    assert "rule-1" not in {item.id for item in updated.learnings}
+    assert updated.learnings[-1].evidence == ["own-post"]
+    assert updated.history[-1].active_count == 29
 
 
 def test_voice_rule_decision_accept_and_decline_persist(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -387,9 +537,8 @@ def test_voice_feedback_strips_competitor_only_id_and_handles_save_409_race(
         },
     )
     assert r.status_code == 200, r.text
-    learnings = store["document"]["growth_memory"]["learnings"]
-    shorter = next(item for item in learnings if item["id"] == "voice-feedback-shorter")
-    assert shorter["evidence"] == []
+    assert "growth_memory" not in store["document"]
+    assert "shorter" in store["document"]["voice_profile"]["adjustments"]
 
     # Concurrent DB save race raising HTTPException(409) returns structured 409 with server_version.
     async def _race_save(*_args: Any, **_kwargs: Any) -> dict[str, Any]:

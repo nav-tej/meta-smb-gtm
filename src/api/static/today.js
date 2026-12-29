@@ -813,6 +813,7 @@
   const DEPRIORITIZING_SKIP_REASONS = new Set(['not_my_voice', 'not_true']);
   const DRAFT_EVIDENCE_LABELS = {
     fact: 'From your page',
+    reading: 'Our reading',
     buyer_search: 'Buyer search',
     competitor: 'Similar business',
     audience: 'Our reading',
@@ -2007,30 +2008,23 @@
     if (changed <= 0) return 'none';
     return changed < 0.5 ? 'under_half' : 'over_half';
   }
-  const ANALYTICS_LABEL_RE = /^[a-z0-9_.:-]{1,64}$/i;
-  function cleanAnalyticsLabel(val) {
-    const s = typeof val === 'string' ? val.trim() : '';
-    return ANALYTICS_LABEL_RE.test(s) ? s : '';
-  }
+  // Even a single word or ID can look like a label. Only the reviewed
+  // categories may leave the browser. Parity is pinned by the playbook test.
+  const DRAFT_LABELS = {
+    angle: new Set(["behind_the_making", "belief_vs_reality", "client_problem", "detail_or_spec", "excerpt", "gift_idea", "offer_or_cta", "proof_or_result", "question", "scene_or_use", "seasonal_or_new", "story_or_why"]),
+    hook_source: new Set(["ask", "fact", "none", "own_words", "suggestion"]),
+    cell_id: new Set(["email.newsletter.readers", "google_business.post.local", "instagram.feed.readers", "instagram.feed.sales", "linkedin.post.leads", "pinterest.pin.sales"]),
+    structure_id: new Set(["behind-the-book", "excerpt-why-cta", "gift-idea-cta", "myth-reality", "note-excerpt-link", "problem-change-lesson", "reader-question-cta", "room-idea", "scene-detail-cta", "seasonal-update", "service-detail-button", "story-proof-cta", "what-style-use"]),
+  };
   function draftAnalyticsLabels() {
     const labels = {};
-    const post = campaignPostState?.serverPost || null;
-    if (post && typeof post === 'object') {
-      const angle = cleanAnalyticsLabel(post.angle);
-      const hookSource = cleanAnalyticsLabel(post.hook_source);
-      const cellId = cleanAnalyticsLabel(post.cell_id || campaignPostState?.campaign?.cell_id);
-      const structureId = cleanAnalyticsLabel(post.structure_id);
-      if (angle) labels.angle = angle;
-      if (hookSource) labels.hook_source = hookSource;
-      if (cellId) labels.cell_id = cellId;
-      if (structureId) labels.structure_id = structureId;
-      return labels;
-    }
-    if (state.setupPostId && setupPostLabels && typeof setupPostLabels === 'object') {
-      for (const key of ['angle', 'hook_source', 'cell_id', 'structure_id']) {
-        const val = cleanAnalyticsLabel(setupPostLabels[key]);
-        if (val) labels[key] = val;
-      }
+    const campaignPost = campaignPostState?.serverPost;
+    const post = campaignPost || (state.setupPostId && setupPostLabels);
+    if (!post || typeof post !== 'object') return labels;
+    for (const [key, allowed] of Object.entries(DRAFT_LABELS)) {
+      const fallback = key === 'cell_id' && campaignPost ? campaignPostState?.campaign?.cell_id : null;
+      const value = post[key] || fallback;
+      if (allowed.has(value)) labels[key] = value;
     }
     return labels;
   }
@@ -4362,8 +4356,10 @@
               setupPostLabels = {
                 angle: matchedSetupPost.angle || '',
                 hook_source: matchedSetupPost.hook_source || '',
-                cell_id: matchedSetupPost.cell_id || matchedSetupPost.lineage_tag?.playbook_cell_id || '',
-                structure_id: matchedSetupPost.structure_id || matchedSetupPost.lineage_tag?.structure_id || '',
+                cell_id: matchedSetupPost.cell_id || matchedSetupPost.lineage_tag?.cell_id
+                  || matchedSetupPost.lineage_tag?.playbook_cell_id || '',
+                structure_id: matchedSetupPost.structure_id || matchedSetupPost.lineage_tag?.variant_id
+                  || matchedSetupPost.lineage_tag?.structure_id || '',
               };
               state.setupPostTitle = setupTitle.slice(0, 120);
               state.draftBaselineText = `${setupHook}\n${setupCaption}`.trim();

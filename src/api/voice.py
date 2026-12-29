@@ -158,12 +158,15 @@ VoiceDraftChoice = Literal[
 ]
 
 
+VoiceDraftKind = Literal["campaign_post", "setup_post", "draft", "suggestion"]
+
+
 class VoiceDraftFeedbackRequest(BaseModel):
     """Seller one-tap 'Sounds like you?' feedback on a draft or suggestion in Create."""
 
     choice: VoiceDraftChoice
     draft_id: str | None = Field(default=None, max_length=120)
-    draft_kind: Literal["campaign_post", "setup_post", "draft", "suggestion"] = "draft"
+    draft_kind: VoiceDraftKind = "draft"
     sample_line: str | None = Field(default=None, max_length=240)
     expected_version: int | None = None
     expected_owner: str | None = None
@@ -187,15 +190,17 @@ _FEEDBACK_LEARNING_TEXT: dict[VoiceDraftChoice, str] = {
 }
 
 
-def _collect_workspace_posts(doc: dict[str, Any]) -> list[dict[str, Any]]:
+def _collect_workspace_posts(
+    doc: dict[str, Any], kind: VoiceDraftKind = "draft"
+) -> list[dict[str, Any]]:
     posts: list[dict[str, Any]] = []
     raw_cposts = doc.get("campaign_posts")
-    if isinstance(raw_cposts, list):
+    if kind in ("campaign_post", "draft") and isinstance(raw_cposts, list):
         posts.extend(p for p in raw_cposts if isinstance(p, dict))
     prefs = doc.get("preferences")
     meta = prefs.get("profile_meta") if isinstance(prefs, dict) else None
     research = meta.get("research") if isinstance(meta, dict) else None
-    if isinstance(research, dict):
+    if kind in ("setup_post", "draft") and isinstance(research, dict):
         for key in ("first_posts", "past_posts"):
             raw = research.get(key)
             if isinstance(raw, list):
@@ -204,57 +209,27 @@ def _collect_workspace_posts(doc: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _record_voice_learning(
-    doc: dict[str, Any],
-    *,
-    choice: VoiceDraftChoice,
-    draft_id: str | None,
-    now_iso: str,
-) -> None:
-    """Save a 'Sounds like you?' answer as a voice learning in growth_memory with draft evidence."""
-    current_mem = growth_memory_service.read_memory(doc)
-    gm = current_mem.model_dump(mode="json")
-    raw_learnings = gm.get("learnings")
-    learnings: list[dict[str, Any]] = (
-        [dict(item) for item in raw_learnings if isinstance(item, dict)]
-        if isinstance(raw_learnings, list)
-        else []
-    )
-    learning_id = f"voice-feedback-{choice}"
-    raw_ev = (draft_id or "").strip()[:120]
-    ev_id = raw_ev if _SAFE_EVIDENCE_ID_RE.fullmatch(raw_ev) else ""
-    if ev_id:
-        index = growth_memory_service.collect_evidence_index(doc)
-        if ev_id in index["competitor_ids"] and ev_id not in index["seller_ids"]:
-            ev_id = ""
-    existing = next((item for item in learnings if item.get("id") == learning_id), None)
-    if existing is not None:
-        evidence = list(existing.get("evidence") or [])
-        if ev_id and ev_id not in evidence:
-            evidence.append(ev_id)
-        evidence = evidence[:12]
-        existing["evidence"] = evidence
-        existing["confidence"] = growth_memory_service.compute_confidence(evidence)
-        existing["status"] = "active"
-        existing["dismissed_at"] = None
-        existing["last_confirmed"] = now_iso
-    else:
-        evidence = [ev_id] if ev_id else []
-        learnings.append(
-            {
-                "id": learning_id,
-                "kind": "voice",
-                "text": _FEEDBACK_LEARNING_TEXT[choice],
-                "evidence": evidence,
-                "confidence": growth_memory_service.compute_confidence(evidence),
-                "status": "active",
-                "first_seen": now_iso,
-                "last_confirmed": now_iso,
-            }
-        )
-    gm["learnings"] = learnings[:30]
-    gm["version"] = int(gm.get("version") or 0) + 1
-    gm["updated_at"] = now_iso
-    doc["growth_memory"] = gm
+    doc: dict[str, Any], feedback: VoiceDraftFeedbackRequest, now: datetime
+) -> dict[str, Any]:
+    """Only an identifiable post in this seller's workspace can support a voice learning."""
+    draft_id = feedback.draft_id
+    if not draft_id or not _SAFE_EVIDENCE_ID_RE.fullmatch(draft_id):
+        return doc
+    if not any(
+        post.get("id") == draft_id for post in _collect_workspace_posts(doc, feedback.draft_kind)
+    ):
+        return doc
+    # Other seller records also qualify as evidence for a general memory update.
+    # Require an unambiguous post here, even when IDs collide.
+    if draft_id not in growth_memory_service.collect_evidence_index(doc)["post_ids"]:
+        return doc
+    learning = {
+        "kind": "voice",
+        "text": _FEEDBACK_LEARNING_TEXT[feedback.choice],
+        "evidence": [draft_id],
+    }
+    merged, _, _ = growth_memory_service.merge(doc, {"learnings_to_add": [learning]}, now=now)
+    return merged
 
 
 def _load_voice_with_tone_fallback(doc: dict[str, Any]) -> VoiceProfile:
@@ -468,7 +443,7 @@ async def record_draft_voice_feedback(
             current_profile,
         )
 
-    now_iso = datetime.now(UTC).isoformat()
+    now = datetime.now(UTC)
     updated = current_profile.model_copy(deep=True)
     choice_to_adj: dict[VoiceDraftChoice, VoiceAdjustment] = {
         "more_casual": "casual",
@@ -491,12 +466,12 @@ async def record_draft_voice_feedback(
         "choice": body.choice,
         "draft_id": (body.draft_id or "").strip()[:120] or None,
         "draft_kind": body.draft_kind,
-        "at": now_iso,
+        "at": now.isoformat(),
     }
     updated.feedback_log = [*updated.feedback_log, entry][-30:]
 
     doc["voice_profile"] = _dump_voice_preserving_extras(doc.get("voice_profile"), updated)
-    _record_voice_learning(doc, choice=body.choice, draft_id=body.draft_id, now_iso=now_iso)
+    doc = _record_voice_learning(doc, body, now)
 
     saved_ver = await _save_voice_workspace(
         account,

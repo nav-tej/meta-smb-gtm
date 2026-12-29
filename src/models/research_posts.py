@@ -65,6 +65,8 @@ class VerifiedPostDraft(BaseModel):
     audience_name: str = Field(min_length=1, max_length=160)
     why_this_post: str = Field(min_length=1, max_length=400)
     lineage_tag: dict[str, str] = Field(default_factory=dict)
+    angle: str | None = None
+    hook_source: str | None = None
     posted: bool = False
     posted_at: str | None = None
     written_at: str | None = None

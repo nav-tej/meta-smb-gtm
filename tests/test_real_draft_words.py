@@ -33,7 +33,7 @@ def test_research_stays_beside_the_draft_even_when_a_step_is_empty(seller) -> No
     expected = {
         ("audience", audience["what_to_make"], audience["source_url"]),
         ("audience", audience["why_they_buy"], audience["source_url"]),
-        ("fact", bullet["text"], bullet["source_url"]),
+        ("reading", bullet["text"], bullet["source_url"]),
         *(("buyer_search", s["phrase"], None) for s in saved["buyer_searches"]),
     }
     for i in range(3):

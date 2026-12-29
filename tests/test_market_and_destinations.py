@@ -37,7 +37,15 @@ def fixture(name: str) -> dict[str, Any]:
 
 
 def test_market_keeps_what_was_read_apart_from_what_was_inferred() -> None:
-    market = service.market(fixture("art"))
+    document = fixture("art")
+    offer = service.research(document)["offer"]
+    assert service.market(document).offer.title_observed is False
+    offer.update(title_observed="true", reading=["invalid"])
+    assert service.market(document).offer.title_observed is False
+    assert service.market(document).offer.reading is None
+    offer.update(title_observed=True, reading="Stoneware for a gift")
+    market = service.market(document)
+    assert market.offer.title_observed and market.offer.reading == "Stoneware for a gift"
     assert market.offer is not None and market.offer.title == "Speckled stoneware mug"
     assert market.buyer_searches == [
         {"phrase": "handmade mug gift", "why": "Gift shoppers search this way"}

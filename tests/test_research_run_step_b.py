@@ -316,6 +316,8 @@ async def test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags
             "model_id",
         }
         assert draft.lineage_tag["cell_id"] == "linkedin.post.leads"
+        assert draft.angle in ("client_problem", "belief_vs_reality")
+        assert draft.hook_source == "suggestion"
         assert draft.lineage_tag["model_id"] == "muse-spark-1.3"
 
     assert 0.0 < result.cost_usd < 0.25

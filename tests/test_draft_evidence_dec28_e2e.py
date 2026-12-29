@@ -38,10 +38,10 @@ def test_draft_evidence_dec28_static_contracts() -> None:
     cw_css = (REPO_ROOT / "src/api/static/campaign-workspace.css").read_text(encoding="utf-8")
 
     assert "today.css?v=20261228-ev1" in today_html
-    assert "today.js?v=20261229-rc1" in today_html
+    assert "today.js?v=20261229-evidence2" in today_html
     assert 'id="skipReasonBar"' in today_html
     assert "campaign-workspace.css?v=20261228-ev1" in profile_html
-    assert "campaign-workspace.js?v=20261228-ev1" in profile_html
+    assert "campaign-workspace.js?v=20261229-evidence2" in profile_html
 
     for src in (today_js, cw_js):
         assert "innerHTML" not in src
@@ -376,6 +376,8 @@ with sync_playwright() as p:
             offer_card = page.locator("#cwMarketOfferCard")
             offer_card.wait_for(state="visible", timeout=15000)
             assert offer_card.locator(".cw-panel-title").inner_text().strip() == "Fractional RevOps Sprint"
+            assert "Our reading" in offer_card.locator(".cw-panel-label").inner_text()
+            assert "Observed on" not in offer_card.inner_text()
             reading_el = offer_card.locator("[data-offer-reading]")
             assert reading_el.count() == 1
             assert reading_el.inner_text().strip() == "Our reading: Part-time revenue systems leader for software teams"

@@ -44,6 +44,12 @@ def test_create_voice_feedback_and_learned_rules_e2e(monkeypatch: pytest.MonkeyP
         }
         for i in range(1, 4)
     ]
+    setup_post = {
+        "id": "setup-cedar",
+        "hook": "We made this print from a cedar offcut.",
+        "caption": "Each block leaves a different grain.",
+        "channel": "instagram",
+    }
     stores: dict[str, dict[str, Any]] = {
         "vf-u1": {
             "owner_id": "vf-u1",
@@ -54,7 +60,10 @@ def test_create_voice_feedback_and_learned_rules_e2e(monkeypatch: pytest.MonkeyP
                     "website_url": "https://cedarpress.test",
                     "completed_at": "2026-12-20T00:00:00Z",
                 },
-                "preferences": {"memory_entries": []},
+                "preferences": {
+                    "memory_entries": [],
+                    "profile_meta": {"research": {"first_posts": [setup_post]}},
+                },
                 "voice_profile": {"formality": "neutral", "avg_sentence_words": 14.0},
                 "campaign_posts": deepcopy(posts),
             },
@@ -75,12 +84,17 @@ from playwright.sync_api import sync_playwright
 
 BASE = {base!r}
 
+def local_context(browser, width):
+    ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+    ctx.route("**/*", lambda route: route.continue_() if route.request.url.startswith(BASE + "/") else route.abort())
+    return ctx
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     try:
         for width in (375, 1440):
             # 1. Signed out -> hidden, zero voice API calls on load
-            ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+            ctx = local_context(browser, width)
             page = ctx.new_page()
             voice_reqs = []
             errors = []
@@ -93,7 +107,7 @@ with sync_playwright() as p:
             ctx.close()
 
             # 2. Sample mode -> hidden, zero voice API calls on load
-            ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+            ctx = local_context(browser, width)
             ctx.add_cookies([{{"name": "muse_e2e_user", "value": "vf-u1", "url": BASE}}])
             ctx.add_init_script("localStorage.setItem('muse.autoimport.tried.v1:vf-u1', 'today,create');")
             page = ctx.new_page()
@@ -107,15 +121,18 @@ with sync_playwright() as p:
             ctx.close()
 
             # 3. Own workspace -> visible, zero voice API calls on load, interactive feedback + rule confirm
-            ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+            ctx = local_context(browser, width)
             ctx.add_cookies([{{"name": "muse_e2e_user", "value": "vf-u1", "url": BASE}}])
             ctx.add_init_script("localStorage.setItem('muse.autoimport.tried.v1:vf-u1', 'today,create');")
             page = ctx.new_page()
             voice_reqs = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("request", lambda r: voice_reqs.append((r.method, r.url)) if "/api/v1/voice/" in r.url else None)
-            page.goto(BASE + "/today", wait_until="networkidle")
+            url = "/today?from=setup&post=setup-cedar" if width == 375 else "/today"
+            page.goto(BASE + url, wait_until="networkidle")
             page.wait_for_selector("#voiceFeedbackBar:not([hidden])", timeout=10000)
+            if width == 375:
+                page.wait_for_function("() => window.museDailySnapshot?.().setupPostId === 'setup-cedar'", timeout=10000)
             assert voice_reqs == [], f"Zero voice requests expected on load, got {{voice_reqs}}"
             ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
             assert ov <= 2, f"Horizontal overflow @{{width}}: {{ov}}"
@@ -167,11 +184,14 @@ print("VOICE_FEEDBACK_E2E_OK")
     assert (
         "We pull every cedar block print by hand in small batches." in saved_voice["sample_lines"]
     )
-    gm_learnings = stores["vf-u1"]["document"]["growth_memory"]["learnings"]
-    assert any(
-        item["id"] == "voice-feedback-shorter" and item["kind"] == "voice" for item in gm_learnings
-    )
-    assert any(
-        item["id"] == "voice-feedback-sounds_like_me" and item["kind"] == "voice"
-        for item in gm_learnings
-    )
+    assert [entry["choice"] for entry in saved_voice["feedback_log"]] == [
+        "shorter",
+        "sounds_like_me",
+    ]
+    # Both interactions adjust the profile. Only the one opened from setup has post evidence.
+    memory = stores["vf-u1"]["document"]["growth_memory"]
+    assert memory["version"] == 1
+    (learning,) = memory["learnings"]
+    assert learning["kind"] == "voice"
+    assert "shorter" in learning["text"]
+    assert learning["evidence"] == ["setup-cedar"]

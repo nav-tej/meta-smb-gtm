@@ -442,11 +442,19 @@ def _market_result_for(cfg: dict[str, Any]) -> MarketResearchResult:
 
 def _posts_result_for(cfg: dict[str, Any]) -> FirstPostsResult:
     aud_id = f"aud-{cfg['business_type']}-1"
+    cell_id, structure_id, angle = {
+        "instagram": ("instagram.feed.sales", "scene-detail-cta", "scene_or_use"),
+        "linkedin": ("linkedin.post.leads", "myth-reality", "belief_vs_reality"),
+        "email": ("email.newsletter.readers", "note-excerpt-link", "excerpt"),
+    }[cfg["channel"]]
     drafts = [
         VerifiedPostDraft(
             id=pid,
             variant_index=idx + 1,
-            structure_id=f"struct-{idx + 1}",
+            structure_id=structure_id,
+            lineage_tag={"cell_id": cell_id, "variant_id": structure_id},
+            angle=angle,
+            hook_source="suggestion",
             structure_name=f"Angle {idx + 1}",
             format=cfg.get("post_format", "text_post"),
             channel=cfg["channel"],
@@ -1097,6 +1105,12 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
                     assert len(pmp) == 1, (key, pmp)
                     pmp_props = pmp[0]["props"]
                     assert pmp_props.get("edited_share") == cfg["expected_edit_share"], (key, pmp_props)
+                    assert pmp_props["hook_source"] == "suggestion"
+                    assert (pmp_props["cell_id"], pmp_props["structure_id"], pmp_props["angle"]) == {{
+                        "instagram": ("instagram.feed.sales", "scene-detail-cta", "scene_or_use"),
+                        "linkedin": ("linkedin.post.leads", "myth-reality", "belief_vs_reality"),
+                        "email": ("email.newsletter.readers", "note-excerpt-link", "excerpt"),
+                    }}[cfg["channel"]]
                     # Never leak draft text in event payload!
                     props_blob = json.dumps(pmp_props)
                     assert sentinel_secret not in props_blob, (key, props_blob)

@@ -565,32 +565,12 @@ def build_voice_from_entries(
     if existing is None:
         return scanned
 
-    merged = existing.model_copy(deep=True)
-    raw_sources = getattr(existing, "field_sources", None)
-    field_sources: dict[str, str] = dict(raw_sources) if isinstance(raw_sources, dict) else {}
-
     # Apply the seller's tuning to the fresh read once. An explicit edit to one field
     # still wins without canceling an independent adjustment to another field.
     for adjustment in existing.adjustments:
         scanned = adjust_voice_profile(scanned, adjustment)
 
-    for field_name in _READ_DERIVED_FIELDS:
-        if field_sources.get(field_name) in {"seller", "learned"}:
-            continue
-        setattr(merged, field_name, getattr(scanned, field_name))
-        if isinstance(raw_sources, dict):
-            field_sources[field_name] = "read"
-
-    if scanned.sources:
-        seen_src = {s.lower() for s in merged.sources}
-        for src in scanned.sources:
-            if src.lower() not in seen_src and len(merged.sources) < 5:
-                merged.sources.append(src)
-                seen_src.add(src.lower())
-
-    if isinstance(raw_sources, dict):
-        merged.field_sources = field_sources
-    return merged
+    return merge_read_voice_profile(existing, scanned)
 
 
 def voice_guide_for_prompt(

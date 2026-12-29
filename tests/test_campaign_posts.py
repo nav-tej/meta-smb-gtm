@@ -370,7 +370,7 @@ def test_the_offer_pages_bullet_is_evidence_never_words_and_never_another_offers
     for i in range(3):
         doc, post, _ = campaigns.create_post(doc, cid, f"request00{i}")
         assert bullet["text"] not in post["hook"] and bullet["text"] not in post["caption"]
-        assert {"kind": "fact", **bullet} in post["evidence"]
+        assert {"kind": "reading", **bullet} in post["evidence"]
     # A campaign on another offer never borrows this offer's bullets, even as evidence.
     other = fixture("art")
     other["campaigns"][0]["offer_ref"] = "A different offer"

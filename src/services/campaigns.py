@@ -1647,9 +1647,9 @@ def draft_evidence(
             add(item["kind"], item["text"], item.get("source_url"))
     for bullet in offer_bullets:
         if isinstance(bullet, dict):
-            add("fact", bullet.get("text"), bullet.get("source_url"))
+            add("reading", bullet.get("text"), bullet.get("source_url"))
         else:
-            add("fact", bullet)
+            add("reading", bullet)
     page = audience.get("source_url")
     add("audience", audience.get("why_they_buy"), page)
     said = {
@@ -1851,7 +1851,7 @@ def create_post(
         ),
         "own_word_ids": [line.ref for line in lines if line.source == "own_words"],
         # What the draft rests on, for Create to show beside it: `{kind, text, source_url?}`,
-        # kind `fact`, `buyer_search`, `audience` or `competitor`.
+        # kind `fact`, `reading`, `buyer_search`, `audience` or `competitor`.
         "evidence": evidence,
         # Why this structure, in one plain sentence from this campaign's own posts.
         "angle_reason": reason,
@@ -2177,6 +2177,8 @@ def market(document: dict[str, Any]) -> MarketResponse:
     if offer_title:
         offer = MarketOffer(
             title=offer_title,
+            title_observed=raw_offer.get("title_observed") is True,
+            reading=_text(raw_offer.get("reading"), 240) or None,
             source_url=_http_url(raw_offer.get("source_url")),
             bullets=[
                 {

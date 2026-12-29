@@ -87,12 +87,13 @@
 
   const POST_EVIDENCE_LABELS = {
     fact: 'From your page',
+    reading: 'Our reading',
     buyer_search: 'Buyer search',
     competitor: 'Similar business',
     audience: 'Our reading',
   };
 
-  const EVIDENCE_KIND_PRIORITY = { fact: 0, buyer_search: 1, competitor: 2, audience: 3 };
+  const EVIDENCE_KIND_PRIORITY = { fact: 0, buyer_search: 1, competitor: 2, audience: 3, reading: 4 };
 
   const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
 
@@ -1590,11 +1591,10 @@
       const summaryRow = el('div', { class: 'cw-summary-grid', id: 'cwMarketOfferRow' });
       if (offer && offer.title) {
         const offerCard = el('article', { class: 'cw-panel', id: 'cwMarketOfferCard' });
-        offerCard.appendChild(el('p', { class: 'cw-panel-label' }, 'Your offer'));
+        const observed = offer.title_observed === true;
+        offerCard.appendChild(el('p', { class: 'cw-panel-label' }, observed ? 'Your offer' : 'Your offer · Our reading'));
         offerCard.appendChild(el('h3', { class: 'cw-panel-title' }, offer.title));
-        const offerReading = String(
-          offer.reading || workspaceDoc?.preferences?.profile_meta?.research?.offer?.reading || ''
-        ).trim();
+        const offerReading = typeof offer.reading === 'string' ? offer.reading.trim() : '';
         if (offerReading && offerReading.toLowerCase() !== String(offer.title).trim().toLowerCase()) {
           const readP = el('p', { class: 'cw-kv cw-offer-reading', 'data-offer-reading': '' });
           readP.appendChild(el('strong', {}, 'Our reading: '));
@@ -1603,8 +1603,8 @@
         }
         const offerUrl = safeHttpUrl(offer.source_url || '');
         const obsLine = el('p', { class: 'cw-meta-line' });
-        if (offerUrl && researchDate) {
-          obsLine.appendChild(document.createTextNode('Observed on '));
+        if (offerUrl) {
+          obsLine.appendChild(document.createTextNode(observed ? 'Observed on ' : 'Based on '));
           obsLine.appendChild(
             el(
               'a',
@@ -1612,21 +1612,9 @@
               shortHost(offerUrl)
             )
           );
-          obsLine.appendChild(document.createTextNode(` · ${researchDate}`));
-        } else if (offerUrl) {
-          obsLine.appendChild(document.createTextNode('Observed on '));
-          obsLine.appendChild(
-            el(
-              'a',
-              { class: 'cw-link', href: offerUrl, target: '_blank', rel: 'noopener noreferrer' },
-              shortHost(offerUrl)
-            )
-          );
-          obsLine.appendChild(document.createTextNode(' · date unknown'));
+          obsLine.appendChild(document.createTextNode(` · ${researchDate || 'date unknown'}`));
         } else {
-          obsLine.textContent = researchDate
-            ? `Observed date: ${researchDate} · source unknown`
-            : 'Observed source and date: unknown';
+          obsLine.textContent = researchDate ? `Source unknown · ${researchDate}` : 'Source and date unknown';
         }
         offerCard.appendChild(obsLine);
 
@@ -1652,7 +1640,10 @@
             }
             ul.appendChild(li);
           });
-          if (ul.children.length) offerCard.appendChild(ul);
+          if (ul.children.length) {
+            if (observed) offerCard.appendChild(el('p', { class: 'cw-kv' }, 'Our reading'));
+            offerCard.appendChild(ul);
+          }
         }
         summaryRow.appendChild(offerCard);
       }

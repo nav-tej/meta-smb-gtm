@@ -34,6 +34,7 @@ from src.clients.meta import (
     get_meta_client,
 )
 from src.config import get_settings
+from src.models.post_angles import ANGLE_BY_STRUCTURE
 from src.models.research_posts import FirstPostsLLMOutput, VerifiedPostDraft
 from src.models.research_run import VerifiedOfferCard
 from src.models.seller import SellerMemoryEntry
@@ -721,6 +722,7 @@ async def run_first_posts(
             f"{cell.strategy}",
             380,
         )
+        opening = _clean_text(raw_item.hook, 240)
         drafts.append(
             VerifiedPostDraft(
                 id=f"setup-post-{_slugify(aud_id, 24)}-{run_tag}-v{idx + 1}",
@@ -729,7 +731,9 @@ async def run_first_posts(
                 structure_name=chosen_struct.name,
                 channel=cell.channel,
                 format=cell.format,
-                hook=_clean_text(raw_item.hook, 240) or offer_title,
+                hook=opening or offer_title,
+                hook_source="suggestion" if opening else None,
+                angle=ANGLE_BY_STRUCTURE.get(chosen_struct.id),
                 caption=_clean_caption(raw_item.caption) or offer_title,
                 cta=_clean_text(raw_item.cta, 240) or cell.cta[0].text,
                 photo_url=photo_url,
