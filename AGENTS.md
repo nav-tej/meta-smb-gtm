@@ -307,7 +307,7 @@
   - **One rule for the next change:** `posted_change` in `src/services/campaigns.py` serves campaigns and
     starters. Change it there only.
   - **The checker** has two more checks: `starter_posts` (401) and `cross_site_starter_posts` (403).
-- **Dec 26 night, release candidate (Claude, coordinator; branch `claude/rc-dec26`), not released:**
+- **Dec 26 night, release candidate (Claude, coordinator; branch `claude/rc-dec26`), released Dec 28 inside `5418ad8` (PR #83):**
   - **One line for everything since `15bda31`:** Codex's combined commit `1d0e74e` (its Results
     commit `23f8915`, PR #79's starter posts and Codex's fixes on top), three Claude branches from
     independent reviews of it, and Codex's PR #81 follow-up `475c8d1` (built on `adf50bf`). PR #80
@@ -378,7 +378,7 @@
       10 first); a title hint cut inside an emoji breaks `encodeURIComponent`; Create's experiment
       line still says "orders" for an author.
 - **Dec 27, bracket prompts and post suggestions (Claude, coordinator; branch `claude/rc-dec27` on
-  `70081d8`), not released:**
+  `70081d8`), released Dec 28 as `5418ad8` (PR #83):**
   - **Nav's calls (Dec 27):**
     - "ok" to the 34 bracketed playbook prompts reworded for sellers. They're only the fallback.
     - "use a muse call to analyze and synthesize as an example hook based on the competitor
@@ -432,7 +432,46 @@
       and Dec 22 worktrees. Every commit in them was on GitHub.
     - Those twelve now raise `ImportError` unless run directly.
     - Agents read other mutation scripts as text only.
-- Production (`meta-smb-gtm.vercel.app`) runs `15bda31`, deployment `dpl_2QKxkeuAu7dDcsYPpiSVA6PYz4HS` (`meta-smb-3ed0h3pi3`), released Dec 26 (10:05 AM PT) as PR #78 by Claude in a cloud session. Nav approved the exact release command.
+- **Dec 28, two-seller eval, growth memory and voice (Claude, coordinator). Start with
+  [the handoff](docs/launch/HANDOFF_DEC28.md); Claude's weekly usage is running out:**
+  - **The eval:** nplusalpha.com and artofsarabjitsingh.com on `5418ad8`, with 3 approved live calls costing $0.08.
+    - The scan and live research are good.
+    - Posts aren't ready: postable 0.29 of 2, suggestions 0 of 15.
+    - The causes:
+      - setup's second call returns empty live;
+      - drafts paste research notes;
+      - suggestions are unreachable;
+      - Market proposes the wrong channel;
+      - a failed call shows the sample shop;
+      - history changes nothing.
+    - The 12 ranked fixes and their owners: `docs/launch/MAKE_IT_REAL_DEC28.md`. The full report is on Nav's Mac
+      (`.coordinator/evals/two_sellers_dec28/report.md`), outside the repo.
+  - **Nav's decisions (Dec 28), in `docs/launch/GROWTH_MEMORY_PLAN_DEC28.md`:**
+    - **Growth memory:**
+      - each seller's context, hooks and results are summarized with Muse into a memory tied to their goals;
+      - it's written at setup and checked on every Muse run;
+      - paid subscribers get a refresh with each weekly or biweekly check, which adds learnings and new hook
+        concepts to test.
+    - **The voice guide (like the humanizer):** the seller can edit it, it applies to everything we write, and
+      it's weighed into which suggestion a draft uses.
+    - **Across sellers:** "what works" is tracked as counts only. Nothing changes the playbook automatically
+      before 50 sellers return in week 2.
+  - **In flight:** `claude/make-it-real-dec28` (setup calls) and `claude/real-drafts-dec28` (drafts and signals).
+    Each keeps its status in its own `docs/launch/CLAUDE_*_DEC28.md`.
+  - **Approved:** live Call 2 verification up to $0.20 total (Nav, Dec 28).
+- Production (`meta-smb-gtm.vercel.app`) runs `5418ad8`, deployment `dpl_HK4LVZF1K7NKQ7aDccKSqd8UGMLR` (`meta-smb-6ci5j1id1`), released Dec 28 (about 2 PM PT) as PR #83 by Claude. Nav: "release it".
+  - **Before, on `5418ad8`:**
+    - gate 2,661 passed and 1 failed: the research journey browser test, a 10 s wait under load, which passed
+      3 of 3 alone;
+    - audits 27/27 and 20/20;
+    - 8/8 contracts;
+    - mutations 110/110;
+    - preview 28/28 (`meta-smb-eyql3tyno`).
+  - **After:** `release_check.py --logs --cron on` 29/29, no 5xx. Production serves `today.js` `20261227-ps2` and
+    `campaign-workspace.js` `20261226-recheck1`.
+  - **Contents:** the Dec 26 night candidate (`70081d8`, PR #82) and the Dec 27 entry above (PR #86).
+  - **Rollback:** `vercel rollback meta-smb-3ed0h3pi3-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `15bda31`, deployment `dpl_2QKxkeuAu7dDcsYPpiSVA6PYz4HS` (`meta-smb-3ed0h3pi3`), released Dec 26 (10:05 AM PT) as PR #78 by Claude in a cloud session. Nav approved the exact release command.
   - **Before, on `15bda31`:**
     - gate 2,282 of 2,282, nothing skipped;
     - audits 27/27 and 20/20;
