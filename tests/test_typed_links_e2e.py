@@ -173,11 +173,13 @@ def test_create_marks_the_link_the_seller_typed_and_the_next_draft_keeps_it(
         page.click("#itemForm .dialog-actions button.primary")
         assert page.input_value("#campaignPostDestUrl") == "https://northside.test"
         page.fill("#postHook", "My own opening")
+        page.fill("#postCaption", "I help founders plan their first hire.")
         page.check("#reviewed")
         with page.expect_response(is_patch(first), timeout=10000) as saved:
             page.click("#copyOnly")
         sent = saved.value.request.post_data_json
         assert sent["hook"] == "My own opening", sent
+        assert sent["caption"] == "I help founders plan their first hire.", sent
         assert "destination_url" not in sent and "destination_source" not in sent, sent
         assert saved.value.json()["post"]["destination_source"] == "shop"
 

@@ -27,9 +27,16 @@ def test_draft_is_saved_and_retry_is_one_post(name, campaign_id):
     doc, post, created = campaigns.create_post(doc, campaign_id, "request001")
     assert created and post["campaign_id"] == campaign_id
     assert post["offer_ref"] in json.dumps(doc["campaigns"])
+    # Dec 28: research is the evidence beside a draft, never its words. These fixtures save no
+    # suggestion and no profile entry, so each step is its ask.
     audience = campaigns.audiences(doc)[post["audience_id"]]
-    assert post["hook"] == audience["what_to_make"][:180]
-    assert post["caption"].startswith(audience["why_they_buy"][:1200])
+    words = f"{post['hook']}\n{post['caption']}"
+    assert audience["what_to_make"] not in words and audience["why_they_buy"] not in words
+    evidence = {(e["kind"], e["text"]) for e in post["evidence"]}
+    assert ("audience", audience["why_they_buy"]) in evidence
+    assert ("audience", audience["what_to_make"]) in evidence
+    assert post["line_sources"] and set(post["line_sources"]) == {"ask"}
+    assert post["hook"].startswith("[") and post["generated"]["hook"] == post["hook"]
     assert post["channel"] == next(
         c.channel for c in campaigns.campaigns(doc) if c.id == campaign_id
     )
@@ -279,40 +286,39 @@ def test_log_href_names_the_posted_post_while_a_later_one_waits():
     assert campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True).log_href is None
 
 
-def _saved_facts(doc, campaign_id):
+def _research_texts(doc, campaign_id):
     campaign = next(c for c in campaigns.campaigns(doc) if c.id == campaign_id)
     audience = campaigns.audiences(doc)[campaign.audience_id]
     offer = campaigns.research(doc).get("offer") or {}
-    facts = [audience["what_to_make"], audience["why_they_buy"]]
-    if offer.get("title") == campaign.offer_ref:
-        facts += [b["text"] if isinstance(b, dict) else b for b in offer.get("bullets") or []]
-    return facts
+    texts = [audience["what_to_make"], audience["why_they_buy"]]
+    texts += [b["text"] if isinstance(b, dict) else b for b in offer.get("bullets") or []]
+    return texts
 
 
 @pytest.mark.parametrize(
     "name,campaign_id",
     [("art", "cmp_a1b2c3d4e5f6"), ("services", "cmp_b1c2d3e4f5a6"), ("author", "cmp_d1e2f3a4b5c6")],
 )
-def test_the_next_draft_opens_with_a_different_saved_fact(name, campaign_id):
-    """Dec 22 growth review: two drafts had identical words despite a structure change."""
+def test_the_next_draft_never_repeats_the_first_ones_words(name, campaign_id):
+    """Dec 22 growth review: two drafts had identical words despite a structure change. Dec 28:
+    neither one is research pasted into a post."""
     doc = fixture(name)
     doc, first, _ = campaigns.create_post(doc, campaign_id, "request001")
     doc, _, _ = campaigns.update_post(doc, campaign_id, first["id"], {"status": "posted"})
     doc, second, _ = campaigns.create_post(doc, campaign_id, "request002")
+    assert first["structure_id"] != second["structure_id"]
     assert (first["hook"], first["caption"]) != (second["hook"], second["caption"])
-    facts = _saved_facts(doc, campaign_id)
     for post in (first, second):
-        assert post["hook"] in {f[:180] for f in facts}, post["hook"]
-        # Dec 24: a caption never repeats the draft before it. With no saved fact left for it,
-        # it is the structure's next step in brackets for the seller to fill in.
-        cell = playbooks.load_cells()[post["cell_id"]]
-        structure = next(s for s in cell.structures if s.id == post["structure_id"])
-        if post["caption"] == playbooks.next_step_asks(structure)[0]:
-            continue
-        for part in filter(None, post["caption"].split("\n\n")):
-            assert part in facts, part
-    said = {first["hook"], *first["caption"].split("\n\n")}
-    assert set(second["caption"].split("\n\n")).isdisjoint(said)
+        words = f"{post['hook']}\n{post['caption']}"
+        for text in _research_texts(doc, campaign_id):
+            assert text not in words, text
+
+    # Asks may repeat (the author's two structures share one); written lines never do.
+    def written(post):
+        lines = {post["hook"], *post["caption"].split("\n\n")}
+        return {line for line in lines if line and not line.startswith("[")}
+
+    assert written(second).isdisjoint(written(first))
 
 
 @pytest.mark.parametrize("eligibility", ["not_allowed", "unknown", "allowed"])
@@ -357,16 +363,17 @@ def test_no_buyer_link_anywhere_leaves_it_blank():
     assert post["destination_url"] == "" and post["destination_source"] == "none"
 
 
-def test_the_third_draft_opens_with_the_offer_pages_own_bullet():
+def test_the_offer_pages_bullet_is_evidence_never_words_and_never_another_offers():
     doc = fixture("art")
     cid = "cmp_a1b2c3d4e5f6"
-    bullet = campaigns.research(doc)["offer"]["bullets"][0]["text"]
+    bullet = campaigns.research(doc)["offer"]["bullets"][0]
     for i in range(3):
         doc, post, _ = campaigns.create_post(doc, cid, f"request00{i}")
-    assert post["hook"] == bullet[:180]
-    # A campaign on another offer never borrows this offer's bullets.
+        assert bullet["text"] not in post["hook"] and bullet["text"] not in post["caption"]
+        assert {"kind": "fact", **bullet} in post["evidence"]
+    # A campaign on another offer never borrows this offer's bullets, even as evidence.
     other = fixture("art")
     other["campaigns"][0]["offer_ref"] = "A different offer"
     for i in range(3):
         other, post, _ = campaigns.create_post(other, cid, f"request00{i}")
-    assert bullet not in post["hook"] and bullet not in post["caption"]
+        assert bullet["text"] not in json.dumps(post)

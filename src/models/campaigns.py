@@ -33,6 +33,9 @@ BlockReason = Literal["research_off", "runs_used", "budget"]
 DestinationKind = Literal["community", "event", "publication", "marketplace", "other"]
 Eligibility = Literal["unknown", "allowed", "not_allowed"]
 
+# Why a seller skipped a campaign post (Dec 28, the growth memory's signals). Optional.
+SkipReason = Literal["not_my_voice", "not_true", "wrong_audience", "no_time", "other"]
+
 CAMPAIGN_ID_PATTERN = r"^cmp_[0-9a-f]{12}$"
 REQUEST_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 MAX_CAMPAIGNS = 12
@@ -167,6 +170,9 @@ class CampaignPostUpdateRequest(BaseModel):
     destination_source: Literal["seller"] | None = None
     photo_url: str | None = Field(default=None, max_length=500)
     status: Literal["draft", "posted", "skipped"] | None = None
+    # Kept only with a skip (this one, or the post is already skipped), next to `skipped_at`.
+    # Bringing the post back clears both.
+    skip_reason: SkipReason | None = None
     expected_owner: str | None = Field(default=None, max_length=120)
     expected_version: int | None = None
 
@@ -258,11 +264,21 @@ class MarketComparison(BaseModel):
     checked_at: str | None = None
 
 
+ChannelSource = Literal["first_post", "access", "preset", "audience", "scan", "fallback"]
+
+
 class MarketProposal(BaseModel):
     """What a new campaign for this audience would start with."""
 
     channel: str
     offer_ref: str = ""
+    # Where the channel came from (Dec 28, `campaigns.channel_choice`): setup's first posts, the
+    # seller's saved channels, research's main channel, where the audience is, the seller's
+    # scanned pages, or the Instagram fallback when nothing is known.
+    channel_source: ChannelSource = "fallback"
+    # True for the fallback and for research's main channel given without a page, so Market can
+    # say the channel is our guess.
+    channel_guess: bool = True
 
 
 class MarketOpportunity(BaseModel):
