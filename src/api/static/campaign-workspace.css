@@ -534,6 +534,129 @@
   align-items: center;
 }
 
+.cw-offer-reading {
+  margin-top: 2px;
+  padding: 6px 10px;
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-stone);
+  border: 1px solid var(--gs-color-line);
+}
+
+.cw-proposal-channel {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.cw-guess-pill {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+}
+
+.cw-post-angle-reason,
+.cw-post-skip-reason {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: var(--gs-color-ink);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.cw-post-skip-reason {
+  color: var(--gs-color-muted);
+  font-weight: 600;
+}
+
+.cw-post-evidence-wrap {
+  margin-top: 4px;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.cw-post-evidence-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cw-post-evidence-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 5px 8px;
+  border-radius: var(--gs-rounded-sm);
+  background: var(--gs-color-surface);
+  border: 1px solid var(--gs-color-line);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cw-post-evidence-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--gs-rounded-pill);
+  background: var(--gs-color-mint);
+  color: var(--gs-color-primary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.cw-post-evidence-text {
+  color: var(--gs-color-ink);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cw-post-evidence-link {
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.cw-post-evidence-more > summary {
+  cursor: pointer;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--gs-color-muted);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+.cw-skip-reason-row {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cw-skip-chip {
+  min-height: 44px;
+  border-radius: var(--gs-rounded-pill);
+  background: var(--gs-color-surface);
+  color: var(--gs-color-ink);
+  font-size: 0.8125rem;
+}
+
+.cw-skip-chip[aria-pressed='true'] {
+  border-color: var(--gs-color-primary);
+  background: var(--gs-color-mint);
+  color: var(--gs-color-primary);
+}
+
+.cw-skip-chip:focus-visible {
+  outline: 3px solid var(--gs-color-focus);
+  outline-offset: 2px;
+}
+
 .cw-form-panel {
   padding: var(--gs-space-4);
   border-radius: var(--gs-rounded-md);

@@ -75,6 +75,25 @@
       'Today is at its free setup limit. You can still edit saved drafts or write your own for free.',
   };
 
+  const SKIP_REASON_OPTIONS = [
+    { key: 'not_my_voice', label: 'Not my voice' },
+    { key: 'not_true', label: 'Not true for me' },
+    { key: 'wrong_audience', label: 'Wrong audience' },
+    { key: 'no_time', label: 'No time right now' },
+    { key: 'other', label: 'Other' },
+  ];
+
+  const SKIP_REASON_LABELS = Object.fromEntries(SKIP_REASON_OPTIONS.map((o) => [o.key, o.label]));
+
+  const POST_EVIDENCE_LABELS = {
+    fact: 'From your page',
+    buyer_search: 'Buyer search',
+    competitor: 'Similar business',
+    audience: 'Our reading',
+  };
+
+  const EVIDENCE_KIND_PRIORITY = { fact: 0, buyer_search: 1, competitor: 2, audience: 3 };
+
   const CMP_ID_RE = /^cmp_[0-9a-f]{12}$/;
 
   let loadSeq = 0;
@@ -133,6 +152,100 @@
     } catch (_) {
       return String(url || '');
     }
+  }
+
+  function shortHostPath(url) {
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.replace(/^www\./i, '');
+      const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+      const full = path ? `${host}${path}` : host;
+      return full.length > 42 ? `${full.slice(0, 39)}...` : full;
+    } catch (_) {
+      return shortHost(url);
+    }
+  }
+
+  function structureFollowsWords(post) {
+    if (!post || typeof post !== 'object') return false;
+    const sName = String(post.structure_name || '').trim();
+    if (!sName || post.cell_match === 'none') return false;
+    const asks = Array.isArray(post.structure_asks) ? post.structure_asks.filter(Boolean) : [];
+    const steps = asks.length
+      ? asks
+      : Array.isArray(post.structure_steps)
+      ? post.structure_steps.filter(Boolean)
+      : [];
+    const fillable = steps.length > 1 ? steps.length - 1 : steps.length;
+    const lineSources = Array.isArray(post.line_sources) ? post.line_sources.filter(Boolean) : [];
+    if (lineSources.length) {
+      const realStepSources = lineSources.filter(
+        (s) => s === 'suggestion' || s === 'own_words' || s === 'ask'
+      );
+      if (!realStepSources.length) return false;
+      if (fillable > 0 && lineSources.length < fillable) return false;
+      return true;
+    }
+    const hSrc = String(post.hook_source || '').toLowerCase();
+    const cSrc = String(post.caption_source || '').toLowerCase();
+    if (hSrc === 'fact' || cSrc === 'fact') return false;
+    return Boolean(hSrc || cSrc);
+  }
+
+  function renderPostEvidenceItems(items) {
+    const valid = (Array.isArray(items) ? items : [])
+      .filter((item) => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim())
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const pa = EVIDENCE_KIND_PRIORITY[a.item.kind] ?? 9;
+        const pb = EVIDENCE_KIND_PRIORITY[b.item.kind] ?? 9;
+        return pa !== pb ? pa - pb : a.idx - b.idx;
+      })
+      .map((entry) => entry.item);
+    if (!valid.length) return null;
+
+    const buildList = (slice, attrs = {}) => {
+      const ul = el('ul', { class: 'cw-post-evidence-list', ...attrs });
+      slice.forEach((item) => {
+        const kind = String(item.kind || '').trim();
+        const text = String(item.text || '').trim();
+        const li = el('li', {
+          class: 'cw-post-evidence-item',
+          'data-post-evidence-kind': kind || 'note',
+        });
+        li.appendChild(
+          el('span', { class: 'cw-post-evidence-tag' }, POST_EVIDENCE_LABELS[kind] || 'Saved note')
+        );
+        li.appendChild(el('span', { class: 'cw-post-evidence-text' }, text));
+        const safeUrl = safeHttpUrl(item.source_url || '');
+        if (safeUrl) {
+          li.appendChild(
+            el(
+              'a',
+              {
+                class: 'cw-link cw-post-evidence-link',
+                href: safeUrl,
+                target: '_blank',
+                rel: 'noopener noreferrer',
+              },
+              shortHostPath(safeUrl)
+            )
+          );
+        }
+        ul.appendChild(li);
+      });
+      return ul;
+    };
+
+    const wrap = el('div', { class: 'cw-post-evidence-wrap', 'data-campaign-post-evidence': '' });
+    wrap.appendChild(buildList(valid.slice(0, 4)));
+    if (valid.length > 4) {
+      const more = el('details', { class: 'cw-post-evidence-more' });
+      more.appendChild(el('summary', {}, `More evidence (${valid.length - 4})`));
+      more.appendChild(buildList(valid.slice(4)));
+      wrap.appendChild(more);
+    }
+    return wrap;
   }
 
   const EVIDENCE_CHANNEL_LABELS = {
@@ -1257,6 +1370,89 @@
     }
   }
 
+  async function setCampaignPostSkipReason(campaign, post, reasonKey, btn) {
+    const ownerAtStart = activeOwner;
+    if (
+      !ownerAtStart ||
+      !isSameActiveOwner(ownerAtStart) ||
+      !campaign?.id ||
+      !post?.id ||
+      !SKIP_REASON_LABELS[reasonKey]
+    ) {
+      return;
+    }
+    if (String(post.skip_reason || '').trim() === reasonKey) return;
+    const guard = window.museModes?.bindAsyncGuard?.() || { isCurrent: () => true };
+    campaignsStatusMsg = '';
+    campaignsStatusIsError = false;
+    if (btn) {
+      btn.disabled = true;
+      btn.setAttribute('aria-busy', 'true');
+    }
+    try {
+      const resp = await fetch(
+        `/api/v1/campaigns/${encodeURIComponent(campaign.id)}/posts/${encodeURIComponent(post.id)}`,
+        {
+          method: 'PATCH',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-Muse-Owner': ownerAtStart },
+          body: JSON.stringify({
+            skip_reason: reasonKey,
+            expected_owner: ownerAtStart,
+            expected_version: workspaceVersion,
+          }),
+        }
+      );
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      const data = await resp.json().catch(() => ({}));
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      if (resp.status === 409 && typeof data?.server_version === 'number') {
+        const prevVersion = workspaceVersion;
+        publishVersion(data.server_version);
+        campaignConflict = {
+          campaignId: campaign.id,
+          label: `Save skip reason on ${campaign.audience_name || 'this campaign'}`,
+          previousVersion: prevVersion,
+          serverVersion: data.server_version,
+          detail:
+            typeof data?.detail === 'string'
+              ? data.detail
+              : 'Your workspace changed in another tab.',
+          retryFn: (retryBtn) => setCampaignPostSkipReason(campaign, post, reasonKey, retryBtn),
+        };
+        await reloadMarketAndCampaigns(ownerAtStart, guard);
+        renderCampaigns();
+        return;
+      }
+      if (!resp.ok) {
+        campaignsStatusMsg =
+          typeof data?.detail === 'string' && data.detail.trim()
+            ? data.detail.trim()
+            : 'We could not save that skip reason right now. Try again.';
+        campaignsStatusIsError = true;
+        renderCampaigns();
+        return;
+      }
+      campaignConflict = null;
+      if (typeof data?.version === 'number') publishVersion(data.version);
+      await reloadMarketAndCampaigns(ownerAtStart, guard);
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      campaignsStatusMsg = `Saved skip reason: ${SKIP_REASON_LABELS[reasonKey]}.`;
+      campaignsStatusIsError = false;
+      renderCampaigns();
+    } catch (_) {
+      if (!guard.isCurrent() || !isSameActiveOwner(ownerAtStart)) return;
+      campaignsStatusMsg = 'We could not reach the server to save that skip reason. Try again.';
+      campaignsStatusIsError = true;
+      renderCampaigns();
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.removeAttribute('aria-busy');
+      }
+    }
+  }
+
   // ---------- Market Rendering ----------
 
   function renderMarket() {
@@ -1396,6 +1592,15 @@
         const offerCard = el('article', { class: 'cw-panel', id: 'cwMarketOfferCard' });
         offerCard.appendChild(el('p', { class: 'cw-panel-label' }, 'Your offer'));
         offerCard.appendChild(el('h3', { class: 'cw-panel-title' }, offer.title));
+        const offerReading = String(
+          offer.reading || workspaceDoc?.preferences?.profile_meta?.research?.offer?.reading || ''
+        ).trim();
+        if (offerReading && offerReading.toLowerCase() !== String(offer.title).trim().toLowerCase()) {
+          const readP = el('p', { class: 'cw-kv cw-offer-reading', 'data-offer-reading': '' });
+          readP.appendChild(el('strong', {}, 'Our reading: '));
+          readP.appendChild(document.createTextNode(offerReading));
+          offerCard.appendChild(readP);
+        }
         const offerUrl = safeHttpUrl(offer.source_url || '');
         const obsLine = el('p', { class: 'cw-meta-line' });
         if (offerUrl && researchDate) {
@@ -1605,10 +1810,32 @@
 
         const proposedChannel = opp.proposed?.channel || '';
         const proposedOffer = opp.proposed?.offer_ref || offer?.title || '';
+        const presetMain = workspaceDoc?.preferences?.profile_meta?.research?.presets?.main_channel;
+        const proposedChannelGuess =
+          typeof opp.proposed?.channel_guess === 'boolean'
+            ? opp.proposed.channel_guess
+            : Boolean(
+                presetMain &&
+                  String(presetMain.value || '').toLowerCase() ===
+                    String(proposedChannel).toLowerCase() &&
+                  (presetMain.guessed === true ||
+                    presetMain.guess === true ||
+                    !safeHttpUrl(presetMain.source_url || ''))
+              );
         const propStrip = el('div', { class: 'cw-proposal-strip' });
-        const chSpan = el('span');
+        const chSpan = el('span', { class: 'cw-proposal-channel' });
         chSpan.appendChild(el('strong', {}, 'Proposed channel: '));
         chSpan.appendChild(document.createTextNode(channelLabel(proposedChannel)));
+        if (proposedChannelGuess) {
+          chSpan.appendChild(document.createTextNode(' '));
+          chSpan.appendChild(
+            el(
+              'span',
+              { class: 'cw-pill is-muted cw-guess-pill', 'data-channel-guess': 'true' },
+              'Our reading'
+            )
+          );
+        }
         propStrip.appendChild(chSpan);
         if (proposedOffer) {
           const offSpan = el('span');
@@ -2079,9 +2306,64 @@
         );
 
         const metaBits = [channelLabel(post.channel || campaign.channel)];
-        if (post.structure_name) metaBits.push(String(post.structure_name));
+        if (post.structure_name && structureFollowsWords(post)) {
+          metaBits.push(String(post.structure_name));
+        }
         if (action?.logged) metaBits.push('Result logged');
         info.appendChild(el('span', { class: 'cw-meta-line' }, metaBits.join(' · ')));
+
+        const angleReason = String(post.angle_reason || '').trim();
+        if (angleReason) {
+          const angleP = el('p', {
+            class: 'cw-post-angle-reason',
+            'data-campaign-post-angle-reason': '',
+          });
+          angleP.appendChild(el('strong', {}, 'Why this angle: '));
+          angleP.appendChild(document.createTextNode(angleReason));
+          info.appendChild(angleP);
+        }
+
+        const postEvidenceNode = renderPostEvidenceItems(post.evidence);
+        if (postEvidenceNode) info.appendChild(postEvidenceNode);
+
+        if (statusKey === 'skipped') {
+          const savedReason = String(post.skip_reason || '').trim();
+          if (savedReason && SKIP_REASON_LABELS[savedReason]) {
+            info.appendChild(
+              el(
+                'p',
+                {
+                  class: 'cw-post-skip-reason',
+                  'data-campaign-post-skip-reason': savedReason,
+                },
+                `Skip reason: ${SKIP_REASON_LABELS[savedReason]}`
+              )
+            );
+          }
+          const chipRow = el('div', {
+            class: 'cw-skip-reason-row',
+            role: 'group',
+            'aria-label': 'Why was this post skipped?',
+            'data-campaign-post-skip-chips': pid,
+          });
+          SKIP_REASON_OPTIONS.forEach(({ key, label }) => {
+            const chip = el(
+              'button',
+              {
+                type: 'button',
+                class: 'pf-btn pf-btn-outline pf-btn-sm cw-skip-chip',
+                'data-skip-reason-chip': key,
+                'aria-pressed': savedReason === key ? 'true' : 'false',
+              },
+              label
+            );
+            chip.addEventListener('click', () =>
+              setCampaignPostSkipReason(campaign, post, key, chip)
+            );
+            chipRow.appendChild(chip);
+          });
+          info.appendChild(chipRow);
+        }
 
         const rowActs = el('div', { class: 'cw-draft-actions' });
         rowActs.appendChild(

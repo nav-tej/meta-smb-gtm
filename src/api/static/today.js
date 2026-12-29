@@ -793,6 +793,129 @@
     }
   }
 
+  const SKIP_REASON_OPTIONS = [
+    { key: 'not_my_voice', label: 'Not my voice' },
+    { key: 'not_true', label: 'Not true for me' },
+    { key: 'wrong_audience', label: 'Wrong audience' },
+    { key: 'no_time', label: 'No time right now' },
+    { key: 'other', label: 'Other' },
+  ];
+  const SKIP_REASON_LABELS = Object.fromEntries(SKIP_REASON_OPTIONS.map(o => [o.key, o.label]));
+  const DEPRIORITIZING_SKIP_REASONS = new Set(['not_my_voice', 'not_true']);
+  const DRAFT_EVIDENCE_LABELS = {
+    fact: 'From your page',
+    buyer_search: 'Buyer search',
+    competitor: 'Similar business',
+    audience: 'Our reading',
+  };
+  const LINE_SOURCE_LABELS = {
+    suggestion: 'Suggested',
+    own_words: 'Your words',
+    ask: 'Your turn',
+    fact: 'Saved fact',
+  };
+
+  function shortEvidenceSource(url) {
+    const clean = safeURL(url);
+    if (!clean) return '';
+    try {
+      const parsed = new URL(clean);
+      const host = parsed.hostname.replace(/^www\./i, '');
+      const path = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '';
+      const full = path ? `${host}${path}` : host;
+      return full.length > 42 ? `${full.slice(0, 39)}...` : full;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function structureFollowsWords(post) {
+    if (!post || typeof post !== 'object') return false;
+    const sName = String(post.structure_name || '').trim();
+    if (!sName || post.cell_match === 'none') return false;
+    const asks = Array.isArray(post.structure_asks) ? post.structure_asks.filter(Boolean) : [];
+    const steps = asks.length
+      ? asks
+      : (Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : []);
+    const fillable = steps.length > 1 ? steps.length - 1 : steps.length;
+    const lineSources = Array.isArray(post.line_sources) ? post.line_sources.filter(Boolean) : [];
+    if (lineSources.length) {
+      const realStepSources = lineSources.filter(
+        s => s === 'suggestion' || s === 'own_words' || s === 'ask'
+      );
+      if (!realStepSources.length) return false;
+      if (fillable > 0 && lineSources.length < fillable) return false;
+      return true;
+    }
+    const hSrc = String(post.hook_source || '').toLowerCase();
+    const cSrc = String(post.caption_source || '').toLowerCase();
+    if (hSrc === 'fact' || cSrc === 'fact') return false;
+    return Boolean(hSrc || cSrc);
+  }
+
+  function renderSkipReasonBar(post) {
+    const bar = $('skipReasonBar');
+    if (!bar || typeof document.createElement !== 'function') return;
+    const show = Boolean(
+      campaignPostState
+      && post
+      && String(post.status || '').toLowerCase() === 'skipped'
+      && !isEffectiveSample()
+    );
+    bar.hidden = !show;
+    bar.replaceChildren?.();
+    if (!show) return;
+
+    const currentReason = String(post.skip_reason || '').trim();
+    const prompt = document.createElement('p');
+    prompt.className = 'today-skip-reason-prompt';
+    prompt.textContent = 'Why skip this? (optional)';
+    bar.append(prompt);
+
+    const chips = document.createElement('div');
+    chips.className = 'today-skip-reason-chips';
+    SKIP_REASON_OPTIONS.forEach(({ key, label }) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quiet today-skip-chip';
+      btn.setAttribute('data-skip-reason', key);
+      btn.setAttribute('aria-pressed', String(currentReason === key));
+      btn.textContent = label;
+      btn.disabled = Boolean(state.busy);
+      btn.addEventListener('click', async () => {
+        if (state.busy || !campaignPostState || isCampaignPostReadOnly()) return;
+        const active = String(campaignPostState.serverPost?.skip_reason || '').trim();
+        if (active === key) return;
+        lock(true);
+        try {
+          const res = await patchCampaignPost({ skip_reason: key });
+          if (!res.ok) return;
+          if (campaignPostState?.serverPost && !campaignPostState.serverPost.skip_reason) {
+            campaignPostState.serverPost = { ...campaignPostState.serverPost, skip_reason: key };
+          }
+          persist();
+          render();
+        } finally {
+          lock(false);
+        }
+      });
+      chips.append(btn);
+    });
+    bar.append(chips);
+
+    if (currentReason && SKIP_REASON_LABELS[currentReason]) {
+      const saved = document.createElement('p');
+      saved.className = 'today-skip-reason-status';
+      saved.setAttribute('data-skip-reason-status', currentReason);
+      saved.setAttribute('role', 'status');
+      saved.setAttribute('aria-live', 'polite');
+      saved.textContent = DEPRIORITIZING_SKIP_REASONS.has(currentReason)
+        ? `Saved: ${SKIP_REASON_LABELS[currentReason]}. We'll try a different angle next time.`
+        : `Saved: ${SKIP_REASON_LABELS[currentReason]}.`;
+      bar.append(saved);
+    }
+  }
+
   function renderCampaignPostEvidence(container, evidence, draft) {
     if (!container || typeof document.createElement !== 'function') return;
     const researchDate = formatMonthDay(evidence?.researchCheckedAt);
@@ -802,7 +925,13 @@
       && evidence.experiment.channel === draft.channel && draft.channel === state.channel
       && (!draft.goal || draft.goal === evidence.experiment.goal)
       ? evidence.experiment : null;
-    const key = JSON.stringify({ researchDate, lastResult, logHref, experiment });
+    const lineSources = Array.isArray(draft?.line_sources)
+      ? draft.line_sources.filter(s => typeof s === 'string' && s.trim())
+      : [];
+    const draftEvidence = Array.isArray(draft?.evidence)
+      ? draft.evidence.filter(item => item && typeof item === 'object' && typeof item.text === 'string' && item.text.trim())
+      : [];
+    const key = JSON.stringify({ researchDate, lastResult, logHref, experiment, lineSources, draftEvidence });
     if (!container.hidden && container.dataset?.evidenceKey === key) return;
 
     container.hidden = false;
@@ -813,6 +942,59 @@
     heading.className = 'eyebrow';
     heading.textContent = 'What this is based on';
     container.append(heading);
+
+    if (lineSources.length) {
+      const sourceRow = document.createElement('div');
+      sourceRow.className = 'today-cpost-line-sources';
+      sourceRow.setAttribute('data-draft-line-sources', '');
+      lineSources.forEach((src, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'today-cpost-source-chip';
+        chip.setAttribute('data-line-source', src);
+        const lineName = idx === 0 ? 'Opening' : `Line ${idx + 1}`;
+        const label = LINE_SOURCE_LABELS[src] || src;
+        chip.textContent = `${lineName}: ${label}`;
+        sourceRow.append(chip);
+      });
+      container.append(sourceRow);
+    }
+
+    if (draftEvidence.length) {
+      const list = document.createElement('ul');
+      list.className = 'today-cpost-evidence-list';
+      list.setAttribute('data-draft-evidence-list', '');
+      draftEvidence.forEach((item) => {
+        const kind = String(item.kind || '').trim();
+        const text = String(item.text || '').trim();
+        if (!text) return;
+        const li = document.createElement('li');
+        li.className = 'today-cpost-evidence-item';
+        li.setAttribute('data-evidence-kind', kind || 'note');
+
+        const tag = document.createElement('span');
+        tag.className = 'today-cpost-evidence-tag';
+        tag.textContent = DRAFT_EVIDENCE_LABELS[kind] || 'Saved note';
+
+        const body = document.createElement('span');
+        body.className = 'today-cpost-evidence-text';
+        body.textContent = text;
+        li.append(tag, body);
+
+        const safeSource = safeURL(item.source_url || '');
+        if (safeSource) {
+          const link = document.createElement('a');
+          link.className = 'today-cpost-evidence-source';
+          link.setAttribute('data-evidence-source-link', '');
+          link.href = safeSource;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          link.textContent = shortEvidenceSource(safeSource);
+          li.append(link);
+        }
+        list.append(li);
+      });
+      if (list.children.length) container.append(list);
+    }
 
     if (researchDate) {
       const researchLine = document.createElement('p');
@@ -898,6 +1080,7 @@
           evidenceBox.replaceChildren?.();
         }
       }
+      renderSkipReasonBar(null);
       if (skipBtn) skipBtn.hidden = true;
       if (bringBackBtn) bringBackBtn.hidden = true;
       if (markBtn) markBtn.hidden = false;
@@ -910,6 +1093,7 @@
     const postedDate = status === 'posted' ? shortDate(post.posted_at || '') : '';
     const match = String(post.cell_match || 'none');
     const isRevisit = Boolean(post.revisit);
+    const angleReason = String(post.angle_reason || '').trim();
 
     if (guide && typeof document.createElement === 'function') {
       guide.hidden = false;
@@ -947,7 +1131,18 @@
         guide.append(suggested);
       }
 
-      if (isRevisit) {
+      if (angleReason) {
+        const reasonP = document.createElement('p');
+        reasonP.className = 'today-cpost-angle-reason';
+        reasonP.setAttribute('data-cpost-angle-reason', 'true');
+        if (isRevisit) reasonP.setAttribute('data-cpost-revisit', 'true');
+        const strong = document.createElement('strong');
+        strong.textContent = 'Why this angle: ';
+        const textSpan = document.createElement('span');
+        textSpan.textContent = angleReason;
+        reasonP.append(strong, textSpan);
+        guide.append(reasonP);
+      } else if (isRevisit) {
         const rev = document.createElement('p');
         rev.className = 'today-cpost-revisit';
         rev.setAttribute('data-cpost-revisit', 'true');
@@ -962,11 +1157,21 @@
       const steps = asks.length
         ? asks
         : (Array.isArray(post.structure_steps) ? post.structure_steps.filter(Boolean) : []);
-      if (sName) {
+      if (sName && match !== 'none') {
         const titleP = document.createElement('p');
+        const follows = structureFollowsWords(post);
+        titleP.setAttribute('data-cpost-structure-label', follows ? 'follows' : 'guide-only');
         const strong = document.createElement('strong');
-        strong.textContent = `Structure: ${sName}`;
-        titleP.append(strong);
+        if (follows) {
+          strong.textContent = `Structure: ${sName}`;
+          titleP.append(strong);
+        } else {
+          strong.textContent = `Guide for this angle: ${sName}`;
+          const noteSpan = document.createElement('span');
+          noteSpan.className = 'today-cpost-muted';
+          noteSpan.textContent = " (these words don't follow every step yet)";
+          titleP.append(strong, noteSpan);
+        }
         guide.append(titleP);
       }
       if (steps.length) {
@@ -996,6 +1201,8 @@
         guide.append(skNote);
       }
     }
+
+    renderSkipReasonBar(post);
 
     const postedEl = $('postedStatus');
     const logEl = $('logResultLink');
@@ -4296,5 +4503,5 @@
   }
 
   fetch('/api/v1/readiness').then(response => response.json()).then(data => { state.readiness = data; syncAccountLive(); }).catch(() => { if ($('readinessNote')) $('readinessNote').textContent = 'Could not check server configuration. Your draft is still available.'; });
-  window.museDailySnapshot = () => JSON.parse(JSON.stringify({ product: state.product, channel: state.channel, format: state.format, copy: currentCopy(), cta: state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta || ''), why_this: state.why_this, idea_id: state.idea_id, plan: currentPlan(), performance: state.performance, imageMode: state.imageMode, imageMeta: state.imageMeta, imageFrame: state.imageFrame, source: state.source, campaignId: state.campaignId, setupPostId: state.setupPostId, campaignPostId: state.campaignPostId, campaignPostStatus: campaignPostState?.serverPost?.status || null, campaignPostStructureId: campaignPostState?.serverPost?.structure_id || null, campaignPostCellMatch: campaignPostState?.serverPost?.cell_match || null, campaignPostRevisit: Boolean(campaignPostState?.serverPost?.revisit), postState: currentPostState() }));
+  window.museDailySnapshot = () => JSON.parse(JSON.stringify({ product: state.product, channel: state.channel, format: state.format, copy: currentCopy(), cta: state.campaignPostId ? state.cta : (state.cta || currentPost()?.cta || ''), why_this: state.why_this, idea_id: state.idea_id, plan: currentPlan(), performance: state.performance, imageMode: state.imageMode, imageMeta: state.imageMeta, imageFrame: state.imageFrame, source: state.source, campaignId: state.campaignId, setupPostId: state.setupPostId, campaignPostId: state.campaignPostId, campaignPostStatus: campaignPostState?.serverPost?.status || null, campaignPostSkipReason: campaignPostState?.serverPost?.skip_reason || null, campaignPostStructureId: campaignPostState?.serverPost?.structure_id || null, campaignPostCellMatch: campaignPostState?.serverPost?.cell_match || null, campaignPostRevisit: Boolean(campaignPostState?.serverPost?.revisit), postState: currentPostState() }));
 })();
