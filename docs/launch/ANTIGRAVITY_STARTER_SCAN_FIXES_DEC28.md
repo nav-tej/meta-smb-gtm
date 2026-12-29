@@ -35,3 +35,22 @@ Scope: `MAKE_IT_REAL_DEC28.md` fixes 9 and 10 (taken while Claude is out until D
 - Launch audits: `launch_account_audit.py` 27/27, `launch_browser_audit.py` 20/20.
 - 8/8 Node UI contracts: passed.
 - Mutations (`/Users/nav/muse-worktrees/.coordinator/mutations/starter_and_scan_fixes_mutations.py`): 14/14 caught, byte-for-byte restored, unmutated re-verify passed.
+
+## Dec 29 follow-up for Open in Create
+
+On `eb3c2cf`, Setup kept the scanned photo and Instagram caption, but Create cleared the photo
+and restored the buyer URL in the caption. The local follow-up on `codex/starter-handoff-dec29`
+changes how Create reads the starter from the current owner's browser storage.
+
+- Instagram keeps the destination in the editor and uses one link-in-bio cue in the caption.
+  LinkedIn and Facebook keep the buyer URL in the copy. Reply-only starters have no link.
+- Create loads a public photo anonymously without a referrer. Canvas export requires the image
+  host to allow cross-origin access. If the image cannot load, Create offers upload and keeps
+  the words. Reopening a starter preserves the seller's edits.
+- `tests/test_starter_and_scan_fixes_dec28.py` follows the Open in Create link from Setup at
+  375 and 1440 px. It checks the canvas pixels, PNG download, clipboard, buyer destination,
+  device edits and private visitor text with a synthetic shop and intercepted photo.
+  `tests/test_starter_in_create_e2e.py` covers bad and unavailable photos and links per channel.
+- The `today.js` cache pin is `20261229-sh1`. When integrating the draft evidence work, retain
+  its separate CSS and campaign workspace pins and use one fresh script pin across all pages
+  and version tests.

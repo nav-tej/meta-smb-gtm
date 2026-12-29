@@ -18,7 +18,7 @@ Fix 10 (scan accuracy):
 
 Fix 9 (starter post worth posting, E2E at 375 and 1440 px on 127.0.0.1):
 - Opening uses the service description or About story sentence (never just the bare title).
-- Scanned photo renders in the starter preview and is saved in the handoff.
+- The scanned photo survives Open in Create and exports on the downloaded post.
 - Instagram starter captions never put a raw URL in `#demoPreviewAction` or copied text;
   they say "(link in bio)." and display the URL separately in `#demoPreviewBioLink`.
 - Third-party buyer links (e.g. Fine Art America, Calendly) are labelled with their host
@@ -283,10 +283,9 @@ def test_starter_post_worth_posting_and_home_setup_kind_agree_e2e() -> None:
         "harborlane.test": CONSULTING_PAGES,
         "signalpier.test": CONSULTING_BARE_PAGES,
     }
-    tiny_png = (
-        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x02\x00\x00\x00\x02"
-        b"\x08\x02\x00\x00\x00\xfd\xd4\x9as\x00\x00\x00\x0eIDATx\x9cc\xf8\xcf\xc0"
-        b"\x00\x00\x03\x01\x01\x00\x18\xdd\x8d\xb0\x00\x00\x00\x00IEND\xaeB`\x82"
+    # Two opaque red pixels per row. The canvas check below catches lost or blocked photos.
+    tiny_png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="
     )
 
     with pytest.MonkeyPatch.context() as mp:
@@ -413,6 +412,32 @@ def no_overflow(page, label, w):
     ov = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
     assert ov <= 2, f"Overflow on {{label}}@{{w}}: {{ov}}px"
 
+def save_and_review(ctx, page):
+    page.evaluate("() => {{ const a = window.museAccount; if (a) window.museAccount = Object.assign({{}}, a, {{ open: () => {{}} }}); }}")
+    page.click("#demoSaveStarterBtn")
+    handoff = page.evaluate("() => JSON.parse(localStorage.getItem('muse.signup_handoff.v1'))")
+
+    ctx.add_cookies([{{"name": "muse_e2e_user", "value": "u-fix9", "url": BASE}}])
+    page.goto(BASE + "/welcome", wait_until="networkidle")
+    page.wait_for_selector("#wkStarterYes", timeout=15000)
+    page.click("#wkStarterYes")
+    page.wait_for_selector("#wkStarterPanel[data-state=review]", timeout=10000)
+    return handoff
+
+def open_in_create(page):
+    page.add_init_script('''
+        window.__copied = [];
+        Object.defineProperty(navigator, 'clipboard', {{value: {{writeText: async text => window.__copied.push(text)}}}});
+        localStorage.setItem('muse.autoimport.tried.v1:u-fix9', 'today,create');
+    ''')
+    requests = []
+    page.on("request", lambda req: requests.append(req))
+    assert page.get_attribute("#wkStarterOpenCreate", "href") == "/today?from=starter"
+    page.click("#wkStarterOpenCreate")
+    page.wait_for_function("() => window.museDailySnapshot?.().source === 'From your starter post'")
+    assert page.url == BASE + "/today", page.url
+    return requests
+
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
     try:
@@ -424,7 +449,7 @@ with sync_playwright() as p:
             # Serve the synthetic scanned photo inline so the <img> loads cleanly offline.
             page.route(
                 "https://marigoldcanvas.test/img/*",
-                lambda r: r.fulfill(status=200, body=PNG_BYTES, content_type="image/png"),
+                lambda r: r.fulfill(status=200, body=PNG_BYTES, content_type="image/png", headers={{"Access-Control-Allow-Origin": "*"}}),
             )
             page.route(
                 lambda u: u.startswith("http") and not u.startswith(BASE) and not u.startswith("https://marigoldcanvas.test/img/"),
@@ -464,19 +489,14 @@ with sync_playwright() as p:
             assert "fineartamerica.com" not in source_text, source_text
             no_overflow(page, "art starter", width)
 
+            # The visitor adds words the scanned profile and its recommendations never saw.
+            private_edit = "I painted this for a winter studio afternoon."
+            page.fill("#demoPreviewOpening", opening + " " + private_edit)
             # Save starter and verify photo_url + Instagram caption in /welcome.
-            page.evaluate("() => {{ const a = window.museAccount; if (a) window.museAccount = Object.assign({{}}, a, {{ open: () => {{}} }}); }}")
-            page.click("#demoSaveStarterBtn")
-            handoff = page.evaluate("() => JSON.parse(localStorage.getItem('muse.signup_handoff.v1'))")
+            handoff = save_and_review(ctx, page)
             assert handoff["starter"]["photo_url"] == "https://marigoldcanvas.test/img/golden-cypress.jpg"
-
-            # Verify /welcome agrees on "art or handmade work" AND omits raw URL from IG starter copy.
-            ctx.add_cookies([{{"name": "muse_e2e_user", "value": "u-fix9", "url": BASE}}])
-            page.goto(BASE + "/welcome", wait_until="networkidle")
-            page.wait_for_selector("#wkStarterYes", timeout=15000)
-            page.click("#wkStarterYes")
-            page.wait_for_selector("#wkStarterPanel[data-state=review]", timeout=10000)
             wk_post = page.inner_text("#wkStarterPost")
+            assert private_edit in wk_post
             assert "(link in bio)." in wk_post and "fineartamerica.com" not in wk_post, wk_post
             assert "Link for your bio" in page.inner_text("#wkStarterPanel")
             page.fill("#wkWorkLink", "https://marigoldcanvas.test/")
@@ -488,6 +508,32 @@ with sync_playwright() as p:
                 page.wait_for_selector("#wkScreenProfile:not([hidden])", timeout=10000)
             assert "art or handmade work" in page.inner_text("#wkKindGuess")
             no_overflow(page, "welcome art", width)
+
+            # Take the actual owner-scoped link. Keep the customer destination separate on IG.
+            requests = open_in_create(page)
+            assert page.get_attribute("#destinationLink", "href") == handoff["starter"]["action"]["url"]
+            hook, caption = page.input_value("#postHook"), page.input_value("#postCaption")
+            assert caption.endswith(action_text) and "http" not in caption, caption
+            assert " ".join((hook + " " + caption).split()) == " ".join(wk_post.split())
+            assert page.is_hidden("#noPhoto")
+            page.wait_for_function("() => document.querySelector('#postCanvas').getContext('2d').getImageData(540, 540, 1, 1).data.join(',') === '255,0,0,255'")
+            page.check("#reviewed")
+            with page.expect_download(timeout=10000) as download:
+                page.click("#getPost")
+            assert download.value.suggested_filename.endswith(".png") and not download.value.failure()
+            page.wait_for_function("() => window.__copied.length === 1")
+            assert page.evaluate("() => window.__copied[0]") == hook + "\\n\\n" + caption
+            photos = [r for r in requests if r.url == handoff["starter"]["photo_url"]]
+            assert photos and all(r.headers.get("origin") == BASE and "referer" not in r.headers for r in photos)
+            for r in requests:
+                assert private_edit not in (r.post_data or "") and "afternoon" not in r.url
+                assert handoff["starter"]["flow_id"] not in r.url + (r.post_data or "")
+            no_overflow(page, "create art", width)
+            page.fill("#postCaption", "My edited caption (link in bio).")
+            page.goto(BASE + "/today?from=starter", wait_until="networkidle")
+            assert page.input_value("#postCaption") == "My edited caption (link in bio)."
+            assert page.is_hidden("#noPhoto")
+            assert not errors, errors
             ctx.close()
 
             # 2. CONSULTING SITE (with service description AND bare-headings About fallback)
@@ -506,6 +552,21 @@ with sync_playwright() as p:
             assert "harborlane.test/book" in page.inner_text("#demoPreviewAction")
             assert "from your own site" in page.inner_text("#demoPreviewWhy")
             no_overflow(page, "consulting starter", width)
+
+            # Same path with a booking link. Keep it in the LinkedIn caption exactly once.
+            service = save_and_review(ctx, page)["starter"]
+            assert service["channel"] == "linkedin"
+            booking = service["action"]["url"]
+            assert "harborlane.test/book" in booking
+            open_in_create(page)
+            assert page.get_attribute("#destinationLink", "href") == booking
+            assert page.input_value("#postCaption").count(booking) == 1
+            page.check("#reviewed")
+            page.click("#copyOnly")
+            page.wait_for_function("() => window.__copied.length === 1")
+            copied = page.evaluate("() => window.__copied[0]")
+            assert copied.count(booking) == 1 and "link in bio" not in copied
+            ctx.clear_cookies()
 
             page.goto(BASE + "/", wait_until="networkidle")
             page.fill("#demoShopUrlInput", "https://signalpier.test/")
