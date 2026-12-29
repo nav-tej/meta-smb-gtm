@@ -463,7 +463,18 @@ This is a feature branch. Claude coordinates the separate release.
   - **In flight:** `claude/make-it-real-dec28` (setup calls) and `claude/real-drafts-dec28` (drafts and signals).
     Each keeps its status in its own `docs/launch/CLAUDE_*_DEC28.md`.
   - **Approved:** live Call 2 verification up to $0.20 total (Nav, Dec 28).
-- Production (`meta-smb-gtm.vercel.app`) runs `5418ad8`, deployment `dpl_HK4LVZF1K7NKQ7aDccKSqd8UGMLR` (`meta-smb-6ci5j1id1`), released Dec 28 (about 2 PM PT) as PR #83 by Claude. Nav: "release it".
+- Production (`meta-smb-gtm.vercel.app`) runs `9358671`, deployment `dpl_BRk125d8dSB7kFiDnTTjY17zhTWd` (`meta-smb-uhvr9lbhe`), released Dec 29 (12:56 PM PT) as PR #100 by Antigravity. Nav: "release 9358671".
+  - **Before, on `8407234` / `9358671` (zero `src/` diff between them):**
+    - gate 2,943 passed and 1 failed on `8407234` (`test_typed_results_ui_e2e.py` UTC-vs-local month boundary), fixed in `4d22fec` and re-passed 4/4 on `9358671`;
+    - audits 27/27 and 20/20;
+    - 10 Node contracts (8 existing plus `growth_memory_ui_contract.cjs` and `voice_ui_contract.cjs`);
+    - mutations: 8/8 review hardening (`review_hardening_dec29_mutations.py`), plus all combined feature mutation suites green;
+    - preview 28/28 (`meta-smb-4aene4khq`, cron off);
+    - free two-seller offline replay eval (`$0.00` spend): passed.
+  - **After:** `release_check.py --logs --cron on` 29/29, no 5xx. Production serves `today.js` `20261229-rc1`, `welcome.js` `20261229-rc1`, `campaign-workspace.js` `20261228-ev1`, `voice-editor.js` `20261229-ve2`, `voice-feedback.js` `20261229-vf2`, and `growth-memory.js` `20261229-gm2`.
+  - **Contents:** PR #99 (merges all 13 Dec 27-29 PRs #85 and #87-#98: Codex return visits, Make It Real setup & real campaign drafts, Voice P1 editor/fit/feedback, draft evidence & skip reasons, starter & scan accuracy fixes + photo/IG handoff, Growth Memory P1, what-works cohort report & dated competitor lines, billed-failures SQL drafted NOT APPLIED, analytics lineage labels & Home Next test row, plus Codex `memory-review-dec29` and Voice API/UI security/session hardening). Follow-up PRs open into integration: PR #101 (Growth Memory P1 wiring across all 6 live runs + closed Voice/Memory loop) and PR #102 (Growth Memory P2 paid refresh behind `GROWTH_MEMORY_LIVE=false` + weekly email section).
+  - **Rollback:** `vercel rollback meta-smb-6ci5j1id1-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `5418ad8`, deployment `dpl_HK4LVZF1K7NKQ7aDccKSqd8UGMLR` (`meta-smb-6ci5j1id1`), released Dec 28 (about 2 PM PT) as PR #83 by Claude. Nav: "release it".
   - **Before, on `5418ad8`:**
     - gate 2,661 passed and 1 failed: the research journey browser test, a 10 s wait under load, which passed
       3 of 3 alone;
