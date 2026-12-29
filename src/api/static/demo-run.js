@@ -271,6 +271,32 @@
     }
   }
 
+  function linkHost(href) {
+    try {
+      return new URL(href).hostname.toLowerCase().replace(/^www\./, '');
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function isSameSiteHost(urlA, urlB) {
+    const a = linkHost(urlA);
+    const b = linkHost(urlB);
+    return Boolean(a && b && (a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`)));
+  }
+
+  function firstSentence(text, max) {
+    const cleaned = cleanText(text, max * 2);
+    if (!cleaned) return '';
+    const match = cleaned.match(/^(.+?[.!?])(?=\s|$)/);
+    const sentence = match ? match[1].trim() : cleaned;
+    return sentence.length <= max ? sentence : `${sentence.slice(0, max - 3).replace(/\s+\S*$/, '')}...`;
+  }
+
+  function isInstagramChannel(channel) {
+    return String(channel || '').toLowerCase() === 'instagram';
+  }
+
   function cleanText(raw, max) {
     return String(raw ?? '')
       .replace(/[\u0000-\u001f\u007f]+/g, ' ')
@@ -416,24 +442,38 @@
   }
 
   function emptyFacts() {
-    return { offers: [], cta: null, free: null, contacts: {}, channels: [], signup: null, buyer: null };
+    return { offers: [], cta: null, free: null, contacts: {}, channels: [], signup: null, buyer: null, about: '' };
   }
 
   function readFacts(scan) {
+    const siteUrl = safeHttpHref(scan?.website_url || '');
     const sell = cardById(scan, 'what_you_sell');
     const offers = activeEntries(sell)
       .map((e) => {
         const title = cleanText(e.title || String(e.value || '').replace(/\s*\([^)]*\)\s*$/, ''), 120);
+        const rawSource = safeHttpHref(e.source_url || '');
+        const rawUrl = safeHttpHref(e.url || '');
+        // Only treat a URL on the scanned site as a page we actually read; external shop links
+        // (e.g. Fine Art America, Saatchi) were linked from the seller's page, not crawled.
+        let sourceUrl = rawSource || rawUrl;
+        if (siteUrl && sourceUrl && !isSameSiteHost(sourceUrl, siteUrl)) {
+          sourceUrl = siteUrl;
+        }
         return {
           key: String(e.key || ''),
           title,
           description: cleanText(e.data?.description, 240),
+          image: safeHttpHref(e.image || ''),
           url: buyerLink(e.url),
-          sourceUrl: safeHttpHref(e.source_url || e.url || ''),
+          sourceUrl,
         };
       })
       .filter((o) => o.title)
       .slice(0, 6);
+
+    const diff = cardById(scan, 'what_makes_you_different');
+    const aboutEntry = activeEntries(diff).find((e) => String(e.key || '') === 'story.about');
+    const about = aboutEntry ? firstSentence(aboutEntry.value || '', 220) : '';
 
     let cta = null;
     const main = sell?.main_offer;
@@ -484,7 +524,7 @@
         buyer = { text, from: who.confidence === 'inferred' || who.kind === 'interpretation' ? 'guess' : 'site' };
       }
     }
-    return { offers, cta, free, contacts, channels, signup, buyer };
+    return { offers, cta, free, contacts, channels, signup, buyer, about };
   }
 
   function guessGoal(kind) {
@@ -571,6 +611,7 @@
       title,
       // A renamed offer keeps its page and link, but not words written about something else.
       description: base && !preview.offerEdited ? base.description : '',
+      image: base && !preview.offerEdited ? base.image : '',
       url: base ? base.url : '',
       sourceUrl: base ? base.sourceUrl : '',
       fromScan: Boolean(base),
@@ -581,9 +622,14 @@
   function openingFor(offer) {
     if (!offer) return '';
     const end = /[.!?]$/.test(offer.title) ? '' : '.';
-    if (!offer.description) return `${offer.title}${end}`;
-    if (offer.description.toLowerCase().startsWith(offer.title.toLowerCase())) return offer.description;
-    return `${offer.title}${end} ${offer.description}`;
+    if (offer.description) {
+      if (offer.description.toLowerCase().startsWith(offer.title.toLowerCase())) return offer.description;
+      return `${offer.title}${end} ${offer.description}`;
+    }
+    if (offer.fromScan && !offer.edited && facts.about) {
+      return `${offer.title}${end} ${facts.about}`;
+    }
+    return `${offer.title}${end}`;
   }
 
   function replyAction(offer) {
@@ -637,9 +683,27 @@
   function reasonFor(offer, goal, action) {
     if (!offer) return '';
     const where = offer.fromScan ? `${offer.title} is on your ${pageWord(offer.key)}` : `You named ${offer.title}`;
+    const onIg = isInstagramChannel(preview.channel);
     let tail = 'so it needs the link buyers should use. Add it, or ask for a reply.';
     if (action.kind === 'link') {
-      tail = action.from === 'site' ? 'so the post ends with the link from your own site.' : 'so the post ends with the link you added.';
+      if (action.from === 'you') {
+        tail = onIg
+          ? 'so the post points people to the link you added for your bio.'
+          : 'so the post ends with the link you added.';
+      } else {
+        const sameSite = Boolean(lastScan?.website_url && isSameSiteHost(action.url, lastScan.website_url));
+        const host = linkHost(action.url);
+        if (sameSite) {
+          tail = onIg
+            ? 'so the post points people to the link in your bio from your own site.'
+            : 'so the post ends with the link from your own site.';
+        } else {
+          const ext = host ? `the ${host} link listed on your site` : 'the link listed on your site';
+          tail = onIg
+            ? `so the post points people to ${ext} for your bio.`
+            : `so the post ends with ${ext}.`;
+        }
+      }
     } else if (action.kind === 'reply') {
       tail = 'so the post asks for a reply instead of sending people away.';
     }
@@ -647,7 +711,9 @@
   }
 
   function actionLine(action) {
-    if (action.kind === 'link') return `${action.label}: ${action.url}`;
+    if (action.kind === 'link') {
+      return isInstagramChannel(preview.channel) ? `${action.label} (link in bio).` : `${action.label}: ${action.url}`;
+    }
     if (action.kind === 'reply') return action.label;
     return '';
   }
@@ -922,6 +988,23 @@
     body.appendChild(channelRow);
     body.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoChannelNote' }));
 
+    const photoImg = el('img', {
+      id: 'demoPreviewPhotoImg',
+      class: 'demo-preview-photo-img',
+      alt: '',
+      loading: 'lazy',
+    });
+    const photoWrap = el(
+      'figure',
+      { id: 'demoPreviewPhotoWrap', class: 'demo-preview-photo', hidden: true },
+      photoImg,
+      el('figcaption', { id: 'demoPreviewPhotoNote', class: 'demo-pv-tag' }, 'Photo from your page')
+    );
+    photoImg.addEventListener('error', () => {
+      photoWrap.hidden = true;
+    });
+    body.appendChild(photoWrap);
+
     const opening = el('textarea', {
       id: 'demoPreviewOpening',
       class: 'demo-pv-textarea',
@@ -938,6 +1021,7 @@
     body.appendChild(opening);
     body.appendChild(el('p', { class: 'demo-pv-tag', id: 'demoOpeningHint', hidden: true }));
     body.appendChild(el('p', { class: 'demo-post-action', id: 'demoPreviewAction' }));
+    body.appendChild(el('p', { class: 'demo-pv-tag demo-bio-link', id: 'demoPreviewBioLink', hidden: true }));
 
     const linkBox = el('div', { class: 'demo-link-box', id: 'demoLinkBox', hidden: true });
     linkBox.appendChild(el('label', { class: 'demo-pv-mini', for: 'demoPreviewLinkInput' }, 'The link buyers should use'));
@@ -1102,25 +1186,54 @@
           : 'Your pick.'
     );
 
+    const photoWrap = document.getElementById('demoPreviewPhotoWrap');
+    const photoImg = document.getElementById('demoPreviewPhotoImg');
+    if (photoWrap && photoImg) {
+      const safePhoto = safeHttpHref(offer.image || '');
+      if (safePhoto) {
+        if (photoImg.getAttribute('src') !== safePhoto) photoImg.src = safePhoto;
+        photoImg.alt = offer.title ? `Photo of ${offer.title}` : 'Photo from your page';
+        photoWrap.hidden = false;
+      } else {
+        photoImg.removeAttribute('src');
+        photoWrap.hidden = true;
+      }
+    }
+
     const hint = document.getElementById('demoOpeningHint');
+    const hasGroundedOpening = Boolean(offer.description || (offer.fromScan && !offer.edited && facts.about));
     if (hint) {
-      hint.hidden = Boolean(offer.description) || preview.openingEdited;
+      hint.hidden = hasGroundedOpening || preview.openingEdited;
       hint.textContent = `Add one line in your own words about ${offer.title}.`;
     }
 
     const action = currentAction();
     const actionNode = setText('demoPreviewAction', '');
+    const bioLinkNode = setText('demoPreviewBioLink', '');
     if (actionNode) {
       actionNode.dataset.kind = action.kind;
+      delete actionNode.dataset.bioLink;
       if (action.kind === 'link') {
-        actionNode.append(`${action.label}: `, sourceLink(action.url, displayLink(action.url)));
+        if (isInstagramChannel(preview.channel)) {
+          actionNode.dataset.bioLink = 'true';
+          actionNode.textContent = `${action.label} (link in bio).`;
+          if (bioLinkNode) {
+            bioLinkNode.hidden = false;
+            bioLinkNode.append('Link for your bio: ', sourceLink(action.url, displayLink(action.url)));
+          }
+        } else {
+          actionNode.append(`${action.label}: `, sourceLink(action.url, displayLink(action.url)));
+          if (bioLinkNode) bioLinkNode.hidden = true;
+        }
       } else if (action.kind === 'reply') {
         actionNode.textContent = action.label;
+        if (bioLinkNode) bioLinkNode.hidden = true;
       } else {
         actionNode.textContent =
           goal.id === 'subscribers'
             ? 'Add the page where people sign up, or ask for a reply.'
             : 'Add the link buyers should use, or ask for a reply.';
+        if (bioLinkNode) bioLinkNode.hidden = true;
       }
     }
     const linkBox = document.getElementById('demoLinkBox');
@@ -1214,6 +1327,7 @@
           ? { kind: 'link', label: action.label, url: action.url, from: action.from }
           : { kind: 'reply', label: action.label },
       opening: openingText,
+      photo_url: safeHttpHref(offer.image || ''),
       reason: reasonFor(offer, goal, action).slice(0, 300),
     };
     const stored = writeHandoff({

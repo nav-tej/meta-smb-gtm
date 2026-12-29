@@ -1788,7 +1788,6 @@ _BOOK_RETAILER_DOMAINS = (
     "waterstones.com",
     "kobo.com",
     "audible.com",
-    "sketchbookproject.com",
 )
 _BOOK_LINK_TEXT_RE = re.compile(
     r"\b(?:book|books|hardcover|paperback|ebook|kindle|audiobook|buy\s+the\s+book"
@@ -2385,6 +2384,7 @@ class PageMetadata:
     has_address: bool = False
     site_name: str | None = None
     headings: list[tuple[int, str]] = field(default_factory=list)
+    heading_descriptions: dict[str, str] = field(default_factory=dict)
     ctas: list[dict[str, str]] = field(default_factory=list)
     outbound_links: list[dict[str, str]] = field(default_factory=list)
     newsletter_post_links: list[dict[str, str]] = field(default_factory=list)
@@ -2418,6 +2418,40 @@ def _extract_headings(doc: _PageDocument) -> list[tuple[int, str]]:
             if len(headings) >= MAX_HEADINGS_PER_PAGE:
                 break
     return headings
+
+
+def _extract_heading_descriptions(doc: _PageDocument) -> dict[str, str]:
+    """First concise paragraph after each h1-h3 heading, keyed by normalized heading text."""
+    descs: dict[str, str] = {}
+    preorder = doc.preorder
+    total = len(preorder)
+    for idx, node in enumerate(preorder):
+        if node.tag not in {"h1", "h2", "h3"}:
+            continue
+        heading_text = node.full_text().rstrip(".").strip()
+        if not heading_text:
+            continue
+        key = heading_text.lower()
+        if key in descs:
+            continue
+        for j in range(idx + 1, min(total, idx + 25)):
+            nxt = preorder[j]
+            if nxt.order <= node.end_order:
+                continue
+            if nxt.tag in {"h1", "h2", "h3", "section", "article", "footer", "nav"}:
+                break
+            if nxt.tag == "p":
+                para = " ".join(nxt.full_text().split()).strip()
+                if (
+                    20 <= len(para) <= 280
+                    and not _STORY_BOILERPLATE_RE.search(para)
+                    and not _looks_like_byline(para)
+                ):
+                    descs[key] = para[:240]
+                    break
+        if len(descs) >= MAX_HEADINGS_PER_PAGE:
+            break
+    return descs
 
 
 def _extract_ctas(doc: _PageDocument, page_url: str | None) -> list[dict[str, str]]:
@@ -2638,6 +2672,7 @@ def extract_page_metadata(html_text: str, *, page_url: str | None = None) -> Pag
         has_address=has_address,
         site_name=og_site_name,
         headings=_extract_headings(doc),
+        heading_descriptions=_extract_heading_descriptions(doc),
         ctas=_extract_ctas(doc, page_url),
         outbound_links=outbound_links,
         newsletter_post_links=newsletter_posts,
@@ -2902,6 +2937,7 @@ _BOOK_TEXT_CUES_RE = re.compile(
     r"|bookshop|goodreads|barnes\s*&\s*noble)\b",
     re.IGNORECASE,
 )
+_SKETCHBOOK_RE = re.compile(r"\bsketchbooks?\b", re.IGNORECASE)
 
 
 def _parse_dim(val: str) -> int | None:
@@ -3170,7 +3206,8 @@ def _extract_gallery_items(
         seen_titles.add(norm_title)
         seen_images.add(img_url)
 
-        is_book = (
+        is_sketchbook = bool(_SKETCHBOOK_RE.search(f"{title} {item_url or ''}"))
+        is_book = not is_sketchbook and (
             is_book_page or bool(retailer_url) or bool(_BOOK_TEXT_CUES_RE.search(container_text))
         )
         items.append(

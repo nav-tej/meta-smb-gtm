@@ -292,7 +292,13 @@ def test_three_creators_see_their_own_post_before_sign_up(fv_server: dict[str, A
                     labels = [t.strip() for t in page.locator("#demoGoalStep .demo-goal-chip").all_inner_texts()]
                     assert labels == goals, labels
                     action_text = page.inner_text("#demoPreviewAction")
-                    assert action_text.startswith(action) and link in action_text, action_text
+                    if kind == "art":
+                        assert action_text == f"{action} (link in bio).", action_text
+                        assert link not in action_text, action_text
+                        bio_text = page.inner_text("#demoPreviewBioLink")
+                        assert "Link for your bio" in bio_text and link in bio_text, bio_text
+                    else:
+                        assert action_text.startswith(action) and link in action_text, action_text
                     assert url.split("/")[2] in page.inner_text("#demoPreviewSource"), page.inner_text("#demoPreviewSource")
                     assert page.inner_text("#demoPreviewWhy").startswith(title), page.inner_text("#demoPreviewWhy")
                     text = card.inner_text()

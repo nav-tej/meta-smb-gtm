@@ -466,6 +466,9 @@ def extract_scan_proposals(
             continue
         item_title = str(raw_item.get("title") or "").strip()[:180]
         item_url = str(raw_item.get("url") or source_url or "").strip()[:500]
+        item_source_url = str(raw_item.get("source_url") or item_url or source_url or "").strip()[
+            :500
+        ]
         if not item_title:
             continue
         norm_title = item_title.lower()
@@ -509,7 +512,7 @@ def extract_scan_proposals(
                 product_key=item_title[:120],
                 destination=destination,
                 source="shop_scan",
-                source_url=item_url or source_url,
+                source_url=item_source_url or source_url,
                 scan_date=when,
                 confidence="observed",
                 status="proposed",
