@@ -38,7 +38,7 @@ def test_draft_evidence_dec28_static_contracts() -> None:
     cw_css = (REPO_ROOT / "src/api/static/campaign-workspace.css").read_text(encoding="utf-8")
 
     assert "today.css?v=20261228-ev1" in today_html
-    assert "today.js?v=20261228-ev1" in today_html
+    assert "today.js?v=20261229-rc1" in today_html
     assert 'id="skipReasonBar"' in today_html
     assert "campaign-workspace.css?v=20261228-ev1" in profile_html
     assert "campaign-workspace.js?v=20261228-ev1" in profile_html
@@ -64,6 +64,8 @@ def test_draft_evidence_angle_reason_skip_reasons_and_honest_labels_375_and_1440
     research = doc["preferences"]["profile_meta"]["research"]
     research["offer"]["title"] = "Fractional RevOps Sprint"
     research["offer"]["reading"] = "Part-time revenue systems leader for software teams"
+    research["first_posts"] = []
+    doc["preferences"].pop("access", None)
     research["presets"] = {
         "main_channel": {
             "value": "linkedin",

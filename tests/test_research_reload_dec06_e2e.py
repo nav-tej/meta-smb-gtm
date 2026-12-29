@@ -540,6 +540,7 @@ def research_reload_server(monkeypatch: pytest.MonkeyPatch) -> Any:
         audience_id: str | None = None,
         rerun: bool = False,
         user_id: str | None = None,
+        **_extra: Any,
     ) -> FirstPostsResult:
         state_bag["posts_calls"].append({"rerun": rerun, "audience_id": audience_id})
         return _sample_posts_result()

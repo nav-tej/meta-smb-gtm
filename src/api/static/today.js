@@ -1144,14 +1144,14 @@
         const reasonP = document.createElement('p');
         reasonP.className = 'today-cpost-angle-reason';
         reasonP.setAttribute('data-cpost-angle-reason', 'true');
-        if (isRevisit) reasonP.setAttribute('data-cpost-revisit', 'true');
         const strong = document.createElement('strong');
         strong.textContent = 'Why this angle: ';
         const textSpan = document.createElement('span');
         textSpan.textContent = angleReason;
         reasonP.append(strong, textSpan);
         guide.append(reasonP);
-      } else if (isRevisit) {
+      }
+      if (isRevisit) {
         const rev = document.createElement('p');
         rev.className = 'today-cpost-revisit';
         rev.setAttribute('data-cpost-revisit', 'true');

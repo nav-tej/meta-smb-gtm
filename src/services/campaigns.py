@@ -1019,7 +1019,11 @@ def channel_choice(document: dict[str, Any], audience_id: str) -> ChannelChoice:
     preset = _dict(_dict(research(document).get("presets")).get("main_channel"))
     channel = _channel_id(preset.get("value"), "")
     if channel in CHANNELS:
-        guessed = preset.get("guess") is True or not _http_url(preset.get("source_url"))
+        guessed = (
+            preset.get("guessed") is True
+            or preset.get("guess") is True
+            or not _http_url(preset.get("source_url"))
+        )
         return ChannelChoice(channel, "preset", guessed)
     audience = audiences(document).get(audience_id) or {}
     channel = _where_channel(_text(audience.get("where_they_are"), 1000))
