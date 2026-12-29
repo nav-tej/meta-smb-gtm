@@ -35,7 +35,7 @@ def choose_structure(
     now: datetime | None = None,
 ) -> tuple[PlaybookStructure | None, bool, str, str | None]:
     """Explore once in playbook order, then score eligible structures, skipping the last."""
-    from src.services import campaigns
+    from src.services import campaigns, growth_memory
 
     if (
         not cell
@@ -133,12 +133,31 @@ def choose_structure(
         if not reading["legacy"] and isinstance(count, int) and count > 0:
             entry.positives.append((metric, count))
 
-    for structure in cell.structures:
-        if history[structure.id].last < 0:
-            return structure, False, "A new angle to try.", ANGLE_BY_STRUCTURE.get(structure.id)
+    memory_scores = growth_memory.angle_scores_from_memory(document)
+
+    untried = [s for s in cell.structures if history[s.id].last < 0]
+    if untried:
+        if memory_scores:
+            chosen_new = max(
+                untried,
+                key=lambda s: memory_scores.get(ANGLE_BY_STRUCTURE.get(s.id, ""), 0.0),
+            )
+            return (
+                chosen_new,
+                False,
+                "A new angle to try.",
+                ANGLE_BY_STRUCTURE.get(chosen_new.id),
+            )
+        return untried[0], False, "A new angle to try.", ANGLE_BY_STRUCTURE.get(untried[0].id)
 
     candidates = [s for s in cell.structures if s.id != last] or cell.structures
-    chosen = max(candidates, key=lambda s: history[s.id].rank())
+
+    def _score_candidate(s: PlaybookStructure) -> tuple[bool, int, float, int]:
+        eligible, positives, neg_last = history[s.id].rank()
+        mem_score = memory_scores.get(ANGLE_BY_STRUCTURE.get(s.id, ""), 0.0)
+        return (eligible, positives, mem_score, neg_last)
+
+    chosen = max(candidates, key=_score_candidate)
     signal = history[chosen.id]
     reason = "Another angle to try after your last draft."
     if signal.skipped or signal.rewritten >= 2:

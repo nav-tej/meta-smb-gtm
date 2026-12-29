@@ -7,10 +7,13 @@ setup seeder, and seller correction actions (`set_objective`, `dismiss_learning`
 
 from __future__ import annotations
 
+import inspect
+import json
+import logging
 import math
 import re
 import secrets
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -31,6 +34,9 @@ from src.models.growth_memory import (
     NextExperiment,
 )
 from src.models.outcome import COUNT_FIELDS, OutcomeCount, decided_counts
+from src.models.post_angles import ANGLE_BY_STRUCTURE
+
+logger = logging.getLogger(__name__)
 
 GOAL_OBJECTIVES: dict[str, str] = {
     "sales": "Bring in steady orders and sales.",
@@ -1178,3 +1184,258 @@ def restore_learning(
         update={"history": _append_history(updated, stamp, f"Seller restored {lid}.")}
     )
     return {**doc, "growth_memory": updated.model_dump(mode="json")}, updated, True
+
+
+def _escaped_json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
+
+
+def has_memory_signal(memory_ctx: dict[str, Any] | None) -> bool:
+    """Return True when `memory_context()` contains any seller goal, learning, or voice data."""
+    if not isinstance(memory_ctx, dict):
+        return False
+    return bool(
+        memory_ctx.get("objective")
+        or memory_ctx.get("learnings")
+        or memory_ctx.get("untrusted_market_notes")
+        or memory_ctx.get("do_not_repeat_dismissed")
+        or memory_ctx.get("next_experiments")
+        or memory_ctx.get("voice")
+    )
+
+
+def format_memory_prompt(memory_ctx: dict[str, Any] | None) -> str:
+    """Build bounded prompt blocks separating seller memory from untrusted market notes.
+
+    Escapes angle brackets so untrusted text can never break out of its block.
+    Returns empty string when `memory_ctx` carries no signal.
+    """
+    if not has_memory_signal(memory_ctx):
+        return ""
+    assert isinstance(memory_ctx, dict)
+    trusted_part = {
+        k: v
+        for k, v in (
+            ("objective", memory_ctx.get("objective")),
+            ("learnings", memory_ctx.get("learnings")),
+            ("do_not_repeat_dismissed", memory_ctx.get("do_not_repeat_dismissed")),
+            ("next_experiments", memory_ctx.get("next_experiments")),
+            ("voice", memory_ctx.get("voice")),
+        )
+        if v
+    }
+    blocks: list[str] = []
+    if trusted_part:
+        blocks.append(
+            "<seller_growth_memory>\n" + _escaped_json(trusted_part) + "\n</seller_growth_memory>"
+        )
+    market_notes = memory_ctx.get("untrusted_market_notes")
+    if isinstance(market_notes, list) and market_notes:
+        blocks.append(
+            "<untrusted_market_notes>\n"
+            + _escaped_json(market_notes)
+            + "\n</untrusted_market_notes>"
+        )
+    blocks.append(str(MEMORY_UPDATES["instruction"]))
+    return "\n\n".join(blocks)
+
+
+def seed_from_setup(
+    document: dict[str, Any],
+    *,
+    drafts: list[dict[str, Any]] | None = None,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any], GrowthMemory, dict[str, int]]:
+    """Seed initial growth memory at setup Call 2 completion with zero extra Muse calls.
+
+    Preserves any seller-edited objective (`objective_source == "seller"`). Frames up to three
+    setup first posts as initial `next_experiments` mapped via `ANGLE_BY_STRUCTURE`.
+    """
+    doc = _dict(document)
+    current = read_memory(doc)
+    stamp = _now(now)
+    index = collect_evidence_index(doc)
+    all_ids: set[str] = index["all_ids"]
+
+    changed = False
+    objective = current.objective
+    objective_source = current.objective_source
+    if objective_source != "seller":
+        derived = default_objective(doc)
+        if derived and derived != objective:
+            objective = derived
+            objective_source = "setup"
+            changed = True
+
+    next_experiments = list(current.next_experiments)
+    if drafts:
+        seeded_exps: list[NextExperiment] = []
+        seen_angles: set[str] = set()
+        for draft in drafts[:MAX_EXPERIMENTS]:
+            if not isinstance(draft, dict):
+                continue
+            draft_id = _strict_id(draft.get("id"), 120)
+            struct_id = _strict_id(draft.get("structure_id"), 80)
+            angle = ANGLE_BY_STRUCTURE.get(struct_id, "")
+            if not draft_id or draft_id not in all_ids or angle not in VALID_ANGLES:
+                continue
+            if angle in seen_angles:
+                continue
+            seen_angles.add(angle)
+            struct_name = _clean_line(draft.get("structure_name"), 100) or angle.replace("_", " ")
+            reason = _clean_line(f"Try {struct_name.lower()} first from setup.", 200)
+            if not reason:
+                continue
+            seeded_exps.append(NextExperiment(angle=angle, reason=reason, evidence=[draft_id]))
+        if (
+            seeded_exps
+            and (
+                not next_experiments
+                or all(
+                    exp.reason.startswith("Try ") and exp.reason.endswith(" first from setup.")
+                    for exp in next_experiments
+                )
+            )
+            and seeded_exps != next_experiments
+        ):
+            next_experiments = seeded_exps
+            changed = True
+
+    if not changed and current.version > 0:
+        return document, current, {"seeded_experiments": 0}
+    if not changed and not objective and not next_experiments:
+        return document, current, {"seeded_experiments": 0}
+
+    next_version = current.version + 1
+    updated = current.model_copy(
+        update={
+            "version": next_version,
+            "objective": objective,
+            "objective_source": objective_source,
+            "next_experiments": next_experiments,
+            "updated_at": stamp,
+        }
+    )
+    updated = updated.model_copy(
+        update={
+            "history": _append_history(
+                updated,
+                stamp,
+                f"Seeded setup growth memory with {len(next_experiments)} starter experiments.",
+            )
+        }
+    )
+    return (
+        {**doc, "growth_memory": updated.model_dump(mode="json")},
+        updated,
+        {"seeded_experiments": len(next_experiments)},
+    )
+
+
+def angle_scores_from_memory(document: dict[str, Any]) -> dict[str, float]:
+    """Derive bounded angle scores (-0.4 to +0.4) from active growth memory learnings/experiments.
+
+    Never uses dismissed or retired learnings. Maps evidence post angles and explicit angle labels.
+    """
+    doc = _dict(document)
+    mem = read_memory(doc)
+    post_angle: dict[str, str] = {}
+    for pool in (
+        doc.get("campaign_posts"),
+        _dict(_dict(_dict(doc.get("preferences")).get("profile_meta")).get("research")).get(
+            "first_posts"
+        ),
+    ):
+        for post in _records(pool):
+            pid = _strict_id(post.get("id"), 120)
+            if not pid:
+                continue
+            angle = _strict_id(post.get("angle"), 48)
+            if angle not in VALID_ANGLES:
+                angle = ANGLE_BY_STRUCTURE.get(_strict_id(post.get("structure_id"), 80), "")
+            if angle in VALID_ANGLES:
+                post_angle[pid] = angle
+
+    scores: dict[str, float] = {}
+    for exp in mem.next_experiments:
+        if exp.angle in VALID_ANGLES:
+            scores[exp.angle] = scores.get(exp.angle, 0.0) + 0.25
+
+    for item in mem.learnings:
+        if item.status != "active" or item.kind not in {"works", "doesnt_work"}:
+            continue
+        delta = 0.20 if item.kind == "works" else -0.25
+        if item.confidence == "strong":
+            delta *= 1.5
+        elif item.confidence == "repeated":
+            delta *= 1.25
+        matched_angles: set[str] = set()
+        for eid in item.evidence:
+            if eid in post_angle:
+                matched_angles.add(post_angle[eid])
+        low_text = item.text.casefold()
+        for label in ANGLE_LABELS:
+            phrase = label.replace("_", " ")
+            if label in low_text or phrase in low_text:
+                matched_angles.add(label)
+        for angle in matched_angles:
+            scores[angle] = scores.get(angle, 0.0) + delta
+
+    return {k: round(max(-0.4, min(0.4, v)), 4) for k, v in scores.items() if abs(v) > 1e-6}
+
+
+def accepts_kwarg(fn: Any, name: str) -> bool:
+    """Return True if callable `fn` accepts keyword argument `name` (or **kwargs)."""
+    try:
+        sig = inspect.signature(fn)
+    except (TypeError, ValueError):
+        return False
+    for param in sig.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == name and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
+
+
+async def best_effort_merge_account_memory(
+    account: Any,
+    memory_updates: Any,
+    *,
+    extra_evidence_ids: Iterable[str] | None = None,
+    extra_competitor_ids: Iterable[str] | None = None,
+    load_fn: Callable[[Any], Awaitable[dict[str, Any]]] | None = None,
+    save_fn: Callable[..., Awaitable[dict[str, Any]]] | None = None,
+) -> dict[str, int]:
+    """Validate and persist optional `memory_updates` without ever failing the calling Muse run."""
+    if account is None or not isinstance(memory_updates, dict) or not memory_updates:
+        return {"added": 0, "updated": 0, "retired": 0, "dropped": 0}
+    if not getattr(account, "email_verified", False):
+        return {"added": 0, "updated": 0, "retired": 0, "dropped": 0}
+    try:
+        from src.services import accounts as accounts_service
+
+        loader = load_fn or accounts_service.load_workspace
+        saver = save_fn or accounts_service.save_workspace
+        ws = await loader(account)
+        doc = _dict(ws.get("document"))
+        next_doc, _, stats = merge(
+            doc,
+            memory_updates,
+            extra_evidence_ids=extra_evidence_ids,
+            extra_competitor_ids=extra_competitor_ids,
+        )
+        if next_doc is not doc:
+            await saver(
+                account,
+                next_doc,
+                expected_version=ws.get("version"),
+                expected_owner=account.user_id,
+            )
+        return stats
+    except Exception as err:
+        logger.warning("Skipping growth memory update after Muse run (%s)", type(err).__name__)
+        return {"added": 0, "updated": 0, "retired": 0, "dropped": 0}

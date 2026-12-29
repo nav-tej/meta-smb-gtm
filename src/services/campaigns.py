@@ -1578,6 +1578,15 @@ def draft_lines(
     bullets = _dict(saved.get("offer")).get("bullets")
     if isinstance(bullets, list):
         notes.update(_line_key(b.get("text") if isinstance(b, dict) else b) for b in bullets)
+    raw_voice = document.get("voice_profile")
+    voice_profile = None
+    if isinstance(raw_voice, dict) and raw_voice:
+        from src.models.voice import VoiceProfile
+
+        try:
+            voice_profile = VoiceProfile.model_validate(raw_voice)
+        except ValidationError:
+            voice_profile = None
     for step, ask in enumerate(structure.asks[:-1]):
         limit = min(
             post_suggestions.step_limit(cell, structure, step),
@@ -1586,8 +1595,26 @@ def draft_lines(
         line: _Line | None = None
         item = suggested.get(step)
         text = _one_line(item["text"]) if item else ""
+        voice_blocked = False
+        if item is not None and text and voice_profile is not None:
+            has_voice_constraints = bool(
+                voice_profile.rules
+                or voice_profile.words_to_avoid
+                or voice_profile.phrases_to_avoid
+            )
+            if has_voice_constraints:
+                from src.services import voice_fit
+
+                rewritten, violations = voice_fit.apply_mechanical_rules(text, voice_profile)
+                if any(
+                    v.startswith(("avoid_word:", "avoid_phrase:", "ban_rule:")) for v in violations
+                ):
+                    voice_blocked = True
+                elif rewritten:
+                    text = _one_line(rewritten)
         if (
             item is not None
+            and not voice_blocked
             and text
             and len(text) <= limit
             and item["id"] not in taken.suggestion_ids
@@ -2003,7 +2030,44 @@ def update_post(
     raw[index] = updated
     if len(json.dumps(raw, separators=(",", ":"), ensure_ascii=False).encode()) > POSTS_BYTE_BUDGET:
         raise CampaignError(409, "Your saved campaign posts are full.")
-    return {**document, "campaign_posts": raw}, updated, True
+    next_doc = {**document, "campaign_posts": raw}
+    if updated.get("status") == "posted" and post.get("status") != "posted":
+        next_doc = _learn_posted_voice_sample(next_doc, updated)
+    return next_doc, updated, True
+
+
+def _learn_posted_voice_sample(document: dict[str, Any], posted: dict[str, Any]) -> dict[str, Any]:
+    """Keep a seller-rewritten posted opening line as voice evidence in their workspace."""
+    from src.models.voice import VoiceProfile
+    from src.services import voice_fit
+
+    raw_voice = document.get("voice_profile")
+    try:
+        profile = (
+            VoiceProfile.model_validate(raw_voice)
+            if isinstance(raw_voice, dict)
+            else VoiceProfile()
+        )
+    except ValidationError:
+        profile = VoiceProfile()
+    new_lines = voice_fit.extract_posted_sample_lines([posted], profile)
+    if not new_lines:
+        return document
+    merged_samples = [*profile.sample_lines, *new_lines][:8]
+    if merged_samples == profile.sample_lines:
+        return document
+    sources = dict(profile.field_sources)
+    if sources.get("sample_lines") != "seller":
+        sources["sample_lines"] = "learned"
+    updated_voice = profile.model_copy(
+        update={"sample_lines": merged_samples, "field_sources": sources}
+    )
+    dumped = updated_voice.model_dump(mode="json")
+    if isinstance(raw_voice, dict):
+        for k, v in raw_voice.items():
+            if k not in dumped:
+                dumped[k] = v
+    return {**document, "voice_profile": dumped}
 
 
 # ---------- destinations (stored inside their campaign) ----------

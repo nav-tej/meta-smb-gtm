@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import NamedTuple
+from typing import Any, NamedTuple
+
+from pydantic import field_validator
 
 from src.clients.meta import SYNTHESIS_OUTPUT_TOKENS, MetaAPIError, MetaClient, get_meta_client
 from src.models.content_plan import (
@@ -15,6 +17,7 @@ from src.models.content_plan import (
     ContentPost,
     GuidanceSource,
 )
+from src.services import growth_memory
 from src.services.brand_tone import normalize_tone, tone_prompt_line
 
 GUIDANCE = {
@@ -528,11 +531,26 @@ def starter_plan(request: ContentPlanRequest) -> ContentPlan:
     )
 
 
+class _ContentPlanDraftLLM(ContentPlanDraft):
+    memory_updates: dict[str, Any] | None = None
+
+    @field_validator("memory_updates", mode="before")
+    @classmethod
+    def _keep_memory_dict(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) else None
+
+
 class ContentPlanService:
     def __init__(self, client: MetaClient | None = None) -> None:
         self._client = client
 
-    async def generate(self, request: ContentPlanRequest) -> ContentPlan:
+    async def generate(
+        self,
+        request: ContentPlanRequest,
+        *,
+        memory_context: dict[str, Any] | None = None,
+        memory_updates_out: list[dict[str, Any]] | None = None,
+    ) -> ContentPlan:
         """Ask Muse for copy after the route authorizes this explicit live request."""
         client = self._client or get_meta_client()
         trusted_guidance: dict[str, str] = {
@@ -542,7 +560,8 @@ class ContentPlanService:
             tone_line = tone_prompt_line(request.tone)
             if tone_line:
                 trusted_guidance["brand_tone"] = tone_line
-        draft = await client.chat_structured(
+        memory_block = growth_memory.format_memory_prompt(memory_context)
+        raw_draft = await client.chat_structured(
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
                 {
@@ -550,15 +569,21 @@ class ContentPlanService:
                     "content": (
                         "<trusted_guidance>\n"
                         + json.dumps(trusted_guidance)
-                        + "\n</trusted_guidance>\n<untrusted_seller_data>\n"
+                        + "\n</trusted_guidance>\n"
+                        + ((memory_block + "\n") if memory_block else "")
+                        + "<untrusted_seller_data>\n"
                         + request.model_dump_json(exclude={"use_muse", "performance", "sales_goal"})
                         + "\n</untrusted_seller_data>"
                     ),
                 },
             ],
-            response_model=ContentPlanDraft,
+            response_model=_ContentPlanDraftLLM if memory_block else ContentPlanDraft,
             max_output_tokens=SYNTHESIS_OUTPUT_TOKENS,
         )
+        raw_updates = getattr(raw_draft, "memory_updates", None)
+        if memory_updates_out is not None and isinstance(raw_updates, dict) and raw_updates:
+            memory_updates_out.append(raw_updates)
+        draft = ContentPlanDraft.model_validate(raw_draft.model_dump(exclude={"memory_updates"}))
         if draft.recommended_channel not in request.channels or any(
             post.channel not in request.channels for post in draft.posts
         ):

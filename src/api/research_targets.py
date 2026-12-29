@@ -1,11 +1,13 @@
 """Explicit live, guarded competitor discovery and refinement."""
 
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from src.api.demo import LiveMode
-from src.services import result_cache
+from src.services import growth_memory, result_cache
+from src.services.accounts import load_workspace, resolve_account
 from src.services.research_targets import ResearchTargets, ResearchTargetsRequest, discover_targets
 
 router = APIRouter(tags=["research"])
@@ -19,9 +21,33 @@ async def research_targets(
         raise HTTPException(
             403, "Personalized discovery needs a live session. Saved research remains available."
         )
-    return await result_cache.cached(
-        "research-targets", body, ResearchTargets, lambda: discover_targets(body), response
-    )
+    account = await resolve_account(request, response, require_verified=False)
+    mem_ctx: dict[str, Any] | None = None
+    if account is not None and getattr(account, "email_verified", False):
+        try:
+            ws = await load_workspace(account)
+            mem_ctx = growth_memory.memory_context(ws.get("document") or {})
+        except Exception:
+            mem_ctx = None
+    memory_updates_out: list[dict[str, Any]] = []
+
+    async def _run() -> ResearchTargets:
+        if growth_memory.accepts_kwarg(discover_targets, "memory_context"):
+            return await discover_targets(
+                body,
+                memory_context=mem_ctx,
+                memory_updates_out=memory_updates_out,
+            )
+        return await discover_targets(body)
+
+    result = await result_cache.cached("research-targets", body, ResearchTargets, _run, response)
+    if memory_updates_out and account is not None:
+        await growth_memory.best_effort_merge_account_memory(
+            account,
+            memory_updates_out[-1],
+            extra_evidence_ids=result.evidence_urls[:12],
+        )
+    return result
 
 
 @router.get("/research-example", response_model=ResearchTargets)

@@ -732,13 +732,14 @@ def for_draft(
     cell_id: str | None,
     structure_id: str | None,
 ) -> dict[int, dict[str, Any]]:
-    """The saved suggestion for each step of one structure, keyed by step, only when it was
+    """The best saved suggestion for each step of one structure, keyed by step, only when it was
     written for this audience, offer (compared the way campaigns store it), channel and cell.
-    Never another one's."""
+    Never another one's. When multiple suggestions exist for the same step (such as paid refresh
+    experiments alongside setup suggestions), ranks them by voice fit and growth-memory angle."""
     offer = offer_key(offer_ref)
     if not cell_id or not structure_id or not offer:
         return {}
-    found: dict[int, dict[str, Any]] = {}
+    by_step: dict[int, list[dict[str, Any]]] = {}
     for item in stored(document):
         if (
             item["audience_id"] == audience_id
@@ -747,5 +748,31 @@ def for_draft(
             and item["cell_id"] == cell_id
             and item["structure_id"] == structure_id
         ):
-            found.setdefault(item["step"], item)
+            by_step.setdefault(item["step"], []).append(item)
+
+    found: dict[int, dict[str, Any]] = {}
+    voice_profile: VoiceProfile | None = None
+    angle_scores: dict[str, float] | None = None
+    for step, cands in by_step.items():
+        if len(cands) == 1:
+            found[step] = cands[0]
+            continue
+        if voice_profile is None:
+            raw_voice = document.get("voice_profile")
+            try:
+                voice_profile = (
+                    VoiceProfile.model_validate(raw_voice)
+                    if isinstance(raw_voice, dict)
+                    else VoiceProfile()
+                )
+            except Exception:
+                voice_profile = VoiceProfile()
+        if angle_scores is None:
+            from src.services import growth_memory
+
+            angle_scores = growth_memory.angle_scores_from_memory(document)
+        from src.services import voice_fit
+
+        ranked = voice_fit.rank_suggestions(cands, voice_profile, angle_scores=angle_scores)
+        found[step] = ranked[0] if ranked else cands[0]
     return found

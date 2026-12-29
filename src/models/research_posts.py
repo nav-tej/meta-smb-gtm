@@ -32,6 +32,12 @@ class FirstPostsLLMOutput(BaseModel):
     # saves its drafts. A non-string item is dropped here; the service reads and checks the
     # rest (`post_suggestions.parse_lines`, then `validate`).
     suggestions: list[str] = Field(default_factory=list)
+    memory_updates: dict[str, Any] | None = None
+
+    @field_validator("memory_updates", mode="before")
+    @classmethod
+    def _keep_memory_dict(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) else None
 
     @field_validator("suggestions", mode="before")
     @classmethod

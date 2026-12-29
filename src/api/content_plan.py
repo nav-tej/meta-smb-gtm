@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import contextlib
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from src.api.demo import live_mode
 from src.models.content_plan import ContentPlan, ContentPlanRequest
-from src.services import result_cache
+from src.services import growth_memory, result_cache
 from src.services.accounts import load_workspace, resolve_account
 from src.services.content_plan import ContentPlanService, starter_plan
 
@@ -73,6 +73,29 @@ async def content_plan(
     effective_body = await _attach_accepted_voice(body, request, response)
     if not effective_body.use_muse:
         return starter_plan(effective_body)
+    account = (
+        await resolve_account(request, response, require_verified=False)
+        if effective_body.business_type is not None
+        else None
+    )
+    mem_ctx: dict[str, Any] | None = None
+    if account is not None and getattr(account, "email_verified", False):
+        try:
+            ws = await load_workspace(account)
+            mem_ctx = growth_memory.memory_context(ws.get("document") or {})
+        except Exception:
+            mem_ctx = None
+    memory_updates_out: list[dict[str, Any]] = []
+
+    async def _run_generate() -> ContentPlan:
+        if growth_memory.accepts_kwarg(service.generate, "memory_context"):
+            return await service.generate(
+                effective_body,
+                memory_context=mem_ctx,
+                memory_updates_out=memory_updates_out,
+            )
+        return await service.generate(effective_body)
+
     live_request = live_mode(request, response, live=True, x_demo_key=x_demo_key)
     await live_request.__anext__()
     try:
@@ -80,7 +103,7 @@ async def content_plan(
             "content-plan",
             effective_body,
             ContentPlan,
-            lambda: service.generate(effective_body),
+            _run_generate,
             response,
             fallback=lambda: starter_plan(effective_body),
         )
@@ -90,4 +113,6 @@ async def content_plan(
         raise
     with contextlib.suppress(StopAsyncIteration):
         await live_request.__anext__()
+    if memory_updates_out and account is not None:
+        await growth_memory.best_effort_merge_account_memory(account, memory_updates_out[-1])
     return plan

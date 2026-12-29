@@ -258,6 +258,7 @@ async def remove_competitors_from_workspace(
 @router.post("/analyze-competitors", response_model=CompetitorBrief)
 async def analyze_competitors(
     request: CompetitorIntelRequest,
+    http_request: Request,
     service: Annotated[CompetitorIntelService, Depends(get_competitor_intel_service)],
     live: LiveMode,
     response: Response,
@@ -268,14 +269,50 @@ async def analyze_competitors(
         raise HTTPException(status_code=422, detail=SOCIAL_LINK_REFUSAL)
     if not live:
         return demo.demo_competitor_brief_for(request.competitor_url)
-    return await result_cache.cached(
+    from src.services import growth_memory
+
+    account = await resolve_account(http_request, response, require_verified=False)
+    mem_ctx: dict[str, Any] | None = None
+    if account is not None and getattr(account, "email_verified", False):
+        try:
+            ws = await load_workspace(account)
+            mem_ctx = growth_memory.memory_context(ws.get("document") or {})
+        except Exception:
+            mem_ctx = None
+    memory_updates_out: list[dict[str, Any]] = []
+
+    async def _run() -> CompetitorBrief:
+        if growth_memory.accepts_kwarg(service.analyze, "memory_context"):
+            return await service.analyze(
+                request,
+                memory_context=mem_ctx,
+                memory_updates_out=memory_updates_out,
+            )
+        return await service.analyze(request)
+
+    brief = await result_cache.cached(
         "analyze-competitors",
         request,
         CompetitorBrief,
-        lambda: service.analyze(request),
+        _run,
         response,
         fallback=lambda: demo.demo_competitor_brief_for(request.competitor_url),
     )
+    if memory_updates_out and account is not None:
+        comp_ids = [
+            cid
+            for cid in (
+                normalize_competitor_url(request.competitor_url) if request.competitor_url else "",
+                brief.competitor_url,
+            )
+            if cid
+        ]
+        await growth_memory.best_effort_merge_account_memory(
+            account,
+            memory_updates_out[-1],
+            extra_competitor_ids=comp_ids,
+        )
+    return brief
 
 
 @router.post("/audit-seller", response_model=SellerFootprintAudit | SellerDiagnostics)

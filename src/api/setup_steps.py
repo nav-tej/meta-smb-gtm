@@ -30,7 +30,7 @@ from src.models.research_posts import (
 )
 from src.models.research_run import SetupMarketRequest, SetupMarketResponse
 from src.models.seller import SellerMemoryEntry
-from src.services import post_suggestions, scan_guard, usage_meter
+from src.services import growth_memory, post_suggestions, scan_guard, usage_meter
 from src.services.accounts import (
     request_ip_hash,
     resolve_account,
@@ -245,18 +245,21 @@ async def setup_market_step(
     runs_used = 0
     succeeded = False
     billed_micros = track_billed_micros()
+    mem_ctx = growth_memory.memory_context(doc)
+    market_kwargs: dict[str, Any] = {
+        "website_url": website_url,
+        "business_name": business_name,
+        "research_meta": research_meta,
+        "rerun": body.rerun,
+        "user_id": account.user_id,
+        "admit_scan_batch": admit_similar,
+    }
+    if growth_memory.accepts_kwarg(run_market_research, "memory_context"):
+        market_kwargs["memory_context"] = mem_ctx
     try:
         async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
             operation_id = await _open_operation(account, request)
-            result = await run_market_research(
-                entries,
-                website_url=website_url,
-                business_name=business_name,
-                research_meta=research_meta,
-                rerun=body.rerun,
-                user_id=account.user_id,
-                admit_scan_batch=admit_similar,
-            )
+            result = await run_market_research(entries, **market_kwargs)
         succeeded = True
         if operation_id is not None and body.rerun:
             runs_used = 1
@@ -327,6 +330,10 @@ async def setup_market_step(
     if result.presets.goal and not onb.get("goal"):
         onb["goal"] = result.presets.goal.value
     doc["onboarding"] = onb
+
+    raw_mem_updates = getattr(result, "memory_updates", None)
+    if isinstance(raw_mem_updates, dict) and raw_mem_updates:
+        doc, _, _ = growth_memory.merge(doc, raw_mem_updates)
 
     saved = await save_workspace(
         account,
@@ -459,22 +466,25 @@ async def setup_posts_step(
     runs_used = 0
     succeeded = False
     billed_micros = track_billed_micros()
+    mem_ctx = growth_memory.memory_context(doc)
+    posts_kwargs: dict[str, Any] = {
+        "research_meta": research_meta,
+        "business_name": business_name,
+        "creator_kind": creator_kind,
+        "goal": goal,
+        "channel": body.channel,
+        "audience_id": body.audience_id,
+        "voice_profile": next_voice,
+        "brand_tone": cur_pref.taste.tone,
+        "rerun": body.rerun,
+        "user_id": account.user_id,
+    }
+    if growth_memory.accepts_kwarg(run_first_posts, "memory_context"):
+        posts_kwargs["memory_context"] = mem_ctx
     try:
         async with asyncio.timeout(SETUP_EXECUTION_SECONDS):
             operation_id = await _open_operation(account, request)
-            result = await run_first_posts(
-                list(cur_pref.memory_entries),
-                research_meta=research_meta,
-                business_name=business_name,
-                creator_kind=creator_kind,
-                goal=goal,
-                channel=body.channel,
-                audience_id=body.audience_id,
-                voice_profile=next_voice,
-                brand_tone=cur_pref.taste.tone,
-                rerun=body.rerun,
-                user_id=account.user_id,
-            )
+            result = await run_first_posts(list(cur_pref.memory_entries), **posts_kwargs)
         succeeded = True
         if operation_id is not None and body.rerun:
             runs_used = 1
@@ -568,6 +578,15 @@ async def setup_posts_step(
         written_at=completed_at,
         model_id=result.model_id,
     )
+    # Seed initial growth memory at setup Call 2 (zero extra Muse call) and merge any valid
+    # optional updates returned by Call 2. Bad updates are dropped and never fail Call 2.
+    doc, _, _ = growth_memory.seed_from_setup(
+        doc,
+        drafts=[d.model_dump(mode="json") for d in result.drafts],
+    )
+    raw_mem_updates = getattr(result, "memory_updates", None)
+    if isinstance(raw_mem_updates, dict) and raw_mem_updates:
+        doc, _, _ = growth_memory.merge(doc, raw_mem_updates)
 
     saved = await save_workspace(
         account,
