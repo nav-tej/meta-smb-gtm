@@ -1100,7 +1100,10 @@ def test_setup_loop_four_accounts_and_screenshots_e2e(setup_loop_server: Any) ->
                     props_blob = json.dumps(pmp_props)
                     assert sentinel_secret not in props_blob, (key, props_blob)
                     assert hook_1 not in props_blob, (key, props_blob)
-                    assert set(pmp_props.keys()) <= {{"page", "workspace", "platform", "from_move", "edited_share"}}, (key, pmp_props)
+                    assert set(pmp_props.keys()) <= {{
+                        "page", "workspace", "platform", "from_move", "edited_share",
+                        "angle", "hook_source", "cell_id", "structure_id",
+                    }}, (key, pmp_props)
 
                     # Verify missing setup post opens /today normally with no error
                     page.goto(BASE + "/today?from=setup&post=does-not-exist-999", wait_until="networkidle", timeout=20000)
