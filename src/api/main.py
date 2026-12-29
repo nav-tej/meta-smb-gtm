@@ -23,6 +23,7 @@ from src.api import (
     daily_brief,
     digest_email,
     directives,
+    growth_memory,
     intel,
     lifecycle_email,
     media,
@@ -425,6 +426,7 @@ app.include_router(seller_memory.router, prefix=API_PREFIX)
 app.include_router(setup_steps.router, prefix=API_PREFIX)
 app.include_router(starter_posts.router, prefix=API_PREFIX)
 app.include_router(voice.router, prefix=API_PREFIX)
+app.include_router(growth_memory.router, prefix=API_PREFIX)
 app.include_router(youtube_purge.router, prefix=API_PREFIX)
 app.include_router(
     ad_accounts.router,
