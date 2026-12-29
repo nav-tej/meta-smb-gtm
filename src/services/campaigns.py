@@ -56,6 +56,7 @@ from src.models.outcome import (
 from src.services import playbooks, post_suggestions
 from src.services.channel_learning import channel_history, repeat_suggestion
 from src.services.competitor_checks import normalize_competitor_url
+from src.services.draft_angles import choose_structure
 
 logger = logging.getLogger(__name__)
 
@@ -1499,6 +1500,17 @@ def _competitors(document: dict[str, Any], item: dict[str, Any]) -> tuple[dict[s
     return tuple(found)
 
 
+def _repeats(text: str, taken: _Used) -> bool:
+    """Also catch a line kept inside an edit or cut to the old opening limit."""
+    for form in {_line_key(text), _line_key(text[:OPENING_CHARS])}:
+        if not form:
+            continue
+        pattern = re.compile(r"(?<!\w)" + re.escape(form) + r"(?!\w)")
+        if any(pattern.search(words) for words in taken.keys):
+            return True
+    return False
+
+
 def _place(candidates: Iterable[_OwnLine], limit: int, taken: _Used) -> _OwnLine | None:
     """The first own line that fits `limit` and that no earlier post or line used."""
     return next(
@@ -1507,7 +1519,7 @@ def _place(candidates: Iterable[_OwnLine], limit: int, taken: _Used) -> _OwnLine
             for line in candidates
             if len(line.text) <= limit
             and line.id not in taken.own_ids
-            and _line_key(line.text) not in taken.keys
+            and not _repeats(line.text, taken)
         ),
         None,
     )
@@ -1551,6 +1563,17 @@ def draft_lines(
                 lines.append(_own(placed))
                 _take(taken, lines[-1])
         return lines
+    # An old setup run can have saved a research note as a suggestion.
+    # Short facts may inform a sentence, but never become the whole sentence.
+    saved = research(document)
+    notes = {
+        _line_key(audience.get(field))
+        for audience in _records(saved.get("audiences"))
+        for field in ("why_they_buy", "what_to_make")
+    }
+    bullets = _dict(saved.get("offer")).get("bullets")
+    if isinstance(bullets, list):
+        notes.update(_line_key(b.get("text") if isinstance(b, dict) else b) for b in bullets)
     for step, ask in enumerate(structure.asks[:-1]):
         limit = min(
             post_suggestions.step_limit(cell, structure, step),
@@ -1564,7 +1587,10 @@ def draft_lines(
             and text
             and len(text) <= limit
             and item["id"] not in taken.suggestion_ids
-            and _line_key(text) not in taken.keys
+            and _line_key(text) not in notes
+            and (not _THIRD_PERSON.search(text) or _FIRST_PERSON.search(text))
+            and not _WEB_ADDRESS.search(text)
+            and not _repeats(text, taken)
             and "[" not in text
             and "]" not in text
         ):
@@ -1646,137 +1672,11 @@ def draft_evidence(
     return found
 
 
-# ---------- personal curation: the next angle, from this campaign's own posts (Dec 28) ----------
-
-# The growth memory's P0 rules (GROWTH_MEMORY_PLAN_DEC28.md, "Personal curation"). Words-free:
-# structure ids, statuses, skip reasons, `edited_share` and logged counts only.
-DEPRIORITIZING_SKIPS = frozenset({"not_my_voice", "not_true"})
-HEAVY_REWRITE = 0.6
-HEAVY_REWRITES = 2
-NEW_ANGLE = "A new angle to try."
-BACK_ANGLE = "Back to an angle you've tried before."
-EVERY_ANGLE = "Every angle has had a skip or a big rewrite, so we're trying this one again."
-
-
-class StructurePick(NamedTuple):
-    structure: playbooks.PlaybookStructure | None
-    revisit: bool
-    reason: str
-
-
-def _all_ours(post: dict[str, Any]) -> bool:
-    """Every line of the draft was ours, so a rewrite says the words didn't fit. Filling in an
-    ask is the point of the ask, so a draft with one never counts as rewritten."""
-    sources = post.get("line_sources")
-    return isinstance(sources, list) and bool(sources) and "ask" not in sources
-
-
-def _goal_result(
-    result: dict[str, Any], post: dict[str, Any], document: dict[str, Any], campaign_id: str
-) -> tuple[int | float, OutcomeCount] | None:
-    """The count above 0 a post's result reported for the question it was asked, else None. A
-    booking also answers an inquiries question (`posted_change` keeps bookings a later step)."""
-    metric = result_goal_count(result, post_metric(document, campaign_id, post)) or primary_count(
-        document.get("onboarding")
-    )
-    known = decided_counts(result)
-    if known.get(metric):
-        return known[metric], metric
-    if metric in ("inquiries", "bookings") and known.get("bookings"):
-        return known["bookings"], "bookings"
-    return None
-
-
-def pick_structure(
-    campaign: Campaign, cell: playbooks.PlaybookCell | None, document: dict[str, Any]
-) -> StructurePick:
-    """The next post's structure, by score from this campaign's own posts:
-    - a posted post whose result answered its question with a count above 0 raises its
-      structure;
-    - a skip for `not_my_voice` or `not_true`, or two posts with every line ours rewritten more
-      than 60%, lowers it;
-    - a structure not yet tried comes first, in the cell's order, until each has been tried;
-    - never the same structure twice in a row while another is left: one not lowered, or any
-      when all are.
-    Ties go to the structure used longest ago. `reason` is the post's `angle_reason`."""
-    if cell is None:
-        return StructurePick(None, False, "")
-    ids = {s.id for s in cell.structures}
-    mine = campaign_posts(document, campaign.id)
-    logged = logged_for(document)
-    tried: set[str] = set()
-    last_used: dict[str, int] = {}
-    skips: Counter[str] = Counter()
-    rewrites: Counter[str] = Counter()
-    positive: dict[str, tuple[dict[str, Any], int | float, OutcomeCount]] = {}
-    latest: dict[str, dict[str, Any]] = {}
-    for index, post in enumerate(mine):
-        sid = post.get("structure_id")
-        if sid not in ids:
-            continue
-        tried.add(sid)
-        last_used[sid] = index
-        status = post.get("status")
-        if status == "skipped" and post.get("skip_reason") in DEPRIORITIZING_SKIPS:
-            skips[sid] += 1
-        if status != "posted":
-            continue
-        latest[sid] = post
-        share = post.get("edited_share")
-        if (
-            isinstance(share, (int, float))
-            and not isinstance(share, bool)
-            and share > HEAVY_REWRITE
-            and _all_ours(post)
-        ):
-            rewrites[sid] += 1
-        result = logged.get(_safe_id(post.get("id")))
-        found = _goal_result(result, post, document, campaign.id) if result else None
-        if found:
-            positive[sid] = (post, *found)
-    lowered = {sid for sid in ids if skips[sid] or rewrites[sid] >= HEAVY_REWRITES}
-    score = {s.id: (s.id in positive) - (s.id in lowered) for s in cell.structures}
-    untried = [s for s in cell.structures if s.id not in tried]
-    if untried:
-        return StructurePick(untried[0], False, NEW_ANGLE)
-    last = mine[-1].get("structure_id") if mine else None
-    in_play = [s for s in cell.structures if score[s.id] >= 0] or list(cell.structures)
-    candidates = [s for s in in_play if s.id != last] or in_play
-    chosen = max(candidates, key=lambda s: (score[s.id], -last_used[s.id]))
-    onboarding = _dict(document.get("onboarding"))
-    if chosen.id in positive:
-        post, count, metric = positive[chosen.id]
-        words = _goal_words(metric, onboarding)
-        amount = _amount(count, words.one, words.many)
-        which = "your last post" if latest.get(chosen.id) is post else "an earlier post"
-        if words.brought_in:
-            reason = f"{which[0].upper()}{which[1:]} on this angle brought in {amount}."
-        else:
-            reason = f"{amount[0].upper()}{amount[1:]} from {which} on this angle."
-    elif score[chosen.id] < 0:
-        reason = EVERY_ANGLE
-    elif chosen.id == last:
-        others = [s.id for s in cell.structures if s.id != chosen.id]
-        skipped = any(skips[sid] for sid in others)
-        rewrote = any(rewrites[sid] >= HEAVY_REWRITES for sid in others)
-        noun = "the other angle" if len(others) == 1 else "the other angles"
-        if skipped and rewrote:
-            what = f"skipped or rewrote posts on {noun}"
-        elif skipped:
-            what = f"skipped posts on {noun}"
-        else:
-            what = f"rewrote most of our words on {noun}"
-        reason = f"You {what}, so we're staying with this one."
-    else:
-        reason = BACK_ANGLE
-    return StructurePick(chosen, True, reason)
-
-
 def create_post(
     document: dict[str, Any], campaign_id: str, request_id: str, *, now: datetime | None = None
 ) -> tuple[dict[str, Any], dict[str, Any], bool]:
     """Make one bounded draft with no model call: the next structure of the matching playbook cell
-    (`pick_structure`), its lines from setup's suggestions, the seller's own words and the asks
+    (`choose_structure`), its lines from setup's suggestions, the seller's own words and the asks
     (`draft_lines`), and what it rests on (`draft_evidence`)."""
     campaign = next((c for c in campaigns(document) if c.id == campaign_id), None)
     if campaign is None:
@@ -1798,8 +1698,7 @@ def create_post(
     cell = playbooks.find_cell(campaign.channel, campaign.goal, kind)
     if cell and (cell.channel != campaign.channel or cell.goal != campaign.goal):
         cell = None
-    pick = pick_structure(campaign, cell, document)
-    structure, revisit = pick.structure, pick.revisit
+    structure, revisit, reason, angle = choose_structure(document, campaign, cell, now=now)
     offer = campaign.offer_ref
     saved_offer = _dict(research(document).get("offer"))
     saved_names = {_text(saved_offer.get(k), 200) for k in ("title", "reading")} - {""}
@@ -1808,17 +1707,18 @@ def create_post(
     # Every campaign post for this audience and offer (a second campaign on another channel uses
     # the same seller's words) and the setup drafts this campaign started with: no line they
     # said comes back.
+    names = _offer_names(document, offer)
     earlier = [
         p
         for p in campaign_posts(document)
-        if p.get("audience_id") == campaign.audience_id and p.get("offer_ref") == offer
+        if p.get("audience_id") == campaign.audience_id and p.get("offer_ref") in names
     ]
     used = _used_lines(earlier + campaign_drafts(campaign, first_posts(document)), document)
     # Setup's checked suggestions (Dec 27), only for this audience, offer, channel, cell and
     # structure. They come first (Dec 28): before, saved facts always came first and no draft
     # ever reached one.
     suggested: dict[int, dict[str, Any]] = {}
-    for name in _offer_names(document, offer):
+    for name in names:
         found = post_suggestions.for_draft(
             document,
             audience_id=campaign.audience_id,
@@ -1912,6 +1812,8 @@ def create_post(
         "cell_id": cell.id if cell else None,
         "cell_version": cell.version if cell else None,
         "structure_id": structure.id if structure else None,
+        "angle": angle,
+        "creator_kind": kind if kind in ("art", "books", "services", "mix", "creator") else None,
         "structure_name": structure.name if structure else "",
         "structure_steps": structure.steps if structure else [],
         # What Create's guide lists for the seller, one per step (playbook v2, Dec 27). The
@@ -1931,12 +1833,20 @@ def create_post(
         "caption_source": _combined(sources[1:]),
         "line_sources": sources,
         "suggestion_ids": [line.ref for line in lines if line.source == "suggestion"],
+        # A new setup can replace suggestions. Keep only the presence of a citation
+        # for lines actually used, so the aggregate stays accurate after a rerun.
+        "inspired_by_competitor": any(
+            line.source == "suggestion"
+            and isinstance((item := suggested.get(step, {})).get("inspired_by"), list)
+            and any(_safe_id(ref) for ref in item["inspired_by"])
+            for step, line in enumerate(lines)
+        ),
         "own_word_ids": [line.ref for line in lines if line.source == "own_words"],
         # What the draft rests on, for Create to show beside it: `{kind, text, source_url?}`,
         # kind `fact`, `buyer_search`, `audience` or `competitor`.
         "evidence": evidence,
         # Why this structure, in one plain sentence from this campaign's own posts.
-        "angle_reason": pick.reason,
+        "angle_reason": reason,
         "destination_url": destination,
         "destination_source": destination_source,
         "photo_url": photo,

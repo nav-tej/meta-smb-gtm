@@ -1,11 +1,10 @@
 # ruff: noqa: E501  (embedded Playwright script)
 """Create says when we suggested a draft's words (Dec 27, post suggestions).
 
-A real local 127.0.0.1 server holds one services workspace whose campaign has two drafts made
-by the real `campaigns.create_post`: the first from saved facts only, the second with setup's
-suggested lines in its caption. At 375 and 1440 px, Create shows one plain note on the
-suggested draft and none on the fact-built one, with no em dash, no "Muse" and no sideways
-scroll. No network beyond 127.0.0.1, no model call.
+A real local 127.0.0.1 server holds one services workspace with a prompt draft, a draft
+using setup's suggestions and a saved legacy draft. At 375 and 1440 px Create shows one
+plain note only on the suggested draft, with no em dash, no "Muse" and no sideways scroll.
+No network beyond 127.0.0.1, no model call.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ SUGGESTED = {
 }
 
 
-def _workspace() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+def _workspace() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]:
     doc = json.loads((REPO_ROOT / "tests/fixtures/campaigns/services.json").read_text())
     doc["post_suggestions"] = [
         {
@@ -54,12 +53,26 @@ def _workspace() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         }
         for step, text in SUGGESTED.items()
     ]
-    doc, from_facts, _ = campaigns.create_post(doc, CAMPAIGN, "request000")
+    doc, prompt, _ = campaigns.create_post(doc, CAMPAIGN, "request000")
     doc, suggested, _ = campaigns.create_post(doc, CAMPAIGN, "request001")
-    assert (from_facts["hook_source"], from_facts["caption_source"]) == ("fact", "fact")
+    assert (prompt["hook_source"], prompt["caption_source"]) == ("ask", "ask")
+    assert prompt["hook"] == f"[{prompt['structure_asks'][0]}]"
     assert suggested["caption_source"] == "suggestion"
     assert suggested["caption"] == SUGGESTED[1] + "\n\n" + SUGGESTED[2]
-    return doc, from_facts, suggested
+    # Older saved posts keep their original text and attribution on read.
+    legacy = deepcopy(prompt)
+    legacy.update(
+        id="cpost_0123456789ab",
+        request_id="request002",
+        hook="A post on the first GTM hire",
+        caption="They are deciding who to hire first",
+        hook_source="fact",
+        caption_source="fact",
+    )
+    for field in ("generated", "line_sources", "own_word_ids", "evidence", "angle_reason"):
+        legacy.pop(field, None)
+    doc["campaign_posts"].append(legacy)
+    return doc, prompt, suggested, legacy
 
 
 def test_create_notes_suggested_words_and_not_fact_built_ones_375_and_1440(
@@ -69,7 +82,7 @@ def test_create_notes_suggested_words_and_not_fact_built_ones_375_and_1440(
     if pw_python is None:
         pytest.skip("Playwright + Chromium not installed in this environment")
 
-    doc, from_facts, suggested = _workspace()
+    doc, prompt, suggested, legacy = _workspace()
     stores = {"u-svc": {"document": deepcopy(doc), "version": 3, "owner_id": "u-svc"}}
     live_calls: list[str] = []
     base, server, thread = _start_campaign_server(
@@ -84,9 +97,9 @@ from playwright.sync_api import sync_playwright
 BASE = {base!r}
 CAMPAIGN = {CAMPAIGN!r}
 NOTE = {NOTE!r}
-FACT_POST = {from_facts["id"]!r}
+OTHER_POSTS = {[(p["id"], p["hook"], p["caption"]) for p in (prompt, legacy)]!r}
 SUGGESTED_POST = {suggested["id"]!r}
-SUGGESTED_LINE = {SUGGESTED[1]!r}
+SUGGESTED_CAPTION = {suggested["caption"]!r}
 
 def open_post(browser, width, post_id):
     ctx = browser.new_context(viewport={{"width": width, "height": 900}})
@@ -126,7 +139,7 @@ with sync_playwright() as p:
             )
             assert guide.locator("ol.today-cpost-steps li").count() == 4
             caption = page.locator("#postCaption").input_value()
-            assert SUGGESTED_LINE in caption, caption
+            assert caption == SUGGESTED_CAPTION, caption
             text = guide.inner_text()
             assert "\\u2014" not in text and "Muse" not in text, text
             overflow = page.evaluate("() => document.documentElement.scrollWidth - window.innerWidth")
@@ -134,12 +147,15 @@ with sync_playwright() as p:
             assert errors == [] and outside == [], (errors, outside)
             ctx.close()
 
-            ctx, page, guide, errors, outside = open_post(browser, width, FACT_POST)
-            assert guide.locator("[data-cpost-suggested]").count() == 0, guide.inner_text()
-            assert "We suggested" not in page.locator("body").inner_text()
-            assert guide.locator(".today-cpost-origin").count() == 1
-            assert errors == [] and outside == [], (errors, outside)
-            ctx.close()
+            for other_id, hook, caption in OTHER_POSTS:
+                ctx, page, guide, errors, outside = open_post(browser, width, other_id)
+                assert page.input_value("#postHook") == hook
+                assert page.input_value("#postCaption") == caption
+                assert guide.locator("[data-cpost-suggested]").count() == 0, guide.inner_text()
+                assert "We suggested" not in page.locator("body").inner_text()
+                assert guide.locator(".today-cpost-origin").count() == 1
+                assert errors == [] and outside == [], (errors, outside)
+                ctx.close()
     finally:
         browser.close()
 print("ok")
@@ -161,4 +177,6 @@ print("ok")
     assert live_calls == []
     # Opening the drafts saved nothing: the words and their sources are as made.
     saved = {p["id"]: p for p in stores["u-svc"]["document"]["campaign_posts"]}
+    for post in (prompt, suggested, legacy):
+        assert saved[post["id"]] == post
     assert saved[suggested["id"]]["suggestion_ids"] == ["sug_000000000001", "sug_000000000002"]
