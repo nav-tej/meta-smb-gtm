@@ -148,6 +148,9 @@ class FirstPostsResult:
     suggestion_offer_ref: str = ""
     # Checked suggestions only (`post_suggestions.validate`), at most one per structure and step.
     suggestions: list[post_suggestions.Suggestion] = field(default_factory=list)
+    # The research offer as Call 2 reconciled it, when that changed its title (research saved
+    # before Dec 28 kept Call 1's paraphrase). The posts step saves it back. None: unchanged.
+    research_offer: dict[str, Any] | None = None
 
 
 CHANNEL_LABELS: dict[str, str] = {
@@ -450,9 +453,11 @@ async def run_first_posts(
     research_offer = meta.get("offer") if isinstance(meta.get("offer"), dict) else {}
     raw_research_title = post_suggestions.offer_key(research_offer.get("title"))
 
-    # One offer for drafts and suggestions (Dec 28 eval, fix 6): reconcile any Call 1
-    # paraphrase back to the seller's own scanned offer name so Call 2 never receives two
-    # competing offers.
+    # One offer for drafts and suggestions (Dec 28 eval, fix 6): the research offer, the one a
+    # Market campaign takes, reconciled to the seller's own scanned offer name. Research saved
+    # before Call 1 did this keeps Call 1's paraphrase; Call 2 reconciles it and the posts step
+    # saves it back (`research_offer`), so campaigns take the same offer as the suggestions.
+    research_offer_update: dict[str, Any] | None = None
     if raw_research_title:
         if active_offers:
             reconciled = reconcile_offer(
@@ -465,16 +470,25 @@ async def run_first_posts(
             )
             offer_title = post_suggestions.offer_key(reconciled.title) or raw_research_title
             reconciled_src = _safe_http_url(reconciled.source_url)
+            if offer_title != raw_research_title:
+                research_offer_update = {
+                    **research_offer,
+                    "title": offer_title,
+                    "source_url": reconciled_src,
+                    "reading": reconciled.reading,
+                    "title_observed": reconciled.title_observed,
+                }
         else:
             offer_title = raw_research_title
             reconciled_src = _safe_http_url(research_offer.get("source_url"))
+        # The price is the chosen offer's own, never another offer's.
         matched_entry = next(
             (
                 e
                 for e in active_offers
                 if _clean_text(e.title or e.value, 180).casefold() == offer_title.casefold()
             ),
-            top_offer,
+            None,
         )
         offer_price = (
             _clean_text(matched_entry.price, 60)
@@ -551,7 +565,9 @@ async def run_first_posts(
             "other_active_offers": [
                 _clean_text(e.title or e.value, 140)
                 for e in active_offers
-                if _clean_text(e.title or e.value, 180).casefold() != offer_title.casefold()
+                # An old setup summary is a reading of the same offer, not a second item.
+                if e.source != "setup_run"
+                and _clean_text(e.title or e.value, 180).casefold() != offer_title.casefold()
             ][:3],
         },
         "audience": {
@@ -767,4 +783,5 @@ async def run_first_posts(
         run_tag=run_tag,
         suggestion_offer_ref=suggestion_offer_ref,
         suggestions=suggestions,
+        research_offer=research_offer_update,
     )

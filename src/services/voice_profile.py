@@ -223,6 +223,7 @@ _VOICE_ENTRY_PREFIXES = (
     "offer.item.",
     "books.",
     "articles.",
+    "content.article.",
     "bio.",
 )
 _READ_DERIVED_FIELDS: tuple[str, ...] = (
@@ -288,6 +289,11 @@ def build_voice_from_entries(
     merged = existing.model_copy(deep=True)
     raw_sources = getattr(existing, "field_sources", None)
     field_sources: dict[str, str] = dict(raw_sources) if isinstance(raw_sources, dict) else {}
+
+    # Apply the seller's tuning to the fresh read once. An explicit edit to one field
+    # still wins without canceling an independent adjustment to another field.
+    for adjustment in existing.adjustments:
+        scanned = adjust_voice_profile(scanned, adjustment)
 
     for field_name in _READ_DERIVED_FIELDS:
         if field_sources.get(field_name) in {"seller", "learned"}:

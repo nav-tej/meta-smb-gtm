@@ -893,14 +893,14 @@ def _micros(input_bytes: int, output_tokens: int) -> float:
     )
 
 
-# A retry re-sends the conversation plus the cut or invalid answer (at most the output cap)
-# and pydantic's error, which truncates every value it quotes (about 300 bytes per error).
+# Call 1's retry re-sends the conversation plus the cut or invalid answer (at most the output
+# cap) and pydantic's error, which truncates every value it quotes (about 300 bytes per error).
+# Call 2's retry is the smaller request instead (`CutRetry`): it never sends the answer back.
 RETRY_ERROR_BYTES = 6_000
-# JSON writes a control character as 6 bytes, the most any seller character can cost (the
-# seller's fields keep them). A site's lines lose control characters; 4 bytes is their worst.
-SELLER_CHAR_BYTES = 6
+# JSON writes a control character or an angle bracket as 6 bytes, the most any seller
+# character can cost. A site's lines lose control characters; 4 bytes is their worst.
+COSTLY_SELLER_CHARS = ("<", "\x01")
 SITE_WIDE = "\U0001f600"
-SELLER_BLOCK_CUT = 18_000  # characters, research_posts' existing cut
 
 
 def _call2(filler: str, *, at_cap: bool = True) -> dict[str, Any]:
@@ -968,11 +968,14 @@ def _call2(filler: str, *, at_cap: bool = True) -> dict[str, Any]:
     content = call["messages"][-1]["content"]
     seller_block, _, rest = content.partition("\n</untrusted_seller_data>")
     instructions = _inject_schema_instruction(call["messages"][:1], FirstPostsLLMOutput)
+    retry = _inject_schema_instruction(list(call["cut_retry"].messages), FirstPostsLLMOutput)
     return {
         "cap": call["max_output_tokens"],
         "instructions": len(instructions[0]["content"].encode()),
         "seller": len(seller_block.encode()),
         "sites": len(rest.encode()),
+        "first": sum(len(m["content"].encode()) for m in instructions) + len(content.encode()),
+        "retry": sum(len(m["content"].encode()) for m in retry),
         "payload": _user_parts(call["messages"])[0] if at_cap else None,
     }
 
@@ -983,17 +986,20 @@ def test_call2_worst_case_fits_its_setup_lease_and_with_call1_the_ceiling() -> N
     assert full["payload"]["playbook_cell"]["id"] == "instagram.feed.sales"
     # Proof is seller-only and excluded; the 8 remaining fillable steps (including price) are asked.
     assert len(full["payload"]["lines_to_write"]) == 8
-    # Seller block is strictly bounded in bytes by `CALL2_SELLER_BLOCK_MAX_BYTES`.
+    # The seller block fits its byte budget whatever its characters cost, and is never cut
+    # mid-JSON: every seller field at its cap, in plain text and in 6-byte characters.
     seller = len("<untrusted_seller_data>\n") + research_posts.CALL2_SELLER_BLOCK_MAX_BYTES
-    assert full["seller"] <= seller
+    for costly in [full, *(_call2(c) for c in COSTLY_SELLER_CHARS)]:
+        assert costly["seller"] <= seller
+        assert costly["payload"]["lines_to_write"]  # read back as JSON
+        # The one retry is the smaller request: never more than the first, never the answer.
+        assert costly["retry"] <= costly["first"]
     sites = post_suggestions.COMPETITOR_BLOCK_MAX_BYTES + 200
     assert full["sites"] <= sites
     size = full["instructions"] + seller + len("\n</untrusted_seller_data>") + sites
     cap = full["cap"]
     one = _micros(size, cap)
-    # With CutRetry, the one retry sends the smaller openings-only request without echoing.
-    retry = _micros(size, cap)
-    call2 = one + retry
+    call2 = one + _micros(size, cap)  # two attempts at most, the second no bigger
     # Each setup call is admitted on a 125,000-micro lease (setup_daily_pool.sql), unchanged.
     assert call2 <= research_run.SETUP_RESERVED_MICROS
     # Call 1: its payload is capped at 24,000 characters, each at most 4 bytes, with its own
@@ -1155,6 +1161,31 @@ def test_setup_saves_example_lines_and_checked_suggestions_and_a_rerun_replaces_
     )
     assert third.status_code == 200 and len(third.json()["drafts"]) == 3
     assert store["document"]["post_suggestions"] == []
+
+
+def test_call2_saves_a_reconciled_older_offer_back_so_a_campaign_takes_the_same_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Research saved before Call 1 reconciled its offer can still hold the
+    paraphrase. Call 2 writes for the scanned name and saves it back, so Market proposes, and a
+    campaign takes, the offer the suggestions were written for."""
+    fake = FakeMuse()
+    store = _setup_server(monkeypatch, fake)
+    older = {**_research_meta(), "offer": RECORDED_OFFER, "market_completed_at": "2026-12-03"}
+    store["document"]["preferences"]["profile_meta"] = {"research": older}
+    posts = TestClient(app).post(
+        "/api/v1/setup/posts", json={"expected_version": 1}, headers=HEADERS
+    )
+    assert posts.status_code == 200, posts.text
+    offer = _research(store)["offer"]
+    assert offer["title"] == "Fractional VP Marketing + RevOps"
+    assert offer["reading"] == RECORDED_OFFER["title"] and offer["title_observed"] is True
+    assert offer["bullets"] == RECORDED_OFFER["bullets"]
+    payload, _, _ = _user_parts(fake.calls[-1]["messages"])
+    assert payload["offer"]["title"] == offer["title"]
+    assert {d["offer_ref"] for d in posts.json()["drafts"]} == {offer["title"]}
+    assert {s["offer_ref"] for s in store["document"]["post_suggestions"]} == {offer["title"]}
+    assert campaigns.market(store["document"]).offer.title == offer["title"]
 
 
 def test_a_campaign_started_from_market_uses_the_suggestions_another_offer_gets_the_asks(

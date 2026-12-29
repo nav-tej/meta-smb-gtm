@@ -381,8 +381,11 @@ async def _finish_setup_without_posts(
             expected_owner=account.user_id,
         )
         return int(saved.get("version") or ws_version + 1), True
-    except Exception:
-        logger.debug("Could not persist setup completion after Call 2 failure", exc_info=True)
+    except Exception as err:
+        # The page then finishes setup through /onboarding/build instead.
+        logger.warning(
+            "Could not save setup as finished after Call 2 failed (%s)", type(err).__name__
+        )
         return ws_version, False
 
 
@@ -539,6 +542,9 @@ async def setup_posts_step(
         "onboarding_cost_usd": total_cost,
         "posts_completed_at": completed_at,
     }
+    if result.research_offer is not None:
+        # One offer everywhere: a Market campaign takes the offer the suggestions were for.
+        next_research["offer"] = result.research_offer
     next_meta = {**existing_meta, "research": next_research}
 
     merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)

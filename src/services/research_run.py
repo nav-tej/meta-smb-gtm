@@ -16,7 +16,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-import re
+import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -434,7 +434,16 @@ def filter_presets(raw: MarketResearchLLMOutput, allowed_map: dict[str, str]) ->
 
 
 def _norm_offer_key(text: str) -> str:
-    return " ".join(re.findall(r"[a-z0-9+]+", (text or "").casefold()))
+    """An offer name's words (any script) and its + or &, case and punctuation aside."""
+    # Python's word-character class discards vowel marks in scripts such as Devanagari.
+    normalized = unicodedata.normalize("NFC", (text or "").casefold())
+    chars = []
+    for char in normalized:
+        if char.isalnum() or unicodedata.category(char).startswith("M"):
+            chars.append(char)
+        else:
+            chars.append(f" {char} " if char in "+&" else " ")
+    return " ".join("".join(chars).split())
 
 
 def _scanned_offer_entries(entries: list[SellerMemoryEntry]) -> list[SellerMemoryEntry]:
@@ -492,7 +501,9 @@ def reconcile_offer(
     for entry, title, norm in candidates:
         if raw_norm and raw_norm == norm:
             src = offer.source_url or entry.source_url or entry.url
-            return offer.model_copy(update={"title": title, "source_url": src, "reading": None})
+            return offer.model_copy(
+                update={"title": title, "source_url": src, "reading": None, "title_observed": True}
+            )
 
     # 2. Paraphrase or multi-item list: pick the scanned offer mentioned inside Call 1's title
     #    (best token overlap, favoring earliest mention), else the top scanned offer.
@@ -522,6 +533,7 @@ def reconcile_offer(
             "title": best_title,
             "source_url": chosen_src,
             "reading": reading[:240] if reading else None,
+            "title_observed": True,
         }
     )
 

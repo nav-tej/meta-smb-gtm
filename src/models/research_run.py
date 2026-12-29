@@ -115,12 +115,17 @@ class VerifiedOfferCard(BaseModel):
     `title` keeps the seller's own scanned offer name (`reconcile_offer`). When Call 1
     paraphrased it or combined several items, Call 1's wording stays in `reading` so Market
     can label it "our reading" instead of "Observed".
+
+    `title_observed` is true only when `title` is a scanned offer name, word for word. Without
+    one (no offer entries were scanned), the title is Call 1's own wording: Market labels it
+    "Our reading" too. Bullets are always Call 1's reading of the page they cite.
     """
 
     title: str = Field(min_length=1, max_length=180)
     source_url: str | None = Field(default=None, max_length=500)
     bullets: list[VerifiedOfferBullet] = Field(default_factory=list, max_length=3)
     reading: str | None = Field(default=None, max_length=240)
+    title_observed: bool = False
 
 
 class VerifiedSimilarBusiness(BaseModel):

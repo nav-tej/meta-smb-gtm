@@ -8,7 +8,46 @@ Claude started fix 1 before hitting its weekly usage limit (last edit Dec 28 at 
 Antigravity picked up the branch per `HANDOFF_DEC28.md`, finished fixes 1, 6, 11, 5 and 2, ran
 the approved live Call 2 verification, and ran the mutation checks and browser audits.
 
-## Status
+## Dec 29 setup recovery
+
+Branch `codex/setup-recovery-dec29` starts at `54e1435` on #88. Eight tracked files had
+unpublished follow-ups in the Dec 28 setup worktree. I applied its diff in a separate
+worktree and verified the two patches matched before making fixes. The original worktree
+remains untouched. The Dec 28 checks below describe the earlier revision.
+
+- The posts step now saves a reconciled offer back to older research when its title
+  changes. Market, setup drafts and saved suggestions then use the same title. The
+  original wording stays in `reading`. The prompt omits old setup summaries from
+  alternative offers and takes a price only from an entry with the chosen name.
+- `title_observed` separates a matched profile title from wording suggested during setup.
+  Matching retains Unicode vowel marks. Test cases cover Gurmukhi and Devanagari names.
+- A fresh voice read applies saved adjustments once before preserving individual field
+  edits. Phrase checks match complete words and still honor punctuation-only rules.
+- The recovered tests initially failed because two synthetic memory entries lacked
+  `value`. I fixed those fixtures, a lint error and formatting. Added coverage includes
+  a malformed older reading, independent voice edits and similarly spelled titles.
+
+**Offline verification on Dec 29** passed 199 tests across the suites below. Ruff passed
+both checks. Eight temporary mutations in memory all triggered the intended tests. They
+covered offer persistence, cross-offer price fallback, old summaries, vowel marks, voice
+adjustments, literal punctuation, word boundaries and observed-title provenance.
+
+```bash
+python -m pytest -q -p no:cacheprovider \
+  tests/test_call2_answers.py tests/test_post_suggestions.py tests/test_voice_profile.py \
+  tests/test_research_run_step_a.py tests/test_research_run_step_b.py \
+  tests/test_research_run_review.py tests/test_research_quality_check.py \
+  tests/test_token_cap_and_call_cache.py tests/test_no_secrets_committed.py tests/test_brand_tone.py
+ruff check .
+ruff format --check .
+```
+
+**Integration work remains.** Wire `title_observed` through Market and its UI, preserving
+an unknown state for older documents. Recheck seller field ownership with the voice editor
+and rerun the integrated gate. This follow-up made no hosted requests, model calls, UI
+changes, flag changes or deployments.
+
+## Dec 28 status
 
 | Fix | What | State |
 |---|---|---|

@@ -584,9 +584,12 @@ def drop_reason(
             if re.search(r"\b" + re.escape(word) + r"\b", text, re.I):
                 return "a word the seller avoids"
     if checks.phrases_to_avoid:
-        low_text = " ".join(text.casefold().split())
+        # Whole words in a row, case and punctuation aside ("art" never matches "start").
+        padded = " " + " ".join(_words(text)) + " "
         for phrase in checks.phrases_to_avoid:
-            if phrase and phrase in low_text:
+            words = " ".join(_words(phrase))
+            # Keep literal punctuation-only rules such as "!!!".
+            if (words and f" {words} " in padded) or (not words and phrase and phrase in text):
                 return "a phrase the seller avoids"
     if checks.forbid_emojis and _EMOJI_RE.search(text):
         return "an emoji the seller avoids"

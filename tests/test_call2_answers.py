@@ -33,8 +33,13 @@ from src.models.seller import SellerMemoryEntry
 from src.models.voice import VoiceProfile
 from src.services import playbooks, post_suggestions, research_posts, research_run
 from src.services.voice_profile import (
+    adjust_voice_profile,
     build_voice_from_entries,
     voice_guide_for_prompt,
+)
+
+TODAYS_MESSAGE = (
+    "We could not draft your first posts just now. Please try again in a moment. No run was used."
 )
 
 LINKEDIN_CELL = playbooks.load_cells()["linkedin.post.leads"]
@@ -341,6 +346,7 @@ def test_reconcile_offer_keeps_scanned_name_and_marks_paraphrase_or_list_as_read
     reconciled = research_run.reconcile_offer(paraphrased, entries)
     assert reconciled.title == "Fractional VP Marketing + RevOps"
     assert reconciled.reading == "Part time marketing leader for software firms"
+    assert reconciled.title_observed is True
 
     # 2. Exact match (different case) keeps scanned casing and has reading=None
     exact = VerifiedOfferCard(
@@ -350,6 +356,7 @@ def test_reconcile_offer_keeps_scanned_name_and_marks_paraphrase_or_list_as_read
     reconciled_exact = research_run.reconcile_offer(exact, entries)
     assert reconciled_exact.title == "GTM System Build"
     assert reconciled_exact.reading is None
+    assert reconciled_exact.title_observed is True
 
     # 3. Multi-item list on an art shop reconciles to the matched single piece
     art_entries = [
@@ -379,15 +386,33 @@ def test_reconcile_offer_keeps_scanned_name_and_marks_paraphrase_or_list_as_read
         ),
     ]
     combo = VerifiedOfferCard(
-        title=(
-            "Maharaja Ranjit Singh acrylic on canvas, Guru Nanak Dev paintings "
-            "and Phulkari functional art"
-        ),
+        title="Maharaja Ranjit Singh acrylic on canvas, portraits and Phulkari Wood Bench pieces",
         source_url="https://artofsarabjitsingh.com/gallery",
     )
     rec_art = research_run.reconcile_offer(combo, art_entries)
     assert rec_art.title == "Maharaja Ranjit Singh acrylic on canvas 28x36"
     assert rec_art.reading == combo.title
+    assert rec_art.title_observed is True
+
+    # 4. A name in another script is matched too (word characters of any alphabet).
+    gurmukhi = SellerMemoryEntry(
+        id="item-pa",
+        key="offer.item.1",
+        label="Item",
+        title="ਹੱਥ ਨਾਲ ਬਣੇ ਕਾਰਡ",
+        value="ਹੱਥ ਨਾਲ ਬਣੇ ਕਾਰਡ",
+        kind="observation",
+        scope="product",
+        source="shop_scan",
+        status="accepted",
+    )
+    same = research_run.reconcile_offer(VerifiedOfferCard(title="ਹੱਥ ਨਾਲ ਬਣੇ ਕਾਰਡ!"), [gurmukhi])
+    assert same.title == "ਹੱਥ ਨਾਲ ਬਣੇ ਕਾਰਡ" and same.reading is None and same.title_observed
+
+    # 5. With no scanned offer name, the title stays Call 1's own wording: never "observed".
+    story_only = [e for e in entries if e.key == "story.about"]
+    unscanned = research_run.reconcile_offer(paraphrased, story_only)
+    assert unscanned.title == paraphrased.title and unscanned.title_observed is False
 
 
 # ---------- Fix 5: channel preset kept as guessed=True without source_url ----------
@@ -518,3 +543,261 @@ def test_voice_from_entries_builds_profile_respects_seller_edits_and_feeds_valid
         )
         is None
     )
+
+
+# ---------- Fix 1 through the product's own client (the brief's two cases) ----------
+
+
+def _client_with_replies(
+    monkeypatch: pytest.MonkeyPatch, replies: list[Any]
+) -> tuple[MetaClient, list[dict[str, Any]]]:
+    """The real MetaClient (its retry, parsing and limits) over a fake API that answers in turn."""
+    monkeypatch.setattr("src.clients.meta._call_cache_get", lambda *a, **k: None)
+    monkeypatch.setattr("src.clients.meta._call_cache_put", lambda *a, **k: None)
+    sent: list[dict[str, Any]] = []
+
+    class FakeCompletions:
+        async def create(self, **kwargs: Any) -> Any:
+            sent.append(kwargs)
+            return replies.pop(0)
+
+    fake_openai = SimpleNamespace(chat=SimpleNamespace(completions=FakeCompletions()))
+    fake_openai.with_options = lambda **_k: fake_openai
+    client = MetaClient(api_key="test-key")
+    monkeypatch.setattr(client, "_get_openai", lambda: fake_openai)
+    return client, sent
+
+
+def _asked_lines(request: dict[str, Any]) -> dict[str, str]:
+    user = request["messages"][-1]["content"]
+    seller = user.split("<untrusted_seller_data>\n", 1)[1].split("\n</untrusted_seller_data>")[0]
+    return json.loads(seller)["lines_to_write"]
+
+
+async def _first_posts(client: Any, **kwargs: Any) -> Any:
+    return await research_posts.run_first_posts(
+        kwargs.pop("entries", _seller_entries()),
+        business_name="Harbor Lane Studio",
+        creator_kind="services",
+        goal="leads",
+        channel="linkedin",
+        client=client,
+        **kwargs,
+    )
+
+
+@pytest.mark.asyncio
+async def test_call2_answers_after_one_empty_answer_cut_at_the_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Empty plus `length`, then a good reply: setup gets its drafts from the smaller request."""
+    lines = [
+        "s1: Most launches slip when sales and marketing plan apart.",
+        "s2: Hiring another rep rarely fixes a broken GTM motion.",
+    ]
+    client, sent = _client_with_replies(
+        monkeypatch,
+        [_make_completion("", "length"), _make_completion(_valid_call2_json(lines))],
+    )
+    result = await _first_posts(client)
+    assert len(result.drafts) == 3
+    assert [r["max_completion_tokens"] for r in sent] == [8192, 8192]
+    # The first request asked every line a suggestion could keep; the retry, openings only.
+    assert len(_asked_lines(sent[0])) == 5 and len(_asked_lines(sent[1])) == 2
+    assert len(sent[1]["messages"]) == len(sent[0]["messages"])  # nothing echoed back
+    assert [(s.structure_id, s.step) for s in result.suggestions] == [
+        ("problem-change-lesson", 0),
+        ("myth-reality", 0),
+    ]
+    # Both attempts are priced: the cut one at its whole cap.
+    assert result.cost_usd > research_posts.CALL2_MAX_OUTPUT_TOKENS * 4.25 / 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_call2_empty_twice_fails_cleanly_with_today_s_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, sent = _client_with_replies(
+        monkeypatch, [_make_completion("", "length"), _make_completion("", "length")]
+    )
+    with pytest.raises(research_run.ResearchRunError) as failed:
+        await _first_posts(client)
+    assert failed.value.status_code == 502
+    assert failed.value.detail == TODAYS_MESSAGE
+    assert len(sent) == 2  # one retry, never a third attempt
+
+
+# ---------- Fix 6: one offer, its own price, and older research ----------
+
+
+class _Capture:
+    """Call 2 offline: records the request and answers with three drafts."""
+
+    spark_model = "muse-spark-1.3"
+
+    def __init__(self) -> None:
+        self.messages: list[Any] = []
+
+    async def chat_structured(self, messages: Any, response_model: Any, **_kw: Any) -> Any:
+        self.messages = messages
+        return response_model.model_validate_json(_valid_call2_json([]))
+
+    def payload(self) -> dict[str, Any]:
+        user = self.messages[-1]["content"]
+        return json.loads(
+            user.split("<untrusted_seller_data>\n", 1)[1].split("\n</untrusted_seller_data>")[0]
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_price_from_another_offer_never_rides_along() -> None:
+    priced_summary = SellerMemoryEntry(
+        id="setup-run-offer-summary",
+        key="offer.summary",
+        label="What you offer",
+        title="An older summary",
+        value="An older summary",
+        price="$500",
+        kind="interpretation",
+        scope="shop_default",
+        source="setup_run",
+        status="proposed",
+    )
+    entries = [e for e in _seller_entries() if not e.key.startswith("services.")]
+    entries.append(priced_summary)
+    fake = _Capture()
+    await _first_posts(fake, entries=entries, research_meta={"offer": {"title": "A new offer"}})
+    offer = fake.payload()["offer"]
+    assert offer["title"] == "A new offer" and offer["price"] is None
+    assert priced_summary.title not in offer["other_active_offers"]
+
+
+@pytest.mark.asyncio
+async def test_call2_reconciles_an_older_offer_and_hands_it_back_to_save() -> None:
+    older = {
+        "title": "Part time marketing leader for software firms",
+        "source_url": "https://harborlane.test/services",
+        "bullets": [{"text": "Builds launch plans.", "source_url": "https://harborlane.test/"}],
+    }
+    fake = _Capture()
+    result = await _first_posts(fake, research_meta={"offer": older})
+    assert fake.payload()["offer"]["title"] == "Fractional VP Marketing + RevOps"
+    assert result.suggestion_offer_ref == "Fractional VP Marketing + RevOps"
+    assert {d.offer_ref for d in result.drafts} == {"Fractional VP Marketing + RevOps"}
+    assert result.research_offer == {
+        **older,
+        "title": "Fractional VP Marketing + RevOps",
+        "reading": older["title"],
+        "title_observed": True,
+    }
+    # Research Call 1 already reconciled has nothing to hand back.
+    current = {**older, "title": "Fractional VP Marketing + RevOps"}
+    assert (await _first_posts(_Capture(), research_meta={"offer": current})).research_offer is None
+
+
+# ---------- Fix 11: the seller's tuning wins, competitors never shape the voice ----------
+
+
+def test_a_setup_rebuild_keeps_the_seller_s_tuning_without_compounding_it() -> None:
+    entries = _seller_entries()
+    read = build_voice_from_entries(entries)
+    shorter = adjust_voice_profile(read, "shorter")
+    once = build_voice_from_entries(entries, existing=shorter)
+    twice = build_voice_from_entries(entries, existing=once)
+    assert once.adjustments == ["shorter"]
+    assert once.avg_sentence_words == shorter.avg_sentence_words < read.avg_sentence_words
+    assert twice.avg_sentence_words == once.avg_sentence_words
+    casual = build_voice_from_entries(entries, existing=adjust_voice_profile(read, "casual"))
+    assert casual.formality == "casual" and casual.uses_emojis is True
+
+
+@pytest.mark.asyncio
+async def test_competitor_lines_and_client_quotes_never_reach_the_voice() -> None:
+    quote = SellerMemoryEntry(
+        id="quote-1",
+        key="proof.quote.1",
+        label="Client quote",
+        value="Working with this team changed everything about our quarterly planning.",
+        kind="observation",
+        scope="shop_default",
+        source="shop_scan",
+        status="accepted",
+    )
+    competitor_line = "Revenue architecture that scales with every single board meeting"
+    meta = {
+        "similar_businesses": [
+            {
+                "id": "research-similar-peer-com",
+                "name": "Peer Co",
+                "domain": "peer.test",
+                "url": "https://peer.test/",
+                "example_lines": [competitor_line],
+                "page_description": "Peer advisory for B2B software leaders and their teams.",
+            }
+        ]
+    }
+    fake = _Capture()
+    await _first_posts(fake, entries=[*_seller_entries(), quote], research_meta=meta)
+    voice = json.dumps(fake.payload().get("voice") or {})
+    assert fake.payload()["voice"]["sample_lines"]  # the seller's own lines are there
+    for text in (competitor_line, "Peer advisory", "quarterly planning"):
+        assert text not in voice
+    built = build_voice_from_entries([*_seller_entries(), quote])
+    assert not any("quarterly" in line for line in built.sample_lines)
+
+
+def test_a_phrase_to_avoid_matches_whole_words_only() -> None:
+    checks = post_suggestions.Checks.build(
+        [], [], voice_profile=VoiceProfile(phrases_to_avoid=["art"], uses_emojis=True)
+    )
+    structure = LINKEDIN_CELL.structures[0]
+
+    def reason(text: str) -> str | None:
+        return post_suggestions.drop_reason(
+            text, cell=LINKEDIN_CELL, structure=structure, step=0, checks=checks
+        )
+
+    assert reason("Start your launch plan with one clear goal.") is None
+    assert reason("My art fits a quiet room.") == "a phrase the seller avoids"
+
+    checks = post_suggestions.Checks.build(
+        [], [], voice_profile=VoiceProfile(phrases_to_avoid=["just now", "!!!"], uses_emojis=True)
+    )
+    assert reason("Just, now is the time to start.") == "a phrase the seller avoids"
+    assert reason("Here is the launch plan!!!") == "a phrase the seller avoids"
+
+
+def test_offer_matching_preserves_vowel_marks_that_distinguish_two_products() -> None:
+    # Different vowel marks on the same consonants must not collapse into one title.
+    entries = [
+        SellerMemoryEntry(
+            id=f"item-{i}",
+            key=f"offer.item.{i}",
+            label="Item",
+            title=name,
+            value=name,
+            source="shop_scan",
+            kind="observation",
+        )
+        for i, name in enumerate(("कला", "कली"))
+    ]
+    matched = research_run.reconcile_offer(VerifiedOfferCard(title="कली"), entries)
+    assert matched.title == "कली" and matched.reading is None
+
+
+def test_rebuild_preserves_independent_tuning_even_if_another_field_was_set() -> None:
+    entries = _seller_entries()
+    shorter = adjust_voice_profile(build_voice_from_entries(entries), "shorter")
+    existing = shorter.model_copy(
+        update={"uses_emojis": True, "field_sources": {"uses_emojis": "seller"}}
+    )
+    merged = build_voice_from_entries(entries, existing=existing)
+    assert merged.avg_sentence_words == shorter.avg_sentence_words
+    assert merged.uses_emojis is True and merged.field_sources["uses_emojis"] == "seller"
+
+
+@pytest.mark.asyncio
+async def test_call2_ignores_a_malformed_old_reading_when_rewriting_the_title() -> None:
+    older = {"title": "Marketing help", "reading": "reading" * 50}
+    result = await _first_posts(_Capture(), research_meta={"offer": older})
+    assert result.research_offer["reading"] == older["title"]
