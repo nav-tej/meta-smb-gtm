@@ -98,10 +98,11 @@ async def content_plan(
 
     live_request = live_mode(request, response, live=True, x_demo_key=x_demo_key)
     await live_request.__anext__()
+    cache_payload = growth_memory.memory_cache_scope(account, mem_ctx, effective_body)
     try:
         plan = await result_cache.cached(
             "content-plan",
-            effective_body,
+            cache_payload,
             ContentPlan,
             _run_generate,
             response,

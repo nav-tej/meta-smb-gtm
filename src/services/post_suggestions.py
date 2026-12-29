@@ -723,7 +723,7 @@ def stored(document: dict[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
-def for_draft(
+def for_draft_candidates(
     document: dict[str, Any],
     *,
     audience_id: str,
@@ -731,11 +731,14 @@ def for_draft(
     channel: str,
     cell_id: str | None,
     structure_id: str | None,
-) -> dict[int, dict[str, Any]]:
-    """The best saved suggestion for each step of one structure, keyed by step, only when it was
-    written for this audience, offer (compared the way campaigns store it), channel and cell.
-    Never another one's. When multiple suggestions exist for the same step (such as paid refresh
-    experiments alongside setup suggestions), ranks them by voice fit and growth-memory angle."""
+) -> dict[int, list[dict[str, Any]]]:
+    """Ranked saved suggestions per step for one structure, audience, offer, channel, and cell.
+
+    Never returns another audience/offer/channel/cell's suggestions. When multiple candidates
+    exist for a step (such as paid-refresh experiments alongside setup suggestions), ranks them
+    by voice fit and growth-memory angle scores so callers can fall through to the next candidate
+    if the top one is already used or blocked by updated voice avoid rules.
+    """
     offer = offer_key(offer_ref)
     if not cell_id or not structure_id or not offer:
         return {}
@@ -750,12 +753,12 @@ def for_draft(
         ):
             by_step.setdefault(item["step"], []).append(item)
 
-    found: dict[int, dict[str, Any]] = {}
+    ranked_by_step: dict[int, list[dict[str, Any]]] = {}
     voice_profile: VoiceProfile | None = None
     angle_scores: dict[str, float] | None = None
     for step, cands in by_step.items():
         if len(cands) == 1:
-            found[step] = cands[0]
+            ranked_by_step[step] = list(cands)
             continue
         if voice_profile is None:
             raw_voice = document.get("voice_profile")
@@ -774,5 +777,28 @@ def for_draft(
         from src.services import voice_fit
 
         ranked = voice_fit.rank_suggestions(cands, voice_profile, angle_scores=angle_scores)
-        found[step] = ranked[0] if ranked else cands[0]
-    return found
+        ranked_by_step[step] = ranked if ranked else list(cands)
+    return ranked_by_step
+
+
+def for_draft(
+    document: dict[str, Any],
+    *,
+    audience_id: str,
+    offer_ref: str,
+    channel: str,
+    cell_id: str | None,
+    structure_id: str | None,
+) -> dict[int, dict[str, Any]]:
+    """The best saved suggestion for each step of one structure, keyed by step, only when it was
+    written for this audience, offer (compared the way campaigns store it), channel and cell.
+    Never another one's."""
+    candidates = for_draft_candidates(
+        document,
+        audience_id=audience_id,
+        offer_ref=offer_ref,
+        channel=channel,
+        cell_id=cell_id,
+        structure_id=structure_id,
+    )
+    return {step: items[0] for step, items in candidates.items() if items}

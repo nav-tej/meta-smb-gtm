@@ -1547,7 +1547,7 @@ def draft_lines(
     document: dict[str, Any],
     cell: playbooks.PlaybookCell | None,
     structure: playbooks.PlaybookStructure | None,
-    suggested: dict[int, dict[str, Any]],
+    suggested: dict[int, dict[str, Any] | list[dict[str, Any]]],
     own: list[_OwnLine],
     used: _Used,
 ) -> list[_Line]:
@@ -1593,40 +1593,51 @@ def draft_lines(
             OPENING_CHARS if step == 0 else CAPTION_CHARS,
         )
         line: _Line | None = None
-        item = suggested.get(step)
-        text = _one_line(item["text"]) if item else ""
-        voice_blocked = False
-        if item is not None and text and voice_profile is not None:
-            has_voice_constraints = bool(
-                voice_profile.rules
-                or voice_profile.words_to_avoid
-                or voice_profile.phrases_to_avoid
-            )
-            if has_voice_constraints:
-                from src.services import voice_fit
+        raw_entry = suggested.get(step)
+        candidates = (
+            raw_entry
+            if isinstance(raw_entry, list)
+            else ([raw_entry] if isinstance(raw_entry, dict) else [])
+        )
+        for item in candidates:
+            if not isinstance(item, dict):
+                continue
+            text = _one_line(item.get("text"))
+            voice_blocked = False
+            if text and voice_profile is not None:
+                has_voice_constraints = bool(
+                    voice_profile.rules
+                    or voice_profile.words_to_avoid
+                    or voice_profile.phrases_to_avoid
+                    or voice_profile.field_sources.get("uses_emojis") == "seller"
+                    or voice_profile.field_sources.get("uses_hashtags") == "seller"
+                )
+                if has_voice_constraints:
+                    from src.services import voice_fit
 
-                rewritten, violations = voice_fit.apply_mechanical_rules(text, voice_profile)
-                if any(
-                    v.startswith(("avoid_word:", "avoid_phrase:", "ban_rule:")) for v in violations
-                ):
-                    voice_blocked = True
-                elif rewritten:
-                    text = _one_line(rewritten)
-        if (
-            item is not None
-            and not voice_blocked
-            and text
-            and len(text) <= limit
-            and item["id"] not in taken.suggestion_ids
-            and _line_key(text) not in notes
-            and (not _THIRD_PERSON.search(text) or _FIRST_PERSON.search(text))
-            and not _WEB_ADDRESS.search(text)
-            and not _repeats(text, taken)
-            and "[" not in text
-            and "]" not in text
-        ):
-            line = _Line(text, "suggestion", item["id"], _competitors(document, item))
-        else:
+                    rewritten, violations = voice_fit.apply_mechanical_rules(text, voice_profile)
+                    if any(
+                        v.startswith(("avoid_word:", "avoid_phrase:", "ban_rule:"))
+                        for v in violations
+                    ):
+                        voice_blocked = True
+                    elif rewritten:
+                        text = _one_line(rewritten)
+            if (
+                not voice_blocked
+                and text
+                and len(text) <= limit
+                and item.get("id") not in taken.suggestion_ids
+                and _line_key(text) not in notes
+                and (not _THIRD_PERSON.search(text) or _FIRST_PERSON.search(text))
+                and not _WEB_ADDRESS.search(text)
+                and not _repeats(text, taken)
+                and "[" not in text
+                and "]" not in text
+            ):
+                line = _Line(text, "suggestion", item["id"], _competitors(document, item))
+                break
+        if line is None:
             kinds = step_kinds(structure.steps[step])
             placed = _place((o for k in kinds for o in own if o.kind == k), limit, taken)
             if placed:
@@ -1748,9 +1759,10 @@ def create_post(
     # Setup's checked suggestions (Dec 27), only for this audience, offer, channel, cell and
     # structure. They come first (Dec 28): before, saved facts always came first and no draft
     # ever reached one.
-    suggested: dict[int, dict[str, Any]] = {}
+    suggested: dict[int, list[dict[str, Any]]] = {}
+    seen_sug_ids: set[str] = set()
     for name in names:
-        found = post_suggestions.for_draft(
+        found = post_suggestions.for_draft_candidates(
             document,
             audience_id=campaign.audience_id,
             offer_ref=name,
@@ -1758,8 +1770,15 @@ def create_post(
             cell_id=cell.id if cell else None,
             structure_id=structure.id if structure else None,
         )
-        for step, item in found.items():
-            suggested.setdefault(step, item)
+        for step, items in found.items():
+            bucket = suggested.setdefault(step, [])
+            for item in items:
+                sid = str(item.get("id") or "")
+                if sid and sid in seen_sug_ids:
+                    continue
+                if sid:
+                    seen_sug_ids.add(sid)
+                bucket.append(item)
     lines = draft_lines(document, cell, structure, suggested, own_lines(document, offer), used)
     hook = lines[0].text if lines else ""
     caption = "\n\n".join(line.text for line in lines[1:])
@@ -1833,6 +1852,12 @@ def create_post(
         ),
         None,
     )
+    suggested_by_id = {
+        str(item["id"]): item
+        for items in suggested.values()
+        for item in items
+        if isinstance(item, dict) and item.get("id")
+    }
     post = {
         "id": "cpost_" + secrets.token_hex(6),
         "campaign_id": campaign_id,
@@ -1872,9 +1897,9 @@ def create_post(
         # for lines actually used, so the aggregate stays accurate after a rerun.
         "inspired_by_competitor": any(
             line.source == "suggestion"
-            and isinstance((item := suggested.get(step, {})).get("inspired_by"), list)
+            and isinstance((item := suggested_by_id.get(line.ref, {})).get("inspired_by"), list)
             and any(_safe_id(ref) for ref in item["inspired_by"])
-            for step, line in enumerate(lines)
+            for line in lines
         ),
         "own_word_ids": [line.ref for line in lines if line.source == "own_words"],
         # What the draft rests on, for Create to show beside it: `{kind, text, source_url?}`,

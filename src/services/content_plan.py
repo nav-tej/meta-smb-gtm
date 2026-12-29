@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any, NamedTuple
 
 from pydantic import field_validator
@@ -568,11 +567,13 @@ class ContentPlanService:
                     "role": "user",
                     "content": (
                         "<trusted_guidance>\n"
-                        + json.dumps(trusted_guidance)
+                        + growth_memory._escaped_json(trusted_guidance)
                         + "\n</trusted_guidance>\n"
                         + ((memory_block + "\n") if memory_block else "")
                         + "<untrusted_seller_data>\n"
                         + request.model_dump_json(exclude={"use_muse", "performance", "sales_goal"})
+                        .replace("<", "\\u003c")
+                        .replace(">", "\\u003e")
                         + "\n</untrusted_seller_data>"
                     ),
                 },

@@ -8,7 +8,6 @@ summary with strict source-URL citation filtering.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -2356,7 +2355,7 @@ async def generate_profile_summary(
                 "content": (
                     ((memory_block + "\n\n") if memory_block else "")
                     + "<untrusted_seller_data>\n"
-                    + json.dumps(payload, ensure_ascii=False)
+                    + growth_memory._escaped_json(payload)
                     + "\n</untrusted_seller_data>"
                 ),
             },
