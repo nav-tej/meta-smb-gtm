@@ -680,7 +680,7 @@ def test_next_change_on_campaign_card_and_home_e2e(
     recent_posted = (now - timedelta(hours=12)).isoformat()
     old_posted = (now - timedelta(days=10)).isoformat()
     expected_wait_dt = now - timedelta(hours=12) + timedelta(days=3)
-    expected_wait_month = expected_wait_dt.strftime("%b")
+    expected_wait_month = expected_wait_dt.astimezone().strftime("%b")
 
     # 1. wait: posted 12 hours ago, no result yet (3-day review window active)
     wait_doc = _load_fixture("art")

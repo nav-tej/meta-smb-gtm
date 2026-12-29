@@ -327,8 +327,11 @@ function makeEnv(fetchImpl) {
     releaseA();
     await clickP;
     await flush();
+    // Triggering a visibility refresh on Account B must still render zero rules from A!
+    env.win.museVoiceFeedback.refresh();
     assert.equal(env.doc.getElementById('voiceRulePrompt').hidden, true);
     assert.equal(env.doc.getElementById('voiceRulePrompt').textContent, '');
+    assert.equal(env.doc.getElementById('voiceFeedbackStatus').hidden, true);
 
     // Switching to sample mode immediately hides bar.
     env.setSession({ id: 'acct-b', email_verified: true }, true);
