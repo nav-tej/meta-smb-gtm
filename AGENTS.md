@@ -463,7 +463,18 @@ This is a feature branch. Claude coordinates the separate release.
   - **In flight:** `claude/make-it-real-dec28` (setup calls) and `claude/real-drafts-dec28` (drafts and signals).
     Each keeps its status in its own `docs/launch/CLAUDE_*_DEC28.md`.
   - **Approved:** live Call 2 verification up to $0.20 total (Nav, Dec 28).
-- Production (`meta-smb-gtm.vercel.app`) runs `9358671`, deployment `dpl_BRk125d8dSB7kFiDnTTjY17zhTWd` (`meta-smb-uhvr9lbhe`), released Dec 29 (12:56 PM PT) as PR #100 by Antigravity. Nav: "release 9358671".
+- Production (`meta-smb-gtm.vercel.app`) runs `a834ebc`, deployment `dpl_3jxHzp8U843u6TbsVpEgbTNecXog` (`meta-smb-r8uyl1nl1`), released Dec 29 (4:09 PM PT) as PR #103 by Antigravity. Nav: "release a834ebc".
+  - **Before, on `a834ebc`:**
+    - gate 2,960 passed, 0 failed, 0 skipped (PGlite 0.4.4);
+    - audits 27/27 and 20/20;
+    - 10 Node contracts (8 in `run_checks.sh` plus `growth_memory_ui_contract.cjs` and `voice_ui_contract.cjs`);
+    - mutations: 48/48 (`growth_memory_p1_wiring` 13/13, `growth_memory_p2_refresh` 13/13, `make_it_real_setup` 14/14, `review_hardening_dec29` 8/8);
+    - preview 28/28 (`meta-smb-fh6xe148e`, cron off);
+    - free two-seller offline replay eval (`$0.00` spend): passed.
+  - **After:** `release_check.py --logs --cron on` 29/29, no 5xx.
+  - **Contents:** PR #101 (`7a18ce3`: Growth Memory P1 wiring across all 6 live Muse runs, Setup Call 2 zero-extra-call seeding, multi-candidate ranked fallback in `post_suggestions.for_draft_candidates` + `campaigns.draft_lines`, untrusted block escaping, owner/memory-scoped cache keys) and PR #102 (`a834ebc`: Growth Memory P2 paid weekly/biweekly refresh strictly behind `GROWTH_MEMORY_LIVE=false` with cron timeout/budget/409/price-change hardening + weekly email `"What we learned"` section). Follow-up PR #104 (`b4fe612`, release checker guards + Results modal + author wording) remains open into integration.
+  - **Rollback:** `vercel rollback meta-smb-uhvr9lbhe-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects`.
+- Previous: `9358671`, deployment `dpl_BRk125d8dSB7kFiDnTTjY17zhTWd` (`meta-smb-uhvr9lbhe`), released Dec 29 (12:56 PM PT) as PR #100 by Antigravity. Nav: "release 9358671".
   - **Before, on `8407234` / `9358671` (zero `src/` diff between them):**
     - gate 2,943 passed and 1 failed on `8407234` (`test_typed_results_ui_e2e.py` UTC-vs-local month boundary), fixed in `4d22fec` and re-passed 4/4 on `9358671`;
     - audits 27/27 and 20/20;
