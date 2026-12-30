@@ -84,11 +84,15 @@ What v2 changes:
 - **Unlocks:** the weekly digest email. Each subscriber gets one email per week even if runs
   overlap.
 
-## 5. Automatic weekly watchlist checks (optional, after 3)
+## 5. Automatic weekly watchlist checks & Growth Memory P2 paid refresh (optional, after 3)
 
-1. **You:** run `supabase/migrations/watchlist_checks.sql`.
-2. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true`.
-3. **Claude, with your OK:** redeploy, then run the checker with `--cron on --watchlist on`.
+**Dec 30 status:** `watchlist_checks.sql` is NOT applied; `WATCHLIST_AUTO_CHECK_ENABLED` and `GROWTH_MEMORY_LIVE` are both off. Code for both is live in `a834ebc` (PR #103).
+
+1. **You:** run `supabase/migrations/watchlist_checks.sql` (`sha256: 9e4e0fb7477c7ee5faf903cae39550c6de620e2b6c4589ed51d7a386eb57cf6a`) in the Supabase SQL editor. (`account_deletion.sql` already deletes `muse_private.watchlist_checks` and `muse_private.watchlist_schedule`.)
+2. **You (legal wording review before turning on `WATCHLIST_AUTO_CHECK_ENABLED`):** review and approve updating `src/api/static/legal/privacy.html` Section 1 ("Public site checks & temporary caches"). Proposed addition (NOT applied):
+   > "When automatic weekly watchlist checks are enabled for your account, the server reads the public competitor links you chose once a week and stores snapshots of page changes in Supabase. For paid plans when Growth Memory refresh is enabled, those public site changes and your saved post results are summarized through Meta's Muse Model API to refresh your workspace learnings and suggested hooks."
+3. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true` (and optionally `GROWTH_MEMORY_LIVE=true` for paid-plan weekly/biweekly refreshes, capped at 2,000 output tokens through `usage_meter`).
+4. **Coordinator, with your OK:** redeploy, then run the checker with `--cron on --watchlist on`.
 
 ## 6. A 6-digit code in the sign-up email (Dec 3, built, off)
 
@@ -157,12 +161,10 @@ Antigravity built it (Dec 3). Claude's review added:
   The editor import and the YouTube title reads now use the seller's own scan budget. The
   stricter account budgets still need the separate abuse v2 SQL and flag (step 2).
 
-**Before the flag (found in Claude's Dec 27 review; Claude fixes both in code first, and any SQL the
-reservation needs waits for your OK):**
-- Call 2 cuts its prompt data at 18,000 characters (`[:18_000]`). A seller field full of
-  control characters can push the data over and split its JSON. Real text stays near 7,400.
-- Call 1's worst case, one completion plus a retry, is about $0.146. That's over its own
-  125,000-micro reservation.
+**Before the flag (both Dec 27 code fixes are DONE and live in `a834ebc`, PR #100 / PR #103):**
+- Call 2 uses byte-bounded valid JSON (`CALL2_SELLER_BLOCK_MAX_BYTES = 16_000`, dropping optional fields cleanly instead of slicing mid-value) and retries once on an empty length-cut answer (`CutRetry`, 8,192 cap; live-verified on two sellers at `$0.09055` total).
+- Call 1 uses byte-bounded valid JSON (`market_block_json()`), keeping its 2-attempt worst case under the 125,000-micro reservation.
+- **Optional additive SQL (NOT applied, safe before or after flipping the flag):** `supabase/migrations/setup_daily_pool_billed_failures.sql` (`sha256: cafde993f859dcf848f7d71650b30bc9718f20f0c35f7c1897dd2ea5e50f4e8d`, rollback: `setup_daily_pool_billed_failures_rollback.sql`) counts billed failed or timed-out setup calls against `muse_private.setup_daily_spend.spent_micros` without charging the seller's personal retry allowance. Runtime code is backward-compatible with the already-applied `setup_daily_pool.sql`.
 
 **What's left, in order (each needs your OK):**
 1. **SQL: all done** (your OK each time). Claude applied each file in the Supabase SQL editor
