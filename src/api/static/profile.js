@@ -1224,6 +1224,9 @@
       if (seq !== syncSeq || !guard.isCurrent()) return;
       if (!currentUser || currentUser.id !== ownerAtStart) return;
 
+      // Profile owns its initial workspace read. Reuse it for the setup notice
+      // even if the workspace would have loaded before this script ran.
+      if (ws) window.museModes?.noteSetup?.(ownerAtStart, ws);
       workspaceDoc = ws?.document || {};
       const loadedVer = Number(prof?.version || ws?.version || 0);
       if (loadedVer > workspaceVersion) workspaceVersion = loadedVer;
