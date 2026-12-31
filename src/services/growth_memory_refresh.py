@@ -28,9 +28,15 @@ from src.config import get_settings
 from src.models.growth_memory import ANGLE_LABELS
 from src.models.post_angles import ANGLE_BY_STRUCTURE
 from src.models.voice import VoiceProfile
-from src.services import campaigns, growth_memory, playbooks, post_suggestions, usage_meter
+from src.services import (
+    campaigns,
+    competitor_checks,
+    growth_memory,
+    playbooks,
+    post_suggestions,
+    usage_meter,
+)
 from src.services.research_run import estimate_spark_cost_usd
-from src.utils.sitemap import normalize_competitor_url
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +163,82 @@ def is_refresh_due(document: dict[str, Any], *, now: datetime | None = None) -> 
     return current - last >= timedelta(days=refresh_cadence_days(document))
 
 
+def scheduled_check_results(
+    document: dict[str, Any],
+    results: list[dict[str, Any]],
+    table_data: dict[str, Any],
+    *,
+    checked_at: str,
+) -> list[dict[str, Any]]:
+    """Include the previous weekly diff before the table's one row per site is replaced.
+
+    Recheck selection against the workspace loaded after the scan. Only project display
+    fields from this seller's server-owned checks, never a workspace-supplied snapshot.
+    """
+    from src.services.watchlist_store import display_check
+
+    watched = {s["url"] for s in competitor_checks.extract_selected_competitors(document)}
+    previous = table_data.get("checks") if table_data.get("enabled") else None
+    scanned_at = competitor_checks._line_date(checked_at)
+    changes = []
+    for current in results:
+        site = competitor_checks.normalize_competitor_url(
+            growth_memory._strict_id(current.get("url"), 500)
+        )
+        if site not in watched or not scanned_at:
+            continue
+        prior = previous.get(site) if isinstance(previous, dict) else None
+        for row in (prior, current):
+            if not growth_memory._is_valid_competitor_check(row):
+                continue
+            stamp = competitor_checks._line_date(row.get("checked_at"))
+            url = growth_memory._strict_id(row.get("url"), 500)
+            if (
+                stamp
+                and stamp <= scanned_at
+                and competitor_checks.normalize_competitor_url(url) == site
+            ):
+                changes.append(display_check(row))
+    return changes
+
+
+def _page_deltas(check: dict[str, Any], site: str) -> dict[str, list[dict[str, str]]]:
+    """Project only bounded same-site diffs, keeping both prices for a real price change."""
+    host = competitor_checks._line_host(site)
+    if not host:
+        return {}
+    diffs = {}
+    for kind in ("new_pages", "removed_pages", "price_changes"):
+        if kind == "removed_pages" and check.get("partial"):
+            continue
+        items = {}
+        for page in growth_memory._records(check.get(kind))[
+            : competitor_checks.MAX_CHANGES_PER_KIND
+        ]:
+            loc = growth_memory._strict_id(page.get("loc"), competitor_checks.MAX_URL_LENGTH - 1)
+            if competitor_checks._line_host(loc) != host:
+                continue
+            loc = competitor_checks.normalize_competitor_url(loc)
+            item = {"loc": loc, "title": growth_memory._clean_line(page.get("title"), 140)}
+            for key in ("price_hint", "old_price", "new_price", "price"):
+                if value := growth_memory._clean_line(page.get(key), 60):
+                    item[key] = value
+            if kind == "price_changes":
+                old, new = item.get("old_price"), item.get("new_price")
+                if (
+                    not old
+                    or not new
+                    or old.replace(" ", "").casefold() == new.replace(" ", "").casefold()
+                ):
+                    continue
+            items[loc] = item
+            if len(items) == 5:
+                break
+        if items:
+            diffs[kind] = list(items.values())
+    return diffs
+
+
 def collect_new_evidence(
     document: dict[str, Any],
     *,
@@ -226,66 +308,33 @@ def collect_new_evidence(
             )
 
     site_changes: list[dict[str, Any]] = []
-    seen_urls: set[str] = set()
-    raw_checks: list[dict[str, Any]] = []
-    if isinstance(check_results, list):
-        raw_checks.extend(item for item in check_results if isinstance(item, dict))
-    prefs = doc.get("preferences") if isinstance(doc.get("preferences"), dict) else {}
-    saved_checks = prefs.get("competitor_checks")
-    if isinstance(saved_checks, dict):
-        raw_checks.extend(v for v in saved_checks.values() if isinstance(v, dict))
-
-    for check in raw_checks:
-        if str(check.get("status") or "").strip().lower() != "changed":
+    # A quiet or failed second week must not hide a real first-week change.
+    # A workspace PUT can supply competitor_checks, so accept only the explicit
+    # server check feed and keep separate dates when both weeks changed.
+    seen: set[tuple[str, datetime]] = set()
+    for check in growth_memory._records(check_results):
+        if not growth_memory._is_valid_competitor_check(check):
             continue
-        if check.get("error") or check.get("error_kind"):
+        stamp = competitor_checks._line_date(check.get("checked_at"))
+        if not stamp or (cutoff and stamp <= cutoff):
             continue
-        if not _is_newer(check.get("checked_at")):
+        url = growth_memory._strict_id(check.get("url"), 500)
+        norm_url = competitor_checks.normalize_competitor_url(url)
+        key = (norm_url, stamp)
+        if key in seen:
             continue
-        norm_url = normalize_competitor_url(str(check.get("url") or ""))
-        if not norm_url or norm_url in seen_urls:
+        diff_items = _page_deltas(check, norm_url)
+        if not diff_items:
             continue
-        diff_items = {
-            k: [
-                {
-                    "loc": p.get("loc"),
-                    "title": str(p.get("title") or "")[:140],
-                    **(
-                        {"price_hint": str(p["price_hint"])[:60]}
-                        if isinstance(p.get("price_hint"), str) and p["price_hint"].strip()
-                        else {}
-                    ),
-                    **(
-                        {"old_price": str(p["old_price"])[:60]}
-                        if isinstance(p.get("old_price"), str) and p["old_price"].strip()
-                        else {}
-                    ),
-                    **(
-                        {"new_price": str(p["new_price"])[:60]}
-                        if isinstance(p.get("new_price"), str) and p["new_price"].strip()
-                        else {}
-                    ),
-                    **(
-                        {"price": str(p["price"])[:60]}
-                        if isinstance(p.get("price"), str) and p["price"].strip()
-                        else {}
-                    ),
-                }
-                for p in (check.get(k) or [])[:5]
-                if isinstance(p, dict) and p.get("loc")
-            ]
-            for k in ("new_pages", "removed_pages", "price_changes")
-        }
-        if not any(diff_items.values()):
-            continue
-        seen_urls.add(norm_url)
+        seen.add(key)
         site_changes.append(
             {
-                "id": str(check.get("id") or norm_url)[:160],
+                "id": growth_memory._strict_id(check.get("id")) or norm_url,
                 "url": norm_url,
-                "name": str(check.get("name") or "")[:120],
-                "checked_at": check.get("checked_at"),
-                **{k: v for k, v in diff_items.items() if v},
+                "name": growth_memory._clean_line(check.get("name"), 120),
+                "checked_at": check["checked_at"],
+                **({"partial": True} if check.get("partial") else {}),
+                **diff_items,
             }
         )
 
@@ -293,7 +342,7 @@ def collect_new_evidence(
         since=cutoff.isoformat() if cutoff else None,
         new_outcomes=new_outcomes[:15],
         new_posts=new_posts[:20],
-        site_changes=site_changes[:8],
+        site_changes=site_changes[: 2 * competitor_checks.MAX_COMPETITORS_PER_CHECK],
     )
 
 
