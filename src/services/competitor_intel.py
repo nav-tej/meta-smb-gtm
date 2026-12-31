@@ -20,6 +20,7 @@ import logging
 import re
 from collections import Counter
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -46,6 +47,7 @@ from src.models.intel import (
     ResearchFindingLLM,
     SitemapEntry,
 )
+from src.services import growth_memory
 from src.utils.sitemap import (
     DEFAULT_REQUEST_TIMEOUT,
     MAX_HTML_HEAD_BYTES,
@@ -963,6 +965,8 @@ async def build_brief(
     max_batches: int = 5,
     business_type: BusinessType | None = None,
     directive: ResearchDirective | None = None,
+    memory_context: dict[str, Any] | None = None,
+    memory_updates_out: list[dict[str, Any]] | None = None,
     meta_client: MetaClient | None = None,
 ) -> CompetitorBrief:
     """Ask Muse Spark to turn Python-computed signals + URL/title batches into `CompetitorBrief`.
@@ -1027,8 +1031,10 @@ async def build_brief(
             f"</research_directive>\n\n"
         )
 
+    memory_block = growth_memory.format_memory_prompt(memory_context)
     user_prompt = (
         f"{directive_block}"
+        f"{(memory_block + chr(10) + chr(10)) if memory_block else ''}"
         f"<computed_signals>\n{signals_json}\n</computed_signals>\n\n"
         f"<seller_context>\n{safe_seller_context}\n</seller_context>\n\n"
         f"<untrusted_competitor_data>\n"
@@ -1047,6 +1053,12 @@ async def build_brief(
         client=meta_client,
         max_output_tokens=SYNTHESIS_OUTPUT_TOKENS,
     )
+    if (
+        memory_updates_out is not None
+        and isinstance(llm_output.memory_updates, dict)
+        and llm_output.memory_updates
+    ):
+        memory_updates_out.append(llm_output.memory_updates)
 
     checker = _CitationChecker(shown)
     resolved_url = competitor_url or (
@@ -1084,6 +1096,8 @@ async def analyze_competitor(
     max_title_fetches: int = 40,
     fetch_titles: bool = True,
     directive: ResearchDirective | None = None,
+    memory_context: dict[str, Any] | None = None,
+    memory_updates_out: list[dict[str, Any]] | None = None,
     http_client: httpx.AsyncClient | None = None,
     meta_client: MetaClient | None = None,
     resolver: ResolverFn | None = None,
@@ -1145,6 +1159,8 @@ async def analyze_competitor(
         max_batches=max_batches,
         business_type=business_type,
         directive=directive,
+        memory_context=memory_context,
+        memory_updates_out=memory_updates_out,
         meta_client=meta_client,
     )
 
@@ -1163,7 +1179,13 @@ class CompetitorIntelService:
         self._meta_client = meta_client
         self._resolver = resolver
 
-    async def analyze(self, request: CompetitorIntelRequest) -> CompetitorBrief:
+    async def analyze(
+        self,
+        request: CompetitorIntelRequest,
+        *,
+        memory_context: dict[str, Any] | None = None,
+        memory_updates_out: list[dict[str, Any]] | None = None,
+    ) -> CompetitorBrief:
         """Execute a `CompetitorIntelRequest` and return a structured `CompetitorBrief`."""
         return await analyze_competitor(
             competitor_url=request.competitor_url,
@@ -1175,6 +1197,8 @@ class CompetitorIntelService:
             max_urls=request.max_urls,
             fetch_titles=request.fetch_titles,
             directive=request.directive,
+            memory_context=memory_context,
+            memory_updates_out=memory_updates_out,
             http_client=self._http_client,
             meta_client=self._meta_client,
             resolver=self._resolver,

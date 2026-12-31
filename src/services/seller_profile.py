@@ -8,7 +8,6 @@ summary with strict source-URL citation filtering.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import re
 from collections.abc import Awaitable, Callable
@@ -18,7 +17,7 @@ from typing import Any, Literal
 from urllib.parse import urlparse
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from src.clients.meta import SYNTHESIS_OUTPUT_TOKENS, MetaClient, get_meta_client
 from src.config import get_settings
@@ -2268,6 +2267,12 @@ class ProfileSummaryLLMOutput(BaseModel):
     who_its_for: list[CitedSummaryLine] = Field(default_factory=list, max_length=3)
     voice_traits: list[CitedSummaryLine] = Field(default_factory=list, max_length=3)
     what_makes_you_different: list[CitedSummaryLine] = Field(default_factory=list, max_length=3)
+    memory_updates: dict[str, Any] | None = None
+
+    @field_validator("memory_updates", mode="before")
+    @classmethod
+    def _keep_memory_dict(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) else None
 
 
 SUMMARY_SYSTEM_PROMPT = (
@@ -2301,6 +2306,8 @@ async def generate_profile_summary(
     allowed_source_urls: list[str] | None = None,
     already_generated: bool = False,
     force_rerun: bool = False,
+    memory_context: dict[str, Any] | None = None,
+    memory_updates_out: list[dict[str, Any]] | None = None,
     client: MetaClient | None = None,
 ) -> tuple[dict[str, Any] | None, list[SellerMemoryEntry]]:
     """Generate the 1-time Muse Spark summary when PROFILE_SUMMARY_LIVE=true; else return None."""
@@ -2336,6 +2343,9 @@ async def generate_profile_summary(
         ],
     }
 
+    from src.services import growth_memory
+
+    memory_block = growth_memory.format_memory_prompt(memory_context)
     active_client = client or get_meta_client()
     raw_output = await active_client.chat_structured(
         messages=[
@@ -2343,8 +2353,9 @@ async def generate_profile_summary(
             {
                 "role": "user",
                 "content": (
-                    "<untrusted_seller_data>\n"
-                    + json.dumps(payload, ensure_ascii=False)
+                    ((memory_block + "\n\n") if memory_block else "")
+                    + "<untrusted_seller_data>\n"
+                    + growth_memory._escaped_json(payload)
                     + "\n</untrusted_seller_data>"
                 ),
             },
@@ -2352,6 +2363,12 @@ async def generate_profile_summary(
         response_model=ProfileSummaryLLMOutput,
         max_output_tokens=min(600, SYNTHESIS_OUTPUT_TOKENS),
     )
+    if (
+        memory_updates_out is not None
+        and isinstance(raw_output.memory_updates, dict)
+        and raw_output.memory_updates
+    ):
+        memory_updates_out.append(raw_output.memory_updates)
 
     who = _filter_cited_lines(raw_output.who_its_for, url_pool)
     traits = _filter_cited_lines(raw_output.voice_traits, url_pool)[:3]

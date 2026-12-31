@@ -39,7 +39,7 @@ from src.models.research_posts import FirstPostsLLMOutput, VerifiedPostDraft
 from src.models.research_run import VerifiedOfferCard
 from src.models.seller import SellerMemoryEntry
 from src.models.voice import VoiceProfile
-from src.services import playbooks, post_suggestions
+from src.services import growth_memory, playbooks, post_suggestions
 from src.services.playbooks import PlaybookCell, PlaybookStructure
 from src.services.research_run import (
     ResearchRunError,
@@ -67,6 +67,7 @@ CALL2_REASONING_TOKENS = 3500
 # 18,000-character cut could split it. Optional parts go first, then long seller strings.
 CALL2_SELLER_BLOCK_MAX_BYTES = 16_000
 _OPTIONAL_SELLER_PARTS: tuple[tuple[str, str | None], ...] = (
+    ("memory", None),
     ("voice", "sample_lines"),
     ("voice", None),
     ("confirmed_voice_traits", None),
@@ -127,7 +128,10 @@ FIRST_POSTS_SYSTEM_PROMPT = (
     "- Use only facts in the seller data: no numbers, results, prices, quotes, customer "
     "stories, credentials or promises unless they appear there. Skip an id you can't write "
     "from the seller data.\n"
-    "- Respect the cell's avoid list. No em dashes and no brackets in a line."
+    "- Respect the cell's avoid list. No em dashes and no brackets in a line.\n"
+    "MEMORY (optional): you may return `memory_updates` with at most 2 short `competitor_pattern` "
+    "or `audience` learnings citing only real ids from this input (like `c1` for a similar "
+    "business or the audience/offer id). Never invent numbers or ids."
 )
 
 
@@ -152,6 +156,7 @@ class FirstPostsResult:
     # The research offer as Call 2 reconciled it, when that changed its title (research saved
     # before Dec 28 kept Call 1's paraphrase). The posts step saves it back. None: unchanged.
     research_offer: dict[str, Any] | None = None
+    memory_updates: dict[str, Any] | None = None
 
 
 CHANNEL_LABELS: dict[str, str] = {
@@ -431,6 +436,7 @@ async def run_first_posts(
     audience_id: str | None = None,
     voice_profile: VoiceProfile | None = None,
     brand_tone: str | None = None,
+    memory_context: dict[str, Any] | None = None,
     rerun: bool = False,
     user_id: str = "",
     client: MetaClient | None = None,
@@ -605,6 +611,28 @@ async def run_first_posts(
     }
     if voice_guide:
         payload["voice"] = voice_guide
+    market_notes_block = ""
+    if growth_memory.has_memory_signal(memory_context):
+        assert isinstance(memory_context, dict)
+        trusted_mem = {
+            k: v
+            for k, v in (
+                ("objective", memory_context.get("objective")),
+                ("learnings", memory_context.get("learnings")),
+                ("do_not_repeat_dismissed", memory_context.get("do_not_repeat_dismissed")),
+                ("next_experiments", memory_context.get("next_experiments")),
+            )
+            if v
+        }
+        if trusted_mem:
+            payload["memory"] = trusted_mem
+        notes = memory_context.get("untrusted_market_notes")
+        if isinstance(notes, list) and notes:
+            market_notes_block = (
+                "\n<untrusted_market_notes>\n"
+                + post_suggestions.escaped_json(notes)
+                + "\n</untrusted_market_notes>"
+            )
     # Escaped like the site block, so a seller's page text can't close this block either.
     payload_json = seller_block_json(payload)
     retry_json = seller_block_json({**payload, "lines_to_write": smaller.prompts})
@@ -625,7 +653,11 @@ async def run_first_posts(
 
     def user_message(seller_json: str) -> str:
         content = "<untrusted_seller_data>\n" + seller_json + "\n</untrusted_seller_data>"
-        return content + ("\n" + block if block else "")
+        if block:
+            content += "\n" + block
+        if market_notes_block:
+            content += market_notes_block
+        return content
 
     user_content = user_message(payload_json)
     retry_content = user_message(retry_json)
@@ -774,6 +806,8 @@ async def run_first_posts(
     )
     log_lines.append(f"Ready: 3 drafts about {offer_title}")
 
+    resolved_memory_updates = _resolve_memory_refs(raw_out.memory_updates, request.refs)
+
     return FirstPostsResult(
         drafts=drafts,
         cards=[summary_card],
@@ -788,4 +822,28 @@ async def run_first_posts(
         suggestion_offer_ref=suggestion_offer_ref,
         suggestions=suggestions,
         research_offer=research_offer_update,
+        memory_updates=resolved_memory_updates,
     )
+
+
+def _resolve_memory_refs(
+    raw_updates: dict[str, Any] | None, ref_map: dict[str, str]
+) -> dict[str, Any] | None:
+    """Resolve Call 2 short competitor refs ('c1') to verified similar-business IDs."""
+    if not isinstance(raw_updates, dict) or not raw_updates:
+        return None
+    if not ref_map:
+        return raw_updates
+    resolved = copy.deepcopy(raw_updates)
+    for key in ("learnings_to_add", "next_experiments"):
+        items = resolved.get(key)
+        if not isinstance(items, list):
+            continue
+        for item in items:
+            if not isinstance(item, dict) or not isinstance(item.get("evidence"), list):
+                continue
+            item["evidence"] = [
+                ref_map.get(ev.strip().lower(), ev) if isinstance(ev, str) else ev
+                for ev in item["evidence"]
+            ]
+    return resolved

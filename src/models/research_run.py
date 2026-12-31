@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from src.models.seller import SellerMemoryEntry
 
@@ -81,6 +81,12 @@ class MarketResearchLLMOutput(BaseModel):
         default_factory=list, max_length=12
     )
     audiences: list[AudienceCardLLM] = Field(default_factory=list, max_length=6)
+    memory_updates: dict[str, Any] | None = None
+
+    @field_validator("memory_updates", mode="before")
+    @classmethod
+    def _keep_memory_dict(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) else None
 
 
 class VerifiedPreset(BaseModel):

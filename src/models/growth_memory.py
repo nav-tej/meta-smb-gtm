@@ -95,6 +95,7 @@ class GrowthMemory(BaseModel):
     next_experiments: list[NextExperiment] = Field(default_factory=list, max_length=MAX_EXPERIMENTS)
     history: list[MemoryHistoryEntry] = Field(default_factory=list, max_length=MAX_HISTORY)
     updated_at: str | None = Field(default=None, max_length=64)
+    last_refreshed_at: str | None = Field(default=None, max_length=64)
 
 
 class GrowthMemoryResponse(BaseModel):
