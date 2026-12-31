@@ -1,6 +1,7 @@
 """Saved campaign post contract, using only synthetic creator fixtures."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,10 @@ import pytest
 from src.services import campaigns, playbooks
 
 FIXTURES = Path(__file__).parent / "fixtures" / "campaigns"
+# Posts in the result tests are written on a fixed day before their "2026-12-30" results.
+# Written "now", a result dated before the post never counts, so these broke on Dec 31.
+WRITTEN = datetime(2026, 12, 22, 12, tzinfo=UTC)
+LATER = datetime(2026, 12, 23, 12, tzinfo=UTC)
 
 
 def fixture(name):
@@ -95,10 +100,10 @@ def test_campaign_post_progress_and_result():
     doc = fixture("services")
     cid = "cmp_b1c2d3e4f5a6"
     doc["outcomes"].append({"post_id": "svc-post-3", "created_at": "2026-12-20"})
-    doc, post, _ = campaigns.create_post(doc, cid, "request001")
+    doc, post, _ = campaigns.create_post(doc, cid, "request001", now=WRITTEN)
     view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
     assert view.next_action.post_id == post["id"]
-    doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": "posted"})
+    doc, _, _ = campaigns.update_post(doc, cid, post["id"], {"status": "posted"}, now=WRITTEN)
     view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
     assert view.next_action.kind == "log_result" and view.next_action.post_id == post["id"]
     doc["outcomes"].append({"post_id": post["id"], "campaign_id": cid, "created_at": "2026-12-30"})
@@ -275,9 +280,9 @@ def test_log_href_names_the_posted_post_while_a_later_one_waits():
     doc = fixture("services")
     cid = "cmp_b1c2d3e4f5a6"
     doc["outcomes"].append({"post_id": "svc-post-3", "created_at": "2026-12-20"})
-    doc, first, _ = campaigns.create_post(doc, cid, "request001")
-    doc, _, _ = campaigns.update_post(doc, cid, first["id"], {"status": "posted"})
-    doc, second, _ = campaigns.create_post(doc, cid, "request002")
+    doc, first, _ = campaigns.create_post(doc, cid, "request001", now=WRITTEN)
+    doc, _, _ = campaigns.update_post(doc, cid, first["id"], {"status": "posted"}, now=WRITTEN)
+    doc, second, _ = campaigns.create_post(doc, cid, "request002", now=LATER)
     view = campaigns.view(campaigns.campaigns(doc)[0], doc, research_live=True)
     assert view.next_action.post_id == second["id"]
     assert view.log_href and f"post={first['id']}" in view.log_href
