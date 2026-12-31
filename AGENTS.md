@@ -463,6 +463,38 @@ This is a feature branch. Claude coordinates the separate release.
   - **In flight:** `claude/make-it-real-dec28` (setup calls) and `claude/real-drafts-dec28` (drafts and signals).
     Each keeps its status in its own `docs/launch/CLAUDE_*_DEC28.md`.
   - **Approved:** live Call 2 verification up to $0.20 total (Nav, Dec 28).
+- **Dec 31, go-live (Claude, coordinator).** Nav: "go live with each using the same resend", then "c go ahead that's
+  fine" (the privacy wording) and "test using my account for nplusalpha.com or my moms for artofsarabjitsingh.com".
+  - **Hosted SQL**, applied with the Supabase MCP's `apply_migration`. It went through this time; the Dec 3 note says MCP
+    writes were cancelled then.
+    - `setup_daily_pool_billed_failures.sql` (`20261231205354`): billed failed setup calls now count against the $5 daily
+      pool. Checked after: one overload, and only service_role can execute.
+    - `watchlist_checks.sql` (`20261231210417`). Checked after: RLS is on for both tables, anon and authenticated have no
+      access, service_role executes the four functions, and both tables are empty.
+    - The live `muse_account_deletion` already covers both tables (it looks tables up at run time).
+  - **`RESEARCH_RUN_LIVE=true`** in production since `meta-smb-dmdn04860`, a redeploy of `a834ebc`. Checker with
+    `--logs --cron on --research on`: 35/35.
+    - **Live test on Nav's account**, run by Claude in Nav's Chrome:
+      - both setup calls answered 200, costing $0.0446 in total (`setup_runs` and `setup_daily_spend` agree);
+      - 5 similar businesses were saved to the watchlist, with growth memory and 5 post suggestions written;
+      - the reload made 4 GETs and no setup call.
+    - **Quality:** LinkedIn is now sourced from the founder's linked profile, and the 3 drafts are complete first-person
+      posts on the real offer. Two weak spots: every draft repeats the same services sentence, and drafts 1 and 3 share a
+      structure. The 5 saved suggestions use the site's own facts; two carry absolutes for Nav to confirm ("beat rushed
+      hires every time", "I start every engagement with a GTM audit").
+  - **Privacy wording** (Nav saw the exact text first): `60d96ac`, pinned by `tests/test_legal_accuracy.py`. The page now
+    covers voice settings and learnings, the check-in and weekly plan emails, weekly competitor checks, the paid Growth
+    Memory refresh, and Resend and Supabase's new uses.
+  - **Waiting on Nav:**
+    - `RESEND_API_KEY`, `EMAIL_LINK_SECRET` and `EMAIL_POSTAL_ADDRESS`, which Nav sets; agents never handle them;
+    - Supabase Auth SMTP through Resend, since the built-in mailer reaches only team addresses;
+    - then `LIFECYCLE_EMAIL_ENABLED`.
+    - **Email copy to fix first** (`scripts/lifecycle_dry_run.py`): the Day-3 subject is "Did you post your first post?",
+      a consultant's weekly plan says "1 order", and "Log how it did" appears three times.
+  - **Open:** the policy says removing a site "stops its checks and deletes them". Today its stored checks are deleted at
+    the next check, manual or weekly, not on removal. Either make removal delete them (a small SQL function) or reword.
+  - **Lesson:** a test that logged a result as "2026-12-30" for a post written "now" broke on Dec 31. Pin `now`, or take
+    dates from the post's own stamps.
 - Production (`meta-smb-gtm.vercel.app`) runs `a834ebc`, deployment `dpl_3jxHzp8U843u6TbsVpEgbTNecXog` (`meta-smb-r8uyl1nl1`), released Dec 29 (4:09 PM PT) as PR #103 by Antigravity. Nav: "release a834ebc".
   - **Before, on `a834ebc`:**
     - gate 2,960 passed, 0 failed, 0 skipped (PGlite 0.4.4);
