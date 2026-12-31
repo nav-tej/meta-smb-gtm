@@ -40,7 +40,7 @@ def test_voice_editor_static_safety_and_copy_contracts() -> None:
     cleaned_js = js.replace("X-Muse-Owner", "").replace("museVoiceEditor", "").replace("muse:", "")
     assert "Muse" not in cleaned_js
     assert "voice-editor.js?v=20261229-ve2" in html
-    assert "profile.js?v=20261228-ve1" in html
+    assert "profile.js?v=20261231-owner1" in html
     assert "profile.css?v=20261228-ve1" in html
     assert "prefers-reduced-motion" in css
     assert "outline: none" not in css

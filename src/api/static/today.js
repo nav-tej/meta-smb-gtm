@@ -2337,11 +2337,12 @@
     return { hook: post.hook, caption: post.caption };
   }
   function postIdentity() { return JSON.stringify([state.product.title, state.product.destination_url, state.channel, state.format, state.selected, currentCopy()]); }
-  async function jsonRequest(path, payload, live = false) {
+  async function jsonRequest(path, payload, live = false, owner = null) {
     if (isOfflineNow()) throw new Error('You appear to be offline. Your edits are saved on this device. Reconnect and try again.');
     const control = new AbortController(); const timer = setTimeout(() => control.abort(), live ? 285000 : 45000);
     try {
       const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: control.signal };
+      if (owner) init.headers['X-Muse-Owner'] = owner;
       const shell = window.museShell;
       // Saved-mode requests retry on network/5xx errors; billed live requests never auto-retry.
       const response = !live && shell?.fetch ? await shell.fetch(path, init, { safe: true, timeoutMs: 45000 }) : await fetch(path + (live ? '?live=true' : ''), init);
@@ -2372,17 +2373,23 @@
     // No item chosen yet: the local starter plan, never "Meet <placeholder label>" from the server.
     if (!live && state.product.placeholder) { state.plans[state.channel] = starterPlanForToday(state.product); state.selected = 0; invalidate(); render(); persist(); return; }
     const channel = state.channel; const revision = state.revision;
+    const guard = window.museModes?.bindAsyncGuard?.();
+    const user = window.museAccount?.getSnapshot?.()?.user;
+    if (draftOwner && user?.id !== draftOwner) return;
+    if (guard && (!guard.isCurrent() || guard.isSample !== isEffectiveSample())) return;
+    const owner = !isEffectiveSample() && user?.email_verified ? draftOwner : null;
     const shouldLock = live || force;
     if (shouldLock) lock(true, live ? 'musePlan' : '');
     if (live) notice('Writing three posts from your item and goal…', false, true);
     try {
-      const plan = await jsonRequest('/api/v1/content-plan', planPayload(live), live);
+      const plan = await jsonRequest('/api/v1/content-plan', planPayload(live), live, owner);
+      if (guard && !guard.isCurrent()) return;
       if (!Array.isArray(plan.posts) || plan.posts.length !== 3) throw new Error('No usable plan came back. Your existing post is unchanged.');
       if (state.revision !== revision || state.channel !== channel) return;
       state.plans[channel] = plan; state.selected = 0;
       if (live) { for (const key of Object.keys(state.edits)) if (key.startsWith(channel + ':')) delete state.edits[key]; notice('Your plan is ready. Check the words and make them yours.'); }
       invalidate(); render(); persist();
-    } catch (error) { notice(error.message, true); }
+    } catch (error) { if (!guard || guard.isCurrent()) notice(error.message, true); }
     finally { if (shouldLock) lock(false); }
   }
   function render() {

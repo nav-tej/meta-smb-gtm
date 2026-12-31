@@ -895,12 +895,13 @@ def test_consumers_use_only_accepted_entries_never_proposed_dismissed_or_sample(
     async def fake_load(_acc: AccountSession) -> dict[str, Any]:
         return ws_voice
 
-    monkeypatch.setattr("src.api.content_plan.resolve_account", fake_resolve)
-    monkeypatch.setattr("src.api.content_plan.load_workspace", fake_load)
+    monkeypatch.setattr("src.services.accounts.resolve_account", fake_resolve)
+    monkeypatch.setattr("src.services.accounts.load_workspace", fake_load)
 
     client = TestClient(app)
     r_own = client.post(
         "/api/v1/content-plan",
+        headers={"X-Muse-Owner": owner.user_id},
         json={
             "product": {"title": "Misty Harbor Archival Print"},
             "channels": ["instagram"],
