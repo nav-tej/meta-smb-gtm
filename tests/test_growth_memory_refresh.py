@@ -17,11 +17,16 @@ Verifies:
 
 from __future__ import annotations
 
+import asyncio
+import re
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 
+from src.clients import meta, supabase
 from src.config import Settings, get_settings
 from src.models.voice import VoiceProfile
 from src.services import (
@@ -29,6 +34,7 @@ from src.services import (
     digest_email,
     growth_memory,
     growth_memory_refresh,
+    usage_meter,
     weekly_plan_email,
 )
 
@@ -38,8 +44,9 @@ NOW = datetime(2026, 12, 29, 15, 0, tzinfo=UTC)
 class _ScriptedClient:
     spark_model = "meta-muse-spark-test"
 
-    def __init__(self, payload: dict[str, Any]) -> None:
+    def __init__(self, payload: dict[str, Any], *, cached: bool = False) -> None:
         self.payload = payload
+        self.cached = cached
         self.calls: list[dict[str, Any]] = []
 
     async def chat_structured(
@@ -50,6 +57,11 @@ class _ScriptedClient:
         max_output_tokens: int = 2000,
         **_kwargs: Any,
     ) -> Any:
+        if self.cached:
+            meta.note_cache_hit("chat")
+        else:
+            await usage_meter.reserve_provider("chat", "muse-spark-1.3", 1000)
+            meta._note_provider_call("chat")
         self.calls.append(
             {
                 "messages": messages,
@@ -58,6 +70,56 @@ class _ScriptedClient:
             }
         )
         return response_model.model_validate(self.payload)
+
+
+class _RefreshStore:
+    """Stand in for Supabase at the RPC boundary, leaving real usage metering in place."""
+
+    def __init__(self) -> None:
+        self.plan: str | None = "starter"
+        self.operation_id = str(uuid4())
+        self.events: list[str] = []
+        self.identities: list[tuple[str, str]] = []
+        self.save_error: BaseException | None = None
+        self.saved: dict[str, Any] = {"allowed": True, "version": 6}
+
+    async def rpc(self, name: str, params: dict[str, Any]) -> dict[str, Any]:
+        if name == "muse_begin_operation":
+            self.events.append("authorize")
+            assert re.fullmatch(r"[a-f0-9]{64}", params["p_ip_hash"])
+            assert params["p_session_id"] is None
+            assert UUID(params["p_request_id"]).version == 4
+            self.identities.append((params["p_user_id"], params["p_ip_hash"]))
+            return {"allowed": True, "operation_id": self.operation_id, "plan": self.plan}
+        if name == "muse_save_workspace":
+            self.events.append("save")
+            assert params["p_user_id"] == self.identities[-1][0] == usage_meter.current_user_id()
+            assert params["p_expected_version"] == 5
+            assert params["p_document"]["growth_memory"]["last_refreshed_at"]
+            if self.save_error:
+                raise self.save_error
+            return self.saved
+        assert params["p_operation_id"] == self.operation_id
+        if name == "muse_reserve_provider":
+            self.events.append("reserve")
+            assert usage_meter.current_user_id() == self.identities[-1][0]
+            return {"allowed": True}
+        assert name == "muse_finish_operation"
+        self.events.append("finish:" + params["p_status"])
+        return {"allowed": True, "status": params["p_status"]}
+
+
+@pytest.fixture
+def refresh_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[_RefreshStore]:
+    store = _RefreshStore()
+    monkeypatch.setattr(supabase, "get_supabase_client", lambda: store)
+    monkeypatch.setenv("ACCOUNTS_REQUIRED", "true")
+    monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
+    get_settings.cache_clear()
+    try:
+        yield store
+    finally:
+        get_settings.cache_clear()
 
 
 def _paid_workspace_doc(*, last_refreshed_at: str | None = None) -> dict[str, Any]:
@@ -178,6 +240,7 @@ async def test_refresh_gates_flag_plan_cadence_and_no_new_evidence(
         "u-paid-1",
         doc,
         plan="starter",
+        expected_version=5,
         client=client,
         now=NOW,  # type: ignore[arg-type]
     )
@@ -193,6 +256,7 @@ async def test_refresh_gates_flag_plan_cadence_and_no_new_evidence(
             "u-free-1",
             doc,
             plan="trial",
+            expected_version=5,
             client=client,
             now=NOW,  # type: ignore[arg-type]
         )
@@ -206,6 +270,7 @@ async def test_refresh_gates_flag_plan_cadence_and_no_new_evidence(
             "u-paid-1",
             biweekly_doc,
             plan="growth",
+            expected_version=5,
             client=client,
             now=NOW,  # type: ignore[arg-type]
         )
@@ -220,6 +285,7 @@ async def test_refresh_gates_flag_plan_cadence_and_no_new_evidence(
             "u-paid-1",
             stale_doc,
             plan="unlimited",
+            expected_version=5,
             client=client,
             now=NOW,  # type: ignore[arg-type]
         )
@@ -229,9 +295,141 @@ async def test_refresh_gates_flag_plan_cadence_and_no_new_evidence(
         get_settings.cache_clear()
 
 
+def _valid_update() -> dict[str, Any]:
+    return {
+        "memory_updates": {
+            "learnings_to_add": [
+                {
+                    "kind": "works",
+                    "text": "Problem-first posts brought in 2 inquiries.",
+                    "evidence": ["cpost_aaaaaaaaaaaa", "out-new-1"],
+                }
+            ]
+        }
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("plan", ["trial", "free", None, "unknown"])
+async def test_billing_downgrade_after_preflight_refunds_before_model(
+    refresh_store: _RefreshStore, plan: str | None
+) -> None:
+    refresh_store.plan = plan
+    client = _ScriptedClient(_valid_update())
+    res = await growth_memory_refresh.run_paid_refresh(
+        "paid-at-preflight",
+        _paid_workspace_doc(),
+        plan="starter",
+        expected_version=5,
+        client=client,
+        now=NOW,
+    )
+    assert res.status == "error"
+    assert not client.calls
+    assert refresh_store.events == ["authorize", "finish:refunded"]
+    assert usage_meter.current_operation_id() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["disabled", "invalid_id", "empty_id", "unbound_id", "no_version"])
+async def test_refresh_requires_a_real_meter_and_version(
+    refresh_store: _RefreshStore, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    if case == "disabled":
+        monkeypatch.setenv("ACCOUNTS_REQUIRED", "false")
+        get_settings.cache_clear()
+    elif case == "invalid_id":
+        refresh_store.operation_id = "bad"
+    elif case in {"empty_id", "unbound_id"}:
+
+        async def no_meter(**kwargs: Any) -> str:
+            return "" if case == "empty_id" else refresh_store.operation_id
+
+        monkeypatch.setattr(usage_meter, "authorize_operation", no_meter)
+
+    client = _ScriptedClient(_valid_update())
+    res = await growth_memory_refresh.run_paid_refresh(
+        "paid",
+        _paid_workspace_doc(),
+        plan="starter",
+        expected_version=0 if case == "no_version" else 5,
+        client=client,
+        now=NOW,
+    )
+    assert res.status != "refreshed"
+    assert not client.calls
+    assert refresh_store.events == (["authorize"] if case == "invalid_id" else [])
+    assert usage_meter.current_operation_id() is None
+
+
+@pytest.mark.asyncio
+async def test_refresh_uses_stable_distinct_account_throttles(refresh_store: _RefreshStore) -> None:
+    client = _ScriptedClient(_valid_update())
+    for owner in ("account-a", "account-b", "account-a"):
+        refresh_store.operation_id = str(uuid4())
+        result = await growth_memory_refresh.run_paid_refresh(
+            owner,
+            _paid_workspace_doc(),
+            plan="starter",
+            expected_version=5,
+            client=client,
+            now=NOW,
+        )
+        assert result.status == "refreshed"
+        assert usage_meter.current_user_id() is None
+    a, b, again = refresh_store.identities
+    assert a == again and a[1] != b[1]
+    assert refresh_store.events == ["authorize", "reserve", "save", "finish:completed"] * 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["oversize", "unavailable", "bad_version", "no_updates", "cached"])
+async def test_refund_unusable_or_cached_refresh(refresh_store: _RefreshStore, case: str) -> None:
+    doc = _paid_workspace_doc()
+    if case == "oversize":
+        doc["padding"] = "x" * (3 * 1024 * 1024)
+    elif case == "unavailable":
+        refresh_store.save_error = supabase.SupabaseError(503, "offline")
+    elif case == "bad_version":
+        refresh_store.saved = {"allowed": True, "version": 5}
+
+    client = _ScriptedClient(
+        {} if case == "no_updates" else _valid_update(), cached=case == "cached"
+    )
+    result = await growth_memory_refresh.run_paid_refresh(
+        "paid",
+        doc,
+        plan="starter",
+        expected_version=5,
+        client=client,
+        now=NOW,
+    )
+    assert result.status == ("refreshed" if case == "cached" else "error")
+    assert ("reserve" in refresh_store.events) == (case != "cached")
+    assert ("save" in refresh_store.events) == (case not in {"oversize", "no_updates"})
+    assert refresh_store.events[-1] == "finish:refunded"
+    assert usage_meter.current_user_id() is None
+
+
+@pytest.mark.asyncio
+async def test_save_cancelled_refunds_before_propagating(refresh_store: _RefreshStore) -> None:
+    refresh_store.save_error = asyncio.CancelledError()
+    with pytest.raises(asyncio.CancelledError):
+        await growth_memory_refresh.run_paid_refresh(
+            "paid",
+            _paid_workspace_doc(),
+            plan="starter",
+            expected_version=5,
+            client=_ScriptedClient(_valid_update()),
+            now=NOW,
+        )
+    assert refresh_store.events == ["authorize", "reserve", "save", "finish:refunded"]
+    assert usage_meter.current_operation_id() is None
+
+
 @pytest.mark.asyncio
 async def test_paid_refresh_meters_validates_learnings_and_stores_experiment_hooks(
-    monkeypatch: pytest.MonkeyPatch,
+    refresh_store: _RefreshStore,
 ) -> None:
     doc = _paid_workspace_doc(last_refreshed_at=(NOW - timedelta(days=8)).isoformat())
     check_results = [
@@ -316,34 +514,20 @@ async def test_paid_refresh_meters_validates_learnings_and_stores_experiment_hoo
         }
     )
 
-    meter_events: list[str] = []
-
-    async def _fake_auth(**_kwargs: Any) -> str:
-        meter_events.append("authorize")
-        return "op-refresh-1"
-
-    async def _fake_finish(status: str = "completed", **_kwargs: Any) -> None:
-        meter_events.append(f"finish:{status}")
-
-    monkeypatch.setattr(growth_memory_refresh.usage_meter, "authorize_operation", _fake_auth)
-    monkeypatch.setattr(growth_memory_refresh.usage_meter, "finish_operation", _fake_finish)
-    monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
-    get_settings.cache_clear()
-    try:
-        res = await growth_memory_refresh.run_paid_refresh(
-            "u-paid-1",
-            doc,
-            plan="starter",
-            check_results=check_results,
-            client=client,  # type: ignore[arg-type]
-            now=NOW,
-        )
-    finally:
-        get_settings.cache_clear()
+    res = await growth_memory_refresh.run_paid_refresh(
+        "u-paid-1",
+        doc,
+        plan="starter",
+        expected_version=5,
+        check_results=check_results,
+        client=client,  # type: ignore[arg-type]
+        now=NOW,
+    )
 
     assert res.status == "refreshed"
     assert res.document is not None
-    assert meter_events == ["authorize", "finish:completed"]
+    assert refresh_store.events == ["authorize", "reserve", "save", "finish:completed"]
+    assert usage_meter.current_user_id() is None
     assert client.calls[0]["max_output_tokens"] == 2000
     assert "<untrusted_competitor_changes>" in client.calls[0]["messages"][1]["content"]
 
@@ -459,21 +643,9 @@ def test_collect_new_evidence_preserves_competitor_price_changes_and_hints() -> 
 
 @pytest.mark.asyncio
 async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
-    monkeypatch: pytest.MonkeyPatch,
+    refresh_store: _RefreshStore,
 ) -> None:
-    """Invalid hook concepts dropped by validate() still allow up to 4 valid ones to survive."""
-    monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
-    get_settings.cache_clear()
-
-    async def fake_auth(**kwargs):
-        return "op-starve-1"
-
-    async def fake_finish(status, *, operation_id=None):
-        return None
-
-    monkeypatch.setattr(growth_memory_refresh.usage_meter, "authorize_operation", fake_auth)
-    monkeypatch.setattr(growth_memory_refresh.usage_meter, "finish_operation", fake_finish)
-
+    """Invalid hooks dropped by validate() still allow up to 4 valid ones to survive."""
     doc = _paid_workspace_doc()
     client = _ScriptedClient(
         {
@@ -523,12 +695,10 @@ async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
             ],
         }
     )
-    try:
-        res = await growth_memory_refresh.run_paid_refresh(
-            "user-paid-1", doc, plan="starter", client=client, now=NOW
-        )
-    finally:
-        get_settings.cache_clear()
+    res = await growth_memory_refresh.run_paid_refresh(
+        "user-paid-1", doc, plan="starter", expected_version=5, client=client, now=NOW
+    )
+    assert refresh_store.events[-1] == "finish:completed"
     assert res.status == "refreshed"
     assert res.experiments_added == 4
 
@@ -572,6 +742,7 @@ def test_weekly_plan_email_prioritizes_works_learning_over_open_question(
 
 def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
     monkeypatch: pytest.MonkeyPatch,
+    refresh_store: _RefreshStore,
 ) -> None:
     """Cron refresh skips when live_available=False and does not count 409 conflict saves."""
     from fastapi.testclient import TestClient
@@ -583,12 +754,15 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
     monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
     get_settings.cache_clear()
 
-    refresh_calls: list[str] = []
-    save_calls: list[str] = []
+    model = _ScriptedClient(_valid_update())
+    refresh_store.saved = {"allowed": False, "status_code": 409}
+    loaded: list[str] = []
 
     async def fake_claim_due(limit: int, lease_seconds: int):
         return [
             {"user_id": "user-exhausted-1"},
+            {"user_id": "user-unavailable"},
+            {"user_id": "user-trial"},
             {"user_id": "user-conflict-2"},
         ]
 
@@ -634,18 +808,16 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
             if name == "muse_usage_status":
                 if uid == "user-exhausted-1":
                     return {"allowed": True, "plan": "starter", "live_available": False}
+                if uid == "user-unavailable":
+                    return {"allowed": True, "plan": "starter"}
+                if uid == "user-trial":
+                    return {"allowed": True, "plan": "trial", "live_available": True}
                 return {"allowed": True, "plan": "starter", "live_available": True}
-            if name == "muse_save_workspace":
-                save_calls.append(str(uid))
-                return {"allowed": False, "status_code": 409}
-            return {"allowed": True}
+            return await refresh_store.rpc(name, params)
 
         async def workspace(self, user_id: str):
+            loaded.append(user_id)
             return [{"document": _paid_workspace_doc(), "version": 5}]
-
-    async def fake_run_paid_refresh(user_id: str, ws_doc: dict[str, Any], **kwargs):
-        refresh_calls.append(user_id)
-        return growth_memory_refresh.RefreshOutcome(status="refreshed", document=ws_doc)
 
     monkeypatch.setattr("src.services.watchlist_store.claim_due", fake_claim_due)
     monkeypatch.setattr("src.services.watchlist_store.is_email_confirmed", fake_confirmed)
@@ -654,9 +826,7 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
     monkeypatch.setattr("src.services.watchlist_store.save_checks", fake_save_checks)
     monkeypatch.setattr("src.api.intel.run_watchlist_checks", fake_run_checks)
     monkeypatch.setattr("src.clients.supabase.get_supabase_client", lambda: _FakeSupabase())
-    monkeypatch.setattr(
-        "src.services.growth_memory_refresh.run_paid_refresh", fake_run_paid_refresh
-    )
+    monkeypatch.setattr(growth_memory_refresh, "get_meta_client", lambda: model)
 
     try:
         client = TestClient(app)
@@ -668,8 +838,8 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
         get_settings.cache_clear()
 
     assert resp.status_code == 200, resp.text
-    assert resp.json()["sellers_checked"] == 2
+    assert resp.json()["sellers_checked"] == 4
     assert resp.json()["errors"] == 0
-    # Exhausted quota user was skipped; conflict user ran refresh, got 409 on save, did not crash.
-    assert refresh_calls == ["user-conflict-2"]
-    assert save_calls == ["user-conflict-2"]
+    assert loaded == ["user-conflict-2"]
+    assert len(model.calls) == 1
+    assert refresh_store.events == ["authorize", "reserve", "save", "finish:refunded"]

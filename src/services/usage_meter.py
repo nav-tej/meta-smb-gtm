@@ -164,13 +164,17 @@ async def authorize_operation(
     ip_hash: str,
     request_id: str,
     session_id: str | None = None,
+    *,
+    allowed_plans: frozenset[str] | None = None,
 ) -> str:
-    """Reserve a daily operation for an already server-verified Supabase user."""
+    """Reserve a run, optionally requiring a paid plan at allocation time."""
     setup = _setup_context.get()
     clear_request_context()
-    if setup is not None and setup[0] != user_id:
+    if setup is not None and (setup[0] != user_id or allowed_plans is not None):
         raise UsageLimitError(403, LIVE_REQUEST_INVALID)
     if not getattr(get_settings(), "accounts_required", False):
+        if allowed_plans is not None:
+            raise UsageLimitError(503, RUNS_UNAVAILABLE)
         return ""
     result = await _rpc(
         "muse_begin_setup_operation" if setup else "muse_begin_operation",
@@ -187,6 +191,12 @@ async def authorize_operation(
     except (KeyError, ValueError, TypeError, AttributeError) as err:
         logger.warning("Run identity response invalid (%s)", type(err).__name__)
         raise UsageLimitError(503, RUNS_UNAVAILABLE) from err
+    # An earlier billing preflight can go stale. Only the allocator's plan was read
+    # while reserving this operation against the account quota.
+    plan = result.get("plan")
+    if allowed_plans is not None and (not isinstance(plan, str) or plan not in allowed_plans):
+        await finish_operation("refunded", operation_id=operation_id)
+        raise UsageLimitError(403, LIVE_REQUEST_INVALID)
     _request_context.set(UsageContext(operation_id, user_id, setup[1] if setup else None))
     return operation_id
 

@@ -822,7 +822,9 @@ async def run_scheduled_watchlist_checks(
 
     from src.services import growth_memory_refresh
 
-    refresh_enabled = growth_memory_refresh.is_refresh_enabled()
+    refresh_enabled = (
+        growth_memory_refresh.is_refresh_enabled() and get_settings().accounts_required
+    )
 
     for seller in sellers:
         if time.monotonic() - started >= WATCHLIST_RUN_BUDGET_SECONDS:
@@ -891,7 +893,8 @@ async def run_scheduled_watchlist_checks(
                     if (
                         isinstance(usage, dict)
                         and usage.get("allowed") is True
-                        and usage.get("live_available") is not False
+                        and usage.get("live_available") is True
+                        and growth_memory_refresh.is_paid_plan(usage.get("plan"))
                     ):
                         plan = usage.get("plan")
                         ws_rows = await sb.workspace(user_id)
@@ -901,36 +904,17 @@ async def run_scheduled_watchlist_checks(
                             if ws_row and isinstance(ws_row.get("document"), dict)
                             else None
                         )
-                        if ws_doc is not None:
+                        if ws_doc is not None and ws_row is not None:
                             async with asyncio.timeout(30):
                                 outcome = await growth_memory_refresh.run_paid_refresh(
                                     user_id,
                                     ws_doc,
                                     plan=plan,
+                                    expected_version=ws_row.get("version"),
                                     check_results=results,
                                 )
-                            if (
-                                outcome.status == "refreshed"
-                                and outcome.document is not None
-                                and len(
-                                    json.dumps(
-                                        outcome.document,
-                                        ensure_ascii=False,
-                                        allow_nan=False,
-                                    ).encode()
-                                )
-                                <= 3 * 1024 * 1024
-                            ):
-                                save_res = await sb.rpc(
-                                    "muse_save_workspace",
-                                    {
-                                        "p_user_id": user_id,
-                                        "p_document": outcome.document,
-                                        "p_expected_version": ws_row.get("version"),
-                                    },
-                                )
-                                if isinstance(save_res, dict) and save_res.get("allowed") is True:
-                                    memory_refreshes += 1
+                            if outcome.status == "refreshed":
+                                memory_refreshes += 1
                 except Exception as refresh_err:
                     logger.warning(
                         "Growth memory refresh hook skipped for user=%s (%s)",
