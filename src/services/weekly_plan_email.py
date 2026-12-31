@@ -35,10 +35,11 @@ RESULT_WORDS = (
 )
 
 
-def _result_numbers(outcome: dict[str, Any]) -> str:
+def _result_numbers(outcome: dict[str, Any], onboarding: dict[str, Any]) -> str:
     """The Result row's numbers. A typed result names every count the seller reported, 0
     included, and nothing they didn't count. A legacy result names only numbers above 0, as
-    before, because the old form saved a blank as 0."""
+    before, because the old form saved a blank as 0. Orders use Results' words: an author's
+    orders are copies sold unless the result was logged as a sale."""
     reading = read_result(outcome)
     if reading["status"] == "unknown":
         return " · numbers not known yet"
@@ -47,8 +48,9 @@ def _result_numbers(outcome: dict[str, Any]) -> str:
         value = reading[key]
         if value is None or (reading["legacy"] and not value):
             continue
-        if key == "orders" and outcome.get("starter_goal") == "book_sales":
-            one, many = "copy sold", "copies sold"
+        if key == "orders":
+            words = campaigns._goal_words("orders", onboarding, outcome.get("starter_goal"))
+            one, many = words.one, words.many
         whole = int(value) if float(value).is_integer() else value
         text += f" · {whole} {one if whole == 1 else many}"
     return text
@@ -240,7 +242,8 @@ def plan_rows(document: dict[str, Any]) -> list[tuple[str, str, str, str]]:
         result = "Last logged: " + str(newest["title"])
         if newest.get("date"):
             result += " · " + str(newest["date"])
-        result += _result_numbers(newest)
+        onboarding = document.get("onboarding")
+        result += _result_numbers(newest, onboarding if isinstance(onboarding, dict) else {})
     return [
         ("Changed", change_text, "Review sites", app + "/profile#competitors"),
         ("Move", move_text, "Review profile", app + "/profile"),

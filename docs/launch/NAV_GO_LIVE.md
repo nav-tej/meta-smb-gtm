@@ -224,7 +224,7 @@ The fourth cron runs daily at 12:00 UTC (Hobby may invoke within the hour). Snap
 
 ## Test emails (built, off)
 
-**Dec 31 status:** emails use the same Resend account as nplusalpha.com (domain verified, sending on), from `digest@nplusalpha.com`. The privacy sentence is approved and ships in `60d96ac`. Waiting on you: `EMAIL_LINK_SECRET`, `RESEND_API_KEY` and `EMAIL_POSTAL_ADDRESS`, Supabase Auth SMTP through Resend (the built-in mailer reaches only team addresses), then the flag. Fix the email copy first: the Day-3 subject is "Did you post your first post?" and a consultant's weekly plan says "1 order".
+**Dec 31 status:** emails use the same Resend account as nplusalpha.com (domain verified, sending on), from `digest@nplusalpha.com`. The privacy sentence is approved and ships in `60d96ac`. Waiting on you: `EMAIL_LINK_SECRET`, `RESEND_API_KEY` and `EMAIL_POSTAL_ADDRESS`, Supabase Auth SMTP through Resend (the built-in mailer reaches only team addresses), then the flag. Email copy fixed on `claude/email-copy-dec31`: the Day-3 subject reads "Did you share your first post?", and the weekly plan calls an author's orders copies sold, as Home does.
 
 1. **Done Dec 8:** the SQL in step 7 (`setup_daily_pool.sql`, `lifecycle_emails.sql`, then
    `account_deletion.sql`) is applied, and the matching code is live (PR #34) with

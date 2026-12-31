@@ -124,7 +124,7 @@ Run `scripts/research_quality_check.py` on the saved workspace before scoring th
 email mode Claude also stops the product's emails (a hosted write, Nav's OK). Both stay in the ten.
 
 **Day 3**
-- **Email mode:** the product sends "Did you post your first post?" at the first daily run (16:00
+- **Email mode:** the product sends "Did you share your first post?" at the first daily run (16:00
   UTC) after 3 days. Check Resend shows it delivered. **Manual mode:** send the Day-3 note.
 - **Record:** the answer and any reason, published week 1 with evidence, edits.
 
@@ -173,7 +173,7 @@ read -rs POSTHOG_PERSONAL_API_KEY && export POSTHOG_PERSONAL_API_KEY
 
 > **Subject:** Did you post it?
 >
-> Hi <first name>, one quick question: did you post your first post?
+> Hi <first name>, one quick question: did you share your first post?
 >
 > Reply with one: posted as is / posted with small edits / rewrote most of it / not yet. If not
 > yet, a few words on what got in the way would help, but aren't needed.

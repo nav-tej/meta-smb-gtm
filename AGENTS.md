@@ -489,8 +489,10 @@ This is a feature branch. Claude coordinates the separate release.
     - `RESEND_API_KEY`, `EMAIL_LINK_SECRET` and `EMAIL_POSTAL_ADDRESS`, which Nav sets; agents never handle them;
     - Supabase Auth SMTP through Resend, since the built-in mailer reaches only team addresses;
     - then `LIFECYCLE_EMAIL_ENABLED`.
-    - **Email copy to fix first** (`scripts/lifecycle_dry_run.py`): the Day-3 subject is "Did you post your first post?",
-      a consultant's weekly plan says "1 order", and "Log how it did" appears three times.
+    - **Email copy, fixed on `claude/email-copy-dec31`** (previews from `scripts/lifecycle_dry_run.py`): the Day-3 subject
+      reads "Did you share your first post?" (`DAY3_SUBJECT`), and the weekly plan words an author's orders as copies sold
+      through `campaigns._goal_words`, as Home and Results do. Left as is on purpose: a consultant who logged orders sees
+      "1 order", and the Post and Result rows both link to the same log form, as on Home.
   - **Open:** the policy says removing a site "stops its checks and deletes them". Today its stored checks are deleted at
     the next check, manual or weekly, not on removal. Either make removal delete them (a small SQL function) or reword.
   - **Lesson:** a test that logged a result as "2026-12-30" for a post written "now" broke on Dec 31. Pin `now`, or take
