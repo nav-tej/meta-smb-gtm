@@ -8,9 +8,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from src.api.demo import live_mode
+from src.api.run_owner import run_workspace
 from src.models.content_plan import ContentPlan, ContentPlanRequest
 from src.services import growth_memory, result_cache
-from src.services.accounts import load_workspace, resolve_account
 from src.services.content_plan import ContentPlanService, starter_plan
 
 router = APIRouter(tags=["content"])
@@ -20,20 +20,10 @@ def get_content_plan_service() -> ContentPlanService:
     return ContentPlanService()
 
 
-async def _attach_accepted_voice(
-    body: ContentPlanRequest, request: Request, response: Response
-) -> ContentPlanRequest:
+def _attach_accepted_voice(body: ContentPlanRequest, doc: dict[str, Any]) -> ContentPlanRequest:
     """For an own workspace only (never sample shop), attach accepted voice traits/samples."""
     if body.business_type is None or (body.voice_traits and body.voice_samples):
         return body
-    account = await resolve_account(request, response, require_verified=False)
-    if account is None:
-        return body
-    try:
-        ws = await load_workspace(account)
-    except Exception:
-        return body
-    doc = ws.get("document") if isinstance(ws, dict) else None
     prefs = doc.get("preferences") if isinstance(doc, dict) else None
     raw_entries = prefs.get("memory_entries") if isinstance(prefs, dict) else None
     if not isinstance(raw_entries, list):
@@ -70,21 +60,11 @@ async def content_plan(
             422,
             "Something went wrong starting the plan. Reload and try again.",
         )
-    effective_body = await _attach_accepted_voice(body, request, response)
+    account, doc = await run_workspace(request, response) if body.business_type else (None, {})
+    effective_body = _attach_accepted_voice(body, doc)
     if not effective_body.use_muse:
         return starter_plan(effective_body)
-    account = (
-        await resolve_account(request, response, require_verified=False)
-        if effective_body.business_type is not None
-        else None
-    )
-    mem_ctx: dict[str, Any] | None = None
-    if account is not None and getattr(account, "email_verified", False):
-        try:
-            ws = await load_workspace(account)
-            mem_ctx = growth_memory.memory_context(ws.get("document") or {})
-        except Exception:
-            mem_ctx = None
+    mem_ctx = growth_memory.memory_context(doc) if account is not None else None
     memory_updates_out: list[dict[str, Any]] = []
 
     async def _run_generate() -> ContentPlan:

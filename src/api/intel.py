@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from src.api.cache_policy import cache_for_everyone, never_cache
 from src.api.demo import LiveMode, _client_ip_hash, demo_unavailable
+from src.api.run_owner import run_workspace
 from src.clients.ad_library import (
     MetaAdLibraryClient,
     build_ad_library_search_url,
@@ -272,14 +273,8 @@ async def analyze_competitors(
         return demo.demo_competitor_brief_for(request.competitor_url)
     from src.services import growth_memory
 
-    account = await resolve_account(http_request, response, require_verified=False)
-    mem_ctx: dict[str, Any] | None = None
-    if account is not None and getattr(account, "email_verified", False):
-        try:
-            ws = await load_workspace(account)
-            mem_ctx = growth_memory.memory_context(ws.get("document") or {})
-        except Exception:
-            mem_ctx = None
+    account, doc = await run_workspace(http_request, response)
+    mem_ctx = growth_memory.memory_context(doc) if account is not None else None
     memory_updates_out: list[dict[str, Any]] = []
 
     async def _run() -> CompetitorBrief:

@@ -593,6 +593,8 @@
 
   async function saveCompetitor(url, name, brief = null) {
     if (!currentUser?.id) return { ok: false, detail: 'Sign in first.' };
+    const owner = currentUser.id;
+    const guard = window.museModes?.bindAsyncGuard?.();
     try {
       const body = { competitor_url: url, name: name || '' };
       if (brief) body.brief = brief;
@@ -603,6 +605,7 @@
         body: JSON.stringify(body),
       });
       const data = await resp.json().catch(() => ({}));
+      if (currentUser?.id !== owner || (guard && !guard.isCurrent())) return { ok: false };
       if (!resp.ok) {
         return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not save that site right now. Try again.' };
       }
@@ -767,6 +770,10 @@
       setStatus('pfCompStatus', 'Live analysis is unavailable right now. Saved briefs still work.', true);
       return;
     }
+    const owner = snap.user.id;
+    const guard = window.museModes?.bindAsyncGuard?.();
+    const current = () => currentUser?.id === owner && !guard?.isSample && (!guard || guard.isCurrent());
+    if (!current()) return;
     const origLabel = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Analyzing...';
@@ -785,6 +792,7 @@
         headers: authHeaders(),
         body: JSON.stringify(reqBody),
       });
+      if (!current()) return;
       if (resp.status === 401 || resp.status === 403) {
         window.museAccount?.open?.('account');
         throw new Error('Sign in to analyze competitors.');
@@ -795,22 +803,26 @@
         throw new Error(errData.detail || `Could not complete analysis (HTTP ${resp.status}).`);
       }
       const brief = await resp.json();
+      if (!current()) return;
       workspaceDoc = workspaceDoc || {};
       workspaceDoc.briefs = workspaceDoc.briefs || {};
       workspaceDoc.briefs[comp.url] = brief;
       const saved = await saveCompetitor(comp.url, comp.name, brief);
+      if (!current()) return;
       if (!saved.ok) {
         throw new Error(saved.detail || 'We could not save that analysis right now.');
       }
       try {
         await window.museAccount?.refresh?.();
       } catch (_) {}
+      if (!current()) return;
       openBriefKey = compKey(comp.url);
       renderBriefPanel(briefPanel, brief);
       briefPanel.hidden = false;
       setStatus('pfCompStatus', `Analysis saved to your workspace for ${comp.name || shortHost(comp.url)}. Viewing it again is free.`);
       renderCompetitors();
     } catch (err) {
+      if (!current()) return;
       setStatus('pfCompStatus', err?.message || 'We could not finish that analysis right now.', true);
     } finally {
       btn.disabled = false;
@@ -939,7 +951,10 @@
         { type: 'button', class: 'pf-btn pf-btn-outline pf-btn-sm pf-analyze-btn' },
         brief ? 'Re-analyze · 1 run' : 'Analyze competitor · 1 run'
       );
-      analyzeBtn.addEventListener('click', () => analyzeCompetitor(comp, analyzeBtn, briefPanel));
+      const renderedOwner = currentUser?.id;
+      analyzeBtn.addEventListener('click', () => {
+        if (renderedOwner === currentUser?.id) analyzeCompetitor(comp, analyzeBtn, briefPanel);
+      });
       actions.appendChild(analyzeBtn);
 
       const editNoteBtn = el(
