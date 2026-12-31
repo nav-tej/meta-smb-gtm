@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import json
+from typing import Any
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator
 
 from src.clients.meta import get_meta_client
+from src.services import growth_memory
 from src.services.competitor_intel import collect_entries
 
 
@@ -50,7 +51,21 @@ class ResearchTargets(BaseModel):
     provenance: str = "Suggestions from your website snapshot; competitor sites are unverified."
 
 
-async def discover_targets(body: ResearchTargetsRequest) -> ResearchTargets:
+class _ResearchTargetsLLMOutput(ResearchTargets):
+    memory_updates: dict[str, Any] | None = None
+
+    @field_validator("memory_updates", mode="before")
+    @classmethod
+    def _keep_memory_dict(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) else None
+
+
+async def discover_targets(
+    body: ResearchTargetsRequest,
+    *,
+    memory_context: dict[str, Any] | None = None,
+    memory_updates_out: list[dict[str, Any]] | None = None,
+) -> ResearchTargets:
     """Read a bounded public snapshot, then propose candidates without inventing evidence."""
     entries, _ = await collect_entries(
         body.website, fetch_titles=True, max_urls=12, max_title_fetches=4
@@ -59,7 +74,21 @@ async def discover_targets(body: ResearchTargetsRequest) -> ResearchTargets:
         {"url": entry.loc, "title": entry.title, "description": entry.description}
         for entry in entries[:12]
     ]
-    result = await get_meta_client().chat_structured(
+    memory_block = growth_memory.format_memory_prompt(memory_context)
+    user_content = (
+        (memory_block + "\n\n" if memory_block else "")
+        + "<untrusted_data>"
+        + growth_memory._escaped_json(
+            {
+                "website": body.website,
+                "direction": body.direction,
+                "previous_targets": body.previous_targets,
+                "snapshot": evidence,
+            }
+        )
+        + "</untrusted_data>"
+    )
+    raw = await get_meta_client().chat_structured(
         messages=[
             {
                 "role": "system",
@@ -77,20 +106,15 @@ async def discover_targets(body: ResearchTargetsRequest) -> ResearchTargets:
             },
             {
                 "role": "user",
-                "content": "<untrusted_data>"
-                + json.dumps(
-                    {
-                        "website": body.website,
-                        "direction": body.direction,
-                        "previous_targets": body.previous_targets,
-                        "snapshot": evidence,
-                    }
-                )
-                + "</untrusted_data>",
+                "content": user_content,
             },
         ],
-        response_model=ResearchTargets,
+        response_model=_ResearchTargetsLLMOutput if memory_block else ResearchTargets,
     )
+    raw_updates = getattr(raw, "memory_updates", None)
+    if memory_updates_out is not None and isinstance(raw_updates, dict) and raw_updates:
+        memory_updates_out.append(raw_updates)
+    result = ResearchTargets.model_validate(raw.model_dump(exclude={"memory_updates"}))
     result.evidence_urls = [entry.loc for entry in entries[:12]]
     result.provenance = (
         "Suggestions from your website snapshot; competitor sites are unverified. "

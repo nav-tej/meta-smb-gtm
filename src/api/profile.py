@@ -348,16 +348,26 @@ async def scan_profile(
     # The paid summary is for a signed-in seller with a verified email only (plan v2): a guest or an
     # unverified account has no saved "already generated" marker, so it would call on every scan.
     may_summarize = account is not None and bool(getattr(account, "email_verified", False))
+    summary_memory_updates: list[dict[str, Any]] = []
     if (
         get_settings().profile_summary_live
         and may_summarize
         and not summary_generated_at
         and not scan_result.blocked
     ):
+        from src.services import growth_memory
+
+        summary_kwargs: dict[str, Any] = {
+            "allowed_source_urls": scan_result.source_urls,
+            "already_generated": bool(summary_generated_at),
+        }
+        if growth_memory.accepts_kwarg(generate_profile_summary, "memory_context"):
+            summary_kwargs["memory_context"] = growth_memory.memory_context(
+                ws.get("document") or {} if ws else {}
+            )
+            summary_kwargs["memory_updates_out"] = summary_memory_updates
         new_summary, summary_entries = await generate_profile_summary(
-            merged_entries,
-            allowed_source_urls=scan_result.source_urls,
-            already_generated=bool(summary_generated_at),
+            merged_entries, **summary_kwargs
         )
         if new_summary is not None:
             summary_payload = new_summary
@@ -411,6 +421,10 @@ async def scan_profile(
         if scan_result.business_type and not onb.get("business_type"):
             onb["business_type"] = scan_result.business_type
         doc["onboarding"] = onb
+        if summary_memory_updates:
+            from src.services import growth_memory
+
+            doc, _, _ = growth_memory.merge(doc, summary_memory_updates[-1])
         saved = await save_workspace(
             account,
             doc,

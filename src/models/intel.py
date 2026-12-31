@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import AliasChoices, BaseModel, Field, model_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
 
 from src.models.directive import ResearchDirective
 
@@ -229,6 +229,12 @@ class CompetitorBriefLLMOutput(BaseModel):
         max_length=7,
         description="3 to 5 concrete, plain-language actions, each with a 'why' and evidence.",
     )
+    memory_updates: dict[str, Any] | None = None
+
+    @field_validator("memory_updates", mode="before")
+    @classmethod
+    def _keep_memory_dict(cls, value: Any) -> dict[str, Any] | None:
+        return value if isinstance(value, dict) else None
 
 
 class CompetitorIntelRequest(BaseModel):
