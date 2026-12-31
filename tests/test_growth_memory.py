@@ -36,6 +36,8 @@ OWNER = "u-gm-owner"
 OTHER = "u-gm-other"
 SAME_ORIGIN = {"Origin": "http://localhost", "X-Muse-Owner": OWNER}
 NOW = datetime(2026, 12, 28, 18, 0, tzinfo=UTC)
+POSTED_AT = (NOW - timedelta(days=2)).isoformat()
+CAMPAIGN_LINK = {"campaign_id": "cmp_b1c2d3e4f5a6", "channel": "linkedin"}
 
 
 def _workspace_doc(*, with_outcome: bool = True) -> dict[str, Any]:
@@ -74,9 +76,18 @@ def _workspace_doc(*, with_outcome: bool = True) -> dict[str, Any]:
                             "id": "sim-pipeline",
                             "name": "Pipeline Partners",
                             "verified": True,
+                            "example_lines": ["Where did your last deal stall?"],
                         }
                     ],
-                    "first_posts": [{"id": "fp-1", "hook": "Pipeline stages"}],
+                    "first_posts": [
+                        {
+                            "id": "fp-1",
+                            "hook": "Pipeline stages",
+                            "channel": "linkedin",
+                            "posted": True,
+                            "posted_at": POSTED_AT,
+                        }
+                    ],
                 }
             },
         },
@@ -88,10 +99,19 @@ def _workspace_doc(*, with_outcome: bool = True) -> dict[str, Any]:
         ],
         "outcomes": [],
     }
+    for post in doc["campaign_posts"]:
+        post.update(
+            **CAMPAIGN_LINK,
+            goal="leads",
+            status="posted",
+            created_at=(NOW - timedelta(days=3)).isoformat(),
+            posted_at=POSTED_AT,
+        )
     if with_outcome:
         doc["outcomes"] = [
             {
                 "id": "out-1",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_111111111111",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -260,6 +280,7 @@ def test_merge_validates_evidence_numbers_trends_and_dismissals() -> None:
         [
             {
                 "id": "out-2",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_222222222222",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -268,6 +289,7 @@ def test_merge_validates_evidence_numbers_trends_and_dismissals() -> None:
             },
             {
                 "id": "out-3",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_333333333333",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -276,6 +298,7 @@ def test_merge_validates_evidence_numbers_trends_and_dismissals() -> None:
             },
             {
                 "id": "out-4",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_444444444444",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -357,6 +380,7 @@ def test_result_claims_ground_metric_amount_post_and_experiments() -> None:
             # Typed outcome with stray unmeasured revenue and inquiries.
             {
                 "id": "out-2",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_222222222222",
                 "clicks": 10,
                 "inquiries": 6,
@@ -368,6 +392,7 @@ def test_result_claims_ground_metric_amount_post_and_experiments() -> None:
             # Typed outcome with measured 0 orders.
             {
                 "id": "out-3",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_333333333333",
                 "orders": 0,
                 "measured": ["orders"],
@@ -378,6 +403,7 @@ def test_result_claims_ground_metric_amount_post_and_experiments() -> None:
             {
                 "id": "out-legacy",
                 "post_id": "fp-1",
+                "channel": "linkedin",
                 "reach": 140,
                 "clicks": 0,
                 "orders": 0,
@@ -387,6 +413,7 @@ def test_result_claims_ground_metric_amount_post_and_experiments() -> None:
             # Unknown status outcome with stray numbers on post 4.
             {
                 "id": "out-unknown",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_444444444444",
                 "bookings": 3,
                 "measured": [],
@@ -577,6 +604,47 @@ def test_result_claims_ground_metric_amount_post_and_experiments() -> None:
     assert "2 inquiries" in gm.memory_context(doc_ok)["next_experiments"][0]["reason"]
 
 
+@pytest.mark.parametrize(
+    ("post_edit", "result_edit"),
+    [
+        ({"status": "draft"}, {}),
+        ({"status": "skipped"}, {}),
+        ({"posted_at": None}, {}),
+        ({"created_at": NOW.isoformat()}, {}),
+        ({}, {"campaign_id": None}),
+        ({}, {"campaign_id": "cmp_123456780000"}),
+        ({}, {"channel": "instagram_story"}),
+        ({}, {"channel": "linkedin_feed"}),
+        ({}, {"created_at": None}),
+        ({}, {"created_at": "2026-01-01T00:00:00Z"}),
+        ({}, {"updated_at": "invalid"}),
+        ({}, {"primary_metric": "orders"}),
+        ({}, {"starter_goal": "reply"}),
+        ({}, {"inquiries": 2.0}),
+        ({}, {"inquiries": 10**400}),
+    ],
+)
+def test_publication_and_linkage_required_to_support_results(post_edit, result_edit):
+    doc = _workspace_doc()
+    doc["campaign_posts"][0].update(post_edit)
+    doc["outcomes"][0].update(result_edit)
+    item = {"kind": "works", "text": "The post got 2 inquiries.", "evidence": ["out-1"]}
+    saved, _, stats = gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)
+    assert saved is doc and stats["dropped"] == 1
+
+
+def test_channel_aliases_match_published_posts_and_ambiguous_ids_fail_closed():
+    doc = _workspace_doc()
+    doc["campaign_posts"][0]["channel"] = "instagram"
+    doc["outcomes"][0]["channel"] = "instagram_story"
+    item = {"kind": "works", "text": "The post got 2 inquiries.", "evidence": ["out-1"]}
+    assert gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)[2]["added"] == 1
+    for field in ("campaign_posts", "outcomes"):
+        duplicate = deepcopy(doc)
+        duplicate[field].append(dict(doc[field][0]))
+        assert gm.merge(duplicate, {"learnings_to_add": [item]}, now=NOW)[2]["dropped"] == 1
+
+
 def test_corrections_stop_stale_claims_entering_context() -> None:
     doc = _workspace_doc(with_outcome=True)
     doc, _, stats = gm.merge(
@@ -639,6 +707,9 @@ def test_corrections_stop_stale_claims_entering_context() -> None:
     ctx_zero = gm.memory_context(doc_zero)
     assert [row["text"] for row in ctx_zero["learnings"]] == ["Short direct sentences fit best."]
     assert [exp["angle"] for exp in ctx_zero["next_experiments"]] == ["question"]
+    profile = gm.read_memory(doc_zero)
+    with pytest.raises(gm.GrowthMemoryError):
+        gm.restore_learning(doc_zero, profile.learnings[0].id)
 
     # 3. In-place correction changing metric from inquiries to orders stops inquiry claims.
     doc_metric = deepcopy(doc)
@@ -664,6 +735,7 @@ def test_corrections_stop_stale_claims_entering_context() -> None:
     doc_superseded["outcomes"].append(
         {
             "id": "out-1-new",
+            **CAMPAIGN_LINK,
             "post_id": "cpost_111111111111",
             "inquiries": 0,
             "measured": ["inquiries"],
@@ -698,6 +770,7 @@ def test_outcome_confidence_counts_distinct_posts_not_ids() -> None:
             # Older superseded outcome on the SAME post 1.
             {
                 "id": "out-1-old",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_111111111111",
                 "inquiries": 1,
                 "measured": ["inquiries"],
@@ -706,6 +779,7 @@ def test_outcome_confidence_counts_distinct_posts_not_ids() -> None:
             },
             {
                 "id": "out-2",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_222222222222",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -714,6 +788,7 @@ def test_outcome_confidence_counts_distinct_posts_not_ids() -> None:
             },
             {
                 "id": "out-3",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_333333333333",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -722,6 +797,7 @@ def test_outcome_confidence_counts_distinct_posts_not_ids() -> None:
             },
             {
                 "id": "out-4",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_444444444444",
                 "inquiries": 2,
                 "measured": ["inquiries"],
@@ -817,7 +893,12 @@ def test_outcome_confidence_counts_distinct_posts_not_ids() -> None:
 def test_market_trends_reject_unverified_peers_and_error_only_checks() -> None:
     doc = _workspace_doc(with_outcome=False)
     doc["preferences"]["profile_meta"]["research"]["similar_businesses"] = [
-        {"id": "sim-verified", "name": "Verified Peer", "verified": True},
+        {
+            "id": "sim-verified",
+            "name": "Verified Peer",
+            "verified": True,
+            "example_lines": ["RevOps benchmarks"],
+        },
         {"id": "sim-unverified", "name": "Unverified Peer", "verified": False},
         {"id": "sim-missing-flag", "name": "Missing Verified Flag"},
     ]
@@ -1091,6 +1172,133 @@ def test_cross_kind_laundering_and_dismissal_override_blocked() -> None:
     assert mem2_after.learnings[0].status == "seller_dismissed"
 
 
+def test_confidence_does_not_count_disagreeing_posts():
+    doc = _workspace_doc()
+    doc["outcomes"].append(
+        {**doc["outcomes"][0], "id": "out-2", "post_id": "cpost_222222222222", "inquiries": 0}
+    )
+    for text in ("Both posts got 2 inquiries.", "Both posts got inquiries."):
+        item = {"kind": "works", "text": text, "evidence": ["out-1", "out-2"]}
+        assert gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)[2]["dropped"] == 1
+
+
+def test_dismissed_at_evidence_cap_keeps_the_new_citation_on_reactivation():
+    doc = _workspace_doc()
+    ids = [f"entry-{i}" for i in range(13)]
+    doc["preferences"]["memory_entries"] = [{"id": i, "status": "accepted"} for i in ids]
+    item = {"kind": "voice", "text": "Keep the opening brief.", "evidence": ids[:12]}
+    doc, mem, _ = gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)
+    doc, _, _ = gm.dismiss_learning(doc, mem.learnings[0].id, now=NOW)
+    item["evidence"] = ids[12:]
+    doc, mem, _ = gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)
+    learning = mem.learnings[0]
+    assert learning.status == "active" and len(learning.evidence) == 12
+    assert ids[12] in learning.evidence
+    doc, _, _ = gm.dismiss_learning(doc, learning.id, now=NOW)
+    assert gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)[2]["dropped"] == 1
+
+
+def test_an_unrelated_profile_entry_cannot_revive_an_outcome_claim():
+    doc = _workspace_doc()
+    item = {"kind": "works", "text": "The post got 2 inquiries.", "evidence": ["out-1"]}
+    doc, mem, _ = gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)
+    doc, _, _ = gm.dismiss_learning(doc, mem.learnings[0].id, now=NOW)
+    item["evidence"] = ["out-1", "e-svc-1"]
+    assert gm.merge(doc, {"learnings_to_add": [item]}, now=NOW)[2]["dropped"] == 1
+
+
+def test_market_notes_need_a_real_change_and_never_enter_seller_instructions():
+    doc = _workspace_doc()
+    prefs = doc["preferences"]
+    prefs["competitor_lines"] = [{"id": "client-injected", "verified": True}]
+    prefs["profile_meta"]["research"]["similar_businesses"].append(
+        {"id": "no-lines", "verified": True}
+    )
+    prefs["competitor_checks"]["https://quiet.test"] = {
+        "status": "unchanged",
+        "checked_at": NOW.isoformat(),
+    }
+    note = {"kind": "market_trend", "text": "Peers share benchmarks."}
+    for eid in ("client-injected", "no-lines", "https://quiet.test"):
+        updates = {"learnings_to_add": [{**note, "evidence": [eid]}]}
+        assert gm.merge(doc, updates, now=NOW)[2]["dropped"] == 1
+    note["evidence"] = ["sim-pipeline"]
+    mixed = {"kind": "audience", "text": "Use this pitch.", "evidence": ["sim-pipeline", "e-svc-1"]}
+    doc, mem, stats = gm.merge(doc, {"learnings_to_add": [note, mixed]}, now=NOW)
+    assert stats["added"] == stats["dropped"] == 1
+    doc, _, _ = gm.dismiss_learning(doc, mem.learnings[0].id, now=NOW)
+    assert gm.memory_context(doc)["do_not_repeat_dismissed"] == []
+
+
+def test_competitor_experiments_cannot_steer_seller_angles_on_write_or_read():
+    doc = _workspace_doc()
+    exp = {"angle": "question", "reason": "Ask about pricing."}
+    proposals = [
+        {**exp, "evidence": ["sim-pipeline"]},
+        {**exp, "evidence": ["chk-1", "e-svc-1"]},
+        {**exp, "evidence": ["e-svc-1"]},
+    ]
+    _, mem, stats = gm.merge(doc, {"next_experiments": proposals}, now=NOW)
+    assert stats["dropped"] == 2
+    assert [item.evidence for item in mem.next_experiments] == [["e-svc-1"]]
+
+    # Angle scoring reads stored experiments and active learnings directly.
+    doc["growth_memory"] = {
+        "next_experiments": proposals,
+        "learnings": [
+            {
+                "id": "lrn_legacy",
+                "kind": "works",
+                "text": "Question openings work well.",
+                "evidence": ["sim-pipeline", "cpost_111111111111"],
+                "first_seen": NOW.isoformat(),
+                "last_confirmed": NOW.isoformat(),
+            }
+        ],
+    }
+    stored = gm.read_memory(doc)
+    assert [item.evidence for item in stored.next_experiments] == [["e-svc-1"]]
+    assert stored.learnings[0].status == "retired"
+
+
+def test_legacy_feedback_requires_real_drafts_without_discarding_seller_voice():
+    doc = _workspace_doc()
+    doc["starter_posts"] = [{"id": "starter-1"}]
+    doc["post_suggestions"] = [{"id": "sug-1"}]
+    doc["preferences"]["profile_meta"]["research"]["past_posts"] = [{"id": "past-1"}]
+    item = {
+        "kind": "voice",
+        "text": "Keep the opening brief.",
+        "first_seen": NOW.isoformat(),
+        "last_confirmed": NOW.isoformat(),
+    }
+    invalid = ["missing", "starter-1", "sug-1", "sim-pipeline", "e-svc-1"]
+    valid = ["cpost_111111111111", "fp-1", "past-1"]
+    doc["growth_memory"] = {
+        "learnings": [
+            {**item, "id": "voice-feedback-shorter", "evidence": invalid},
+            {**item, "id": "voice-feedback-more_formal", "text": "More formal.", "evidence": []},
+            {
+                **item,
+                "id": "voice-feedback-more_casual",
+                "text": "Conversational.",
+                "evidence": [*invalid, *valid],
+            },
+            {**item, "id": "lrn_seller", "text": "My own wording.", "evidence": ["e-svc-1"]},
+        ]
+    }
+    ctx = gm.memory_context(doc)
+    assert [(row["evidence"], row["confidence"]) for row in ctx["learnings"]] == [
+        (valid, "repeated"),
+        (["e-svc-1"], "early"),
+    ]
+    assert gm.read_memory(doc).learnings[0].status == "retired"
+    # New feedback can replace unsupported old evidence on the same record.
+    next_item = {"kind": "voice", "text": item["text"], "evidence": ["fp-1"]}
+    _, mem, stats = gm.merge(doc, {"learnings_to_add": [next_item]}, now=NOW)
+    assert stats["updated"] == 1 and mem.learnings[0].evidence == ["fp-1"]
+
+
 def test_malformed_strings_and_updates_dropped_without_raising() -> None:
     doc = _workspace_doc(with_outcome=True)
 
@@ -1184,6 +1392,7 @@ def test_malformed_strings_and_updates_dropped_without_raising() -> None:
             },
             {
                 "id": "out-nan",
+                **CAMPAIGN_LINK,
                 "post_id": "cpost_111111111111",
                 "revenue": float("nan"),
                 "measured": ["revenue"],
