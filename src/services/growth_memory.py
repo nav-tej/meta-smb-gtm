@@ -448,21 +448,34 @@ def read_memory(document: dict[str, Any]) -> GrowthMemory:
     recomputed = []
     for item in memory.learnings:
         status = item.status
+        # The first feedback writer accepted arbitrary IDs. Keep good citations
+        # from a mixed row, and retire unsupported feedback without erasing history.
+        evidence = item.evidence
+        if item.id.startswith("voice-feedback-"):
+            evidence = [eid for eid in evidence if eid in index["draft_ids"]]
+            if not evidence and status == "active":
+                status = "retired"
         # A correction must stop a stale claim on Profile as well as in prompts.
-        if status == "active" and not _still_grounded(item.text, item.evidence, index):
+        if status == "active" and (
+            (item.kind not in MARKET_KINDS and not _evidence_fits_kind(item.kind, evidence, index))
+            or not _still_grounded(item.text, evidence, index)
+        ):
             status = "retired"
         recomputed.append(
             item.model_copy(
                 update={
                     "status": status,
-                    "confidence": compute_confidence(item.evidence, index=index),
+                    "evidence": (evidence or item.evidence) if status == "retired" else evidence,
+                    "confidence": compute_confidence(evidence, index=index),
                 }
             )
         )
     experiments = [
         exp
         for exp in memory.next_experiments
-        if exp.angle in VALID_ANGLES and _still_grounded(exp.reason, exp.evidence, index)
+        if exp.angle in VALID_ANGLES
+        and _evidence_fits_kind("experiment", exp.evidence, index)
+        and _still_grounded(exp.reason, exp.evidence, index)
     ]
     objective = _clean_line(memory.objective, 240) or default_objective(doc)
     return memory.model_copy(
@@ -530,6 +543,43 @@ def _is_valid_competitor_check(comp_val: Any) -> bool:
     )
 
 
+def _linked_result(
+    post: dict[str, Any],
+    out: dict[str, Any],
+    *,
+    written: datetime | None,
+    campaign_post: bool,
+) -> bool:
+    """Only publication and result records for the same draft can support a claim."""
+    from src.models.outcome import goal_count
+    from src.services.campaigns import CHANNELS
+    from src.services.channel_learning import _RESULT_CHANNELS
+
+    posted = _parse_time(post.get("posted_at"))
+    created = _parse_time(out.get("created_at"))
+    updated = _parse_time(out["updated_at"]) if out.get("updated_at") is not None else created
+    if not posted or not created or not updated or not posted <= created <= updated:
+        return False
+    if written and written > posted:
+        return False
+    channel = _strict_id(out.get("channel"), 50)
+    if _strict_id(post.get("channel"), 50) not in CHANNELS or _RESULT_CHANNELS.get(
+        channel, channel
+    ) != post.get("channel"):
+        return False
+    if campaign_post:
+        campaign_id = _strict_id(post.get("campaign_id"), 20)
+        metric = goal_count(post.get("goal"))
+        return bool(
+            campaign_id
+            and post.get("status") == "posted"
+            and out.get("campaign_id") == campaign_id
+            and not out.get("starter_goal")
+            and (not metric or out.get("primary_metric") in (None, metric))
+        )
+    return post.get("posted") is True and post.get("starter_goal") == out.get("starter_goal")
+
+
 def collect_evidence_index(
     document: dict[str, Any],
     *,
@@ -537,6 +587,8 @@ def collect_evidence_index(
     extra_competitor_ids: Iterable[str] | None = None,
 ) -> dict[str, Any]:
     """Inventory verified workspace evidence IDs and current linked measured outcomes."""
+    from collections import Counter
+
     doc = _dict(document)
     prefs = _dict(doc.get("preferences"))
     research = _dict(_dict(prefs.get("profile_meta")).get("research"))
@@ -544,6 +596,9 @@ def collect_evidence_index(
 
     posts_by_id: dict[str, dict[str, Any]] = {}
     post_written_at: dict[str, datetime | None] = {}
+    campaign_posts: set[str] = set()
+    starters: set[str] = set()
+    ambiguous: set[str] = set()
     for pool_name, pool in (
         ("first_posts", research.get("first_posts")),
         ("past_posts", research.get("past_posts")),
@@ -552,10 +607,16 @@ def collect_evidence_index(
     ):
         for post in _records(pool):
             pid = _strict_id(post.get("id"), 120)
-            if not pid or pid in posts_by_id:
+            if not pid:
                 continue
+            if pid in posts_by_id:
+                ambiguous.add(pid)
+                continue
+            if pool_name == "campaign_posts":
+                campaign_posts.add(pid)
             posts_by_id[pid] = post
             if pool_name == "starter_posts":
+                starters.add(pid)
                 post_written_at[pid] = _parse_time(post.get("posted_at"))
             else:
                 fallback = setup_posts_at if pool_name == "first_posts" else None
@@ -564,31 +625,20 @@ def collect_evidence_index(
                     or _parse_time(post.get("created_at"))
                     or fallback
                 )
-    post_ids = set(posts_by_id)
+    post_ids = set(posts_by_id) - ambiguous
 
     # Track every outcome ID -> linked post_id (or None), and resolve the single current
     # outcome per linked post so superseded or unlinked rows can never ground a claim.
     all_outcome_to_post: dict[str, str | None] = {}
     latest_by_post: dict[str, tuple[datetime, int, str, dict[str, Any]]] = {}
-    for idx, out in enumerate(_records(doc.get("outcomes"))):
+    outcomes = _records(doc.get("outcomes"))
+    occurrences = Counter(_strict_id(out.get("id"), 120) for out in outcomes)
+    for idx, out in enumerate(outcomes):
         oid = _strict_id(out.get("id"), 120)
         if not oid:
             continue
         pid = _strict_id(out.get("post_id"), 120)
-        if not pid or pid not in posts_by_id:
-            all_outcome_to_post[oid] = None
-            continue
-        post = posts_by_id[pid]
-        post_cid = _strict_id(post.get("campaign_id"), 64)
-        raw_out_cid = out.get("campaign_id")
-        if raw_out_cid is not None:
-            out_cid = _strict_id(raw_out_cid, 64)
-            if not out_cid or (post_cid and out_cid != post_cid):
-                all_outcome_to_post[oid] = None
-                continue
-        boundary = post_written_at.get(pid)
-        created = _parse_time(out.get("created_at"))
-        if boundary is not None and created is not None and created < boundary:
+        if not pid or pid not in post_ids or occurrences[oid] != 1:
             all_outcome_to_post[oid] = None
             continue
         all_outcome_to_post[oid] = pid
@@ -600,12 +650,19 @@ def collect_evidence_index(
     current_outcomes: dict[str, dict[str, Any]] = {}
     outcome_ids: set[str] = set()
     for pid, (_, _, oid, out) in latest_by_post.items():
+        if not _linked_result(
+            posts_by_id[pid], out, written=post_written_at[pid], campaign_post=pid in campaign_posts
+        ):
+            continue
         counts = _measured_counts(out)
         if not counts:
             continue
         current_outcomes[oid] = {"post_id": pid, "counts": counts}
         outcome_ids.add(oid)
 
+    # The weekly collector's raw page titles live in private watchlist snapshots.
+    # A caller can pass validated reference IDs, never titles from workspace PUTs.
+    trend_ids = set(_iter_extra_ids(extra_competitor_ids))
     competitor_ids: set[str] = set()
     for sim in _records(research.get("similar_businesses")):
         # Only explicitly verified peers qualify as competitor evidence.
@@ -614,27 +671,23 @@ def collect_evidence_index(
         sid = _strict_id(sim.get("id"), 120)
         if sid:
             competitor_ids.add(sid)
+            lines = sim.get("example_lines")
+            if isinstance(lines, list) and any(_clean_line(line, 160) for line in lines):
+                trend_ids.add(sid)
     for comp_key, comp_val in _dict(prefs.get("competitor_checks")).items():
         if not _is_valid_competitor_check(comp_val):
             continue
         cleaned_key = _strict_id(comp_key, 160)
         if cleaned_key:
-            competitor_ids.add(cleaned_key)
+            trend_ids.add(cleaned_key)
         cid = _strict_id(comp_val.get("id"), 120)
         if cid:
-            competitor_ids.add(cid)
-    for line in _records(prefs.get("competitor_lines")):
-        if line.get("verified") is False:
-            continue
-        lid = _strict_id(line.get("id"), 120)
-        if lid:
-            competitor_ids.add(lid)
-    for extra_c in _iter_extra_ids(extra_competitor_ids):
-        competitor_ids.add(extra_c)
+            trend_ids.add(cid)
+    competitor_ids.update(trend_ids)
 
     entry_ids: set[str] = set()
     for entry in _records(prefs.get("memory_entries")):
-        if entry.get("status") == "dismissed":
+        if entry.get("status") != "accepted":
             continue
         eid = _strict_id(entry.get("id"), 120)
         if eid:
@@ -659,10 +712,12 @@ def collect_evidence_index(
         "all_ids": all_ids,
         "seller_ids": seller_ids,
         "post_ids": post_ids,
+        "draft_ids": post_ids - starters - competitor_ids,
         "outcome_ids": outcome_ids,
         "current_outcomes": current_outcomes,
         "all_outcome_to_post": all_outcome_to_post,
         "competitor_ids": competitor_ids,
+        "trend_ids": trend_ids,
         "entry_ids": entry_ids,
         "audience_ids": audience_ids,
         "suggestion_ids": suggestion_ids,
@@ -706,17 +761,19 @@ def _result_claims_grounded(text: str, evidence: list[str], index: dict[str, Any
         if not vals:
             return False
         if claim.positive_only:
-            if not any(v > 0 for v in vals):
+            if not all(v > 0 for v in vals):
                 return False
         else:
             assert claim.amount is not None
-            matches_single = any(
+            matches_each = all(
                 math.isclose(claim.amount, float(v), rel_tol=0.0, abs_tol=1e-6) for v in vals
             )
-            matches_total = len(vals) == len(cited_outcomes) and math.isclose(
-                claim.amount, float(sum(vals)), rel_tol=0.0, abs_tol=1e-6
+            matches_total = (
+                len(vals) == len(cited_outcomes)
+                and all(vals)
+                and math.isclose(claim.amount, float(sum(vals)), rel_tol=0.0, abs_tol=1e-6)
             )
-            if not (matches_single or matches_total):
+            if not (matches_each or matches_total):
                 return False
     return True
 
@@ -770,11 +827,7 @@ def memory_context(document: dict[str, Any]) -> dict[str, Any]:
     doc = _dict(document)
     mem = read_memory(doc)
     index = collect_evidence_index(doc)
-    active = [
-        item
-        for item in mem.learnings
-        if item.status == "active" and _still_grounded(item.text, item.evidence, index)
-    ]
+    active = [item for item in mem.learnings if item.status == "active"]
     active.sort(key=lambda item: item.last_confirmed, reverse=True)
 
     seller_learnings: list[dict[str, Any]] = []
@@ -792,11 +845,16 @@ def memory_context(document: dict[str, Any]) -> dict[str, Any]:
         else:
             seller_learnings.append(row)
 
-    dismissed = [item.text for item in mem.learnings if item.status == "seller_dismissed"][:5]
+    dismissed = [
+        item.text
+        for item in mem.learnings
+        if item.status == "seller_dismissed"
+        and item.kind not in MARKET_KINDS
+        and _evidence_fits_kind(item.kind, item.evidence, index)
+    ][:5]
     experiments = [
         {"angle": exp.angle, "reason": exp.reason, "evidence": exp.evidence[:3]}
         for exp in mem.next_experiments
-        if _still_grounded(exp.reason, exp.evidence, index)
     ][:MAX_EXPERIMENTS]
     return {
         "memory_version": mem.version,
@@ -823,11 +881,13 @@ def _append_history(memory: GrowthMemory, stamp: str, summary: str) -> list[Memo
 def _evidence_fits_kind(kind: str, evidence: list[str], index: dict[str, Any]) -> bool:
     competitor_ids: set[str] = index["competitor_ids"]
     seller_ids: set[str] = index["seller_ids"]
-    if kind in MARKET_KINDS:
+    if kind == "market_trend":
+        return any(eid in index["trend_ids"] for eid in evidence)
+    if kind == "competitor_pattern":
         return any(eid in competitor_ids for eid in evidence)
-    if kind == "voice":
-        return all(eid in seller_ids and eid not in competitor_ids for eid in evidence)
-    return any(eid in seller_ids for eid in evidence)
+    return bool(evidence) and all(
+        eid in seller_ids and eid not in competitor_ids for eid in evidence
+    )
 
 
 def merge(
@@ -912,8 +972,7 @@ def merge(
             if any(eid not in all_ids for eid in evidence):
                 stats["dropped"] += 1
                 continue
-            # Enforce kind/trust evidence boundaries (verified peers/checks for market notes;
-            # never competitor-only evidence for seller learnings or competitor evidence for voice).
+            # Competitor references belong only in market notes.
             if not _evidence_fits_kind(kind, evidence, index):
                 stats["dropped"] += 1
                 continue
@@ -967,15 +1026,30 @@ def merge(
 
             if match_idx is not None:
                 existing = learnings[match_idx]
-                existing_covered = set(existing.evidence) | {
+                if existing.id.startswith("voice-feedback-"):
+                    if not all(eid in index["draft_ids"] for eid in evidence):
+                        stats["dropped"] += 1
+                        continue
+                    prior = [eid for eid in existing.evidence if eid in index["draft_ids"]]
+                    existing = existing.model_copy(update={"evidence": prior})
+                # A post and its result are one observation. An extra profile
+                # card alone cannot revive a dismissed claim about a result.
+                prior_posts = {
                     outcome_to_post[eid] for eid in existing.evidence if outcome_to_post.get(eid)
                 }
-                has_new_ev = any(eid not in existing_covered for eid in evidence)
+                if prior_posts:
+                    has_new_ev = any(
+                        eid in index["current_outcomes"] and outcome_to_post[eid] not in prior_posts
+                        for eid in evidence
+                    )
+                else:
+                    has_new_ev = any(eid not in existing.evidence for eid in evidence)
                 # Seller-dismissed learnings come back ONLY with genuinely new evidence.
                 if existing.status == "seller_dismissed" and not has_new_ev:
                     stats["dropped"] += 1
                     continue
-                merged_ev = list(dict.fromkeys([*existing.evidence, *evidence]))[
+                # Retain the support that justified this update even at the cap.
+                merged_ev = list(dict.fromkeys([*evidence, *existing.evidence]))[
                     :MAX_EVIDENCE_PER_ITEM
                 ]
                 if not _evidence_fits_kind(kind, merged_ev, index) or not _result_claims_grounded(
@@ -1055,7 +1129,7 @@ def merge(
             if angle not in VALID_ANGLES or not reason or ev_ids is None:
                 stats["dropped"] += 1
                 continue
-            if any(eid not in all_ids for eid in ev_ids):
+            if not _evidence_fits_kind("experiment", ev_ids, index):
                 stats["dropped"] += 1
                 continue
             if not _result_claims_grounded(reason, ev_ids, index):
@@ -1173,6 +1247,13 @@ def restore_learning(
         raise GrowthMemoryError(404, "We couldn't find that learning. Reload and try again.")
     if learnings[idx].status == "active":
         return document, current, False
+    item = learnings[idx]
+    if (
+        item.status != "seller_dismissed"
+        or not item.evidence
+        or not _still_grounded(item.text, item.evidence, collect_evidence_index(doc))
+    ):
+        raise GrowthMemoryError(409, "The evidence for this learning changed. Reload to review it.")
     stamp = _now(now)
     learnings[idx] = learnings[idx].model_copy(
         update={"status": "active", "dismissed_at": None, "last_confirmed": stamp}
