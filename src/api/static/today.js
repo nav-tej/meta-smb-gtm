@@ -390,7 +390,10 @@
       parts.push(`${result.bookings} ${result.bookings === 1 ? 'booking' : 'bookings'}`);
     }
     if (has('orders')) {
-      parts.push(`${result.orders} ${result.orders === 1 ? 'order' : 'orders'}`);
+      const unit = isBooks()
+        ? (result.orders === 1 ? 'copy sold' : 'copies sold')
+        : (result.orders === 1 ? 'order' : 'orders');
+      parts.push(`${result.orders} ${unit}`);
     }
     if (has('clicks')) {
       parts.push(`${result.clicks} ${result.clicks === 1 ? 'click' : 'clicks'}`);

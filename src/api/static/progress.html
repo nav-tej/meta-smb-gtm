@@ -1356,6 +1356,12 @@
         try {
           const modeState = window.museModes?.resolve ? await window.museModes.resolve() : null;
           if (seq !== syncSeq) return;
+          if (modeState && modeState.isError && currentUser && modal?.open) {
+            // Transient /account/me failure while the seller is typing a result: keep the open
+            // form intact instead of discarding their input, and warn them before saving.
+            setLogError("We couldn't check your account right now. Reload before saving this result.");
+            return;
+          }
           if (modeState && (modeState.isLoading || modeState.isError || modeState.isExpired || modeState.isSample)) {
             setResultOwner(null);
             clearAccountContext();
@@ -1477,6 +1483,15 @@
         syncSeq += 1;
         serverSummary = null;
         const snap = ev?.detail;
+        if (
+          snap?.auth_status === 'error'
+          && currentUser?.id
+          && snap?.user?.id === currentUser.id
+          && modal?.open
+        ) {
+          setLogError("We couldn't check your account right now. Reload before saving this result.");
+          return;
+        }
         const signedIn = snap?.auth_status === 'authenticated' || (!snap?.auth_status && snap?.user?.id);
         setResultOwner(signedIn && !window.museModes?.isSampleMode?.() ? snap.user : null);
         clearAccountContext();
