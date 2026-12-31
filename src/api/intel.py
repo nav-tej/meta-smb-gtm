@@ -906,7 +906,9 @@ async def run_scheduled_watchlist_checks(
                                     ws_doc,
                                     plan=plan,
                                     expected_version=ws_row.get("version"),
-                                    check_results=results,
+                                    check_results=growth_memory_refresh.scheduled_check_results(
+                                        ws_doc, results, table_data, checked_at=checked_at
+                                    ),
                                 )
                             if outcome.status == "refreshed":
                                 memory_refreshes += 1
