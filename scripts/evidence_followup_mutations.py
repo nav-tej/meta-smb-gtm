@@ -65,6 +65,24 @@ CASES = [
         'hook_source: new Set(["any",',
         "tests/test_analytics_and_home_exp_e2e.py::test_only_reviewed_playbook_labels_reach_draft_analytics",
     ),
+    (
+        "src/services/growth_memory.py",
+        "dict.fromkeys([*evidence, *existing.evidence])",
+        "dict.fromkeys([*existing.evidence, *evidence])",
+        "tests/test_growth_memory.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        'and _evidence_fits_kind("experiment", exp.evidence, index)',
+        "and True",
+        "tests/test_growth_memory.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        'if item.id.startswith("voice-feedback-"):',
+        "if False:",
+        "tests/test_growth_memory.py",
+    ),
 ]
 
 
