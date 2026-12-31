@@ -4,6 +4,8 @@
 **Last Updated:** 2026-11-09  
 **Evidence Labeling Rule:** Every metric, count, price, or claim in this PRD is explicitly tagged as **`[live]`** (derived from captured public web snapshots, deterministic Python calculations on those snapshots, or verified shipped code/routes), **`[sample]`** (saved demo fixtures, illustrative examples, or sample campaign rows), or **`[estimate]`** (modeled assumptions, unmeasured time savings, or unit-economics projections).
 
+**Related:** [December 22 competitor comparison: Monya.io](MONYA_GAP_ANALYSIS_DEC22.md)
+
 ---
 
 ## 1. Problem & User Personas
