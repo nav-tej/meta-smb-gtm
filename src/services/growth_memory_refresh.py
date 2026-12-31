@@ -14,6 +14,8 @@ Contract: docs/launch/GROWTH_MEMORY_PLAN_DEC28.md (P2).
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import secrets
 from dataclasses import dataclass, field
@@ -23,7 +25,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from src.clients.meta import MetaAPIError, MetaClient, get_meta_client
+from src.clients import supabase
+from src.clients.meta import MetaAPIError, MetaClient, get_meta_client, track_provider_calls
 from src.config import get_settings
 from src.models.growth_memory import ANGLE_LABELS
 from src.models.post_angles import ANGLE_BY_STRUCTURE
@@ -38,7 +41,6 @@ REFRESH_MAX_OUTPUT_TOKENS = 2000
 REFRESH_CADENCE_DAYS: dict[str, int] = {"weekly": 7, "biweekly": 14}
 PAID_PLANS: frozenset[str] = frozenset({"starter", "growth", "unlimited"})
 MAX_EXPERIMENTS_PER_CAMPAIGN = 4
-REFRESH_IP_HASH = "cron-growth-memory-refresh"
 
 REFRESH_SYSTEM_PROMPT = (
     "You refresh a small business seller's growth memory from ONLY their new evidence since the "
@@ -476,6 +478,7 @@ async def run_paid_refresh(
     document: dict[str, Any],
     *,
     plan: str | None,
+    expected_version: int | None,
     check_results: list[dict[str, Any]] | None = None,
     client: MetaClient | None = None,
     now: datetime | None = None,
@@ -492,6 +495,11 @@ async def run_paid_refresh(
     evidence = collect_new_evidence(document, check_results=check_results)
     if not evidence.has_new_evidence:
         return RefreshOutcome(status="skipped", reason="no_new_evidence")
+
+    if type(expected_version) is not int or expected_version < 1:
+        return RefreshOutcome(status="skipped", reason="missing_version")
+    if not get_settings().accounts_required or not user_id.strip():
+        return RefreshOutcome(status="skipped", reason="meter_unavailable")
 
     active_campaigns = [c for c in campaigns.campaigns(document) if c.status == "active"]
     kind = str((document.get("onboarding") or {}).get("creator_kind") or "").strip().lower()
@@ -538,15 +546,26 @@ async def run_paid_refresh(
     )
 
     operation_id: str | None = None
-    succeeded = False
+    settlement = "failed"
     active_client = client or get_meta_client()
     model_id = getattr(active_client, "spark_model", get_settings().muse_spark_model)
     try:
-        operation_id = await usage_meter.authorize_operation(
+        reserved_id = await usage_meter.authorize_operation(
             user_id=user_id,
-            ip_hash=REFRESH_IP_HASH,
+            # Cron has no client IP. Use a stable, namespaced 64-hex identity per
+            # owner so unrelated sellers do not share the SQL network throttle.
+            ip_hash=hashlib.sha256(f"cron:growth-memory:{user_id}".encode()).hexdigest(),
             request_id=str(uuid4()),
+            allowed_plans=PAID_PLANS,
         )
+        if (
+            not reserved_id
+            or reserved_id != usage_meter.current_operation_id()
+            or user_id != usage_meter.current_user_id()
+        ):
+            return RefreshOutcome(status="error", reason="meter_unavailable")
+        operation_id = reserved_id
+        calls = track_provider_calls()
         llm_out = await active_client.chat_structured(
             messages=[
                 {"role": "system", "content": REFRESH_SYSTEM_PROMPT},
@@ -555,8 +574,33 @@ async def run_paid_refresh(
             response_model=GrowthMemoryRefreshLLMOutput,
             max_output_tokens=REFRESH_MAX_OUTPUT_TOKENS,
         )
-        succeeded = True
-    except (usage_meter.UsageLimitError, MetaAPIError) as err:
+        # Upstream spend remains reserved even when no result can be delivered.
+        # Keep the seller run active until the owner/version-checked save succeeds.
+        settlement = "refunded"
+        outcome = _merge_refresh(document, llm_out, evidence, current, model_id, user_content)
+        if outcome.document is None:
+            return outcome
+        payload = json.dumps(outcome.document, ensure_ascii=False, allow_nan=False).encode()
+        if len(payload) > 3 * 1024 * 1024:
+            return RefreshOutcome(status="error", reason="workspace_too_large")
+        saved = await supabase.get_supabase_client().rpc(
+            "muse_save_workspace",
+            {
+                "p_user_id": user_id,
+                "p_document": outcome.document,
+                "p_expected_version": expected_version,
+            },
+        )
+        if (
+            not isinstance(saved, dict)
+            or saved.get("allowed") is not True
+            or saved.get("version") != expected_version + 1
+        ):
+            return RefreshOutcome(status="error", reason="save_rejected")
+        if calls["calls"] and not calls["fallbacks"]:
+            settlement = "completed"
+        return outcome
+    except (usage_meter.UsageLimitError, MetaAPIError, supabase.SupabaseError) as err:
         logger.warning(
             "Growth memory refresh skipped/failed for user=%s (%s)",
             user_id[:8],
@@ -566,15 +610,21 @@ async def run_paid_refresh(
     finally:
         if operation_id:
             try:
-                await usage_meter.finish_operation(
-                    "completed" if succeeded else "failed",
-                    operation_id=operation_id,
-                )
+                await usage_meter.finish_operation(settlement, operation_id=operation_id)
             except Exception as err:
                 logger.warning("Failed finishing refresh operation (%s)", type(err).__name__)
-        else:
-            usage_meter.clear_request_context()
+        usage_meter.clear_request_context()
 
+
+def _merge_refresh(
+    document: dict[str, Any],
+    llm_out: GrowthMemoryRefreshLLMOutput,
+    evidence: RefreshEvidence,
+    current: datetime,
+    model_id: str,
+    user_content: str,
+) -> RefreshOutcome:
+    """Validate model output before saving or consuming a seller run."""
     now_iso = current.isoformat()
     changed_comp_ids: list[str] = []
     for ch in evidence.site_changes:
@@ -594,6 +644,8 @@ async def run_paid_refresh(
         model_id=model_id,
         written_at=now_iso,
     )
+    if next_doc is document:
+        return RefreshOutcome(status="error", reason="no_valid_updates")
     # Stamp last_refreshed_at so cadence waits a full week/two weeks before next call.
     dumped_mem = updated_mem.model_copy(update={"last_refreshed_at": now_iso}).model_dump(
         mode="json"
