@@ -1362,7 +1362,7 @@ def seed_from_setup(
     current = read_memory(doc)
     stamp = _now(now)
     index = collect_evidence_index(doc)
-    all_ids: set[str] = index["all_ids"]
+    draft_ids: set[str] = index["draft_ids"]
 
     changed = False
     objective = current.objective
@@ -1384,7 +1384,7 @@ def seed_from_setup(
             draft_id = _strict_id(draft.get("id"), 120)
             struct_id = _strict_id(draft.get("structure_id"), 80)
             angle = ANGLE_BY_STRUCTURE.get(struct_id, "")
-            if not draft_id or draft_id not in all_ids or angle not in VALID_ANGLES:
+            if not draft_id or draft_id not in draft_ids or angle not in VALID_ANGLES:
                 continue
             if angle in seen_angles:
                 continue

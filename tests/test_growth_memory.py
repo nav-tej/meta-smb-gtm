@@ -1259,6 +1259,29 @@ def test_competitor_experiments_cannot_steer_seller_angles_on_write_or_read():
     stored = gm.read_memory(doc)
     assert [item.evidence for item in stored.next_experiments] == [["e-svc-1"]]
     assert stored.learnings[0].status == "retired"
+    assert gm.angle_scores_from_memory(doc) == {"question": 0.25}
+
+
+def test_setup_experiments_require_drafts_and_weekly_evidence_stays_untrusted():
+    doc = _workspace_doc()
+    drafts = [
+        {"id": "chk-1", "structure_id": "myth-reality"},
+        {"id": "fp-1", "structure_id": "problem-change-lesson"},
+    ]
+    doc, mem, _ = gm.seed_from_setup(doc, drafts=drafts, now=NOW)
+    assert [item.evidence for item in mem.next_experiments] == [["fp-1"]]
+
+    # Paid refresh receives the check separately from the seller workspace.
+    check_id = "weekly-123"
+    note = {"kind": "market_trend", "text": "A peer added pricing.", "evidence": [check_id]}
+    doc, _, stats = gm.merge(
+        doc, {"learnings_to_add": [note]}, extra_competitor_ids=[check_id], now=NOW
+    )
+    assert stats["added"] == 1
+    ctx = gm.memory_context(doc)
+    assert ctx["learnings"] == []
+    assert [item["evidence"] for item in ctx["untrusted_market_notes"]] == [[check_id]]
+    assert gm.angle_scores_from_memory(doc) == {"client_problem": 0.25}
 
 
 def test_legacy_feedback_requires_real_drafts_without_discarding_seller_voice():
