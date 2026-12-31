@@ -1317,8 +1317,7 @@ def test_legacy_feedback_requires_real_drafts_without_discarding_seller_voice():
     ]
     assert gm.read_memory(doc).learnings[0].status == "retired"
     # New feedback can replace unsupported old evidence on the same record.
-    next_item = {"kind": "voice", "text": item["text"], "evidence": ["fp-1"]}
-    _, mem, stats = gm.merge(doc, {"learnings_to_add": [next_item]}, now=NOW)
+    _, mem, stats = gm.merge(doc, gm.VoiceVote("shorter", "fp-1"), now=NOW)
     assert stats["updated"] == 1 and mem.learnings[0].evidence == ["fp-1"]
 
 

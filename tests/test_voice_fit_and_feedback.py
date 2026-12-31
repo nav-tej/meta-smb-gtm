@@ -14,6 +14,7 @@ from src.api import voice as voice_api
 from src.api.main import app
 from src.models.growth_memory import GrowthMemory
 from src.models.voice import VoiceProfile
+from src.services import growth_memory
 from src.services.accounts import AccountSession
 from src.services.voice_fit import (
     apply_mechanical_rules,
@@ -256,6 +257,7 @@ def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
 
     learnings = store["document"]["growth_memory"]["learnings"]
     (shorter_learning,) = learnings
+    assert shorter_learning["id"] == "voice-feedback-shorter"
     assert "shorter" in shorter_learning["text"]
     assert shorter_learning["kind"] == "voice"
     assert shorter_learning["evidence"] == ["cpost-101"]
@@ -337,6 +339,9 @@ def _post_shorter(client: TestClient, kind: str, draft_id: str | None) -> None:
         ("draft", ""),
         ("draft", "   "),
         ("campaign_post", "another-owner"),
+        ("campaign_post", "duplicate"),
+        ("campaign_post", "peer"),
+        ("draft", "sample-post"),
         ("campaign_post", "own-post\n"),
         ("campaign_post", "own-setup"),
         ("setup_post", "own-post"),
@@ -352,16 +357,18 @@ def test_unverified_draft_saves_voice_without_learning(
     client, store = _client_with_store(
         monkeypatch,
         doc={
-            "campaign_posts": [{"id": "own-post"}],
+            "campaign_posts": [{"id": "own-post"}, {"id": "duplicate"}, {"id": "peer"}],
             "preferences": {
                 "profile_meta": {
                     "research": {
-                        "first_posts": [{"id": "own-setup"}],
+                        "first_posts": [{"id": "own-setup"}, {"id": "duplicate"}],
+                        "similar_businesses": [{"id": "peer", "verified": True}],
                         "audiences": [{"id": "own-audience"}],
                     }
                 }
             },
-            "post_suggestions": [{"id": "own-suggestion"}],
+            # Even an ID that qualifies as other seller evidence must uniquely identify a draft.
+            "post_suggestions": [{"id": "own-suggestion"}, {"id": "duplicate"}],
             "outcomes": [{"id": "own-result", "post_id": "own-post", "sales": 1}],
         },
     )
@@ -379,13 +386,18 @@ def test_voice_dismissal_requires_a_different_owner_post(
     research = {"first_posts": [{"id": "new-post"}], "past_posts": [{"id": "prior-post"}]}
     client, store = _client_with_store(
         monkeypatch,
-        doc={"preferences": {"profile_meta": {"research": research}}},
+        doc={
+            "preferences": {
+                "profile_meta": {"research": research},
+                "memory_entries": [{"id": "card", "status": "accepted"}],
+            }
+        },
     )
     _post_shorter(client, "setup_post", "prior-post")
     learning = store["document"]["growth_memory"]["learnings"][0]
     # A dismissal of an existing pre-integration learning must also be honored.
     if legacy_id:
-        learning["id"] = "voice-feedback-shorter"
+        learning["id"] = "lrn_early_writer"
     response = client.post(
         f"/api/v1/growth-memory/learnings/{learning['id']}/dismiss",
         headers={"X-Muse-Owner": "voice-u1"},
@@ -394,6 +406,12 @@ def test_voice_dismissal_requires_a_different_owner_post(
     assert response.status_code == 200, response.text
     dismissed = GrowthMemory.model_validate(response.json()["memory"])
     assert dismissed.learnings[0].status == "seller_dismissed"
+    # Model updates cannot submit a vote, even with a valid seller card or another real draft.
+    doc = store["document"]
+    for evidence in ("card", "new-post"):
+        forged = {"kind": "voice", "text": learning["text"], "evidence": [evidence]}
+        merged, _, stats = growth_memory.merge(doc, {"learnings_to_add": [forged]})
+        assert merged is doc and stats["dropped"] == 1
     _post_shorter(client, "setup_post", "prior-post")
     _post_shorter(client, "setup_post", "unknown-post")
     assert store["document"]["growth_memory"] == dismissed.model_dump(mode="json")
@@ -409,6 +427,48 @@ def test_voice_dismissal_requires_a_different_owner_post(
     assert restored.dismissed_at is None
     assert restored.evidence == ["new-post", "prior-post"]
     assert restored.confidence == "repeated"
+
+
+@pytest.mark.parametrize("legacy_id", [False, True])
+def test_feedback_recovers_when_original_draft_ages_out(
+    monkeypatch: pytest.MonkeyPatch, legacy_id: bool
+) -> None:
+    client, store = _client_with_store(
+        monkeypatch, doc={"campaign_posts": [{"id": "old-post"}, {"id": "new-post"}]}
+    )
+    _post_shorter(client, "campaign_post", "old-post")
+    doc = store["document"]
+    (old,) = doc["growth_memory"]["learnings"]
+    if legacy_id:
+        old["id"] = "lrn_early_writer"
+    doc["campaign_posts"].pop(0)
+    assert growth_memory.memory_context(doc)["learnings"] == []
+    _post_shorter(client, "campaign_post", "new-post")
+    (updated,) = growth_memory.read_memory(store["document"]).learnings
+    assert updated.id == old["id"]
+    assert updated.first_seen == old["first_seen"]
+    assert updated.status == "active"
+    assert updated.evidence == ["new-post"]
+    assert updated.confidence == "early"
+
+
+def test_generated_updates_cannot_create_replace_or_retire_a_vote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, store = _client_with_store(monkeypatch, doc={"campaign_posts": [{"id": "p1"}]})
+    _post_shorter(client, "campaign_post", "p1")
+    doc = store["document"]
+    (vote,) = doc["growth_memory"]["learnings"]
+    forged = {"kind": "voice", "text": vote["text"], "evidence": ["p1"]}
+    blank = {"campaign_posts": doc["campaign_posts"]}
+    assert growth_memory.merge(blank, {"learnings_to_add": [forged]})[0] is blank
+    vote["id"] = "lrn_early_writer"
+    update = {
+        "learnings_to_retire": [vote["id"]],
+        "learnings_to_add": [{**forged, "id": vote["id"], "text": "A different preference."}],
+    }
+    merged, _, stats = growth_memory.merge(doc, update)
+    assert merged is doc and stats["dropped"] == 2
 
 
 def test_voice_feedback_at_memory_limit_preserves_active_and_dismissed(
