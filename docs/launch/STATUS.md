@@ -1,5 +1,8 @@
 # Launch assignments
 
+For current work, start with the [December 31 handoff](CODEX_HANDOFF_DEC31.md).
+The assignments below are historical.
+
 Updated November 11, 2026. Target November 8, America/Los_Angeles.
 
 ### November 11 — Gemini BUILD: Released (`0bd8a06`) — Seller Memory Batch 1 (Slices 1 & 2)
