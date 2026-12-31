@@ -54,9 +54,9 @@ CASES = [
         "tests/test_voice_fit_and_feedback.py",
     ),
     (
-        "src/api/voice.py",
-        'if draft_id not in growth_memory_service.collect_evidence_index(doc)["post_ids"]:',
-        "if True:",
+        "src/services/growth_memory.py",
+        'if vote.draft_id not in index["draft_ids"]:',
+        "if False:",
         "tests/test_voice_fit_and_feedback.py",
     ),
     (
@@ -79,9 +79,21 @@ CASES = [
     ),
     (
         "src/services/growth_memory.py",
-        'if item.id.startswith("voice-feedback-"):',
+        "if _is_voice_vote(item):",
         "if False:",
         "tests/test_growth_memory.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        'item.kind == "voice" and _norm(item.text) in _FEEDBACK_TEXTS',
+        "False",
+        "tests/test_voice_fit_and_feedback.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        "or norm_text in _FEEDBACK_TEXTS:",
+        ":",
+        "tests/test_voice_fit_and_feedback.py",
     ),
 ]
 

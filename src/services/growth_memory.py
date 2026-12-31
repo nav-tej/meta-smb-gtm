@@ -17,7 +17,7 @@ import secrets
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 
@@ -301,6 +301,34 @@ def _norm(text: str) -> str:
     return " ".join(text.split()).casefold().rstrip(" .!?;:")
 
 
+VoiceDraftChoice = Literal[
+    "sounds_like_me", "more_casual", "more_formal", "shorter", "not_my_voice"
+]
+_FEEDBACK_LEARNING_TEXT: dict[VoiceDraftChoice, str] = {
+    "sounds_like_me": "Drafts in this voice feel right to the seller.",
+    "more_casual": "Seller prefers a more casual, conversational voice on drafts.",
+    "more_formal": "Seller prefers a more formal, measured voice on drafts.",
+    "shorter": "Seller prefers shorter, tighter sentences on drafts.",
+    "not_my_voice": "Seller flagged a draft as not sounding like their voice.",
+}
+_FEEDBACK_TEXTS = frozenset(_norm(text) for text in _FEEDBACK_LEARNING_TEXT.values())
+
+
+@dataclass(frozen=True)
+class VoiceVote:
+    """A seller action from the owner-checked feedback endpoint, never model JSON."""
+
+    choice: VoiceDraftChoice
+    draft_id: str
+
+
+def _is_voice_vote(item: LearningItem) -> bool:
+    # Keep the original ID and dismissal history of votes saved with generated lrn_ IDs.
+    return item.id.startswith("voice-feedback-") or (
+        item.kind == "voice" and _norm(item.text) in _FEEDBACK_TEXTS
+    )
+
+
 def _noun_to_metric(noun: str) -> OutcomeCount | None:
     low = " ".join(noun.casefold().split())
     if low.startswith(("order", "sale", "purchase", "cop")):
@@ -451,7 +479,7 @@ def read_memory(document: dict[str, Any]) -> GrowthMemory:
         # The first feedback writer accepted arbitrary IDs. Keep good citations
         # from a mixed row, and retire unsupported feedback without erasing history.
         evidence = item.evidence
-        if item.id.startswith("voice-feedback-"):
+        if _is_voice_vote(item):
             evidence = [eid for eid in evidence if eid in index["draft_ids"]]
             if not evidence and status == "active":
                 status = "retired"
@@ -906,6 +934,18 @@ def merge(
     doc = _dict(document)
     current = read_memory(doc)
     stats = {"added": 0, "updated": 0, "retired": 0, "dropped": 0}
+    vote = updates if isinstance(updates, VoiceVote) else None
+    if vote:
+        updates = {
+            "learnings_to_add": [
+                {
+                    "id": f"voice-feedback-{vote.choice}",
+                    "kind": "voice",
+                    "text": _FEEDBACK_LEARNING_TEXT[vote.choice],
+                    "evidence": [vote.draft_id],
+                }
+            ]
+        }
     if not isinstance(updates, dict):
         return document, current, stats
 
@@ -935,6 +975,9 @@ def merge(
                 continue
             idx = by_id.get(lid)
             if idx is None:
+                continue
+            if _is_voice_vote(learnings[idx]):
+                stats["dropped"] += 1
                 continue
             if learnings[idx].status == "active":
                 learnings[idx] = learnings[idx].model_copy(
@@ -982,6 +1025,14 @@ def merge(
                 continue
 
             norm_text = _norm(text)
+            if vote:
+                if vote.draft_id not in index["draft_ids"]:
+                    stats["dropped"] += 1
+                    continue
+            elif req_id.startswith("voice-feedback-") or norm_text in _FEEDBACK_TEXTS:
+                # Model output cannot create or impersonate the seller's own vote.
+                stats["dropped"] += 1
+                continue
             id_idx = by_id.get(req_id) if req_id else None
             text_idx = by_text.get(norm_text)
             dismissed_idx = next(
@@ -1026,10 +1077,10 @@ def merge(
 
             if match_idx is not None:
                 existing = learnings[match_idx]
-                if existing.id.startswith("voice-feedback-"):
-                    if not all(eid in index["draft_ids"] for eid in evidence):
-                        stats["dropped"] += 1
-                        continue
+                if _is_voice_vote(existing) != bool(vote):
+                    stats["dropped"] += 1
+                    continue
+                if vote:
                     prior = [eid for eid in existing.evidence if eid in index["draft_ids"]]
                     existing = existing.model_copy(update={"evidence": prior})
                 # A post and its result are one observation. An extra profile
@@ -1091,7 +1142,7 @@ def merge(
                     learnings.pop(ret_idx)
                     by_id = {item.id: i for i, item in enumerate(learnings)}
                     by_text = {_norm(item.text): i for i, item in enumerate(learnings)}
-                new_id = "lrn_" + secrets.token_hex(6)
+                new_id = req_id if vote else "lrn_" + secrets.token_hex(6)
                 try:
                     item = LearningItem(
                         id=new_id,
