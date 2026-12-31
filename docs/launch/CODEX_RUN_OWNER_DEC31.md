@@ -23,3 +23,20 @@ or mocked services. The Node contracts research_owner, today_studio_contract and
 editor_drafts_contract passed. The new contract changes accounts during a pending
 shortlist and switches to sample during a pending analysis. Ruff and git diff checks
 passed. No hosted account, provider call or deployment was used.
+
+## Dec 31 seller voice vote review
+
+After integrating `9da8278`, two cases exposed a conflict between the feedback
+endpoint and ordinary model updates. An unrelated accepted profile card could
+reactivate a dismissed vote, and a deleted draft could block a later vote forever.
+
+The owner-checked voice route now submits a typed `VoiceVote` to the shared
+validator. Model JSON cannot submit, overwrite, or retire votes. New votes use
+stable `voice-feedback-*` IDs. Earlier `lrn_*` votes keep their IDs and dismissal
+history when their voice text matches one of the five server templates. A new
+vote can replace obsolete evidence with a different, unambiguous setup or
+campaign draft. No database migration is needed.
+
+The voice, memory, refresh, and owner suites passed 84 tests offline. The isolated
+mutation suite passed its 110-test baseline and caught all 14 mutations, including
+the case where a duplicate draft ID also identifies a saved suggestion.

@@ -112,10 +112,12 @@ def test_demo_notice_copy_and_wiring() -> None:
     for name in ("first-ad.html", "progress.html", "digest.html"):
         head = (STATIC_DIR / name).read_text(encoding="utf-8")[:300]
         assert "data-setup-check" not in head, name
-    # In their own workspace the editors report from the read they already make.
-    for name in ("today.html", "creator.html"):
+    # In their own workspace the editors and profile reuse their initial read.
+    for name in ("today.html", "creator.html", "profile.html"):
         head = (STATIC_DIR / name).read_text(encoding="utf-8")[:300]
         assert '<html lang="en" data-setup-check="editor">' in head, name
+    profile = (STATIC_DIR / "profile.js").read_text(encoding="utf-8")
+    assert "if (ws) window.museModes?.noteSetup?.(ownerAtStart, ws);" in profile
     for name in ("today.js", "creator.js"):
         source = (STATIC_DIR / name).read_text(encoding="utf-8")
         assert source.count("window.museModes?.noteSetup?.(s.ownerId, ws);") == 1, name

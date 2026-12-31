@@ -153,11 +153,7 @@ class VoiceProfileResponse(BaseModel):
     pending_rules: list[dict[str, Any]] = Field(default_factory=list)
 
 
-VoiceDraftChoice = Literal[
-    "sounds_like_me", "more_casual", "more_formal", "shorter", "not_my_voice"
-]
-
-
+VoiceDraftChoice = growth_memory_service.VoiceDraftChoice
 VoiceDraftKind = Literal["campaign_post", "setup_post", "draft", "suggestion"]
 
 
@@ -179,15 +175,6 @@ class VoiceRuleDecisionRequest(BaseModel):
     decision: Literal["accept", "decline"]
     expected_version: int | None = None
     expected_owner: str | None = None
-
-
-_FEEDBACK_LEARNING_TEXT: dict[VoiceDraftChoice, str] = {
-    "sounds_like_me": "Drafts in this voice feel right to the seller.",
-    "more_casual": "Seller prefers a more casual, conversational voice on drafts.",
-    "more_formal": "Seller prefers a more formal, measured voice on drafts.",
-    "shorter": "Seller prefers shorter, tighter sentences on drafts.",
-    "not_my_voice": "Seller flagged a draft as not sounding like their voice.",
-}
 
 
 def _collect_workspace_posts(
@@ -219,16 +206,8 @@ def _record_voice_learning(
         post.get("id") == draft_id for post in _collect_workspace_posts(doc, feedback.draft_kind)
     ):
         return doc
-    # Other seller records also qualify as evidence for a general memory update.
-    # Require an unambiguous post here, even when IDs collide.
-    if draft_id not in growth_memory_service.collect_evidence_index(doc)["post_ids"]:
-        return doc
-    learning = {
-        "kind": "voice",
-        "text": _FEEDBACK_LEARNING_TEXT[feedback.choice],
-        "evidence": [draft_id],
-    }
-    merged, _, _ = growth_memory_service.merge(doc, {"learnings_to_add": [learning]}, now=now)
+    vote = growth_memory_service.VoiceVote(feedback.choice, draft_id)
+    merged, _, _ = growth_memory_service.merge(doc, vote, now=now)
     return merged
 
 
