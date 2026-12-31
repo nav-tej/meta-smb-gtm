@@ -277,7 +277,7 @@ def test_voice_feedback_saves_adjustment_sample_line_and_growth_memory_evidence(
     learnings2 = store["document"]["growth_memory"]["learnings"]
     (shorter2,) = learnings2
     assert shorter2["id"] == shorter_learning["id"]
-    assert shorter2["evidence"] == ["cpost-101", "cpost-102"]
+    assert shorter2["evidence"] == ["cpost-102", "cpost-101"]
     assert shorter2["confidence"] == "repeated"
 
     # 3. "sounds_like_me" stores the seller's opening line as a learned sample line
@@ -407,7 +407,7 @@ def test_voice_dismissal_requires_a_different_owner_post(
     assert restored.id == learning["id"]
     assert restored.status == "active"
     assert restored.dismissed_at is None
-    assert restored.evidence == ["prior-post", "new-post"]
+    assert restored.evidence == ["new-post", "prior-post"]
     assert restored.confidence == "repeated"
 
 
