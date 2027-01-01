@@ -22,7 +22,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from src.models.intel import CompetitorBrief
-from src.services.competitor_checks import MAX_COMPETITORS_PER_CHECK, normalize_competitor_url
+from src.services.competitor_checks import (
+    MAX_COMPETITORS_PER_CHECK,
+    normalize_competitor_url,
+    watched_site_key,
+)
 
 MAX_SAVED_BRIEFS = 12
 MAX_BRIEF_JSON_BYTES = 150_000
@@ -139,36 +143,14 @@ def _without_urls(value: Any, keys: set[str]) -> Any:
     return [u for u in value if normalize_competitor_url(str(u or "")) not in keys]
 
 
-def _check_site_key(raw: str) -> str:
-    norm = normalize_competitor_url(str(raw or ""))
-    if not norm:
-        return ""
-    parts = urlsplit(norm)
-    host = (parts.hostname or "").lower().removeprefix("www.")
-    if not host:
-        return ""
-    path = parts.path.rstrip("/").lower()
-    return f"{host}{path}"
-
-
-def _without_check_entries(value: Any, keys: set[str]) -> Any:
-    if not isinstance(value, dict):
-        return value
-    host_keys = {_check_site_key(k) for k in keys} - {""}
-    kept: dict[str, Any] = {}
-    for k, v in value.items():
-        if (
-            normalize_competitor_url(str(k or "")) in keys
-            or _check_site_key(str(k or "")) in host_keys
-        ):
-            continue
-        if isinstance(v, dict) and (
-            normalize_competitor_url(str(v.get("url") or "")) in keys
-            or _check_site_key(str(v.get("url") or "")) in host_keys
-        ):
-            continue
-        kept[k] = v
-    return kept
+def _without_check_entries(value: dict[str, Any], keys: set[str]) -> dict[str, Any]:
+    aliases = {watched_site_key(k) for k in keys} - {""}
+    return {
+        key: row
+        for key, row in value.items()
+        if watched_site_key(key) not in aliases
+        and not (isinstance(row, dict) and watched_site_key(row.get("url")) in aliases)
+    }
 
 
 def remove_saved_competitors(
