@@ -646,7 +646,7 @@ with sync_playwright() as p:
                     timeout=10000,
                 ) as out_resp:
                     page.click("#pgSubmitBtn")
-                assert out_resp.value.status == 200
+                assert out_resp.value.status == 200, (spec["key"], width, out_resp.value.status)
                 saved_out = out_resp.value.json()["outcome"]
                 assert saved_out["post_id"] == cpost1_id, saved_out
                 assert saved_out["campaign_id"] == cmp_id, saved_out
