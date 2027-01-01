@@ -73,6 +73,8 @@ class VerifiedPostDraft(BaseModel):
     lineage_tag: dict[str, str] = Field(default_factory=dict)
     angle: str | None = None
     hook_source: str | None = None
+    repeated_line: bool = False
+    fragment_opening: bool = False
     posted: bool = False
     posted_at: str | None = None
     written_at: str | None = None

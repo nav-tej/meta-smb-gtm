@@ -32,7 +32,7 @@ from src.models.outcome import (  # noqa: E402
     read_result,
 )
 from src.models.seller import SellerMemoryEntry  # noqa: E402
-from src.services import campaigns  # noqa: E402
+from src.services import campaigns, draft_variety  # noqa: E402
 from src.services.research_posts import _extract_step1_photos  # noqa: E402
 
 
@@ -483,6 +483,25 @@ def check_document(label: str, doc: dict) -> list[Flag]:
                 add(f"{base}.photo_url", photo, "No saved original-image list", "unknown")
             elif photo not in photos:
                 add(f"{base}.photo_url", photo, "Image not in saved originals", "hard")
+        if post.get("repeated_line") is True:
+            repeated_text = (
+                draft_variety.find_repeated_sentence(post, posts[: i - 1])
+                or string(post.get("caption"))
+                or string(post.get("hook"))
+            )
+            add(
+                f"{base}.repeated_line",
+                repeated_text,
+                "Draft kept a sentence repeated from an earlier draft",
+                "soft",
+            )
+        if post.get("fragment_opening") is True:
+            add(
+                f"{base}.fragment_opening",
+                string(post.get("hook")),
+                "Opening is a fragment rather than a complete sentence",
+                "soft",
+            )
     if doc.get("campaign_posts"):
         flags.extend(campaign_flags(label, doc))
     if doc.get("outcomes"):
