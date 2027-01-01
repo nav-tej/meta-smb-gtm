@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import subprocess
+from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,7 +24,7 @@ from src.api.main import app
 from src.config import get_settings
 from src.models.intel import SitemapEntry
 from src.services import daily_brief as brief_service
-from src.services import scan_guard, watchlist_store
+from src.services import growth_memory_refresh, scan_guard, watchlist_store
 from src.services.accounts import AccountSession
 
 
@@ -214,7 +215,7 @@ def watchlist_harness(
         state["schedule"]["next_check_at"] = "2026-11-30T13:00:00Z"
         if source == "auto":
             state["schedule"]["last_auto_check_at"] = "2026-11-23T13:00:00Z"
-        return deepcopy(state["schedule"])
+        return {"saved": len(checks), **deepcopy(state["schedule"])}
 
     async def fake_set_paused(user_id: str, paused: bool) -> dict[str, Any]:
         state["schedule"]["paused"] = bool(paused)
@@ -368,6 +369,121 @@ def test_flag_on_button_saves_to_table_without_workspace_write_and_uses_legacy_f
     )
     assert "Check now (free) on your digest" in brief_paused.json()["overnight_note"]
     get_settings.cache_clear()
+
+
+@pytest.fixture
+def paid_cron(
+    watchlist_harness: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[SimpleNamespace]:
+    h = watchlist_harness
+    for name in ("WATCHLIST_AUTO_CHECK_ENABLED", "GROWTH_MEMORY_LIVE", "ACCOUNTS_REQUIRED"):
+        monkeypatch.setenv(name, "true")
+    monkeypatch.setenv("CRON_SECRET", "scheduled-fixture")
+    get_settings.cache_clear()
+    monkeypatch.setattr(watchlist_store, "claim_due", AsyncMock(return_value=[{"user_id": "one"}]))
+    monkeypatch.setattr(watchlist_store, "is_email_confirmed", AsyncMock(return_value=True))
+    monkeypatch.setattr(
+        watchlist_store, "load_workspace_document", AsyncMock(return_value=h.state["doc"])
+    )
+    h.fresh = deepcopy(h.state["doc"])
+    h.usage = AsyncMock(return_value={"allowed": True, "live_available": True, "plan": "starter"})
+    h.workspace = AsyncMock(return_value=[{"version": 4, "document": h.fresh}])
+    sb = SimpleNamespace(workspace=h.workspace, rpc=h.usage)
+    monkeypatch.setattr("src.clients.supabase.get_supabase_client", lambda: sb)
+    h.refresh = AsyncMock(return_value=growth_memory_refresh.RefreshOutcome(status="skipped"))
+    monkeypatch.setattr(growth_memory_refresh, "run_paid_refresh", h.refresh)
+
+    def run() -> None:
+        response = h.client.get(
+            "/api/v1/watchlist/run", headers={"Authorization": "Bearer scheduled-fixture"}
+        )
+        assert response.status_code == 200 and response.json()["errors"] == 0
+
+    h.run = run
+    try:
+        yield h
+    finally:
+        get_settings.cache_clear()
+
+
+@pytest.mark.parametrize("schedule", [{"paused": True}, {}, {"paused": None}])
+def test_pause_after_claim_stops_crawl_and_spend(paid_cron, schedule):
+    paid_cron.state["schedule"] = schedule
+    paid_cron.run()
+    paid_cron.collect_mock.assert_not_awaited()
+    paid_cron.save_checks_mock.assert_not_awaited()
+    paid_cron.usage.assert_not_awaited()
+    paid_cron.refresh.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "ack",
+    [
+        None,
+        {"saved": 1},
+        {"saved": 1, "paused": True},
+        {"saved": 1, "paused": 0},
+        {"saved": True, "paused": False},
+        {"saved": 0, "paused": False},
+        {"saved": 2, "paused": False},
+    ],
+)
+def test_pause_during_crawl_or_unconfirmed_save_blocks_billing(paid_cron, ack):
+    paid_cron.save_checks_mock.side_effect = None
+    paid_cron.save_checks_mock.return_value = ack
+    paid_cron.run()
+    paid_cron.collect_mock.assert_awaited_once()
+    paid_cron.save_checks_mock.assert_awaited_once()
+    paid_cron.usage.assert_not_awaited()
+    paid_cron.refresh.assert_not_awaited()
+
+
+@pytest.mark.parametrize("replacement", [[], ["https://replacement.example"]])
+def test_deselected_sites_cannot_trigger_refresh_for_new_seller_evidence(paid_cron, replacement):
+    paid_cron.fresh["onboarding"]["competitors"] = replacement
+    paid_cron.run()
+    paid_cron.workspace.assert_awaited_once_with("one")
+    paid_cron.refresh.assert_not_awaited()
+
+
+@pytest.mark.parametrize("baseline", ["legacy", "empty_error", "manual_error", "server"])
+def test_scheduled_price_changes_require_server_baseline(paid_cron, baseline):
+    site = "https://rival-alpha.example"
+    forged = paid_cron.state["doc"]["preferences"]["competitor_checks"][site]
+    forged["pages"][0]["price_hint"] = "$999"
+    if baseline != "legacy":
+        row = deepcopy(forged)
+        row.update(status="error", source="auto")
+        if baseline == "manual_error":
+            row["source"] = "manual"
+        elif baseline == "empty_error":
+            row["pages"] = []
+        else:
+            row.update(status="unchanged")
+            row["pages"][0]["price_hint"] = "$210"
+        paid_cron.state["table_checks"][site] = row
+
+    paid_cron.run()
+    paid_cron.refresh.assert_awaited_once()
+    feed = paid_cron.refresh.await_args.kwargs["check_results"]
+    saved = paid_cron.save_checks_mock.await_args.kwargs["checks"][0]
+    if baseline == "server":
+        assert saved["status"] == "changed"
+        assert feed[0]["price_changes"][0]["old_price"] == "$210"
+    else:
+        assert saved["status"] == "first_check"
+        assert feed == []
+    assert "$999" not in str(saved)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schedule", [{}, {"paused": None}, {"paused": 0}, {"paused": "false"}])
+async def test_unreadable_pause_is_never_normalized_to_active(monkeypatch, schedule):
+    sb = SimpleNamespace(rpc=AsyncMock(return_value={"schedule": schedule, "checks": []}))
+    monkeypatch.setattr(watchlist_store, "get_supabase_client", lambda: sb)
+    monkeypatch.setattr(watchlist_store, "auto_check_enabled", lambda: True)
+    result = await watchlist_store.get_checks("one", with_snapshots=True, raise_on_error=True)
+    assert result["schedule"]["paused"] is True
 
 
 def test_cron_auth_strict_and_runner_handles_errors_budget_and_privacy(

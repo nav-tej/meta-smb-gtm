@@ -850,17 +850,17 @@ async def run_scheduled_watchlist_checks(
                 sellers_checked += 1
                 continue
 
-            legacy_checks = (
-                doc.get("preferences", {}).get("competitor_checks")
-                if isinstance(doc.get("preferences"), dict)
-                else None
-            )
             table_data = await watchlist_store.get_checks(
                 user_id, with_snapshots=True, raise_on_error=True
             )
-            if table_data is None:
+            if not table_data or table_data.get("enabled") is not True:
                 raise RuntimeError("Watchlist table read unavailable")
-            existing_checks = _merge_previous_snapshots(table_data, legacy_checks)
+            # A claim can predate a seller's pause. A paid run needs an explicit
+            # unpaused schedule both before the crawl and in the save response.
+            paused = (table_data.get("schedule") or {}).get("paused")
+            if paused is True or (refresh_enabled and paused is not False):
+                continue
+            existing_checks = watchlist_store.scheduled_snapshots(table_data)
 
             checked_at = now_iso_utc()
             results, stored_by_url, _pages = await run_watchlist_checks(
@@ -873,13 +873,18 @@ async def run_scheduled_watchlist_checks(
             )
             keep_urls = [normalize_competitor_url(item["url"]) for item in selected]
             rows = watchlist_store.build_db_check_rows(results, stored_by_url)
-            await watchlist_store.save_checks(
+            saved = await watchlist_store.save_checks(
                 user_id,
                 source="auto",
                 checks=rows,
                 keep_urls=keep_urls,
             )
-            if refresh_enabled and time.monotonic() - started < WATCHLIST_RUN_BUDGET_SECONDS:
+            if (
+                refresh_enabled
+                and len(rows) == len(selected)
+                and watchlist_store.confirmed_auto_save(saved, len(rows))
+                and time.monotonic() - started < WATCHLIST_RUN_BUDGET_SECONDS
+            ):
                 try:
                     from src.clients.supabase import get_supabase_client
 
@@ -899,7 +904,16 @@ async def run_scheduled_watchlist_checks(
                             if ws_row and isinstance(ws_row.get("document"), dict)
                             else None
                         )
-                        if ws_doc is not None and ws_row is not None:
+                        # A seller can remove or replace the entire selection during the scan.
+                        # In that case even new seller results must not start a paid refresh.
+                        if (
+                            ws_doc is not None
+                            and ws_row is not None
+                            and any(
+                                site["url"] in keep_urls
+                                for site in extract_selected_competitors(ws_doc)
+                            )
+                        ):
                             async with asyncio.timeout(30):
                                 outcome = await growth_memory_refresh.run_paid_refresh(
                                     user_id,
