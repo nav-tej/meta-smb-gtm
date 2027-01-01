@@ -735,3 +735,14 @@ def test_signed_post_fields_are_strict(harness: dict[str, Any], override: dict[s
     with pytest.raises(service.LifecycleError) as error:
         service.verify_token(signed)
     assert error.value.status_code == 400
+
+
+def test_day3_subject_and_checkin_page_say_share_once(harness: dict[str, Any]) -> None:
+    """Dec 31 copy fix: the subject no longer repeats "post" ("Did you post your first post?")."""
+    subject, body, text = service.render_day3(OWNER, setup_document())
+    assert subject == service.DAY3_SUBJECT == "Did you share your first post?"
+    assert text.startswith(service.DAY3_SUBJECT) and service.DAY3_SUBJECT in body
+    page = service.render_checkin(token("posted"))
+    assert service.DAY3_SUBJECT in page
+    for rendered in (body, text, page):
+        assert "post your first post" not in rendered

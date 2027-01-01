@@ -86,7 +86,7 @@ What v2 changes:
 
 ## 5. Automatic weekly watchlist checks & Growth Memory P2 paid refresh (optional, after 3)
 
-**Dec 30 status:** `watchlist_checks.sql` is NOT applied; `WATCHLIST_AUTO_CHECK_ENABLED` and `GROWTH_MEMORY_LIVE` are both off. Code for both is live in `a834ebc` (PR #103).
+**Dec 31 status:** items 1 and 2 are done. `watchlist_checks.sql` is applied (migration `20261231210417`, your OK), and the privacy wording you approved ships in `60d96ac` in place of the proposed addition below. Left: items 3 and 4.
 
 1. **You:** run `supabase/migrations/watchlist_checks.sql` (`sha256: 9e4e0fb7477c7ee5faf903cae39550c6de620e2b6c4589ed51d7a386eb57cf6a`) in the Supabase SQL editor. (`account_deletion.sql` already deletes `muse_private.watchlist_checks` and `muse_private.watchlist_schedule`.)
 2. **You (legal wording review before turning on `WATCHLIST_AUTO_CHECK_ENABLED`):** review and approve updating `src/api/static/legal/privacy.html` Section 1 ("Public site checks & temporary caches"). Proposed addition (NOT applied):
@@ -164,7 +164,7 @@ Antigravity built it (Dec 3). Claude's review added:
 **Before the flag (both Dec 27 code fixes are DONE and live in `a834ebc`, PR #100 / PR #103):**
 - Call 2 uses byte-bounded valid JSON (`CALL2_SELLER_BLOCK_MAX_BYTES = 16_000`, dropping optional fields cleanly instead of slicing mid-value) and retries once on an empty length-cut answer (`CutRetry`, 8,192 cap; live-verified on two sellers at `$0.09055` total).
 - Call 1 uses byte-bounded valid JSON (`market_block_json()`), keeping its 2-attempt worst case under the 125,000-micro reservation.
-- **Optional additive SQL (NOT applied, safe before or after flipping the flag):** `supabase/migrations/setup_daily_pool_billed_failures.sql` (`sha256: cafde993f859dcf848f7d71650b30bc9718f20f0c35f7c1897dd2ea5e50f4e8d`, rollback: `setup_daily_pool_billed_failures_rollback.sql`) counts billed failed or timed-out setup calls against `muse_private.setup_daily_spend.spent_micros` without charging the seller's personal retry allowance. Runtime code is backward-compatible with the already-applied `setup_daily_pool.sql`.
+- **Additive SQL (applied Dec 31 with your OK, migration `20261231205354`):** `supabase/migrations/setup_daily_pool_billed_failures.sql` (`sha256: cafde993f859dcf848f7d71650b30bc9718f20f0c35f7c1897dd2ea5e50f4e8d`, rollback: `setup_daily_pool_billed_failures_rollback.sql`) counts billed failed or timed-out setup calls against `muse_private.setup_daily_spend.spent_micros` without charging the seller's personal retry allowance. Runtime code is backward-compatible with the already-applied `setup_daily_pool.sql`.
 
 **What's left, in order (each needs your OK):**
 1. **SQL: all done** (your OK each time). Claude applied each file in the Supabase SQL editor
@@ -187,14 +187,14 @@ Antigravity built it (Dec 3). Claude's review added:
      - all 17 live tables are classified in `scripts/delete_account.py`;
      - production `release_check.py --logs --cron on` passes 18/18 afterwards.
    - Do not reapply or edit `setup_runs.sql`.
-2. **The flag:** set `RESEARCH_RUN_LIVE=true` for Production, then Claude redeploys.
-3. **One live test on your account:**
+2. **The flag (done Dec 31):** `RESEARCH_RUN_LIVE=true` for Production, redeployed as `meta-smb-dmdn04860`.
+3. **One live test on your account (done Dec 31: $0.0446, both steps finished, and the reload made no setup call):**
    - steps 2 and 4 on `/welcome`, about $0.05;
    - read the saved post suggestions (`post_suggestions`) and check each one is true for
      nplusalpha.com;
    - then a reload, which must show both steps and make no new call;
    - if anything looks wrong, the flag goes off again.
-4. **Claude:** run the checker with `--research on` (`setup_research` expects a signed-out 401).
+4. **Claude:** run the checker with `--research on` (`setup_research` expects a signed-out 401). Done Dec 31: 35/35.
 
 **Rollback:**
 1. Turn `RESEARCH_RUN_LIVE` off first (your OK); setup calls then answer 404.
@@ -223,6 +223,8 @@ Before enabling imports: (1) approve and apply `youtube_channel_purge.sql` after
 The fourth cron runs daily at 12:00 UTC (Hobby may invoke within the hour). Snapshot reads expire at 29 days. Each run deletes at most 10,000 expired snapshots in 500-row batches, with a 240-second timeout and 300-second lease. Missing RPCs fail closed. Monitor daily completion/counts; a failed or saturated job must be rerun by the operator before the 30-day retention deadline. The schedule alone cannot guarantee deletion during an outage or backlog.
 
 ## Test emails (built, off)
+
+**Dec 31 status:** emails use the same Resend account as nplusalpha.com (domain verified, sending on), from `digest@nplusalpha.com`. The privacy sentence is approved and ships in `60d96ac`. Waiting on you: `EMAIL_LINK_SECRET`, `RESEND_API_KEY` and `EMAIL_POSTAL_ADDRESS`, Supabase Auth SMTP through Resend (the built-in mailer reaches only team addresses), then the flag. Email copy fixed on `claude/email-copy-dec31`: the Day-3 subject reads "Did you share your first post?", and the weekly plan calls an author's orders copies sold, as Home does.
 
 1. **Done Dec 8:** the SQL in step 7 (`setup_daily_pool.sql`, `lifecycle_emails.sql`, then
    `account_deletion.sql`) is applied, and the matching code is live (PR #34) with

@@ -31,6 +31,7 @@ ANSWERS = {"posted": "Posted", "edited_and_posted": "Edited and posted", "skippe
 POSTED_ANSWERS = frozenset({"posted", "edited_and_posted"})
 TOKEN_LIFETIME = timedelta(days=14)
 MAX_PER_RUN = 50
+DAY3_SUBJECT = "Did you share your first post?"
 BAD_LINK = "This link is invalid or has expired."
 POST_UNAVAILABLE = "Your post can't be updated right now. Try the link again later."
 # A first post's id in the one shape a link may carry (campaigns.SAFE_ID, progress.html).
@@ -198,7 +199,7 @@ def render_checkin(token: str) -> str:
         '<textarea id="why" name="why" maxlength="300"></textarea>'
         '<p><button type="submit">Save</button></p></form>'
     )
-    return digest_email._wrap("Did you post your first post?", body, "")
+    return digest_email._wrap(DAY3_SUBJECT, body, "")
 
 
 def render_unsubscribe(token: str) -> str:
@@ -369,7 +370,7 @@ def render_day3(
 ) -> tuple[str, str, str]:
     """Render an offline check-in for the first active campaign draft, when present."""
     now = now or datetime.now(UTC)
-    subject = "Did you post your first post?"
+    subject = DAY3_SUBJECT
     posts = weekly_plan_email.first_posts(document)
     named = None
     for view in weekly_plan_email.active_campaigns(document):
