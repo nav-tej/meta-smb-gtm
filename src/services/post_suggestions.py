@@ -436,6 +436,39 @@ def _grams(text: str, size: int) -> set[tuple[str, ...]]:
 OVERLAP_WORDS = 5
 
 
+def statement_facts(entries: Iterable[Any], *, offer_title: str | None = None) -> list[str]:
+    """Accepted seller statements for this offer, from typed or saved profile entries.
+
+    A competitor quote, a goal and the model's reading of an offer are never
+    seller statements, even when they appear elsewhere in the same profile.
+    """
+    offer = _key(offer_title or "")
+    facts: list[str] = []
+    for entry in entries:
+        if (
+            _field(entry, "status") != "accepted"
+            or _field(entry, "source")
+            not in ("shop_scan", "user_input", "voice_transcript", "onboarding_questions")
+            or _field(entry, "kind") in ("interpretation", "goal")
+            or _field(entry, "confidence") not in (None, "confirmed", "observed")
+        ):
+            continue
+        key = _clean(_field(entry, "key"), 80)
+        if key in ("story.about", "context_note"):
+            facts.append(_clean(_field(entry, "value"), 800))
+        elif offer and key.startswith(("offer.item.", "services.", "books.")):
+            title = _clean(_field(entry, "title") or _field(entry, "value"), 200)
+            if _key(title) == offer:
+                facts.extend(
+                    (
+                        title,
+                        _clean(_field(entry, "value"), 800),
+                        _clean(_field(_field(entry, "data"), "description"), 2000),
+                    )
+                )
+    return [fact for fact in facts if fact]
+
+
 @dataclass(frozen=True)
 class Checks:
     """What a suggestion is checked against: the seller's own data as Call 2 saw it (never
@@ -450,6 +483,7 @@ class Checks:
     phrases_to_avoid: tuple[str, ...] = ()
     forbid_emojis: bool = False
     forbid_exclamations: bool = False
+    statement_text: str = ""
 
     @classmethod
     def build(
@@ -458,6 +492,7 @@ class Checks:
         examples: list[dict[str, Any]],
         *,
         voice_profile: VoiceProfile | None = None,
+        statement_facts: Iterable[Any] | None = None,
     ) -> Checks:
         seller_text = "\n".join(_clean(x, 2000) for x in seller_facts if _clean(x, 2000))
         grams: set[tuple[str, ...]] = set()
@@ -510,6 +545,11 @@ class Checks:
             phrases_to_avoid=avoid_phrases,
             forbid_emojis=forbid_emojis,
             forbid_exclamations=forbid_exclamations,
+            statement_text=(
+                seller_text
+                if statement_facts is None
+                else "\n".join(_clean(fact, 2000) for fact in statement_facts)
+            ),
         )
 
 
