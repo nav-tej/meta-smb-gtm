@@ -116,7 +116,7 @@ async def live_mode(
     the route completes, so 1 run = 1 live action against the user's quota.
     """
     from src.services import usage_meter
-    from src.services.accounts import resolve_account
+    from src.services.accounts import resolve_account, verify_workspace_owner
 
     settings = get_settings()
     if (
@@ -134,6 +134,7 @@ async def live_mode(
     if settings.accounts_required:
         account = await resolve_account(request, require_verified=True)
         assert account is not None
+        verify_workspace_owner(account, request.headers.get("x-muse-owner"))
         operation_id = await usage_meter.authorize_operation(
             account.user_id, _client_ip_hash(request), str(uuid4()), account.session_id
         )

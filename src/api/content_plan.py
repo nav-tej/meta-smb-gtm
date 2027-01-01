@@ -60,7 +60,7 @@ async def content_plan(
             422,
             "Something went wrong starting the plan. Reload and try again.",
         )
-    account, doc = await run_workspace(request, response) if body.business_type else (None, {})
+    account, doc = await run_workspace(request, response, load=bool(body.business_type))
     effective_body = _attach_accepted_voice(body, doc)
     if not effective_body.use_muse:
         return starter_plan(effective_body)
