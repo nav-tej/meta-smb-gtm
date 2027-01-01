@@ -30,6 +30,7 @@ from src.api.accounts import listing_import_hint
 from src.api.main import STATIC_DIR, app
 from src.services import accounts as accounts_service
 from src.services.accounts import AccountSession
+from tests.e2e_helpers import install_run_sessions
 
 
 @pytest.fixture(scope="module")
@@ -253,7 +254,10 @@ def test_editors_scan_only_on_the_server_signal_and_without_a_muse_call() -> Non
         assert "requestAutoImport" not in (STATIC_DIR / name).read_text(encoding="utf-8"), name
 
 
-def test_first_visit_brings_in_the_sellers_listings_e2e(live_server_url: str) -> None:
+def test_first_visit_brings_in_the_sellers_listings_e2e(
+    live_server_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_run_sessions(monkeypatch, "u-fern-123", "u-oak-456")
     python_bin = _find_playwright_python()
     if not python_bin:
         pytest.skip("Playwright runtime not installed")
@@ -334,6 +338,7 @@ def test_first_visit_brings_in_the_sellers_listings_e2e(live_server_url: str) ->
                 " for (const [k, v] of Object.entries(" + json.dumps(seeded) + "))"
                 " localStorage.setItem(k, v); }}"
             )
+            ctx.add_cookies([{{"name": "muse_e2e_user", "value": USER["id"], "url": BASE}}])
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -584,6 +589,7 @@ def test_first_visit_brings_in_the_sellers_listings_e2e(live_server_url: str) ->
             )
             assert len(held) == 1
             calls["user"] = USER_B
+            ctx.add_cookies([{{"name": "muse_e2e_user", "value": USER_B["id"], "url": BASE}}])
             page.evaluate("window.museAccount.refresh()")
             page.wait_for_function(
                 "window.museAccount.getSnapshot().user?.id === 'u-oak-456'"
@@ -686,6 +692,7 @@ def test_first_visit_brings_in_the_sellers_listings_e2e(live_server_url: str) ->
 
 def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
     live_server_url: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The whole path in one browser: nothing is scanned before setup; once the real wizard has
     saved the shop website, the first /today visit starts on the seller's listing.
@@ -693,6 +700,7 @@ def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
     The mocked workspace applies the server's rule (a saved shop website), which
     test_workspace_read_says_when_a_shop_website_is_saved pins against the real route.
     """
+    install_run_sessions(monkeypatch, "u-new-7")
     python_bin = _find_playwright_python()
     if not python_bin:
         pytest.skip("Playwright runtime not installed")
@@ -817,6 +825,7 @@ def test_the_wizard_saves_the_shop_and_the_first_today_visit_uses_it_e2e(
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             ctx = browser.new_context(viewport={{"width": 1440, "height": 900}})
+            ctx.add_cookies([{{"name": "muse_e2e_user", "value": USER["id"], "url": BASE}}])
             page = ctx.new_page()
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))

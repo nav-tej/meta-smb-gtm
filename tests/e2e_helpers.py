@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 import textwrap
+from typing import Any
+
+import pytest
+from fastapi import HTTPException, Request, Response
+
+from src.services import accounts
 
 # Embeddable snippet for Playwright subprocess scripts: when MUSE_E2E_CPU_THROTTLE > 1
 # is set in the environment, applies Chromium CDP Emulation.setCPUThrottlingRate to
@@ -39,3 +45,33 @@ if _E2E_THROTTLE_RATE > 1:
 def with_cpu_throttle(script: str) -> str:
     """Dedent a Playwright subprocess script and prepend optional CDP CPU throttling."""
     return CDP_THROTTLE_SNIPPET + "\n" + textwrap.dedent(script)
+
+
+def install_run_sessions(monkeypatch: pytest.MonkeyPatch, *user_ids: str) -> None:
+    """Mirror browser-mocked sign-ins for real local run routes, with no saved voice or memory.
+
+    The test cookie identifies the active session independently of the tab's X-Muse-Owner.
+    Production owner validation still runs, including when the browser switches accounts.
+    """
+
+    async def resolve(
+        request: Request, response: Response, *, require_verified: bool = False
+    ) -> accounts.AccountSession | None:
+        uid = request.cookies.get("muse_e2e_user")
+        if not uid or uid not in user_ids:
+            if require_verified:
+                raise HTTPException(401, "Sign in required")
+            return None
+        return accounts.AccountSession(
+            user_id=uid,
+            email=f"{uid}@example.test",
+            email_verified=True,
+            access_token=f"tok-{uid}",
+            session_id=f"sess-{uid}",
+        )
+
+    async def load(account: accounts.AccountSession) -> dict[str, Any]:
+        return {"owner_id": account.user_id, "version": 1, "document": {}}
+
+    monkeypatch.setattr(accounts, "resolve_account", resolve)
+    monkeypatch.setattr(accounts, "load_workspace", load)

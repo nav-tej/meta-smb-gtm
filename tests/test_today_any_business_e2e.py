@@ -31,6 +31,7 @@ from src.models.seller import SellerPreferences
 from src.services.accounts import AccountSession
 from src.services.content_plan import starter_plan
 from src.services.seller_memory import rank_seller_recommendations
+from tests.e2e_helpers import install_run_sessions
 
 ART_WORDS = ("artwork", "brushwork", "collector", "piece", "studio item", "signature")
 
@@ -189,7 +190,10 @@ def _find_playwright_python() -> str | None:
     return None
 
 
-def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> None:
+def test_today_fits_services_and_products_sellers_e2e(
+    live_server_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_run_sessions(monkeypatch, "u-svc-375", "u-svc-1440", "u-svc-legacy", "u-prod-1")
     python_bin = _find_playwright_python()
     if not python_bin:
         pytest.skip("Playwright runtime not installed")
@@ -209,6 +213,8 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
 
         def open_page(browser, width, user, onb):
             ctx = browser.new_context(viewport={{"width": width, "height": 900}})
+            if user:
+                ctx.add_cookies([{{"name": "muse_e2e_user", "value": user["id"], "url": BASE}}])
             page = ctx.new_page()
             seen = {{"errors": [], "ingest": 0, "plans": [], "recommend": []}}
             page.on("pageerror", lambda e: seen["errors"].append(str(e)))
@@ -240,7 +246,7 @@ def test_today_fits_services_and_products_sellers_e2e(live_server_url: str) -> N
                     seen["plans"].append(json.loads(route.request.post_data or "{{}}"))
                 elif (url.endswith("/api/v1/daily-brief") and user
                       and "workspace=own" in route.request.url):
-                    # The real route needs a server-side session this fixture does not fake.
+                    # Keep the selected daily move deterministic for the context bar checks.
                     move = {{"title": "Share one thing you made this week",
                              "reason": "Uses your saved setup.", "href": "/create?workspace=own",
                              "impact": "medium",
