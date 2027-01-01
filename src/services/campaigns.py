@@ -1484,23 +1484,81 @@ def _used_lines(posts: Iterable[dict[str, Any]], document: dict[str, Any]) -> _U
     return _Used(keys, suggestion_ids, own_ids)
 
 
+def _site_url_key(value: Any) -> str:
+    """Host-and-path key matching http(s) and www variants of the same watched site."""
+    url = _http_url(value)
+    if not url:
+        return ""
+    norm = normalize_competitor_url(url)
+    if not norm:
+        return ""
+    parts = urlsplit(norm)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if not host:
+        return ""
+    port = f":{parts.port}" if parts.port not in (None, 80, 443) else ""
+    path = parts.path.rstrip("/").lower()
+    return f"{host}{port}{path}"
+
+
+def _watched_sites_by_url(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Active watched sites keyed by normalized URL, preferring preferences over onboarding."""
+    prefs = document.get("preferences") if isinstance(document.get("preferences"), dict) else {}
+    onboarding = document.get("onboarding") if isinstance(document.get("onboarding"), dict) else {}
+    by_url: dict[str, dict[str, Any]] = {}
+    for source in (prefs.get("competitor_entries"), onboarding.get("competitors")):
+        for entry in _records(source):
+            if entry.get("selected") is False:
+                continue
+            key = _site_url_key(entry.get("url"))
+            if not key:
+                continue
+            existing = by_url.get(key)
+            if existing is None or (
+                not _text(existing.get("name"), 140) and _text(entry.get("name"), 140)
+            ):
+                by_url[key] = entry
+    return by_url
+
+
 def _competitors(document: dict[str, Any], item: dict[str, Any]) -> tuple[dict[str, str], ...]:
-    """The similar businesses a suggestion drew on (`inspired_by`), as evidence: name and page."""
-    sites = {
-        _text(s.get("id"), 120): s
+    """The similar businesses or watched sites a suggestion drew on (`inspired_by`)."""
+    verified_similar = [
+        s
         for s in _records(research(document).get("similar_businesses"))
         if s.get("verified") is not False
-    }
+    ]
+    sites_by_id = {_text(s.get("id"), 120): s for s in verified_similar if _text(s.get("id"), 120)}
+    sites_by_url: dict[str, dict[str, Any]] = {}
+    for s in verified_similar:
+        key = _site_url_key(s.get("url"))
+        if key:
+            sites_by_url.setdefault(key, s)
+    for key, watched in _watched_sites_by_url(document).items():
+        sites_by_url.setdefault(key, watched)
+
     found: list[dict[str, str]] = []
+    seen: set[str] = set()
     refs = item.get("inspired_by") if isinstance(item.get("inspired_by"), list) else []
     for ref in refs[:3]:
-        site = sites.get(ref) if isinstance(ref, str) else None
-        name = _text(site.get("name"), 140) or _text(site.get("domain"), 140) if site else ""
-        if name:
-            url = _http_url(site.get("url")) if site else None
-            found.append(
-                {"kind": "competitor", "text": name, **({"source_url": url} if url else {})}
-            )
+        if not isinstance(ref, str):
+            continue
+        site = sites_by_id.get(ref)
+        if site is None:
+            key = _site_url_key(ref)
+            site = sites_by_url.get(key) if key else None
+        if not site:
+            continue
+        url = _http_url(site.get("url"))
+        host = (urlsplit(url).hostname or "").lower().removeprefix("www.") if url else ""
+        name = _text(site.get("name"), 140) or _text(site.get("domain"), 140) or host
+        if not name:
+            continue
+        dedupe_key = _site_url_key(url) if url else name.casefold()
+        if dedupe_key in seen:
+            continue
+        seen.add(dedupe_key)
+        found.append({"kind": "competitor", "text": name, **({"source_url": url} if url else {})})
     return tuple(found)
 
 

@@ -648,6 +648,9 @@
 
   async function removeCompetitors(urls) {
     if (!currentUser?.id) return { ok: false, detail: 'Sign in first.' };
+    const owner = currentUser.id;
+    const guard = window.museModes?.bindAsyncGuard?.();
+    const current = () => currentUser?.id === owner && !guard?.isSample && (!guard || guard.isCurrent());
     try {
       const resp = await fetch('/api/v1/competitors/saved/remove', {
         method: 'POST',
@@ -656,8 +659,17 @@
         body: JSON.stringify({ urls }),
       });
       const data = await resp.json().catch(() => ({}));
+      if (!current()) return { ok: false, stale: true };
       if (!resp.ok) {
-        return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not remove those sites right now.' };
+        return {
+          ok: false,
+          detail:
+            typeof data?.detail === 'string'
+              ? data.detail
+              : urls.length === 1
+              ? 'We could not remove that site right now.'
+              : 'We could not remove those sites right now.',
+        };
       }
       const removedKeys = new Set(urls.map(compKey));
       workspaceDoc = workspaceDoc || {};
@@ -678,6 +690,19 @@
           (u) => !removedKeys.has(compKey(u))
         );
       }
+      if (
+        workspaceDoc.preferences?.competitor_checks &&
+        typeof workspaceDoc.preferences.competitor_checks === 'object'
+      ) {
+        const nextChecks = {};
+        Object.entries(workspaceDoc.preferences.competitor_checks).forEach(([k, v]) => {
+          if (removedKeys.has(compKey(k))) return;
+          if (v && typeof v === 'object' && removedKeys.has(compKey(v.url))) return;
+          nextChecks[k] = v;
+        });
+        workspaceDoc.preferences.competitor_checks = nextChecks;
+      }
+      if (openBriefKey && removedKeys.has(openBriefKey)) openBriefKey = '';
       if (data.version) {
         publishWorkspaceVersion(data.version, {
           competitorEntries: workspaceDoc?.preferences?.competitor_entries || null,
@@ -685,6 +710,7 @@
       }
       return { ok: true, removed: Array.isArray(data.removed) ? data.removed : [] };
     } catch (_) {
+      if (!current()) return { ok: false, stale: true };
       return { ok: false, detail: 'We could not reach the server right now.' };
     }
   }
@@ -848,10 +874,13 @@
             ? 'Remove this example'
             : `Remove these ${oldExamples.length} examples`;
         const rmBtn = el('button', { type: 'button', class: 'pf-btn pf-btn-outline pf-btn-sm' }, rmLabel);
+        const oldNoteOwner = currentUser?.id;
         rmBtn.addEventListener('click', async () => {
+          if (oldNoteOwner !== currentUser?.id) return;
           rmBtn.disabled = true;
           rmBtn.textContent = 'Removing...';
           const res = await removeCompetitors(oldExamples.map((c) => c.url));
+          if (res.stale || oldNoteOwner !== currentUser?.id) return;
           if (res.ok) {
             const removedNames = joinNames(oldExamples.map((c) => c.name || shortHost(c.url)));
             setStatus('pfCompStatus', `Removed ${removedNames} from your watchlist.`);
@@ -963,6 +992,33 @@
         comp.rationale ? 'Edit note' : 'Add note'
       );
       actions.appendChild(editNoteBtn);
+
+      const compLabel = comp.name || shortHost(comp.url);
+      const removeBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'pf-btn pf-btn-quiet pf-btn-sm pf-comp-remove-btn',
+          'aria-label': `Remove ${compLabel} from watchlist`,
+        },
+        'Remove'
+      );
+      removeBtn.addEventListener('click', async () => {
+        if (renderedOwner !== currentUser?.id) return;
+        removeBtn.disabled = true;
+        removeBtn.textContent = 'Removing...';
+        const res = await removeCompetitors([comp.url]);
+        if (res.stale || renderedOwner !== currentUser?.id) return;
+        if (res.ok) {
+          setStatus('pfCompStatus', `Removed ${compLabel} from your watchlist.`);
+          renderCompetitors();
+        } else {
+          removeBtn.disabled = false;
+          removeBtn.textContent = 'Remove';
+          setStatus('pfCompStatus', res.detail || `We could not remove ${compLabel} right now.`, true);
+        }
+      });
+      actions.appendChild(removeBtn);
 
       top.append(info, actions);
       li.appendChild(top);
