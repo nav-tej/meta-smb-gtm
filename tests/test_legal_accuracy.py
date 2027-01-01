@@ -74,9 +74,14 @@ def test_legal_pages_factual_disclosures_and_no_em_dashes() -> None:
     terms = (LEGAL_DIR / "terms.html").read_text(encoding="utf-8")
     refunds = (LEGAL_DIR / "refunds.html").read_text(encoding="utf-8")
 
+    updated = {
+        "privacy": "December 31, 2026",
+        "terms": "November 28, 2026",
+        "refunds": "November 28, 2026",
+    }
     for name, html in (("privacy", privacy), ("terms", terms), ("refunds", refunds)):
         assert "—" not in html, f"Unexpected em-dash in {name}.html"
-        assert "Last updated November 28, 2026." in html, name
+        assert f"Last updated {updated[name]}." in html, name
 
     # Privacy: auth cookies, workspace caps, /tmp caches, cookieless Europe, legal basis.
     for token in (
@@ -95,6 +100,13 @@ def test_legal_pages_factual_disclosures_and_no_em_dashes() -> None:
         "for as long as your account is open",
         "until you ask us to delete them",
         "We complete deletion requests within 30 days.",
+        # Go-live wording (Nav approved the exact text, Dec 31).
+        "your voice settings, what we’ve learned from your posts and results",
+        "Setup check-in and weekly plan emails:",
+        "removing a site stops its checks and deletes them",
+        "On paid plans, we also send those changes and the results you logged",
+        "weekly site checks",
+        "setup check-ins and weekly plan emails",
     ):
         assert token in privacy, f"Missing factual disclosure {token!r} in privacy.html"
 

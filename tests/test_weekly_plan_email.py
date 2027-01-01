@@ -438,3 +438,23 @@ def test_result_row_keeps_a_measured_zero_apart_from_an_unmeasured_count() -> No
     # A legacy result shows only numbers above 0, as before: the old form saved a blank as 0.
     assert row({"orders": 0, "clicks": 2, "reach": 0, "revenue": 0.0}) == head + " · 2 clicks"
     assert row({"orders": 1, "clicks": 1}) == head + " · 1 order · 1 click"
+
+
+def test_result_row_words_an_authors_orders_as_copies_sold() -> None:
+    """Results' and Home's rule (`campaigns._goal_words`): an author's orders are copies sold,
+    unless the result was logged as a sale. Other sellers keep orders."""
+    newest = {"title": "Launch post", "date": "2026-12-05", "created_at": "2026-12-05T10:00:00Z"}
+    head = "Last logged: Launch post · 2026-12-05"
+
+    def row(kind: str, result: dict[str, Any]) -> str:
+        doc = document(kind)
+        doc["outcomes"] = [{**newest, **result}]
+        return plan.plan_rows(doc)[3][1]
+
+    assert row("books", {"orders": 2}) == head + " · 2 copies sold"
+    typed = {"measured": ["orders"], "orders": 1, "status": "reported"}
+    assert row("books", typed) == head + " · 1 copy sold"
+    assert row("books", {"orders": 2, "starter_goal": "sale"}) == head + " · 2 orders"
+    assert row("art", {"orders": 2, "starter_goal": "book_sales"}) == head + " · 2 copies sold"
+    assert row("services", {"orders": 1, "clicks": 3}) == head + " · 1 order · 3 clicks"
+    assert row("art", {"orders": 1}) == head + " · 1 order"
