@@ -4,6 +4,8 @@
   if (!$('researchForm')) return;
   let result = null;
   let busy = false;
+  let runSeq = 0;
+  let activeAbort = null;
   let readiness = null;
   const status = (text, isBusy = false) => {
     $('researchStatus').textContent = text;
@@ -27,6 +29,14 @@
     } catch {}
   }
   function restore() {
+    runSeq += 1;
+    try { activeAbort?.abort(); } catch {}
+    activeAbort = null;
+    busy = false;
+    if ($('discoverTargets')) {
+      $('discoverTargets').disabled = false;
+      $('discoverTargets').setAttribute('aria-busy', 'false');
+    }
     $('researchBrief').replaceChildren();
     result = null; $('researchWebsite').value = ''; $('researchDirection').value = 'Find smaller businesses serving similar customers. Focus on practical content ideas.';
     try { const saved = JSON.parse(localStorage.getItem(ownerKey()) || 'null'); if (saved) { $('researchWebsite').value = String(saved.website || '').slice(0,500); $('researchDirection').value = String(saved.direction || '').slice(0,1500); if (Array.isArray(saved.result?.targets)) result = saved.result; } } catch {}
@@ -48,6 +58,7 @@
     if (window.museAccount?.liveReady && !window.museAccount.liveReady()) throw new Error('Sign in with a confirmed email and available runs to run live research.');
     if (!window.museAccount && readiness?.default_mode !== 'live') throw new Error('Sign in before running personalized research.');
     const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 285000);
+    activeAbort = controller;
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (guard.owner) headers['X-Muse-Owner'] = guard.owner;
@@ -67,7 +78,14 @@
       if (isOfflineNow() || /failed to fetch|networkerror/i.test(error?.message || '')) throw new Error("You appear to be offline, or we couldn't connect. Your previous results are kept.");
       throw error;
     }
-    finally { clearTimeout(timer); window.museAccount?.refresh?.().catch(() => {}); window.museShell?.syncCredits?.(); }
+    finally {
+      if (activeAbort === controller) activeAbort = null;
+      clearTimeout(timer);
+      if (guard.isCurrent()) {
+        window.museAccount?.refresh?.().catch(() => {});
+        window.museShell?.syncCredits?.();
+      }
+    }
   }
   function render() {
     const list = $('researchTargets'); list.replaceChildren();
@@ -83,17 +101,18 @@
       button.addEventListener('click', async () => {
         const guard = runGuard();
         if (busy || !guard.isCurrent()) return;
+        const seq = ++runSeq;
         busy = true;
         button.disabled = true;
         button.setAttribute('aria-busy','true');
         status('Reading this site and writing a fresh brief…', true);
         try { const brief=await liveRequest('analyze-competitors',{competitor_url:url,seller_context: String(result.business_summary || '') + '\nSeller direction: ' + $('researchDirection').value,max_urls:30,max_batches:1,batch_size:30}, guard);
-          if (!guard.isCurrent()) return;
+          if (seq !== runSeq || !guard.isCurrent()) return;
           const output=$('researchBrief'); output.replaceChildren(node('h3',target.name),node('p',brief.summary || 'Research complete.'));
           const ideas=brief.actionable_insights || [];
           for (const idea of ideas.slice(0,3)) output.append(node('p',typeof idea==='string'?idea:idea.recommendation || idea.title || idea.action || JSON.stringify(idea)));
           status('Fresh brief ready. Review the source site before acting.');
-        } catch(error) { if (guard.isCurrent()) status(error.message); } finally { busy=false; button.disabled=false; button.setAttribute('aria-busy','false'); }
+        } catch(error) { if (seq === runSeq && guard.isCurrent()) status(error.message); } finally { if (seq === runSeq) { busy=false; button.disabled=false; button.setAttribute('aria-busy','false'); } }
       });
       card.append(link,node('p',String(target.reason || '')),button); list.append(card);
     }
@@ -104,6 +123,7 @@
     event.preventDefault();
     const guard = runGuard();
     if (busy || !guard.isCurrent()) return;
+    const seq = ++runSeq;
     busy = true;
     $('discoverTargets').disabled = true;
     $('discoverTargets').setAttribute('aria-busy','true');
@@ -114,16 +134,18 @@
         direction: $('researchDirection').value,
         previous_targets: (result?.targets || []).map(t => t.url).slice(0, 8),
       }, guard);
-      if (!guard.isCurrent()) return;
+      if (seq !== runSeq || !guard.isCurrent()) return;
       result = next; render(); remember();
       status('Shortlist ready. Refine the direction and run again whenever your focus changes.');
     }
-    catch(error) { if (guard.isCurrent()) status(error.message); } finally { busy=false; $('discoverTargets').disabled=false; $('discoverTargets').setAttribute('aria-busy','false'); }
+    catch(error) { if (seq === runSeq && guard.isCurrent()) status(error.message); } finally { if (seq === runSeq) { busy=false; $('discoverTargets').disabled=false; $('discoverTargets').setAttribute('aria-busy','false'); } }
   });
   async function loadExample() {
-    if (busy) return; busy=true;
-    try { const response=await fetch('/api/v1/research-example'); if(!response.ok) throw new Error('The example is unavailable.'); result=await response.json(); $('researchWebsite').value='https://nplusalpha.com'; render(); status('Saved example. Nothing new was run. These are discovery directories, not verified direct competitors.'); }
-    catch(error) {status(error.message);} finally {busy=false;}
+    if (busy) return;
+    const seq = ++runSeq;
+    busy = true;
+    try { const response=await fetch('/api/v1/research-example'); if(!response.ok) throw new Error('The example is unavailable.'); const next=await response.json(); if (seq !== runSeq) return; result=next; $('researchWebsite').value='https://nplusalpha.com'; render(); status('Saved example. Nothing new was run. These are discovery directories, not verified direct competitors.'); }
+    catch(error) { if (seq === runSeq) status(error.message); } finally { if (seq === runSeq) busy=false; }
   }
   $('researchExample').addEventListener('click', loadExample);
   $('researchWebsite').addEventListener('change',()=>{ result=null; render(); $('researchBrief').replaceChildren(); remember(); });

@@ -1609,3 +1609,48 @@ def test_growth_memory_api_routes_and_workspace_protection(gm_server: dict[str, 
         )
         assert ws_save.status_code == 200, ws_save.text
         assert gm_server["doc"]["growth_memory"] == stored_before
+
+
+def test_restore_rejects_dismissed_learning_whose_evidence_no_longer_fits_kind() -> None:
+    doc = _workspace_doc(with_outcome=False)
+    doc, mem, _ = gm.merge(
+        doc,
+        {
+            "learnings_to_add": [
+                {
+                    "kind": "audience",
+                    "text": "Founders ask about implementation speed first.",
+                    "evidence": ["e-svc-1"],
+                }
+            ]
+        },
+        now=NOW,
+    )
+    lid = mem.learnings[0].id
+    doc, _, _ = gm.dismiss_learning(doc, lid, now=NOW)
+    # Dismissing the backing profile entry removes it from seller evidence.
+    doc["preferences"]["memory_entries"][0]["status"] = "dismissed"
+    with pytest.raises(gm.GrowthMemoryError) as exc:
+        gm.restore_learning(doc, lid, now=NOW)
+    assert exc.value.status_code == 409
+
+    # Legacy dismissed seller learning with mixed competitor evidence cannot be restored active.
+    mixed_doc = _workspace_doc(with_outcome=False)
+    mixed_doc["growth_memory"] = {
+        "version": 2,
+        "learnings": [
+            {
+                "id": "lrn_mixed123456",
+                "kind": "works",
+                "text": "Question openings fit this audience.",
+                "evidence": ["sim-pipeline", "cpost_111111111111"],
+                "status": "seller_dismissed",
+                "first_seen": NOW.isoformat(),
+                "last_confirmed": NOW.isoformat(),
+                "dismissed_at": NOW.isoformat(),
+            }
+        ],
+    }
+    with pytest.raises(gm.GrowthMemoryError) as exc_mixed:
+        gm.restore_learning(mixed_doc, "lrn_mixed123456", now=NOW)
+    assert exc_mixed.value.status_code == 409

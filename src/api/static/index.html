@@ -3042,9 +3042,11 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
     // wrote one, so the ranker cites it and the seller can edit it on the card. The server merges
     // it into the saved workspace (PUT /api/v1/competitors/saved); this page never writes the whole
     // document. Returns the saved competitor, or null.
-    async function putCompetitor(body) {
+    async function putCompetitor(body, expectedOwner = null) {
       const ownerId = liveSnapshot()?.user?.id;
       if (!ownerId || window.museModes?.isSampleMode?.()) return { ok: false, detail: 'Sign in to save competitors.' };
+      if (expectedOwner && ownerId !== expectedOwner) return { ok: false, detail: 'Account changed.' };
+      const guard = window.museModes?.bindAsyncGuard?.();
       try {
         const resp = await fetch('/api/v1/competitors/saved', {
           method: 'PUT',
@@ -3053,6 +3055,9 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
           body: JSON.stringify(body),
         });
         const data = await resp.json().catch(() => ({}));
+        if ((liveSnapshot()?.user?.id || null) !== ownerId || (guard && !guard.isCurrent())) {
+          return { ok: false };
+        }
         if (!resp.ok) {
           return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : "We couldn't save this. Try again." };
         }
@@ -3062,8 +3067,8 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
         return { ok: false, detail: "We couldn't save this. Check your connection and try again." };
       }
     }
-    async function saveCompetitor(url, name, brief = null) {
-      const result = await putCompetitor({ competitor_url: url, name: name || '', brief });
+    async function saveCompetitor(url, name, brief = null, expectedOwner = null) {
+      const result = await putCompetitor({ competitor_url: url, name: name || '', brief }, expectedOwner);
       return result.ok ? result.competitor : null;
     }
     // The home rows (welcome.js) link a competitor's own page in Meta's Ad Library through this.
@@ -3159,24 +3164,34 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
       if (!liveRunsReady() && !liveSnapshot()?.configured) { await requestDemoBrief(url, btn); return; }
       if (window.museAccount && !window.museAccount.liveReady()) { promptForLiveRuns(url, btn); return; }
       if (!liveRunsReady()) { promptForLiveRuns(url, btn); return; }
+      const snap = liveSnapshot();
+      const owner = snap?.user?.id || null;
+      const guard = window.museModes?.bindAsyncGuard?.();
+      const isSample = Boolean(guard ? guard.isSample : window.museModes?.isSampleMode?.());
+      const current = () => (liveSnapshot()?.user?.id || null) === owner && (!guard || guard.isCurrent());
+      if (!owner || !current()) return;
       setButtonBusy(btn, true);
       btn.textContent = 'Analyzing…';
       try {
         await shellProgress('Analyzing ' + url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0],
           ['Reading their website', 'Comparing prices and offers', 'Ranking what they skip']);
+        if (!current()) return;
         const reqBody = {
           competitor_url: url,
           max_urls: 40,
           seller_context: sellerContextForAnalysis(),
         };
-        if (ownOnboarding?.business_type && !window.museModes?.isSampleMode?.()) {
+        if (ownOnboarding?.business_type && !isSample) {
           reqBody.business_type = ownOnboarding.business_type;
         }
+        const headers = { 'Content-Type': 'application/json' };
+        if (!isSample && snap.user?.email_verified) headers['X-Muse-Owner'] = owner;
         const resp = await portalFetch('/api/v1/analyze-competitors?live=true', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify(reqBody),
         });
+        if (!current()) return;
         if (resp.status === 401 || resp.status === 403) {
           window.museAccount?.open('account');
           throw new Error('Sign in to analyze new sellers.');
@@ -3184,21 +3199,26 @@ comfy --workspace ~/ComfyUI launch -- --listen 127.0.0.1 --port 8188
         if (resp.status === 429) throw new Error('No runs left. Pick a plan for more.');
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const brief = await resp.json();
+        if (!current()) return;
         briefCache[url] = brief;
-        const saved = await saveCompetitor(url, sellerName(btn), brief);
+        const saved = await saveCompetitor(url, sellerName(btn), brief, owner);
+        if (!current()) return;
         try { await window.museAccount?.refresh?.(); } catch {}
+        if (!current()) return;
         renderCompetitorBrief(brief);
         openStep('tab-intel', 'compSummaryText');
         showToast(saved
           ? '✓ Analysis saved to your workspace · 1 run used. Its takeaway is now this competitor’s note in What we remember; edit it any time.'
           : '✓ New brief ready · 1 run used. It could not be saved to your workspace, so it lasts until you reload.');
       } catch (err) {
+        if (!current()) return;
         try { await window.museAccount?.refresh?.(); } catch {}
+        if (!current()) return;
         const host = String(url).replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
         showToast(`${host}: ${friendlyPortalError(err)}`);
       } finally {
         setButtonBusy(btn, false);
-        refreshSellerButtons();
+        if (current()) refreshSellerButtons();
       }
     }
     document.getElementById('sellerList').addEventListener('click', (event) => {

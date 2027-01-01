@@ -14,6 +14,7 @@ Contract: docs/launch/GROWTH_MEMORY_PLAN_DEC28.md (P2).
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -544,6 +545,7 @@ async def run_paid_refresh(
     check_results: list[dict[str, Any]] | None = None,
     client: MetaClient | None = None,
     now: datetime | None = None,
+    work_timeout: asyncio.Timeout | None = None,
 ) -> RefreshOutcome:
     """Run one metered paid-subscriber growth memory refresh if enabled, paid, due, and needed."""
     if not is_refresh_enabled():
@@ -670,6 +672,10 @@ async def run_paid_refresh(
         )
         return RefreshOutcome(status="error", reason=type(err).__name__)
     finally:
+        # Disarm the caller's work timer before settling so a slow finish RPC
+        # cannot be cancelled after muse_save_workspace already committed.
+        if work_timeout is not None and not work_timeout.expired():
+            work_timeout.reschedule(None)
         if operation_id:
             try:
                 await usage_meter.finish_operation(settlement, operation_id=operation_id)

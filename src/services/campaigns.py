@@ -1898,7 +1898,7 @@ def create_post(
         "inspired_by_competitor": any(
             line.source == "suggestion"
             and isinstance((item := suggested_by_id.get(line.ref, {})).get("inspired_by"), list)
-            and any(_safe_id(ref) for ref in item["inspired_by"])
+            and any(_safe_id(ref) or _http_url(ref) for ref in item["inspired_by"])
             for line in lines
         ),
         "own_word_ids": [line.ref for line in lines if line.source == "own_words"],
