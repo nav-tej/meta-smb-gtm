@@ -671,7 +671,8 @@
     }));
   }
 
-  async function removeCompetitors(urls, ownerOverride = null) {
+  async function removeCompetitors(displayUrls, ownerOverride = null) {
+    const removedKeys = new Set(displayUrls.map(compKey));
     const ownerAtStart = ownerOverride || loadedOwner || currentUser?.id || '';
     if (!ownerAtStart) return { ok: false, detail: 'Sign in first.' };
     const guard = window.museModes?.bindAsyncGuard?.();
@@ -689,11 +690,22 @@
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
+        // One row may combine different stored URLs (e.g. www and bare). Resolve them
+        // again after a conflict, since the other tab may have changed the saved address.
+        const urls = new Set();
+        for (const rows of [workspaceDoc?.onboarding?.competitors, workspaceDoc?.preferences?.competitor_entries]) {
+          if (!Array.isArray(rows)) continue;
+          for (const row of rows) {
+            const url = row?.selected !== false && typeof row?.url === 'string' ? row.url.trim() : '';
+            if (url && removedKeys.has(compKey(url))) urls.add(url);
+          }
+        }
+        if (!urls.size) return { ok: false };
         const resp = await fetch('/api/v1/competitors/saved/remove', {
           method: 'POST',
           credentials: 'same-origin',
           headers: authHeaders(ownerAtStart),
-          body: JSON.stringify({ urls }),
+          body: JSON.stringify({ urls: [...urls] }),
         });
         const data = await resp.json().catch(() => ({}));
         if (!isCurrent()) return { ok: false, stale: true };
@@ -731,7 +743,25 @@
                 : 'We could not remove those sites right now.',
           };
         }
-        const removedKeys = new Set(urls.map(compKey));
+        if (!Array.isArray(data?.removed) || data.removed.length < removedKeys.size ||
+            !data.removed.every((name) => typeof name === 'string' && name.trim())) {
+          return { ok: false };
+        }
+        // A skipped version means another tab saved too. Publishing our old entries at
+        // this new version would let the next context edit overwrite that tab's choices.
+        if (Number(data.version) > workspaceVersion + 1) {
+          const fresh = await window.museAccount.loadWorkspace(ownerAtStart);
+          if (!isCurrent()) return { ok: false, stale: true };
+          if (!fresh?.document || Number(fresh.version) < Number(data.version)) return { ok: false };
+          workspaceDoc = fresh.document;
+          publishWorkspaceVersion(
+            fresh.version,
+            { competitorEntries: competitorEntriesForVersion(workspaceDoc) },
+            ownerAtStart
+          );
+          const stillSaved = mergedCompetitors(workspaceDoc).some((c) => removedKeys.has(compKey(c.url)));
+          return { ok: !stillSaved, removed: data.removed };
+        }
         workspaceDoc = workspaceDoc || {};
         if (data.onboarding) {
           workspaceDoc.onboarding = data.onboarding;
@@ -760,7 +790,7 @@
             ownerAtStart
           );
         }
-        return { ok: true, removed: Array.isArray(data.removed) ? data.removed : [] };
+        return { ok: true, removed: data.removed };
       } catch (_) {
         if (!isCurrent()) return { ok: false, stale: true };
         return { ok: false, detail: 'We could not reach the server right now.' };
