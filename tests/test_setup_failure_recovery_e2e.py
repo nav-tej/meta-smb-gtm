@@ -171,7 +171,7 @@ def test_fix2_browser_375_and_1440_try_again_home_profile_and_own_site_sample_e2
 
     welcome_html = (STATIC_DIR / "welcome.html").read_text(encoding="utf-8")
     assert 'id="wkPostsTryAgainBtn"' in welcome_html
-    assert "welcome.js?v=20270101-rm1" in welcome_html
+    assert "welcome.js?v=20270101-count1" in welcome_html
     assert "workspace-modes.js?v=20261228-mir1" in welcome_html
 
     base, server, thread = _start_local_server()
@@ -337,7 +337,7 @@ with sync_playwright() as p:
                             {{"id": "setup-post-aud-1-abcdef-v1", "variant_index": 1, "structure_id": "problem-change-lesson", "structure_name": "Problem, change, lesson", "channel": "linkedin", "format": "post", "hook": "Pipeline breaks between teams.", "caption": "I help SaaS founders fix GTM systems.", "cta": "Book a GTM audit.", "offer_ref": "Fractional VP Marketing + RevOps", "audience_id": "aud-1", "audience_name": "Software founders", "why_this_post": "Written for founders on LinkedIn."}}
                         ],
                         "cards": [],
-                        "log": ["Ready: 3 drafts"],
+                        "log": ["Ready: 1 draft"],
                         "playbook_cell_id": "linkedin.post.leads",
                         "audience_id": "aud-1",
                         "audience_name": "Software founders",
@@ -361,6 +361,8 @@ with sync_playwright() as p:
             # Click Try again -> retry succeeds and hides retry box
             page3.click("#wkPostsTryAgainBtn")
             page3.wait_for_selector(".wk-post-card", timeout=15000)
+            assert page3.locator("#wkPostsTitle").inner_text() == "Your first post"
+            assert page3.locator(".wk-post-card").count() == 1
             assert posts_calls[0] == 2
             assert page3.locator("#wkPostsRetryBox").is_hidden()
             assert errors3 == [], (width, errors3)

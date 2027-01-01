@@ -3541,6 +3541,12 @@
       list.textContent = '';
 
       const drafts = Array.isArray(postsData?.drafts) ? postsData.drafts : [];
+      const title = document.getElementById('wkPostsTitle');
+      if (title) {
+        title.textContent = drafts.length === 1
+          ? 'Your first post'
+          : drafts.length ? `Your first ${drafts.length} posts` : 'Your first posts';
+      }
       if (nextBanner) nextBanner.hidden = !drafts.length;
       if (nextText && postsData?.what_happens_next) {
         nextText.textContent = postsData.what_happens_next;
