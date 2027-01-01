@@ -31,14 +31,14 @@ CASES = [
     ),
     (
         "src/services/research_posts.py",
-        "angle=ANGLE_BY_STRUCTURE.get(chosen_struct.id)",
-        "angle=None",
+        "angle=slot.angle,",
+        "angle=None,",
         "tests/test_research_run_step_b.py::test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags",
     ),
     (
         "src/services/research_posts.py",
-        'hook_source="suggestion" if opening else None',
-        "hook_source=None",
+        'hook_source="suggestion" if (raw_opening or hook != offer_title) else None,',
+        "hook_source=None,",
         "tests/test_research_run_step_b.py::test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags",
     ),
     (
