@@ -84,11 +84,11 @@ CASES: list[tuple[str, str, str, str, str, str]] = [
         """                latest_doc, results, stored_by_url
             )
             rows = watchlist_store.build_db_check_rows(filtered_results, filtered_stored)
-            await watchlist_store.save_checks(""",
+            saved = await watchlist_store.save_checks(""",
         """                doc, results, stored_by_url
             )
             rows = watchlist_store.build_db_check_rows(filtered_results, filtered_stored)
-            await watchlist_store.save_checks(""",
+            saved = await watchlist_store.save_checks(""",
         "pytest",
         "tests/test_watchlist_forget.py",
     ),
