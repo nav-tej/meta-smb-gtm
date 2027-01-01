@@ -9,9 +9,179 @@ from typing import Any
 
 from src.models.campaigns import Campaign
 from src.models.outcome import OutcomeCount, read_result
-from src.models.post_angles import ANGLE_BY_STRUCTURE, angle_metric
+from src.models.post_angles import ANGLE_BY_STRUCTURE, ANGLES, angle_metric
 from src.services.channel_learning import _RESULT_CHANNELS
 from src.services.playbooks import PlaybookCell, PlaybookStructure
+
+
+@dataclass(frozen=True)
+class ThirdAngleSpec:
+    """Distinct third-draft shape when a playbook cell defines fewer than three structures."""
+
+    angle: str
+    label: str
+    opening_move: str
+    steps: tuple[str, ...]
+
+
+# Curated third-draft shapes for cells with two structures, using reviewed labels in ANGLES
+# without asking for ungrounded numbers, quotes, excerpts or client results.
+_THIRD_ANGLE_BY_CELL: dict[str, ThirdAngleSpec] = {
+    "linkedin.post.leads": ThirdAngleSpec(
+        angle="question",
+        label="Direct question, practical take",
+        opening_move=(
+            "Open with one direct question your audience faces in their work, "
+            "not a client problem story or a common myth."
+        ),
+        steps=(
+            "hook: one complete question your audience faces in their work",
+            "one practical point grounded in your real offer",
+            "one concrete step readers can try right away",
+            "soft call to action",
+        ),
+    ),
+    "google_business.post.local": ThirdAngleSpec(
+        angle="question",
+        label="Common customer question",
+        opening_move=(
+            "Open with one real question nearby customers ask before booking, "
+            "not a general service summary or seasonal update."
+        ),
+        steps=(
+            "one complete question nearby customers ask before booking",
+            "a plain answer grounded in your saved service facts",
+            "the matching button",
+        ),
+    ),
+    "pinterest.pin.sales": ThirdAngleSpec(
+        angle="behind_the_making",
+        label="How it is made",
+        opening_move=(
+            "Open with one complete sentence about how the piece is made, "
+            "not a catalog spec or a room idea."
+        ),
+        steps=(
+            "title: a complete sentence about how the piece is made, searchable words first",
+            "description: one craft or material detail grounded in saved facts",
+            "call to action",
+        ),
+    ),
+    "instagram.feed.readers": ThirdAngleSpec(
+        angle="story_or_why",
+        label="Why I wrote it",
+        opening_move=(
+            "Open with one complete sentence on what sparked the book or why you wrote it, "
+            "not a quoted line or a reader question."
+        ),
+        steps=(
+            "hook: one complete sentence on what sparked the book or why you wrote it",
+            "one spoiler-free detail grounded in saved book facts",
+            "call to action",
+        ),
+    ),
+    "email.newsletter.readers": ThirdAngleSpec(
+        angle="question",
+        label="Reader question note",
+        opening_move=(
+            "Open with a short question readers of the genre care about, "
+            "not an excerpt note or a behind-the-book story."
+        ),
+        steps=(
+            "subject: a short question readers of the genre care about (under 50 characters)",
+            "preheader: a distinct preview line adding to the subject",
+            "two short sentences connecting that question to the book without spoilers",
+            "one link",
+        ),
+    ),
+}
+
+_FALLBACK_THIRD_ANGLES: tuple[ThirdAngleSpec, ...] = (
+    ThirdAngleSpec(
+        angle="question",
+        label="Direct question",
+        opening_move=(
+            "Open with one complete question your audience actually asks about this offer."
+        ),
+        steps=(
+            "hook: one complete question your audience asks",
+            "a plain answer grounded in your saved offer facts",
+            "call to action",
+        ),
+    ),
+    ThirdAngleSpec(
+        angle="story_or_why",
+        label="Why it matters",
+        opening_move=(
+            "Open with one complete sentence explaining why you built or focus on this offer."
+        ),
+        steps=(
+            "hook: one complete sentence on why you built or focus on this offer",
+            "one concrete detail grounded in your saved offer facts",
+            "call to action",
+        ),
+    ),
+    ThirdAngleSpec(
+        angle="behind_the_making",
+        label="How it is made",
+        opening_move=(
+            "Open with one complete sentence showing one step of how you make or deliver it."
+        ),
+        steps=(
+            "hook: one complete sentence on how you make or deliver it",
+            "one concrete detail grounded in your saved offer facts",
+            "call to action",
+        ),
+    ),
+    ThirdAngleSpec(
+        angle="detail_or_spec",
+        label="One concrete detail",
+        opening_move=(
+            "Open with one complete sentence highlighting a specific detail buyers ask about."
+        ),
+        steps=(
+            "hook: one complete sentence on a specific detail buyers ask about",
+            "why that detail helps your audience",
+            "call to action",
+        ),
+    ),
+    ThirdAngleSpec(
+        angle="scene_or_use",
+        label="Where it fits",
+        opening_move=(
+            "Open with one complete sentence picturing where or when your audience uses it."
+        ),
+        steps=(
+            "hook: one complete sentence showing where or when your audience uses it",
+            "one concrete detail grounded in your saved offer facts",
+            "call to action",
+        ),
+    ),
+    ThirdAngleSpec(
+        angle="offer_or_cta",
+        label="Clear offer overview",
+        opening_move=(
+            "Open with one complete sentence stating who the offer is for and what it covers."
+        ),
+        steps=(
+            "hook: one complete sentence stating who the offer is for",
+            "one concrete detail grounded in your saved offer facts",
+            "call to action",
+        ),
+    ),
+)
+
+
+def third_slot_angle(cell: PlaybookCell) -> ThirdAngleSpec:
+    """Return a reviewed angle and opening move distinct from a cell's existing structures."""
+    used_angles = {ANGLE_BY_STRUCTURE.get(s.id) for s in cell.structures}
+    preferred = _THIRD_ANGLE_BY_CELL.get(cell.id)
+    if preferred is not None and preferred.angle in ANGLES and preferred.angle not in used_angles:
+        return preferred
+    for spec in _FALLBACK_THIRD_ANGLES:
+        if spec.angle in ANGLES and spec.angle not in used_angles:
+            return spec
+    return _FALLBACK_THIRD_ANGLES[0]
 
 
 @dataclass
