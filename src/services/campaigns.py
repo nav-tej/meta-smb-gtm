@@ -1447,7 +1447,19 @@ def own_lines(document: dict[str, Any], offer: str) -> list[_OwnLine]:
         url = _http_url(about.get("url")) or _http_url(about.get("source_url")) or ""
         story = _first_sentence(_one_line(about.get("value")))
         found.append(_OwnLine(f"{entry_id}:story", "story", story, url))
-    return [line for line in found if _safe_own(line)]
+    # An old profile may mark an inferred description as accepted. It must
+    # not reintroduce the same promise after its saved suggestion was dropped.
+    statements = "\n".join(
+        post_suggestions.statement_facts(
+            [item, about],
+            offer_title=_text(item.get("title") or item.get("value"), 200) if item else None,
+        )
+    )
+    return [
+        line
+        for line in found
+        if _safe_own(line) and not post_suggestions.unsupported_absolute(line.text, statements)
+    ]
 
 
 def step_kinds(step: str) -> tuple[str, ...]:

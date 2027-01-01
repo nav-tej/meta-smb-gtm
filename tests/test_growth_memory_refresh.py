@@ -696,7 +696,7 @@ async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
                     "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "problem-change-lesson",
                     "angle": "client_problem",
-                    "text": "We map every handoff stage before touching CRM automation.",
+                    "text": "We map the handoff stages before touching CRM automation.",
                 },
             ],
         }
@@ -774,6 +774,29 @@ async def test_reject_unrelated_hook_without_charging(
     )
     assert result.reason == "no_valid_updates"
     assert refresh_store.events == ["authorize", "reserve", "finish:refunded"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("same_offer", [False, True])
+async def test_refresh_requires_the_specific_offer_to_support_a_process_claim(
+    refresh_store: _RefreshStore, same_offer: bool
+) -> None:
+    doc = _paid_workspace_doc()
+    line = "I start every engagement with a pipeline audit."
+    entry = doc["preferences"]["memory_entries"][0]
+    entry.update(source="user_input", confidence="confirmed", value=line)
+    if not same_offer:
+        entry["title"] = "Individual coaching"
+    client = _ScriptedClient({"hook_concepts": [_concept(text=line)]})
+    result = await growth_memory_refresh.run_paid_refresh(
+        "paid", doc, plan="starter", expected_version=5, client=client, now=NOW
+    )
+    if same_offer:
+        assert result.document and result.document["post_suggestions"][0]["text"] == line
+        assert refresh_store.events[-1] == "finish:completed"
+    else:
+        assert result.reason == "no_valid_updates"
+        assert refresh_store.events[-1] == "finish:refunded"
 
 
 @pytest.mark.asyncio

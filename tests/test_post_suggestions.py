@@ -807,8 +807,57 @@ def test_an_ai_tool_or_muse_is_dropped(text: str) -> None:
 
 def test_ai_is_the_seller_s_word_when_their_data_uses_it_but_muse_never_is() -> None:
     seller = [*SELLER, "AI readiness check"]
-    assert _keep("I start every AI readiness check with your plan.", seller=seller)
+    assert _keep("I start the AI readiness check with your plan.", seller=seller)
+    assert not _keep("I start every AI readiness check with your plan.", seller=seller)
     assert _keep("Muse and I start with your plan.", seller=[*seller, "Muse Studio"]) == []
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "We beat rushed hires every time.",
+        "I start every engagement with a pipeline review.",
+        "Every project includes a full audit.",
+        "We always double your leads.",
+    ],
+)
+def test_absolute_promises_require_a_matching_statement(claim: str) -> None:
+    assert not _keep(claim, seller=["Pipeline review. We meet every week.", "Full audit."])
+    assert not _keep(claim, seller=[claim[:-1] + "?"])
+    assert _keep(claim, seller=["We work with founders. " + claim.upper()])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "We publish every other week.",
+        "I do not always recommend hiring first.",
+        "Do you check every stage of the pipeline?",
+        "We all want a clear plan.",
+    ],
+)
+def test_schedules_negations_and_questions_are_not_promises(line: str) -> None:
+    assert _keep(line)
+
+
+def test_inferences_and_dismissed_entries_are_not_seller_statements() -> None:
+    claim = "I start every engagement with a pipeline review."
+    entry = dict(
+        key="services.1", title="Review", value=claim, status="accepted", source="shop_scan"
+    )
+    for changed in (
+        {"status": "proposed"},
+        {"confidence": "inferred"},
+        {"status": "dismissed"},
+        {"kind": "interpretation"},
+        {"source": "setup_run"},
+        {"title": "Other"},
+    ):
+        facts = post_suggestions.statement_facts([{**entry, **changed}], offer_title="Review")
+        assert not facts
+        checks = post_suggestions.Checks.build([claim], [], statement_facts=facts)
+        assert post_suggestions.unsupported_absolute(claim, checks.statement_text)
+    assert claim in post_suggestions.statement_facts([entry], offer_title="Review")
 
 
 @pytest.mark.parametrize(

@@ -587,6 +587,32 @@ async def _first_posts(client: Any, **kwargs: Any) -> Any:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("confirmed", [False, True])
+async def test_only_a_supported_process_can_appear_in_setup_copy_and_suggestions(
+    monkeypatch: pytest.MonkeyPatch, confirmed: bool
+) -> None:
+    claim = "I start every engagement with a pipeline review."
+    valid = "I map the handoff between the teams."
+    reply = json.loads(_valid_call2_json([f"s1: {claim}"]))
+    reply["drafts"][0].update(
+        hook="We beat rushed hires every time.",
+        caption=f"{claim}\n\n{valid}",
+        cta="We always double your leads.",
+    )
+    entries = _seller_entries()
+    if confirmed:
+        entries[0] = entries[0].model_copy(update={"value": claim})
+    client, sent = _client_with_replies(monkeypatch, [_make_completion(json.dumps(reply))])
+    result = await _first_posts(client, entries=entries)
+    first = result.drafts[0]
+    assert len(sent) == 1
+    assert "every time" not in first.hook and "always" not in first.cta
+    assert valid in first.caption
+    assert (claim in first.caption) is confirmed
+    assert (claim in [s.text for s in result.suggestions]) is confirmed
+
+
+@pytest.mark.asyncio
 async def test_call2_answers_after_one_empty_answer_cut_at_the_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
