@@ -627,6 +627,34 @@ async def test_call2_empty_twice_fails_cleanly_with_today_s_message(
     assert len(sent) == 2  # one retry, never a third attempt
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [1, 2, 3])
+async def test_call2_keeps_only_returned_posts_and_reports_their_count(
+    monkeypatch: pytest.MonkeyPatch, size: int
+) -> None:
+    reply = json.loads(_valid_call2_json())
+    reply["drafts"] = reply["drafts"][:size]
+    # Repetition alone is not a reason to strip a caption down to an empty field.
+    for item in reply["drafts"]:
+        item["caption"] = "I work with B2B founders."
+    client, sent = _client_with_replies(monkeypatch, [_make_completion(json.dumps(reply))])
+    result = await _first_posts(client)
+
+    assert len(sent) == 1
+    assert [d.hook for d in result.drafts] == [d["hook"] for d in reply["drafts"]]
+    assert all(d.caption == "I work with B2B founders." for d in result.drafts)
+    assert result.cards[0].data["draft_ids"] == [d.id for d in result.drafts]
+    assert [d.angle for d in result.drafts] == ["client_problem", "belief_vs_reality", "question"][
+        :size
+    ]
+    expected = "1 draft" if size == 1 else f"{size} drafts"
+    posts = "1 post" if size == 1 else f"{size} posts"
+    assert result.log[1].startswith(f"Drafting {posts} about ")
+    assert result.cards[0].title.startswith(f"{expected} for ")
+    assert result.cards[0].value.startswith(f"{expected} about ")
+    assert result.log[-1].startswith(f"Ready: {expected} about ")
+
+
 # ---------- Fix 6: one offer, its own price, and older research ----------
 
 
