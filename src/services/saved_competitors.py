@@ -22,7 +22,11 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from src.models.intel import CompetitorBrief
-from src.services.competitor_checks import MAX_COMPETITORS_PER_CHECK, normalize_competitor_url
+from src.services.competitor_checks import (
+    MAX_COMPETITORS_PER_CHECK,
+    normalize_competitor_url,
+    watched_site_key,
+)
 
 MAX_SAVED_BRIEFS = 12
 MAX_BRIEF_JSON_BYTES = 150_000
@@ -139,13 +143,24 @@ def _without_urls(value: Any, keys: set[str]) -> Any:
     return [u for u in value if normalize_competitor_url(str(u or "")) not in keys]
 
 
+def _without_check_entries(value: dict[str, Any], keys: set[str]) -> dict[str, Any]:
+    aliases = {watched_site_key(k) for k in keys} - {""}
+    return {
+        key: row
+        for key, row in value.items()
+        if watched_site_key(key) not in aliases
+        and not (isinstance(row, dict) and watched_site_key(row.get("url")) in aliases)
+    }
+
+
 def remove_saved_competitors(
     document: dict[str, Any], urls: list[str]
 ) -> tuple[dict[str, Any], list[str]]:
     """Return `(new_document, removed_names)` with these competitors off the watchlist.
 
-    They leave both lists and the saved watch addresses. Their analyses stay under `briefs`, so
-    adding one back later still opens "View analysis".
+    They leave both lists, the saved watch addresses, and any legacy saved check snapshots
+    under `preferences.competitor_checks`. Their analyses stay under `briefs`, so adding one
+    back later still opens "View analysis".
     """
     keys = {normalize_competitor_url(str(u or "")) for u in urls} - {""}
     doc = dict(document or {})
@@ -172,6 +187,10 @@ def remove_saved_competitors(
             watch = dict(prefs["watch"])
             watch["competitor_urls"] = _without_urls(watch.get("competitor_urls"), keys)
             prefs["watch"] = watch
+        if isinstance(prefs.get("competitor_checks"), dict):
+            prefs["competitor_checks"] = _without_check_entries(
+                prefs.get("competitor_checks"), keys
+            )
         doc["preferences"] = prefs
     onboarding_raw = doc.get("onboarding")
     if isinstance(onboarding_raw, dict):

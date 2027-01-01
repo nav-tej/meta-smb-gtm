@@ -47,6 +47,25 @@ def normalize_competitor_url(raw_url: str) -> str:
     return urlunsplit((scheme, netloc, path, parts.query, ""))[:MAX_URL_LENGTH]
 
 
+def watched_site_key(value: Any) -> str:
+    """Compare legacy check and citation aliases without folding distinct pages or ports."""
+    if not isinstance(value, str) or len(value) > MAX_URL_LENGTH:
+        return ""
+    try:
+        parts = urlsplit(normalize_competitor_url(value))
+        host = (parts.hostname or "").lower().removeprefix("www.")
+        port = parts.port
+    except ValueError:
+        return ""
+    if not host or parts.scheme not in ("https", "http") or parts.username is not None:
+        return ""
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None and port != (443 if parts.scheme == "https" else 80):
+        host += f":{port}"
+    return urlunsplit(("", host, parts.path.rstrip("/"), parts.query, ""))
+
+
 def _title_from_url(url: str) -> str:
     parts = urlsplit(url)
     segments = [seg for seg in parts.path.split("/") if seg]
