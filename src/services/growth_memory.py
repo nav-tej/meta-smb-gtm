@@ -1299,10 +1299,15 @@ def restore_learning(
     if learnings[idx].status == "active":
         return document, current, False
     item = learnings[idx]
+    index = collect_evidence_index(doc)
     if (
         item.status != "seller_dismissed"
         or not item.evidence
-        or not _still_grounded(item.text, item.evidence, collect_evidence_index(doc))
+        or (
+            item.kind not in MARKET_KINDS
+            and not _evidence_fits_kind(item.kind, item.evidence, index)
+        )
+        or not _still_grounded(item.text, item.evidence, index)
     ):
         raise GrowthMemoryError(409, "The evidence for this learning changed. Reload to review it.")
     stamp = _now(now)
