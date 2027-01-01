@@ -716,7 +716,8 @@
 
     if (server.user) currentUser = server.user;
     workspaceVersion = Number(server.version || 0);
-    let state = readLocalOnboarding(currentUser) || defaultOnboardingState();
+    const localBeforeServer = readLocalOnboarding(currentUser);
+    let state = localBeforeServer || defaultOnboardingState();
 
     window.museModes?.subscribe?.((modeState) => {
       if (!modeState || modeState.isLoading) return;
@@ -727,6 +728,9 @@
 
     if (server.doc && server.doc.onboarding && typeof server.doc.onboarding === 'object') {
       state = { ...defaultOnboardingState(), ...server.doc.onboarding };
+      if (localBeforeServer?.market_watchlist_synced) {
+        state.market_watchlist_synced = true;
+      }
       if (currentUser && state.completed_at) state = withSavedContext(state, server.doc);
       writeLocalOnboarding(state, currentUser);
     }
@@ -1044,6 +1048,37 @@
     const WHAT_HAPPENS_NEXT_LOG =
       'Marked as posted. Log how it did once you see responses so we can suggest your next post.';
 
+    function savedMarketWatchKeys() {
+      const keys = new Set();
+      const addList = (list) => {
+        (Array.isArray(list) ? list : []).forEach((c) => {
+          if (c && typeof c === 'object' && c.selected !== false && c.url) {
+            const k = compKey(c.url);
+            if (k) keys.add(k);
+          }
+        });
+      };
+      addList(state.competitors);
+      addList(server.doc?.preferences?.competitor_entries);
+      return keys;
+    }
+
+    function hydrateSimilarWatchFlags(similarList) {
+      const savedKeys = savedMarketWatchKeys();
+      const hasPriorChoice = Boolean(
+        state.market_watchlist_synced || state.completed_at || savedKeys.size > 0
+      );
+      (Array.isArray(similarList) ? similarList : []).forEach((site) => {
+        if (!site || typeof site !== 'object') return;
+        const url = safeHttpHref(site.url);
+        const isSaved = Boolean(url && savedKeys.has(compKey(url)));
+        site._watchSaved = isSaved;
+        if (typeof site._watch !== 'boolean') {
+          site._watch = hasPriorChoice ? isSaved : site.verified !== false;
+        }
+      });
+    }
+
     function hydrateSavedResearch(data) {
       if (!data || typeof data !== 'object') return;
       if (typeof data.research_run === 'boolean') researchRunLive = data.research_run;
@@ -1065,6 +1100,7 @@
           presets: saved.presets && typeof saved.presets === 'object' ? saved.presets : {},
           market_completed_at: saved.market_completed_at || null,
         };
+        hydrateSimilarWatchFlags(researchData.similar_businesses);
       }
       if (saved.selected_audience_id) {
         selectedAudienceId = saved.selected_audience_id;
@@ -2910,7 +2946,7 @@
       notMeBtn.className = 'wk-btn wk-btn-quiet wk-btn-sm';
       notMeBtn.dataset.cardAction = 'not_me';
       notMeBtn.textContent = notMeLabel;
-      notMeBtn.addEventListener('click', () => onNotMe?.());
+      notMeBtn.addEventListener('click', () => onNotMe?.(notMeBtn));
 
       if (showRight) row.append(rightBtn);
       row.append(fixBtn, notMeBtn);
@@ -3244,7 +3280,9 @@
             }
 
             const isVerifiedSite = site.verified !== false;
-            if (typeof site._watch !== 'boolean') site._watch = isVerifiedSite;
+            if (typeof site._watchSaved !== 'boolean' || typeof site._watch !== 'boolean') {
+              hydrateSimilarWatchFlags([site]);
+            }
             const watchLabel = document.createElement('label');
             watchLabel.className = 'wk-watch-toggle';
             const watchInput = document.createElement('input');
@@ -3253,7 +3291,6 @@
             watchInput.dataset.watchSimilar = site.id || site.domain || '';
             watchInput.addEventListener('change', () => {
               site._watch = watchInput.checked;
-              site._watchSaved = false;
             });
             const watchText = document.createElement('span');
             watchText.textContent = 'Watch for changes (free)';
@@ -3285,7 +3322,33 @@
                   site._accepted = true;
                   renderMarketScreen();
                 },
-                onNotMe: () => {
+                onNotMe: async (notMeBtn) => {
+                  const errEl = document.getElementById('wkMarketError');
+                  if (errEl) errEl.hidden = true;
+                  const siteUrl = safeHttpHref(site.url);
+                  if (isVerifiedUser(currentUser) && site._watchSaved && siteUrl) {
+                    if (notMeBtn) {
+                      notMeBtn.disabled = true;
+                      notMeBtn.textContent = 'Removing...';
+                    }
+                    const res = await removeMarketCompetitors([siteUrl]);
+                    if (res.stale) return;
+                    if (!res.ok) {
+                      if (notMeBtn) {
+                        notMeBtn.disabled = false;
+                        notMeBtn.textContent = 'Not similar';
+                      }
+                      if (errEl) {
+                        errEl.textContent =
+                          res.detail ||
+                          `Could not remove ${site.name || site.domain || 'that site'} right now.`;
+                        errEl.hidden = false;
+                      }
+                      return;
+                    }
+                    site._watchSaved = false;
+                  }
+                  site._watch = false;
                   site._dismissed = true;
                   renderMarketScreen();
                 },
@@ -3792,6 +3855,7 @@
           ...data,
           market_completed_at: data.market_completed_at || new Date().toISOString(),
         };
+        hydrateSimilarWatchFlags(researchData.similar_businesses);
         workspaceVersion = Number(data.version || workspaceVersion);
         railLogs = Array.isArray(data.log) ? data.log : [];
         if (busyLogs) busyLogs.hidden = true;
@@ -4043,14 +4107,84 @@
       renderProfileScreen();
       showScreen('profile');
     });
+    async function removeMarketCompetitors(urls) {
+      if (!isVerifiedUser(currentUser) || !Array.isArray(urls) || !urls.length) {
+        return { ok: true };
+      }
+      const owner = currentUser.id;
+      const guard = window.museModes?.bindAsyncGuard?.();
+      const isStillCurrent = () =>
+        currentUser?.id === owner && !guard?.isSample && (!guard || guard.isCurrent());
+      try {
+        const resp = await fetch('/api/v1/competitors/saved/remove', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(),
+          body: JSON.stringify({ urls }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!isStillCurrent()) return { ok: false, stale: true };
+        if (!resp.ok) {
+          return {
+            ok: false,
+            detail:
+              typeof data.detail === 'string' && data.detail.trim()
+                ? data.detail.trim()
+                : urls.length === 1
+                ? 'We could not remove that site right now.'
+                : 'We could not remove those sites right now.',
+          };
+        }
+        const removedKeys = new Set(urls.map(compKey));
+        if (Array.isArray(data.onboarding?.competitors)) {
+          state.competitors = data.onboarding.competitors;
+        } else if (Array.isArray(state.competitors)) {
+          state.competitors = state.competitors.filter(
+            (c) => c && typeof c === 'object' && !removedKeys.has(compKey(c.url))
+          );
+        }
+        if (Array.isArray(server.doc?.preferences?.competitor_entries)) {
+          server.doc.preferences.competitor_entries = server.doc.preferences.competitor_entries.filter(
+            (c) => c && typeof c === 'object' && !removedKeys.has(compKey(c.url))
+          );
+        }
+        if (Number.isFinite(Number(data.version)) && Number(data.version) > workspaceVersion) {
+          workspaceVersion = Number(data.version);
+        }
+        state.market_watchlist_synced = true;
+        writeLocalOnboarding(state, currentUser);
+        if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+          window.dispatchEvent(
+            new CustomEvent('muse:workspace-version', {
+              detail: { owner: currentUser.id, version: workspaceVersion },
+            })
+          );
+        }
+        return { ok: true };
+      } catch (_) {
+        if (!isStillCurrent()) return { ok: false, stale: true };
+        return { ok: false, detail: 'We could not reach the server right now.' };
+      }
+    }
+
     async function saveCheckedSimilarBusinesses() {
       const errEl = document.getElementById('wkMarketError');
       if (errEl) errEl.hidden = true;
       if (!isVerifiedUser(currentUser)) return true;
-      const toSave = (researchData?.similar_businesses || []).filter(
+      const owner = currentUser.id;
+      const guard = window.museModes?.bindAsyncGuard?.();
+      const isStillCurrent = () =>
+        currentUser?.id === owner && !guard?.isSample && (!guard || guard.isCurrent());
+      const allSites = Array.isArray(researchData?.similar_businesses)
+        ? researchData.similar_businesses
+        : [];
+      const toSave = allSites.filter(
         (site) => site && !site._dismissed && site._watch === true && !site._watchSaved && safeHttpHref(site.url)
       );
-      if (!toSave.length) return true;
+      const toRemove = allSites.filter(
+        (site) => site && (site._dismissed || site._watch === false) && site._watchSaved && safeHttpHref(site.url)
+      );
+      if (!toSave.length && !toRemove.length) return true;
 
       const btn = document.getElementById('wkToAudiencesBtn');
       if (btn) btn.disabled = true;
@@ -4070,6 +4204,7 @@
               }),
             });
             const data = await resp.json().catch(() => ({}));
+            if (!isStillCurrent()) return false;
             if (!resp.ok) {
               errors.push(
                 typeof data.detail === 'string' && data.detail.trim()
@@ -4093,11 +4228,13 @@
               });
             }
           } catch (_) {
+            if (!isStillCurrent()) return false;
             errors.push(`Could not save ${site.name || site.domain || 'that site'} right now.`);
           }
         }
         if (savedAny) {
           workspaceVersion = lastVersion;
+          state.market_watchlist_synced = true;
           writeLocalOnboarding(state, currentUser);
           if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
             window.dispatchEvent(
@@ -4105,6 +4242,18 @@
                 detail: { owner: currentUser.id, version: workspaceVersion },
               })
             );
+          }
+        }
+        if (toRemove.length) {
+          const removeUrls = toRemove.map((site) => safeHttpHref(site.url)).filter(Boolean);
+          const rmRes = await removeMarketCompetitors(removeUrls);
+          if (rmRes.stale || !isStillCurrent()) return false;
+          if (rmRes.ok) {
+            toRemove.forEach((site) => {
+              site._watchSaved = false;
+            });
+          } else {
+            errors.push(rmRes.detail || 'We could not remove the unchecked sites right now.');
           }
         }
         if (errors.length && errEl) {

@@ -171,7 +171,7 @@ def test_fix2_browser_375_and_1440_try_again_home_profile_and_own_site_sample_e2
 
     welcome_html = (STATIC_DIR / "welcome.html").read_text(encoding="utf-8")
     assert 'id="wkPostsTryAgainBtn"' in welcome_html
-    assert "welcome.js?v=20261229-rc1" in welcome_html
+    assert "welcome.js?v=20270101-mr1" in welcome_html
     assert "workspace-modes.js?v=20261228-mir1" in welcome_html
 
     base, server, thread = _start_local_server()

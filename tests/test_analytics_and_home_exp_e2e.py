@@ -25,7 +25,7 @@ def test_analytics_and_home_experiment_static_contracts() -> None:
     assert "thisWeekExperimentRow" in welcome_js
     assert "this_week_experiment_opened" in welcome_js
     assert "today.js?v=20261231-evidence1" in (STATIC / "today.html").read_text(encoding="utf-8")
-    assert "welcome.js?v=20261229-rc1" in (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "welcome.js?v=20270101-mr1" in (STATIC / "index.html").read_text(encoding="utf-8")
 
 
 def test_campaign_analytics_labels_and_home_next_experiment_e2e(
