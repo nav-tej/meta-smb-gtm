@@ -120,6 +120,8 @@ FIRST_POSTS_SYSTEM_PROMPT = (
     "seller's and their buyers' exact vocabulary in plain, direct sentences. Do not flatten "
     "specialist terms.\n"
     "- Never use em dashes, stock AI buzzwords, or an AI tool name.\n"
+    "- Never promise guaranteed outcomes or a process for every customer unless the seller "
+    "explicitly says so for this offer.\n"
     "LINES: also return `suggestions`: for each id in `lines_to_write`, one line for that step, "
     "written about the same `offer` for this audience, in the seller's first-person voice, "
     "within the step's character limit.\n"
@@ -765,10 +767,14 @@ async def run_first_posts(
             ),
             5,
         )
+    statements = post_suggestions.statement_facts(active_entries, offer_title=offer_title)
+    checks = post_suggestions.Checks.build(
+        seller_facts, examples, voice_profile=effective_voice, statement_facts=statements
+    )
     suggestions = post_suggestions.validate(
         post_suggestions.parse_lines(raw_out.suggestions, smaller if cut_retry.used else request),
         cell=cell,
-        checks=post_suggestions.Checks.build(seller_facts, examples, voice_profile=effective_voice),
+        checks=checks,
     )
     logger.info(
         "Research run call 2 complete: user=%s cell=%s model=%s est_cost_usd=%.5f",
@@ -804,10 +810,15 @@ async def run_first_posts(
             f"{cell.strategy}",
             380,
         )
-        raw_opening = _clean_text(raw_item.hook, 240)
-        cleaned_caption = _clean_caption(raw_item.caption) or offer_title
+        # Validate new model copy before the opening repair can promote a caption sentence.
+        opening = _without_unsupported_promises(raw_item.hook, checks.statement_text)
+        raw_opening = _clean_text(opening, 240)
+        cleaned_caption = (
+            _clean_caption(_without_unsupported_promises(raw_item.caption, checks.statement_text))
+            or offer_title
+        )
         hook, caption, fragment_opening = draft_variety.fix_fragment_opening(
-            raw_item.hook,
+            opening,
             cleaned_caption,
             fallback_hook=offer_title,
         )
@@ -823,7 +834,10 @@ async def run_first_posts(
                 hook_source="suggestion" if (raw_opening or hook != offer_title) else None,
                 angle=slot.angle,
                 caption=caption or offer_title,
-                cta=_clean_text(raw_item.cta, 240) or cell.cta[0].text,
+                cta=_clean_text(
+                    _without_unsupported_promises(raw_item.cta, checks.statement_text), 240
+                )
+                or cell.cta[0].text,
                 photo_url=photo_url,
                 photo_alt=photo_alt,
                 offer_ref=offer_title,
@@ -882,6 +896,21 @@ async def run_first_posts(
         suggestions=suggestions,
         research_offer=research_offer_update,
         memory_updates=resolved_memory_updates,
+    )
+
+
+def _without_unsupported_promises(text: str, statements: str) -> str:
+    """Keep valid sentences and paragraph breaks when one generated claim lacks support."""
+    if not post_suggestions.unsupported_absolute(text, statements):
+        return text
+    return draft_variety.join_text_blocks(
+        [
+            [
+                [s for s in line if not post_suggestions.unsupported_absolute(s, statements)]
+                for line in paragraph
+            ]
+            for paragraph in draft_variety.split_text_blocks(text)
+        ]
     )
 
 

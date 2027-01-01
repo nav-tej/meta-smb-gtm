@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.models.voice import VoiceProfile
+from src.services import draft_variety
 from src.services.playbooks import PlaybookCell, PlaybookStructure
 from src.utils.humanizer import BANNED_AI_WORDS, INFLATED_CLAIMS
 
@@ -591,6 +592,45 @@ def _claimed(patterns: Iterable[re.Pattern[str]], text: str, seller_text: str) -
     return any(p.search(text) and not p.search(seller_text) for p in patterns)
 
 
+# Frequency alone ("every week") is a schedule. A universal process
+# ("I begin every project with...") or outcome needs the actual statement.
+_OUTCOME = re.compile(
+    r"\b(?:(?:each|every)(?: single)? time|without (?:exception|fail)|guarantee[sd]?)\b"
+    r"|\b(?:always|never)\b"
+    r"|\b(?:each|every|all) (?:\w+ ){1,4}"
+    r"(?:gets?|receives?|starts?|begins?|includes?|ships?|comes?|wins?|works?|succeeds?)\b"
+)
+_SCOPE = re.compile(
+    r"\b(?:every|each|all)\b(?! (?:other )?(?:days?|weeks?|months?|years?|quarters?|"
+    r"mornings?|evenings?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)\b)"
+)
+_SPEAKER = re.compile(r"\b(?:i|we|my|our)\b")
+_QUESTION = re.compile(r"^(?:what|why|where|when|how|do|does|can|is|are|should|will|would)\b")
+
+
+def _sentences(text: str) -> Iterable[str]:
+    for line in text.splitlines():
+        yield from draft_variety.split_line_sentences(line)
+
+
+def unsupported_absolute(text: str, statement_text: str) -> bool:
+    """Match the complete claim to a seller statement, never scattered words or a question."""
+    for sentence in _sentences(text):
+        key = _key(sentence)
+        if sentence.endswith("?") and _QUESTION.match(key):
+            continue
+        # "Not every hire..." and "I don't always..." make no universal promise.
+        claim = re.sub(r"\b(?:not|\w+n t) (?:every|all|always)\b", "", key)
+        claim = re.sub(r"\b(?:we all|all of us)\b", "", claim)
+        if not (_OUTCOME.search(claim) or (_SPEAKER.search(claim) and _SCOPE.search(claim))):
+            continue
+        if not any(
+            _key(fact) == key for fact in _sentences(statement_text) if not fact.endswith("?")
+        ):
+            return True
+    return False
+
+
 def drop_reason(
     text: str, *, cell: PlaybookCell, structure: PlaybookStructure, step: int, checks: Checks
 ) -> str | None:
@@ -611,7 +651,9 @@ def drop_reason(
         return "a quote the seller didn't give"
     if competitor_overlap(text, checks):
         return "a similar business's words or name"
-    if _claimed(_BANNED_CLAIMS, text, checks.seller_text):
+    if unsupported_absolute(text, checks.statement_text) or _claimed(
+        _BANNED_CLAIMS, text, checks.seller_text
+    ):
         return "a claim the seller didn't make"
     if _claimed(_BANNED_AI_PATTERNS, text, checks.seller_text):
         return "an AI buzzword"
@@ -782,6 +824,11 @@ def for_draft_candidates(
     offer = offer_key(offer_ref)
     if not cell_id or not structure_id or not offer:
         return {}
+    # Recheck old rows at selection time. Leave saved posts and edits intact.
+    entries = _field(_field(document, "preferences"), "memory_entries")
+    statements = "\n".join(
+        statement_facts(entries if isinstance(entries, list) else [], offer_title=offer)
+    )
     by_step: dict[int, list[dict[str, Any]]] = {}
     for item in stored(document):
         if (
@@ -790,6 +837,7 @@ def for_draft_candidates(
             and item["channel"] == channel
             and item["cell_id"] == cell_id
             and item["structure_id"] == structure_id
+            and not unsupported_absolute(_clean(item["text"], LINE_MAX), statements)
         ):
             by_step.setdefault(item["step"], []).append(item)
 

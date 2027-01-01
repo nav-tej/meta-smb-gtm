@@ -443,11 +443,8 @@ def _validate_and_store_experiments(
                 ],
             }
         )
-    checks = post_suggestions.Checks.build(
-        _seller_facts_for_validation(document),
-        extra_examples,
-        voice_profile=voice_profile,
-    )
+    facts = _seller_facts_for_validation(document)
+    entries = growth_memory._records(prefs.get("memory_entries"))
 
     by_campaign: dict[str, list[HookConceptLLM]] = {}
     for concept in concepts:
@@ -461,6 +458,13 @@ def _validate_and_store_experiments(
         cell = playbooks.find_cell(cmp.channel, cmp.goal, kind)
         if cell is None or cell.channel != cmp.channel or cell.goal != cmp.goal:
             continue
+        # A commitment about one offer cannot authorize it for every campaign.
+        checks = post_suggestions.Checks.build(
+            facts,
+            extra_examples,
+            voice_profile=voice_profile,
+            statement_facts=post_suggestions.statement_facts(entries, offer_title=cmp.offer_ref),
+        )
         # Use only rows sent to this run. A post for a different audience or campaign
         # must never count as a rationale, even when the channel matches.
         posts = {

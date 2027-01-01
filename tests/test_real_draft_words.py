@@ -154,6 +154,38 @@ def _suggestion(step: int, text: str, **overrides) -> dict:
     }
 
 
+def test_a_stale_promise_does_not_steer_the_next_draft_or_keep_credit() -> None:
+    doc = art_shop()
+    old = "My quilts always last a lifetime."
+    safe = "Indigo cotton for a quiet corner."
+    doc["post_suggestions"] = [
+        _suggestion(0, old, inspired_by=["sim-unused"]),
+        _suggestion(0, safe, id="sug_000000000004"),
+    ]
+    updated, post, _ = campaigns.create_post(doc, ART_CAMPAIGN, "request-001")
+    assert post["hook"] == safe and post["suggestion_ids"] == ["sug_000000000004"]
+    assert not post["inspired_by_competitor"]
+    assert updated["post_suggestions"][0]["text"] == old
+
+
+def test_inferred_claim_cannot_reenter_the_draft_as_a_seller_detail() -> None:
+    doc = art_shop()
+    promise = "I ship every order the same day."
+    doc["post_suggestions"] = [_suggestion(1, promise)]
+    doc["preferences"]["memory_entries"] = [
+        entry(
+            "offer.item.1",
+            ART_OFFER,
+            title=ART_OFFER,
+            confidence="inferred",
+            data={"description": promise},
+        )
+    ]
+    _, post, _ = campaigns.create_post(doc, ART_CAMPAIGN, "request-001")
+    assert not post["suggestion_ids"]
+    assert promise not in post["caption"] and post["line_sources"][1] == "ask"
+
+
 def test_a_suggestion_beats_a_matching_detail_and_only_its_inspiration_is_shown() -> None:
     doc = art_shop()
     peer = {"id": "sim-loom", "name": "Loom Studio", "url": "https://loom.test", "verified": True}
