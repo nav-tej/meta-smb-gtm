@@ -1037,3 +1037,64 @@ def test_cron_refresh_timeout_does_not_cancel_settlement_after_save(
     assert resp.status_code == 200, resp.text
     assert refresh_store.events == ["authorize", "reserve", "save", "finish:completed"]
     assert usage_meter.current_operation_id() is None
+
+
+@pytest.mark.asyncio
+async def test_watched_site_refresh_hook_marks_draft_as_inspired_by_competitor(
+    refresh_store: _RefreshStore,
+) -> None:
+    """Watched-site URLs stored in inspired_by must count as competitor-inspired on next draft."""
+    doc = _paid_workspace_doc()
+    doc["campaign_posts"] = []
+    doc["outcomes"] = []
+    check_results = [
+        {
+            "url": "https://peerrevops.example",
+            "name": "Peer RevOps",
+            "status": "changed",
+            "checked_at": (NOW - timedelta(hours=2)).isoformat(),
+            "new_pages": [
+                {
+                    "loc": "https://peerrevops.example/pipeline-audit",
+                    "title": "Pipeline audit checklist",
+                }
+            ],
+        }
+    ]
+    hook_text = "Most teams add dashboards before checking where handoffs actually break."
+    client = _ScriptedClient(
+        {
+            "hook_concepts": [
+                {
+                    "campaign_id": "cmp_111111111111",
+                    "structure_id": "problem-change-lesson",
+                    "angle": "client_problem",
+                    "text": hook_text,
+                    "evidence": ["https://peerrevops.example"],
+                }
+            ]
+        }
+    )
+    res = await growth_memory_refresh.run_paid_refresh(
+        "u-paid-1",
+        doc,
+        plan="starter",
+        expected_version=5,
+        check_results=check_results,
+        client=client,  # type: ignore[arg-type]
+        now=NOW,
+    )
+    assert res.status == "refreshed" and res.document is not None
+    (sug,) = res.document["post_suggestions"]
+    assert sug["inspired_by"] == ["https://peerrevops.example"]
+
+    _, post, created = campaigns.create_post(
+        res.document,
+        "cmp_111111111111",
+        "req_watched_site_1",
+        now=NOW,
+    )
+    assert created is True
+    assert post["hook"] == hook_text
+    assert post["hook_source"] == "suggestion"
+    assert post["inspired_by_competitor"] is True
