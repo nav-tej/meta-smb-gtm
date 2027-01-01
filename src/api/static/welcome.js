@@ -1651,9 +1651,10 @@
       const errEl = document.getElementById('wkProfileError');
       if (errEl) errEl.hidden = true;
       if (currentUser) {
+        const ownerAtStart = currentUser.id;
         const body = {
           action,
-          expected_owner: currentUser.id,
+          expected_owner: ownerAtStart,
           expected_version: workspaceVersion,
         };
         if (editedFields) {
@@ -1667,16 +1668,25 @@
           headers: authHeaders(),
           body: JSON.stringify(body),
         });
+        if (currentUser?.id !== ownerAtStart) return;
         if (resp.status === 409) {
-          // Reload latest version and retry once cleanly.
           const fresh = await fetch('/api/v1/profile', {
             credentials: 'same-origin',
             headers: authHeaders(),
           });
+          if (currentUser?.id !== ownerAtStart) return;
           if (fresh.ok) {
             profileData = await fresh.json();
-            workspaceVersion = Number(profileData.version || workspaceVersion);
+            const freshVer = Number(profileData.version || 0);
+            if (Number.isFinite(freshVer) && freshVer > 0) {
+              workspaceVersion = freshVer;
+            }
             renderProfileScreen();
+            if (errEl) {
+              errEl.textContent =
+                'Your profile changed in another tab. We reloaded it; please apply your change again.';
+              errEl.hidden = false;
+            }
             return;
           }
         }
@@ -1689,8 +1699,16 @@
           return;
         }
         const updated = await resp.json();
+        if (currentUser?.id !== ownerAtStart) return;
         profileData = updated;
         workspaceVersion = Number(updated.version || workspaceVersion);
+        if (workspaceVersion > 0) {
+          window.dispatchEvent(
+            new CustomEvent('muse:workspace-version', {
+              detail: { owner: ownerAtStart, version: workspaceVersion },
+            })
+          );
+        }
         renderProfileScreen();
       } else {
         // Guest local update (carried across sign-up via muse.signup_handoff.v1)
@@ -2785,12 +2803,13 @@
 
     document.getElementById('wkSaveGapsBtn')?.addEventListener('click', async () => {
       const { answers, extraLink } = collectGapAnswers();
+      const ownerAtStart = currentUser?.id || null;
       const btn = document.getElementById('wkSaveGapsBtn');
       const errEl = document.getElementById('wkGapsError');
       if (errEl) errEl.hidden = true;
       if (btn) btn.disabled = true;
       try {
-        if (currentUser) {
+        if (ownerAtStart) {
           const resp = await fetch('/api/v1/profile/answers', {
             method: 'POST',
             credentials: 'same-origin',
@@ -2798,13 +2817,21 @@
             body: JSON.stringify({
               answers,
               goal: selectedGoal || undefined,
-              expected_owner: currentUser.id,
+              expected_owner: ownerAtStart,
               expected_version: workspaceVersion || undefined,
             }),
           });
+          if ((currentUser?.id || null) !== ownerAtStart) return;
           if (resp.ok) {
             profileData = await resp.json();
             workspaceVersion = Number(profileData.version || workspaceVersion);
+            if (workspaceVersion > 0) {
+              window.dispatchEvent(
+                new CustomEvent('muse:workspace-version', {
+                  detail: { owner: ownerAtStart, version: workspaceVersion },
+                })
+              );
+            }
             hydrateSavedResearch(profileData);
           } else {
             const data = await resp.json().catch(() => ({}));
@@ -2826,18 +2853,68 @@
               headers: authHeaders(),
               body: JSON.stringify({
                 website_url: extraLink,
+                business_name: profileData?.business_name || state.business_name || '',
                 creator_kind: profileData?.creator_kind || selectedKind(),
                 business_type: profileData?.business_type || KIND_TO_TYPE[selectedKind()] || 'products',
-                expected_owner: currentUser?.id || undefined,
-                persist: Boolean(currentUser),
+                expected_owner: ownerAtStart || undefined,
+                expected_version: ownerAtStart && workspaceVersion ? workspaceVersion : undefined,
+                persist: Boolean(ownerAtStart),
               }),
             });
+            if ((currentUser?.id || null) !== ownerAtStart) return;
             if (extraResp.ok) {
               const extraData = await extraResp.json();
-              if (!extraData.blocked) {
+              if ((currentUser?.id || null) !== ownerAtStart) return;
+              const nextVer = Number(extraData.version || 0);
+              if (ownerAtStart && Number.isFinite(nextVer) && nextVer > workspaceVersion) {
+                workspaceVersion = nextVer;
+                window.dispatchEvent(
+                  new CustomEvent('muse:workspace-version', {
+                    detail: { owner: ownerAtStart, version: workspaceVersion },
+                  })
+                );
+              }
+              if (extraData.blocked) {
+                if (ownerAtStart && profileData) {
+                  profileData = {
+                    ...profileData,
+                    cards: Array.isArray(extraData.cards) ? extraData.cards : profileData.cards,
+                    completeness: extraData.completeness || profileData.completeness,
+                    recommendations: extraData.recommendations || profileData.recommendations,
+                    version: workspaceVersion || profileData.version,
+                  };
+                }
+              } else if (ownerAtStart) {
+                const prevUrl = profileData?.website_url || '';
+                const prevName = profileData?.business_name || '';
+                profileData = {
+                  ...extraData,
+                  website_url: prevUrl || extraData.website_url,
+                  business_name: prevName || extraData.business_name,
+                  version: workspaceVersion || Number(extraData.version || 0),
+                };
+                hydrateSavedResearch(profileData);
+              } else if (!profileData || profileData.blocked) {
                 profileData = extraData;
-                workspaceVersion = Number(extraData.version || workspaceVersion);
-                hydrateSavedResearch(extraData);
+                hydrateSavedResearch(profileData);
+              } else if (Array.isArray(extraData.cards)) {
+                extraData.cards.forEach((extraCard) => {
+                  const target = (profileData.cards || []).find((c) => c.id === extraCard.id);
+                  if (!target || !Array.isArray(extraCard.entries)) return;
+                  const seenIds = new Set((target.entries || []).map((e) => e.id));
+                  extraCard.entries.forEach((entry) => {
+                    if (entry?.id && !seenIds.has(entry.id)) {
+                      target.entries.push(entry);
+                      target.hidden = false;
+                    }
+                  });
+                });
+              }
+            } else if (extraResp.status === 409 && ownerAtStart) {
+              const conflict = await extraResp.json().catch(() => ({}));
+              const serverVer = Number(conflict.server_version || 0);
+              if (Number.isFinite(serverVer) && serverVer > workspaceVersion) {
+                workspaceVersion = serverVer;
               }
             }
           } catch (_) {}
