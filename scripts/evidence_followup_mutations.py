@@ -95,6 +95,79 @@ CASES = [
         ":",
         "tests/test_voice_fit_and_feedback.py",
     ),
+    # January 1 setup and watched-site regressions
+    (
+        "src/services/research_posts.py",
+        "if not post_suggestions.unsupported_absolute(text, statements):",
+        "if True:",
+        "tests/test_call2_answers.py",
+    ),
+    (
+        "src/services/research_posts.py",
+        "zip(slots, raw_out.drafts, strict=False)",
+        "zip(slots, raw_out.drafts + [raw_out.drafts[-1]] * 2, strict=False)",
+        "tests/test_call2_answers.py",
+    ),
+    (
+        "src/services/post_suggestions.py",
+        "if unsupported_absolute(text, checks.statement_text) or _claimed(",
+        "if _claimed(",
+        "tests/test_post_suggestions.py",
+    ),
+    (
+        "src/services/post_suggestions.py",
+        'and not unsupported_absolute(_clean(item["text"], LINE_MAX), statements)',
+        "and True",
+        "tests/test_real_draft_words.py",
+    ),
+    (
+        "src/services/campaigns.py",
+        "and not post_suggestions.unsupported_absolute(line.text, statements)",
+        "and True",
+        "tests/test_real_draft_words.py",
+    ),
+    (
+        "src/services/growth_memory_refresh.py",
+        "statement_facts=post_suggestions.statement_facts(entries, offer_title=cmp.offer_ref),",
+        "statement_facts=None,",
+        "tests/test_growth_memory_refresh.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        "angle = _setup_angle(draft, cell_id)",
+        "angle = ANGLE_BY_STRUCTURE.get(draft['structure_id'], '')",
+        "tests/test_growth_memory_p1_wiring.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        'if draft.get("angle") == reviewed:',
+        "if True:",
+        "tests/test_growth_memory_p1_wiring.py",
+    ),
+    (
+        "src/services/growth_memory.py",
+        'and draft.get("channel") == cell.channel',
+        "and True",
+        "tests/test_growth_memory_p1_wiring.py",
+    ),
+    (
+        "src/services/campaigns.py",
+        "site = sites_by_url.get(key) if key else None",
+        "site = None",
+        "tests/test_watched_site_evidence.py",
+    ),
+    (
+        "src/services/saved_competitors.py",
+        'aliases = {watched_site_key(k) for k in keys} - {""}',
+        "aliases = set()",
+        "tests/test_watched_site_evidence.py",
+    ),
+    (
+        "src/services/competitor_checks.py",
+        'if port is not None and port != (443 if parts.scheme == "https" else 80):',
+        "if False:",
+        "tests/test_watched_site_evidence.py",
+    ),
 ]
 
 

@@ -11,6 +11,12 @@ heads. Never infer a hosted setting from the presence of code.
   `scripts/release_check.py --logs --cron on --research on` and got 35/35, including no
   server errors in the preceding 15 minutes. #106 and #107 are both ancestors of that
   commit even though the stacked #107 was closed on GitHub. No second merge is needed.
+- Antigravity then recorded a production configuration update. The alias moved to
+  `dpl_3iqj5FujrvGfjKNpuwY3YibQrjmP`. Codex repeated the same checks at 11:27 AM
+  PT, again 35/35 with watchlist and lifecycle jobs off. A read-only catalog check
+  found `muse_watchlist_save` and no `muse_watchlist_forget(uuid,text[])`. Recheck
+  before any hosted migration or rollout. The growth memory switch alone does not
+  enable automatic checks.
 - On the original feature heads the offline gate passed 3,018 tests on #106 and 3,065
   on #107. Both passed launch audits (27 account, 20 browser), 11 Node contracts and
   their 34 preview checks. The mutation runs caught 14/14 and 28/28 respectively.
@@ -39,6 +45,15 @@ heads. Never infer a hosted setting from the presence of code.
 3. An opening inspired by a watched URL can show the site name and link. Ignore bad
    ports. Remove stale local check entries when the seller removes that site, retaining
    independent paths, ports and saved analyses.
+4. Setup and Profile remove the URLs actually present in the saved lists, including
+   www aliases. A success response with no removals shows an error. The retry path
+   preserves a different site added from another tab.
+
+Run `python scripts/evidence_followup_mutations.py "$PWD"` for 26 offline checks.
+The runner copies source to a disposable directory. The new cases cover unsupported
+claims, one- and two-post replies, third-angle selection and watched-site references.
+Run `tests/test_remove_site_ui_e2e.py` at both widths with the local browser and
+`tests/test_watchlist_forget.py` with PGlite. Check the PR for full gate results.
 
 The claim filter targets English wording about universal outcomes and processes.
 It cannot verify arbitrary statements. A paraphrase may have to be confirmed
