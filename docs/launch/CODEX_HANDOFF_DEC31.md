@@ -1,4 +1,4 @@
-# Muse Growth Studio handoff · December 31
+# Muse Growth Studio handoff · December 31, updated January 1
 
 Start with this note, [release rules](../../AGENTS.md), [December 28 handoff](HANDOFF_DEC28.md)
 and [growth memory plan](GROWTH_MEMORY_PLAN_DEC28.md). Recheck GitHub heads before resuming.
@@ -11,20 +11,25 @@ and operator data out of Git.
   #92 Claude's draft follow-up, #93 [the words-free cohort report and dated competitor
   lines](CODEX_GROWTH_EVIDENCE_DEC29.md), and the setup follow-ups. Check ancestry before
   reopening an older PR with an obsolete base.
-- #103 brought Antigravity's growth memory wiring and scheduled refresh to main at
-  `a834ebc`. The production alias pointed to a Ready deployment
-  `dpl_3jxHzp8U843u6TbsVpEgbTNecXog` at the December 31 check.
-  This verifies the deployment only. Hosted flags, billing and SQL were not checked.
-- Antigravity owns the Results modal, wording, release checker and relative date repair
-  in #104, integrated at `1cf3631`. Its release PR is #105. Leave release coordination
-  with the coordinator. Codex feature PRs go to `claude/ux-gap-ad-loop-nov17`.
-- Codex owns `codex/evidence-followups-dec29`. It includes `1cf3631`. It distinguishes
+- #103 brought Antigravity's growth memory wiring and scheduled refresh to main.
+  [Claude's December 31 record](../../AGENTS.md) confirms both SQL migrations,
+  a live setup with two calls and a no-call reload. It also identifies repeated
+  service wording and unverified absolutes as remaining draft quality issues.
+- January 1 at 02:06 PT, main and the Ready production deployment
+  `dpl_2iVnMWtaUqUQUVnMFgnkZZrU7ar8` matched Antigravity's `1cf3631` (#104).
+  That includes the Results modal, author wording, release checker and relative
+  dates. #105 is still open at `2d9899b` with Claude's privacy and email changes.
+  Keep release coordination separate from feature PRs and verify heads again.
+- Codex owns [#106](https://github.com/nav-tej/meta-smb-gtm/pull/106),
+  `codex/evidence-followups-dec29`. It includes `2d9899b`. It distinguishes
   observed offer titles from research interpretations, limits draft analytics to
   reviewed labels and real lineage, and checks that outcomes still link to a published
   post before they can support a claim. Corrected counts, dismissed advice and stale
   citations are checked again when reading memory. A seller voice vote needs a unique
   saved draft of the right kind to teach memory. See [run ownership](CODEX_RUN_OWNER_DEC31.md)
-  for account switches during planning, discovery and analysis.
+  for account switches during planning, discovery and analysis. Profile reuses its
+  workspace read to avoid an extra request. Only a seller vote on another saved draft
+  can bring back a dismissed voice preference. A generic model update cannot do so.
 - The separate Codex follow-up `codex/verified-refresh-dec31` covers paid refresh
   metering, hook validation and weekly changes for a two-week schedule. Stack it on
   the evidence work, then target integration once the first PR lands.
@@ -54,10 +59,10 @@ structure can actually change. Treat signup, distribution and sales impact as un
   `python scripts/evidence_followup_mutations.py "$PWD"`. This script makes a disposable
   copy before it alters any code. Run the preview release checker against the exact head.
 - Keep hosted SQL, environment variables, real emails and paid calls under the
-  explicit approvals in AGENTS.md. In particular, do not infer that
-  `watchlist_checks.sql`, `setup_daily_pool_billed_failures.sql`,
-  `WATCHLIST_AUTO_CHECK_ENABLED`, `RESEARCH_RUN_LIVE` or `GROWTH_MEMORY_LIVE` are active
-  because the code is present.
+  approvals in AGENTS.md. Check the state in [Nav's go-live steps](NAV_GO_LIVE.md).
+  Do not repeat the December 31 SQL. Confirm production flags independently.
+  Hold `GROWTH_MEMORY_LIVE` until the separate refresh protections ship. The code
+  in #105 alone can use quota before the workspace save succeeds.
 - Before enabling refresh, check the watchlist job's account scope separately from
   model eligibility. Verify reservation, quota, saved revisions and failed-save refunds.
   The versioned save and final meter settlement are separate calls. A database outage

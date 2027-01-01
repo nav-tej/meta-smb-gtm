@@ -86,12 +86,18 @@ What v2 changes:
 
 ## 5. Automatic weekly watchlist checks & Growth Memory P2 paid refresh (optional, after 3)
 
+**January 1 update.** Keep `GROWTH_MEMORY_LIVE` off until the [paid refresh
+follow-up](CODEX_HANDOFF_DEC31.md) ships. The #105 version can finish an operation
+before a successful save. Verify authorization at reservation time, pause handling,
+version conflicts and refunds on the shipped code. Watchlist checks have their own
+switch. Confirm the removal and retention behavior in AGENTS.md before rollout.
+
 **Dec 31 status:** items 1 and 2 are done. `watchlist_checks.sql` is applied (migration `20261231210417`, your OK), and the privacy wording you approved ships in `60d96ac` in place of the proposed addition below. Left: items 3 and 4.
 
 1. **You:** run `supabase/migrations/watchlist_checks.sql` (`sha256: 9e4e0fb7477c7ee5faf903cae39550c6de620e2b6c4589ed51d7a386eb57cf6a`) in the Supabase SQL editor. (`account_deletion.sql` already deletes `muse_private.watchlist_checks` and `muse_private.watchlist_schedule`.)
 2. **You (legal wording review before turning on `WATCHLIST_AUTO_CHECK_ENABLED`):** review and approve updating `src/api/static/legal/privacy.html` Section 1 ("Public site checks & temporary caches"). Proposed addition (NOT applied):
    > "When automatic weekly watchlist checks are enabled for your account, the server reads the public competitor links you chose once a week and stores snapshots of page changes in Supabase. For paid plans when Growth Memory refresh is enabled, those public site changes and your saved post results are summarized through Meta's Muse Model API to refresh your workspace learnings and suggested hooks."
-3. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true` (and optionally `GROWTH_MEMORY_LIVE=true` for paid-plan weekly/biweekly refreshes, capped at 2,000 output tokens through `usage_meter`).
+3. **You:** set `WATCHLIST_AUTO_CHECK_ENABLED=true` when ready for site checks.
 4. **Coordinator, with your OK:** redeploy, then run the checker with `--cron on --watchlist on`.
 
 ## 6. A 6-digit code in the sign-up email (Dec 3, built, off)
