@@ -1044,7 +1044,14 @@
     const WHAT_HAPPENS_NEXT_LOG =
       'Marked as posted. Log how it did once you see responses so we can suggest your next post.';
 
-    const savedWatchKeys = new Set();
+    // A Market card may match several saved URLs. The remove endpoint distinguishes
+    // www, scheme and query, so keep the original addresses behind the display key.
+    const savedWatchUrls = new Map();
+    function rememberWatchUrl(href) {
+      const key = compKey(href);
+      if (!savedWatchUrls.has(key)) savedWatchUrls.set(key, new Set());
+      savedWatchUrls.get(key).add(href);
+    }
     function recordSavedCompetitorsFromDoc(doc) {
       if (!doc || typeof doc !== 'object') return;
       [doc.onboarding?.competitors, doc.preferences?.competitor_entries].forEach((arr) => {
@@ -1052,7 +1059,7 @@
         arr.forEach((item) => {
           if (!item || typeof item !== 'object' || item.selected === false) return;
           const href = safeHttpHref(item.url);
-          if (href) savedWatchKeys.add(compKey(href));
+          if (href) rememberWatchUrl(href);
         });
       });
     }
@@ -1063,7 +1070,7 @@
       similarList.forEach((site) => {
         if (!site || typeof site !== 'object') return;
         const href = safeHttpHref(site.url);
-        const alreadySaved = Boolean(href && savedWatchKeys.has(compKey(href)));
+        const alreadySaved = Boolean(href && savedWatchUrls.has(compKey(href)));
         site._watchSaved = alreadySaved;
         if (alreadySaved) {
           site._watch = true;
@@ -1088,7 +1095,7 @@
           ? saved.similar_businesses.map((s) => (s && typeof s === 'object' ? { ...s } : s))
           : [];
         const hasPriorWatchDecision =
-          savedWatchKeys.size > 0 ||
+          savedWatchUrls.size > 0 ||
           Boolean(state.completed_at) ||
           Boolean(saved.posts_completed_at);
         syncSimilarWatchFlags(similarList, { isRevisit: hasPriorWatchDecision });
@@ -4133,7 +4140,12 @@
             const key = compKey(href);
             if (!href || !key || seenKeys.has(key)) return;
             seenKeys.add(key);
-            removeGroups.push({ key, url: href, name: site.name || site.domain || href });
+            const urls = savedWatchUrls.get(key);
+            if (!urls?.size) {
+              errors.push("We couldn't update your watchlist. Try again.");
+              return;
+            }
+            urls.forEach((url) => removeGroups.push({ key, url, name: site.name || site.domain || href }));
           });
 
           for (let i = 0; i < removeGroups.length; i += 12) {
@@ -4180,7 +4192,10 @@
                     continue;
                   }
                 }
-                if (!resp.ok) {
+                // The endpoint returns names, with at least one per distinct site removed.
+                const removed = Array.isArray(data?.removed) ? data.removed : [];
+                if (!resp.ok || removed.length < chunkKeys.size ||
+                    !removed.every((name) => typeof name === 'string' && name.trim())) {
                   errors.push(
                     chunk.length === 1
                       ? `We couldn't remove ${chunk[0].name}. Try again.`
@@ -4193,16 +4208,26 @@
                 if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
                   lastVersion = Number(data.version);
                 }
+                // If an alias group straddles a chunk, keep it saved until all URLs succeed.
+                chunk.forEach(({ key, url }) => {
+                  const urls = savedWatchUrls.get(key);
+                  urls.delete(url);
+                  if (!urls.size) savedWatchUrls.delete(key);
+                });
+                chunkKeys.forEach((key) => {
+                  if (savedWatchUrls.has(key)) chunkKeys.delete(key);
+                });
                 allSimilar.forEach((site) => {
                   const href = safeHttpHref(site?.url);
                   if (href && chunkKeys.has(compKey(href))) {
                     site._watchSaved = false;
                   }
                 });
-                chunkKeys.forEach((key) => savedWatchKeys.delete(key));
-                state.competitors = (
-                  Array.isArray(state.competitors) ? state.competitors : []
-                ).filter((c) => c && typeof c === 'object' && !chunkKeys.has(compKey(c.url)));
+                state.competitors = Array.isArray(data.onboarding?.competitors)
+                  ? data.onboarding.competitors
+                  : (Array.isArray(state.competitors) ? state.competitors : []).filter(
+                      (c) => !chunkKeys.has(compKey(c?.url))
+                    );
                 break;
               } catch (_) {
                 if (!isCurrent()) return false;
@@ -4245,7 +4270,7 @@
                 continue;
               }
               site._watchSaved = true;
-              savedWatchKeys.add(compKey(savedUrl));
+              rememberWatchUrl(safeHttpHref(data.competitor?.url) || savedUrl);
               changedAny = true;
               if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
                 lastVersion = Number(data.version);
