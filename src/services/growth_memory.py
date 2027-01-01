@@ -1403,6 +1403,31 @@ def memory_cache_scope(
     return {"request": data, "owner_id": user_id, "memory_sig": sig}
 
 
+def _setup_angle(draft: dict[str, Any], cell_id: str) -> str:
+    """Only a reviewed third slot may override the angle of its reused structure."""
+    from src.services import draft_angles, playbooks
+
+    struct_id = _strict_id(draft.get("structure_id"), 80)
+    fallback = ANGLE_BY_STRUCTURE.get(struct_id, "")
+    if draft.get("variant_index") != 3 or not cell_id:
+        return fallback
+    cell = playbooks.load_cells().get(cell_id)
+    lineage = _dict(draft.get("lineage_tag"))
+    if (
+        cell
+        and len(cell.structures) == 2
+        and cell.structures[0].id == struct_id
+        and draft.get("channel") == cell.channel
+        and draft.get("format") == cell.format
+        and lineage.get("cell_id", cell_id) == cell_id
+        and lineage.get("variant_id", struct_id) == struct_id
+    ):
+        reviewed = draft_angles.third_slot_angle(cell).angle
+        if draft.get("angle") == reviewed:
+            return reviewed
+    return fallback
+
+
 def seed_from_setup(
     document: dict[str, Any],
     *,
@@ -1412,7 +1437,7 @@ def seed_from_setup(
     """Seed initial growth memory at setup Call 2 completion with zero extra Muse calls.
 
     Preserves any seller-edited objective (`objective_source == "seller"`). Frames up to three
-    setup first posts as initial `next_experiments` mapped via `ANGLE_BY_STRUCTURE`.
+    setup first posts as initial `next_experiments` using each reviewed playbook angle.
     """
     doc = _dict(document)
     current = read_memory(doc)
@@ -1432,14 +1457,15 @@ def seed_from_setup(
 
     next_experiments = list(current.next_experiments)
     if drafts:
+        research = _dict(_dict(_dict(doc.get("preferences")).get("profile_meta")).get("research"))
+        cell_id = _strict_id(research.get("playbook_cell_id"), 120)
         seeded_exps: list[NextExperiment] = []
         seen_angles: set[str] = set()
         for draft in drafts[:MAX_EXPERIMENTS]:
             if not isinstance(draft, dict):
                 continue
             draft_id = _strict_id(draft.get("id"), 120)
-            struct_id = _strict_id(draft.get("structure_id"), 80)
-            angle = ANGLE_BY_STRUCTURE.get(struct_id, "")
+            angle = _setup_angle(draft, cell_id)
             if not draft_id or draft_id not in draft_ids or angle not in VALID_ANGLES:
                 continue
             if angle in seen_angles:

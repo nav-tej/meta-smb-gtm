@@ -40,6 +40,7 @@ from src.services import (
     competitor_intel,
     content_plan,
     growth_memory,
+    playbooks,
     post_suggestions,
     research_posts,
     research_run,
@@ -105,6 +106,59 @@ def _seller_entries() -> list[SellerMemoryEntry]:
             status="accepted",
         ),
     ]
+
+
+def test_seed_from_setup_preserves_each_reviewed_slot_and_its_draft() -> None:
+    for cell in playbooks.load_cells().values():
+        slots = research_posts._three_structure_slots(cell)
+        drafts = [
+            {
+                "id": f"setup-post-{i}",
+                "variant_index": i,
+                "channel": cell.channel,
+                "format": cell.format,
+                "structure_id": slot.structure.id,
+                "structure_name": slot.structure_name,
+                "lineage_tag": playbooks.lineage_tag(cell, slot.structure.id, "fixture"),
+                "angle": slot.angle,
+            }
+            for i, slot in enumerate(slots, start=1)
+        ]
+        research = {"first_posts": drafts, "playbook_cell_id": cell.id}
+        doc = {"preferences": {"profile_meta": {"research": research}}}
+        seeded, _, _ = growth_memory.seed_from_setup(doc, drafts=drafts, now=NOW)
+        experiments = growth_memory.read_memory(seeded).next_experiments
+        assert [(e.angle, e.evidence) for e in experiments] == [
+            (slot.angle, [draft["id"]]) for slot, draft in zip(slots, drafts, strict=True)
+        ], cell.id
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"angle": None},
+        {"angle": "proof_or_result"},
+        {"angle": "invented"},
+        {"channel": "email"},
+        {"variant_index": 1},
+        {"lineage_tag": {"cell_id": "email.newsletter.readers"}},
+        {"lineage_tag": {"variant_id": "myth-reality"}},
+    ],
+)
+def test_setup_angle_falls_back_to_structure_for_legacy_or_mismatched_drafts(override):
+    draft = {
+        "id": "setup-post-3",
+        "variant_index": 3,
+        "structure_id": "problem-change-lesson",
+        "angle": "question",
+        "channel": "linkedin",
+        "format": "post",
+        **override,
+    }
+    research = {"first_posts": [draft], "playbook_cell_id": "linkedin.post.leads"}
+    doc = {"preferences": {"profile_meta": {"research": research}}}
+    _, mem, _ = growth_memory.seed_from_setup(doc, drafts=[draft], now=NOW)
+    assert [e.angle for e in mem.next_experiments] == ["client_problem"]
 
 
 def test_seed_from_setup_and_preserve_seller_objective() -> None:
@@ -747,11 +801,13 @@ def test_setup_posts_route_seeds_growth_memory_and_merges_valid_updates(
     gm_saved = store["document"].get("growth_memory")
     assert isinstance(gm_saved, dict)
     assert gm_saved["objective"] == "Bring in qualified inquiries and booked calls."
-    assert len(gm_saved["next_experiments"]) == 2
-    assert {e["angle"] for e in gm_saved["next_experiments"]} == {
+    assert [e["angle"] for e in gm_saved["next_experiments"]] == [
         "client_problem",
         "belief_vs_reality",
-    }
+        "question",
+    ]
+    first_posts = store["document"]["preferences"]["profile_meta"]["research"]["first_posts"]
+    assert gm_saved["next_experiments"][2]["evidence"] == [first_posts[2]["id"]]
     assert len(gm_saved["learnings"]) == 1
     assert gm_saved["learnings"][0]["kind"] == "competitor_pattern"
     assert gm_saved["learnings"][0]["evidence"] == ["sim-revops-peer"]
