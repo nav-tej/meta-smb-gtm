@@ -265,8 +265,8 @@ def test_home_and_setup_static_assets_and_kind_wording_agree() -> None:
     assert "art: 'art or handmade work'" in welcome_js
     assert "/static/demo-run.js?v=20261228-ss1" in index_html
     assert "/static/demo-run.css?v=20261228-ss1" in index_html
-    assert "/static/welcome.js?v=20270101-count1" in index_html
-    assert "/static/welcome.js?v=20270101-count1" in welcome_html
+    assert "/static/welcome.js?v=20270101-ext1" in index_html
+    assert "/static/welcome.js?v=20270101-ext1" in welcome_html
     assert "\u2014" not in demo_js
 
 
