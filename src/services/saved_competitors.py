@@ -139,13 +139,46 @@ def _without_urls(value: Any, keys: set[str]) -> Any:
     return [u for u in value if normalize_competitor_url(str(u or "")) not in keys]
 
 
+def _check_site_key(raw: str) -> str:
+    norm = normalize_competitor_url(str(raw or ""))
+    if not norm:
+        return ""
+    parts = urlsplit(norm)
+    host = (parts.hostname or "").lower().removeprefix("www.")
+    if not host:
+        return ""
+    path = parts.path.rstrip("/").lower()
+    return f"{host}{path}"
+
+
+def _without_check_entries(value: Any, keys: set[str]) -> Any:
+    if not isinstance(value, dict):
+        return value
+    host_keys = {_check_site_key(k) for k in keys} - {""}
+    kept: dict[str, Any] = {}
+    for k, v in value.items():
+        if (
+            normalize_competitor_url(str(k or "")) in keys
+            or _check_site_key(str(k or "")) in host_keys
+        ):
+            continue
+        if isinstance(v, dict) and (
+            normalize_competitor_url(str(v.get("url") or "")) in keys
+            or _check_site_key(str(v.get("url") or "")) in host_keys
+        ):
+            continue
+        kept[k] = v
+    return kept
+
+
 def remove_saved_competitors(
     document: dict[str, Any], urls: list[str]
 ) -> tuple[dict[str, Any], list[str]]:
     """Return `(new_document, removed_names)` with these competitors off the watchlist.
 
-    They leave both lists and the saved watch addresses. Their analyses stay under `briefs`, so
-    adding one back later still opens "View analysis".
+    They leave both lists, the saved watch addresses, and any legacy saved check snapshots
+    under `preferences.competitor_checks`. Their analyses stay under `briefs`, so adding one
+    back later still opens "View analysis".
     """
     keys = {normalize_competitor_url(str(u or "")) for u in urls} - {""}
     doc = dict(document or {})
@@ -172,6 +205,10 @@ def remove_saved_competitors(
             watch = dict(prefs["watch"])
             watch["competitor_urls"] = _without_urls(watch.get("competitor_urls"), keys)
             prefs["watch"] = watch
+        if isinstance(prefs.get("competitor_checks"), dict):
+            prefs["competitor_checks"] = _without_check_entries(
+                prefs.get("competitor_checks"), keys
+            )
         doc["preferences"] = prefs
     onboarding_raw = doc.get("onboarding")
     if isinstance(onboarding_raw, dict):

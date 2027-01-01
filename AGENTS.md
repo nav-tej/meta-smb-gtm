@@ -509,6 +509,12 @@ This is a feature branch. Claude coordinates the separate release.
       `ANTIGRAVITY_WATCHLIST_FORGET_JAN01.md`).
     - **Antigravity's review of #106 and #107** (`ANTIGRAVITY_REVIEW_106_107_JAN01.md`): 2 high and 4 medium
       findings, each fixed with a test that fails on `a9edf04`.
+  - **Follow-up candidate `claude/rc-jan01c`:** Antigravity's Remove button (`ANTIGRAVITY_REMOVE_SITE_UI_JAN01.md`;
+    every watched site on Profile, and setup's "Not similar" on a revisit) and PR #108's two server fixes:
+    `remove_saved_competitors` drops a removed site's legacy `preferences.competitor_checks` entry, and draft
+    evidence names watched sites by URL. PR #108's own `profile.js` duplicated the Remove button and was left out.
+    The first-post variety branch waits for a narrower fragment rule: it replaced headline hooks that end without
+    punctuation, which `test_research_to_result_e2e.py` caught.
   - **Rule:** when a site leaves the watchlist by any route (remove, `PUT /competitors/saved`, the workspace save,
     seller memory, the setup edit or preferences), its stored checks are deleted after the workspace save succeeds
     (`watchlist_store.forget_dropped_sites`). A new route that can drop a site must call it. A check that finishes
@@ -524,12 +530,19 @@ This is a feature branch. Claude coordinates the separate release.
   - **Checks so far:** gate on `a9edf04` (#106 and #107) 3,065 passed and 0 failed, audits 27/27 and 20/20,
     10 contracts; preview `meta-smb-qjs4di004` 34/34. The release entry has the final commit's numbers.
   - **Open:**
-    - Profile's "Sites you watch" has no per-site Remove button; today a seller removes a site by editing setup
-      or unticking it in "Your context";
-    - Setup's "Not similar" after Continue doesn't remove a saved site;
-    - `preferences.competitor_checks` keeps a removed site's old summary until the next manual check;
     - #107's pause-to-reservation window and settlement after a database outage (`CODEX_REFRESH_JAN01.md`).
-- Production (`meta-smb-gtm.vercel.app`) runs `1cf3631`, deployment `dpl_2iVnMWtaUqUQUVnMFgnkZZrU7ar8` (`meta-smb-h9c1b86f0`), released Jan 1 (2:05 AM PT) by Antigravity. Nav: "release 1cf3631 ... enable RESEARCH_RUN_LIVE".
+- Production (`meta-smb-gtm.vercel.app`) runs `b4ae893` as `meta-smb-j3z1jw1hz` (Jan 1, about 11:36 AM PT), Claude's redeploy of Antigravity's 11:21 AM release `meta-smb-r67u89set` (`dpl_3iqj5FujrvGfjKNpuwY3YibQrjmP`). `main` went `1cf3631` to `2d9899b` (10:42 AM) to `b4ae893` (11:21 AM).
+  - **Before:** the Jan 1 candidate entry above: gate 3,090 passed and 0 failed, mutations 50/50, preview 34/34.
+  - **Hosted SQL:** `watchlist_forget.sql`, applied by Claude with the Supabase MCP on Nav's OK ("this is what agy is
+    blocked on that you can continue with"). Migration `20270101193448`. Checked after: security invoker, empty
+    search_path, only service_role executes, one overload.
+  - **Flags in this deployment:** `WATCHLIST_AUTO_CHECK_ENABLED=true` (Claude), plus `GROWTH_MEMORY_LIVE`, `RESEND_API_KEY`
+    and `EMAIL_LINK_SECRET`, which Nav's session set after the 11:21 AM build.
+  - **Still off:** `LIFECYCLE_EMAIL_ENABLED` and `EMAIL_POSTAL_ADDRESS` (Nav picks the address), and Supabase Auth SMTP
+    (Nav pastes the Resend key). With no postal address, the digest and alerts still refuse to send.
+  - **After:** `release_check.py --logs --cron on --research on --watchlist on` 35/35.
+  - **Rollback:** `vercel rollback meta-smb-r67u89set-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects` (same code, new flags off).
+- Previous: `1cf3631`, deployment `dpl_2iVnMWtaUqUQUVnMFgnkZZrU7ar8` (`meta-smb-h9c1b86f0`), released Jan 1 (2:05 AM PT) by Antigravity. Nav: "release 1cf3631 ... enable RESEARCH_RUN_LIVE".
   - **Before:** PR #104's checks on `4193589` and `1cf3631` (no `src/` difference): the 2 date tests fixed in
     `1cf3631`, audits 27/27 and 20/20, 10 contracts, mutations 5/5, preview 34/34. Claude's gate on `0747b13`
     (same `src/`): 2,968 passed.
