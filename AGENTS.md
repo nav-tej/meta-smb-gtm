@@ -509,6 +509,15 @@ This is a feature branch. Claude coordinates the separate release.
       `ANTIGRAVITY_WATCHLIST_FORGET_JAN01.md`).
     - **Antigravity's review of #106 and #107** (`ANTIGRAVITY_REVIEW_106_107_JAN01.md`): 2 high and 4 medium
       findings, each fixed with a test that fails on `a9edf04`.
+    - **Antigravity's Remove button** (`gemini/remove-site-ui-jan01`, `ANTIGRAVITY_REMOVE_SITE_UI_JAN01.md`):
+      every watched site on Profile has a Remove button, and setup's "Not similar" on a revisit removes a saved
+      site when the seller presses Continue.
+    - **Antigravity's first-post variety** (`gemini/draft-variety-jan01`, `ANTIGRAVITY_DRAFT_VARIETY_JAN01.md`):
+      - the three setup drafts get distinct shapes, and each keeps its slot's structure;
+      - a sentence repeated across drafts stays only in the first, as long as each draft keeps two sentences;
+      - an opening under four words or without closing punctuation gives way to the next full sentence;
+      - there's no extra paid call.
+      Revision 2 replaced a "has a verb" test with that rule after review.
   - **Rule:** when a site leaves the watchlist by any route (remove, `PUT /competitors/saved`, the workspace save,
     seller memory, the setup edit or preferences), its stored checks are deleted after the workspace save succeeds
     (`watchlist_store.forget_dropped_sites`). A new route that can drop a site must call it. A check that finishes
@@ -524,9 +533,7 @@ This is a feature branch. Claude coordinates the separate release.
   - **Checks so far:** gate on `a9edf04` (#106 and #107) 3,065 passed and 0 failed, audits 27/27 and 20/20,
     10 contracts; preview `meta-smb-qjs4di004` 34/34. The release entry has the final commit's numbers.
   - **Open:**
-    - Profile's "Sites you watch" has no per-site Remove button; today a seller removes a site by editing setup
-      or unticking it in "Your context";
-    - Setup's "Not similar" after Continue doesn't remove a saved site;
+    - a live check of the new first posts (about $0.05, with Nav's OK);
     - `preferences.competitor_checks` keeps a removed site's old summary until the next manual check;
     - #107's pause-to-reservation window and settlement after a database outage (`CODEX_REFRESH_JAN01.md`).
 - Production (`meta-smb-gtm.vercel.app`) runs `1cf3631`, deployment `dpl_2iVnMWtaUqUQUVnMFgnkZZrU7ar8` (`meta-smb-h9c1b86f0`), released Jan 1 (2:05 AM PT) by Antigravity. Nav: "release 1cf3631 ... enable RESEARCH_RUN_LIVE".
