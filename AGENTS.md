@@ -513,8 +513,14 @@ This is a feature branch. Claude coordinates the separate release.
     every watched site on Profile, and setup's "Not similar" on a revisit) and PR #108's two server fixes:
     `remove_saved_competitors` drops a removed site's legacy `preferences.competitor_checks` entry, and draft
     evidence names watched sites by URL. PR #108's own `profile.js` duplicated the Remove button and was left out.
-    The first-post variety branch waits for a narrower fragment rule: it replaced headline hooks that end without
-    punctuation, which `test_research_to_result_e2e.py` caught.
+  - **Next candidate `claude/rc-jan01d`: Antigravity's first-post variety** (`ANTIGRAVITY_DRAFT_VARIETY_JAN01.md`).
+    - The three setup drafts get distinct shapes, and each keeps its slot's structure.
+    - A sentence repeated across drafts stays only in the first, as long as each draft keeps two sentences.
+    - An opening under four words gives way to the next full sentence; headline hooks stay.
+    - There's no extra paid call.
+    - The operator quality check reports `repeated_line` and `fragment_opening` as warnings.
+    - Three review rounds: the first used English verb word lists; the second used a punctuation test that replaced
+      a good headline hook, which `test_research_to_result_e2e.py` caught.
   - **Rule:** when a site leaves the watchlist by any route (remove, `PUT /competitors/saved`, the workspace save,
     seller memory, the setup edit or preferences), its stored checks are deleted after the workspace save succeeds
     (`watchlist_store.forget_dropped_sites`). A new route that can drop a site must call it. A check that finishes
