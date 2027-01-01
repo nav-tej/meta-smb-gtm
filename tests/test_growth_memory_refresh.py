@@ -944,3 +944,96 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
     assert loaded == ["user-conflict-2"]
     assert len(model.calls) == 1
     assert refresh_store.events == ["authorize", "reserve", "save", "finish:refunded"]
+
+
+def test_cron_refresh_timeout_does_not_cancel_settlement_after_save(
+    monkeypatch: pytest.MonkeyPatch,
+    refresh_store: _RefreshStore,
+) -> None:
+    """A 30s work timeout must not cancel finish_operation after muse_save_workspace commits."""
+    from fastapi.testclient import TestClient
+
+    from src.api import intel
+    from src.api.main import app
+
+    monkeypatch.setenv("CRON_SECRET", "cron-secret-test-32-chars-minimum-ok")
+    monkeypatch.setenv("WATCHLIST_AUTO_CHECK_ENABLED", "true")
+    monkeypatch.setenv("GROWTH_MEMORY_LIVE", "true")
+    get_settings.cache_clear()
+
+    real_timeout = asyncio.timeout
+
+    def short_timeout(_delay: float | None):
+        return real_timeout(0.08)
+
+    class _SlowFinishStore:
+        async def rpc(self, name: str, params: dict[str, Any]):
+            if name == "muse_usage_status":
+                return {"allowed": True, "plan": "starter", "live_available": True}
+            if name == "muse_save_workspace":
+                await asyncio.sleep(0.03)
+            elif name == "muse_finish_operation":
+                await asyncio.sleep(0.12)
+            return await refresh_store.rpc(name, params)
+
+        async def workspace(self, _user_id: str):
+            fresh = _paid_workspace_doc()
+            fresh["preferences"]["competitor_entries"] = ["https://peerrevops.example"]
+            return [{"document": fresh, "version": 5}]
+
+    async def fake_claim_due(limit: int, lease_seconds: int):
+        return [{"user_id": "user-settle-1"}]
+
+    async def fake_confirmed(_user_id: str) -> bool:
+        return True
+
+    async def fake_load_doc(_user_id: str) -> dict[str, Any]:
+        return {
+            "onboarding": {"competitors": [{"url": "https://peerrevops.example"}]},
+            "preferences": {"competitor_entries": ["https://peerrevops.example"]},
+        }
+
+    async def fake_get_checks(_user_id: str, **kwargs: Any):
+        return {"enabled": True, "schedule": {"paused": False}, "checks": {}}
+
+    async def fake_run_checks(*args: Any, **kwargs: Any):
+        return (
+            [
+                {
+                    "url": "https://peerrevops.example",
+                    "status": "changed",
+                    "checked_at": NOW.isoformat(),
+                    "new_pages": [{"loc": "https://peerrevops.example/new", "title": "New"}],
+                }
+            ],
+            {},
+            {},
+        )
+
+    async def fake_save_checks(*args: Any, **kwargs: Any):
+        return {"saved": len(kwargs["checks"]), "paused": False}
+
+    monkeypatch.setattr(intel.asyncio, "timeout", short_timeout)
+    monkeypatch.setattr("src.services.watchlist_store.claim_due", fake_claim_due)
+    monkeypatch.setattr("src.services.watchlist_store.is_email_confirmed", fake_confirmed)
+    monkeypatch.setattr("src.services.watchlist_store.load_workspace_document", fake_load_doc)
+    monkeypatch.setattr("src.services.watchlist_store.get_checks", fake_get_checks)
+    monkeypatch.setattr("src.services.watchlist_store.save_checks", fake_save_checks)
+    monkeypatch.setattr("src.api.intel.run_watchlist_checks", fake_run_checks)
+    monkeypatch.setattr("src.clients.supabase.get_supabase_client", lambda: _SlowFinishStore())
+    monkeypatch.setattr(
+        growth_memory_refresh, "get_meta_client", lambda: _ScriptedClient(_valid_update())
+    )
+
+    try:
+        client = TestClient(app)
+        resp = client.get(
+            "/api/v1/watchlist/run",
+            headers={"Authorization": "Bearer cron-secret-test-32-chars-minimum-ok"},
+        )
+    finally:
+        get_settings.cache_clear()
+
+    assert resp.status_code == 200, resp.text
+    assert refresh_store.events == ["authorize", "reserve", "save", "finish:completed"]
+    assert usage_meter.current_operation_id() is None

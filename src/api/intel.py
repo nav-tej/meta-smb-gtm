@@ -914,7 +914,7 @@ async def run_scheduled_watchlist_checks(
                                 for site in extract_selected_competitors(ws_doc)
                             )
                         ):
-                            async with asyncio.timeout(30):
+                            async with asyncio.timeout(30) as refresh_timeout:
                                 outcome = await growth_memory_refresh.run_paid_refresh(
                                     user_id,
                                     ws_doc,
@@ -923,6 +923,7 @@ async def run_scheduled_watchlist_checks(
                                     check_results=growth_memory_refresh.scheduled_check_results(
                                         ws_doc, results, table_data, checked_at=checked_at
                                     ),
+                                    work_timeout=refresh_timeout,
                                 )
                             if outcome.status == "refreshed":
                                 memory_refreshes += 1
