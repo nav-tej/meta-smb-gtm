@@ -654,12 +654,14 @@ async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
                 # Invalid #1 (avoid word "synergy") and Invalid #2 (fabricated number 99%)
                 {
                     "campaign_id": "cmp_111111111111",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "myth-reality",
                     "angle": "belief_vs_reality",
                     "text": "Our synergy model fixes everything.",
                 },
                 {
                     "campaign_id": "cmp_111111111111",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "myth-reality",
                     "angle": "belief_vs_reality",
                     "text": "99% of SaaS teams miss this stage bug.",
@@ -667,12 +669,14 @@ async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
                 # 4 valid hooks after the 2 invalid ones
                 {
                     "campaign_id": "cmp_111111111111",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "myth-reality",
                     "angle": "belief_vs_reality",
                     "text": "Most teams think more leads fix broken pipeline handoffs.",
                 },
                 {
                     "campaign_id": "cmp_111111111111",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "problem-change-lesson",
                     "angle": "client_problem",
                     "text": (
@@ -682,12 +686,14 @@ async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
                 },
                 {
                     "campaign_id": "cmp_111111111111",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "myth-reality",
                     "angle": "belief_vs_reality",
                     "text": "Adding another dashboard rarely fixes messy handoff notes.",
                 },
                 {
                     "campaign_id": "cmp_111111111111",
+                    "evidence": ["cpost_aaaaaaaaaaaa"],
                     "structure_id": "problem-change-lesson",
                     "angle": "client_problem",
                     "text": "We map every handoff stage before touching CRM automation.",
@@ -701,6 +707,99 @@ async def test_invalid_early_hook_concepts_do_not_starve_valid_experiments(
     assert refresh_store.events[-1] == "finish:completed"
     assert res.status == "refreshed"
     assert res.experiments_added == 4
+
+
+def test_refresh_uses_only_current_linked_counts_and_accepted_seller_facts() -> None:
+    doc = _paid_workspace_doc()
+    first = doc["outcomes"][0]
+    corrected = {**first, "id": "corrected", "inquiries": 0, "orders": 700}
+    doc["outcomes"].extend([corrected, {**first, "post_id": "missing", "id": "unlinked"}])
+    evidence = growth_memory_refresh.collect_new_evidence(doc)
+    (kept,) = evidence.new_outcomes
+    assert kept["id"] == "corrected" and kept["inquiries"] == 0
+    assert "orders" not in kept
+    doc["preferences"]["memory_entries"].extend(
+        [
+            {"status": "proposed", "value": "900 sales"},
+            {"status": "accepted", "kind": "interpretation", "value": "500 customers"},
+        ]
+    )
+    offer = doc["preferences"]["profile_meta"]["research"]["offer"]
+    offer.update(title="200 signups", bullets=["300 clicks"])
+    doc["onboarding"]["goal_text"] = "400 signups"
+    facts = growth_memory_refresh._seller_facts_for_validation(doc)
+    assert "Fractional RevOps Sprint" in facts
+    assert not {"900 sales", "500 customers", "200 signups", "300 clicks", "400 signups"} & set(
+        facts
+    )
+
+
+def _concept(**updates: Any) -> dict[str, Any]:
+    return {
+        "campaign_id": "cmp_111111111111",
+        "structure_id": "myth-reality",
+        "angle": "belief_vs_reality",
+        "text": "Most teams think more leads fix broken pipeline handoffs.",
+        "reason": "This already generated 600 sales.",
+        "evidence": ["out-new-1"],
+        **updates,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"angle": "client_problem"},
+        {"evidence": []},
+        {"evidence": ["out-new-1", "unknown"]},
+        {"evidence": ["different-campaign-post"]},
+        {"evidence": ["e1"]},
+    ],
+)
+async def test_reject_unrelated_hook_without_charging(
+    refresh_store: _RefreshStore, override: dict[str, Any]
+) -> None:
+    doc = _paid_workspace_doc()
+    doc["campaign_posts"].append(
+        {
+            **doc["campaign_posts"][0],
+            "campaign_id": "cmp_222222222222",
+            "id": "different-campaign-post",
+        }
+    )
+    client = _ScriptedClient({"hook_concepts": [_concept(**override)]})
+    result = await growth_memory_refresh.run_paid_refresh(
+        "paid", doc, plan="starter", expected_version=5, client=client, now=NOW
+    )
+    assert result.reason == "no_valid_updates"
+    assert refresh_store.events == ["authorize", "reserve", "finish:refunded"]
+
+
+@pytest.mark.asyncio
+async def test_same_line_cannot_borrow_another_concepts_evidence_or_reason(
+    refresh_store: _RefreshStore,
+) -> None:
+    client = _ScriptedClient(
+        {
+            "hook_concepts": [
+                _concept(),
+                _concept(
+                    structure_id="problem-change-lesson",
+                    angle="client_problem",
+                    evidence=["cpost_aaaaaaaaaaaa"],
+                ),
+            ]
+        }
+    )
+    result = await growth_memory_refresh.run_paid_refresh(
+        "paid", _paid_workspace_doc(), plan="starter", expected_version=5, client=client, now=NOW
+    )
+    assert result.document
+    (hook,) = result.document["post_suggestions"]
+    assert hook["angle"] == "belief_vs_reality" and hook["evidence"] == ["out-new-1"]
+    assert "result you logged" in hook["reason"] and "600" not in hook["reason"]
+    assert refresh_store.events[-2:] == ["save", "finish:completed"]
 
 
 def test_weekly_plan_email_prioritizes_works_learning_over_open_question(
@@ -783,7 +882,7 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
         }
 
     async def fake_get_checks(user_id: str, **kwargs):
-        return {}
+        return {"enabled": True, "schedule": {"paused": False}, "checks": {}}
 
     async def fake_run_checks(*args, **kwargs):
         return (
@@ -800,7 +899,7 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
         )
 
     async def fake_save_checks(*args, **kwargs):
-        return None
+        return {"saved": len(kwargs["checks"]), "paused": False}
 
     class _FakeSupabase:
         async def rpc(self, name: str, params: dict[str, Any]):
@@ -817,7 +916,9 @@ def test_watchlist_cron_hook_respects_live_available_and_409_save_conflict(
 
         async def workspace(self, user_id: str):
             loaded.append(user_id)
-            return [{"document": _paid_workspace_doc(), "version": 5}]
+            fresh = _paid_workspace_doc()
+            fresh["preferences"]["competitor_entries"] = ["https://peerrevops.example"]
+            return [{"document": fresh, "version": 5}]
 
     monkeypatch.setattr("src.services.watchlist_store.claim_due", fake_claim_due)
     monkeypatch.setattr("src.services.watchlist_store.is_email_confirmed", fake_confirmed)

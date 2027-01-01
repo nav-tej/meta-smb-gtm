@@ -39,7 +39,7 @@ def _changed(site=SITE, at=FIRST):
 
 
 def _table(*checks):
-    return {"enabled": True, "checks": {c["url"]: c for c in checks}}
+    return {"enabled": True, "schedule": {"paused": False}, "checks": {c["url"]: c for c in checks}}
 
 
 @pytest.mark.asyncio
@@ -54,6 +54,7 @@ async def test_scheduled_refresh_preserves_prior_change_after_quiet_or_failed_we
     doc["preferences"]["competitor_checks"] = {SITE: injected}
     row = _changed()
     raw = watchlist_store.build_db_check_rows([row], {SITE: row})
+    raw[0]["source"] = "auto"
     raw[0]["snapshot"].update(
         pages=[{"loc": SITE + "/private"}],
         competitor_lines=[
@@ -66,7 +67,9 @@ async def test_scheduled_refresh_preserves_prior_change_after_quiet_or_failed_we
     monkeypatch.setattr(
         intel,
         "get_settings",
-        lambda: SimpleNamespace(cron_secret="fixture", watchlist_auto_check_accounts_per_run=1),
+        lambda: SimpleNamespace(
+            cron_secret="fixture", watchlist_auto_check_accounts_per_run=1, accounts_required=True
+        ),
     )
     monkeypatch.setattr(intel, "now_iso_utc", lambda: SECOND)
     monkeypatch.setattr(
@@ -78,12 +81,12 @@ async def test_scheduled_refresh_preserves_prior_change_after_quiet_or_failed_we
         ("is_email_confirmed", True),
         ("load_workspace_document", doc),
         ("get_checks", _table(stored[SITE])),
-        ("save_checks", None),
+        ("save_checks", {"saved": 1, "paused": False}),
     ):
         monkeypatch.setattr(watchlist_store, name, AsyncMock(return_value=result))
     sb = SimpleNamespace(
         workspace=AsyncMock(return_value=[{"document": doc, "version": 3}]),
-        rpc=AsyncMock(return_value={"allowed": True, "plan": "starter"}),
+        rpc=AsyncMock(return_value={"allowed": True, "plan": "starter", "live_available": True}),
     )
     monkeypatch.setattr("src.clients.supabase.get_supabase_client", lambda: sb)
     monkeypatch.setattr(refresh, "is_refresh_enabled", lambda: True)
@@ -92,6 +95,7 @@ async def test_scheduled_refresh_preserves_prior_change_after_quiet_or_failed_we
     result = await intel.run_scheduled_watchlist_checks(Response(), authorization="Bearer fixture")
     assert result["errors"] == 0
     run.assert_awaited_once()
+    assert run.await_args.kwargs["expected_version"] == 3
     feed = run.await_args.kwargs["check_results"]
     assert "secret title" not in str(feed) and "/private" not in str(feed)
     evidence = refresh.collect_new_evidence(doc, check_results=feed)
@@ -139,6 +143,7 @@ def test_dedup_and_reject_private_unselected_invalid_or_stale_diffs():
         {**_changed(), "error": "failed"},
         {**_changed(), "url": "https://wrong.example"},
         {**_changed(), "status": "unchanged"},
+        {**_changed(), "source": "manual"},
         {
             **_changed(),
             "new_pages": [{"loc": "https://other.example/path"}],

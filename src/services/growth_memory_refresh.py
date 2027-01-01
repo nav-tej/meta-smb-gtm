@@ -28,7 +28,6 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.clients import supabase
 from src.clients.meta import MetaAPIError, MetaClient, get_meta_client, track_provider_calls
 from src.config import get_settings
-from src.models.growth_memory import ANGLE_LABELS
 from src.models.post_angles import ANGLE_BY_STRUCTURE
 from src.models.voice import VoiceProfile
 from src.services import (
@@ -61,7 +60,9 @@ REFRESH_SYSTEM_PROMPT = (
     "- Return `hook_concepts`: 2 to 4 opening lines per active campaign (`campaign_id`, "
     "`structure_id`, `angle`, `text`, `reason`, `evidence`), written in the seller's first-person "
     "voice, following their voice guide and avoid list, with zero em dashes, zero brackets, and "
-    "zero invented numbers or quotes."
+    "zero invented numbers or quotes. Use the exact angle shown for that structure. "
+    "Cite at least one new post or outcome ID from that campaign, or a changed site ID. "
+    "Skip campaigns that have no such evidence."
 )
 
 
@@ -190,6 +191,9 @@ def scheduled_check_results(
         if site not in watched or not scanned_at:
             continue
         prior = previous.get(site) if isinstance(previous, dict) else None
+        # An older manual check may have compared against a workspace-supplied baseline.
+        if not isinstance(prior, dict) or prior.get("source") != "auto":
+            prior = None
         for row in (prior, current):
             if not growth_memory._is_valid_competitor_check(row):
                 continue
@@ -258,9 +262,13 @@ def collect_new_evidence(
             return False
         return cutoff is None or parsed > cutoff
 
+    index = growth_memory.collect_evidence_index(doc)
     new_outcomes: list[dict[str, Any]] = []
     for out in doc.get("outcomes") or []:
-        if not isinstance(out, dict):
+        if not isinstance(out, dict) or not isinstance(out.get("id"), str):
+            continue
+        linked = index["current_outcomes"].get(out["id"])
+        if not linked:
             continue
         if _is_newer(out.get("updated_at")) or _is_newer(out.get("created_at")):
             new_outcomes.append(
@@ -270,19 +278,15 @@ def collect_new_evidence(
                     "campaign_id": out.get("campaign_id"),
                     "channel": out.get("channel"),
                     "status": out.get("status", "reported"),
-                    "measured": out.get("measured"),
-                    "orders": out.get("orders"),
-                    "inquiries": out.get("inquiries"),
-                    "bookings": out.get("bookings"),
-                    "signups": out.get("signups"),
-                    "clicks": out.get("clicks"),
-                    "reach": out.get("reach"),
-                    "revenue": out.get("revenue"),
+                    "measured": sorted(linked["counts"]),
+                    **linked["counts"],
                 }
             )
 
     new_posts: list[dict[str, Any]] = []
     for post in campaigns.campaign_posts(doc):
+        if not isinstance(post.get("id"), str) or post["id"] not in index["draft_ids"]:
+            continue
         status = post.get("status")
         if status == "posted" and _is_newer(post.get("posted_at")):
             new_posts.append(
@@ -351,12 +355,12 @@ def collect_new_evidence(
 def _seller_facts_for_validation(document: dict[str, Any]) -> list[str]:
     facts: list[str] = []
     onb = document.get("onboarding") if isinstance(document.get("onboarding"), dict) else {}
-    for k in ("business_name", "goal_text"):
-        if isinstance(onb.get(k), str) and onb[k].strip():
-            facts.append(onb[k].strip())
+    name = onb.get("business_name")
+    if isinstance(name, str) and name.strip():
+        facts.append(name.strip())
     prefs = document.get("preferences") if isinstance(document.get("preferences"), dict) else {}
     for entry in prefs.get("memory_entries") or []:
-        if not isinstance(entry, dict) or entry.get("status") == "dismissed":
+        if not isinstance(entry, dict) or not campaigns._own_entry(entry):
             continue
         for k in ("title", "value", "price"):
             if isinstance(entry.get(k), str) and entry[k].strip():
@@ -368,14 +372,13 @@ def _seller_facts_for_validation(document: dict[str, Any]) -> list[str]:
     )
     if isinstance(research, dict):
         offer = research.get("offer")
-        if isinstance(offer, dict):
-            if isinstance(offer.get("title"), str):
-                facts.append(offer["title"])
-            for b in offer.get("bullets") or []:
-                if isinstance(b, dict) and isinstance(b.get("text"), str):
-                    facts.append(b["text"])
-                elif isinstance(b, str):
-                    facts.append(b)
+        # An inferred title or a research bullet cannot prove a claim in seller copy.
+        if (
+            isinstance(offer, dict)
+            and offer.get("title_observed") is True
+            and isinstance(offer.get("title"), str)
+        ):
+            facts.append(offer["title"])
     voice = document.get("voice_profile")
     if isinstance(voice, dict):
         for line in voice.get("sample_lines") or []:
@@ -388,14 +391,15 @@ def _validate_and_store_experiments(
     document: dict[str, Any],
     concepts: list[HookConceptLLM],
     *,
-    site_changes: list[dict[str, Any]],
+    evidence: RefreshEvidence,
     model_id: str,
     written_at: str,
 ) -> tuple[dict[str, Any], int]:
     """Validate proposed hook concepts with `post_suggestions.validate` and store as experiments."""
     if not concepts:
         return document, 0
-    active_by_id = {c.id: c for c in campaigns.campaigns(document) if c.status == "active"}
+    active = [c for c in campaigns.campaigns(document) if c.status == "active"]
+    active_by_id = {c.id: c for c in active[:4]}
     if not active_by_id:
         return document, 0
 
@@ -421,18 +425,21 @@ def _validate_and_store_experiments(
     )
     # Include changed watched-site IDs/URLs so valid competitor-change citations survive check.
     extra_examples = list(examples)
-    for ch in site_changes:
+    site_ids: dict[str, str] = {}
+    for ch in evidence.site_changes:
+        for ref in (ch["id"], ch["url"], ch["url"].rstrip("/")):
+            site_ids[ref] = ch["id"]
         extra_examples.append(
             {
                 "id": ch["id"],
                 "name": ch.get("name") or "",
-                "domain": "",
+                "domain": competitor_checks._line_host(ch["url"]),
                 "lines": [
                     p["title"]
                     for k in ("new_pages", "removed_pages", "price_changes")
                     for p in ch.get(k, [])
                     if p.get("title")
-                ][:4],
+                ],
             }
         )
     checks = post_suggestions.Checks.build(
@@ -453,44 +460,49 @@ def _validate_and_store_experiments(
         cell = playbooks.find_cell(cmp.channel, cmp.goal, kind)
         if cell is None or cell.channel != cmp.channel or cell.goal != cmp.goal:
             continue
-        struct_ids = {s.id for s in cell.structures}
-        raw_for_validate: list[dict[str, Any]] = []
-        meta_by_text: dict[str, HookConceptLLM] = {}
-        for item in items:
-            if item.structure_id not in struct_ids or item.angle not in ANGLE_LABELS:
-                continue
-            raw_for_validate.append(
-                {
-                    "structure_id": item.structure_id,
-                    "step": 0,
-                    "text": item.text,
-                    "inspired_by": [ev for ev in item.evidence if ev in checks.competitor_ids],
-                }
-            )
-            meta_by_text[" ".join(item.text.split()).strip().casefold()] = item
-        if not raw_for_validate:
-            continue
-        # Validate one at a time so multiple concepts for the same structure/step can each pass
-        # while still enforcing every honesty, avoid-list, number, quote, and length guard.
+        # Use only rows sent to this run. A post for a different audience or campaign
+        # must never count as a rationale, even when the channel matches.
+        posts = {
+            p["id"]: p["status"]
+            for p in evidence.new_posts
+            if p.get("campaign_id") == cid and p.get("channel") == cmp.channel
+        }
+        outcomes = {o["id"] for o in evidence.new_outcomes if o.get("campaign_id") == cid}
+        allowed = posts.keys() | outcomes | site_ids.keys()
         kept_for_cmp = 0
         seen_texts: set[str] = set()
-        for raw_item in raw_for_validate:
+        for item in items:
             if kept_for_cmp >= MAX_EXPERIMENTS_PER_CAMPAIGN:
                 break
+            if ANGLE_BY_STRUCTURE.get(item.structure_id) != item.angle:
+                continue
+            refs = list(dict.fromkeys(item.evidence))
+            if not refs or not set(refs) <= allowed:
+                continue
+            # Keep metadata paired with the actual validated line, even for duplicate text.
+            raw_item = {
+                "structure_id": item.structure_id,
+                "step": 0,
+                "text": item.text,
+                "inspired_by": [site_ids[ref] for ref in refs if ref in site_ids],
+            }
             validated = post_suggestions.validate([raw_item], cell=cell, checks=checks)
             if not validated:
                 continue
             sug = validated[0]
-            key = sug.text.casefold()
-            if key in seen_texts:
+            key = campaigns._line_key(sug.text)
+            if not key or key in seen_texts:
                 continue
             seen_texts.add(key)
-            meta = meta_by_text.get(key)
-            angle = (
-                meta.angle
-                if meta and meta.angle in ANGLE_LABELS
-                else ANGLE_BY_STRUCTURE.get(sug.structure_id, "question")
-            )
+            # Describe the event we can verify. The model's free-text reason may claim a win.
+            if outcomes.intersection(refs):
+                reason = "Try a new opening after the result you logged for this campaign."
+            elif any(posts.get(ref) == "skipped" for ref in refs):
+                reason = "Try a different opening after the draft you skipped."
+            elif posts.keys() & set(refs):
+                reason = "Compare this opening with the post you shared for this campaign."
+            else:
+                reason = "Test a new opening after a change on a site you watch."
             new_records.append(
                 {
                     "id": "sug_" + secrets.token_hex(6),
@@ -507,8 +519,9 @@ def _validate_and_store_experiments(
                     "model_id": model_id,
                     "experiment": True,
                     "source": "growth_memory_refresh",
-                    "angle": angle,
-                    "reason": (meta.reason[:200] if meta and meta.reason else ""),
+                    "angle": item.angle,
+                    "reason": reason,
+                    "evidence": refs,
                 }
             )
             kept_for_cmp += 1
@@ -689,7 +702,7 @@ def _merge_refresh(
     next_doc, exp_added = _validate_and_store_experiments(
         next_doc,
         llm_out.hook_concepts,
-        site_changes=evidence.site_changes,
+        evidence=evidence,
         model_id=model_id,
         written_at=now_iso,
     )

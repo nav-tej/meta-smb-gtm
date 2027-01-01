@@ -14,6 +14,8 @@ METER = "src/services/usage_meter.py"
 REFRESH = "src/services/growth_memory_refresh.py"
 CRON = "src/api/intel.py"
 TEST = "tests/test_growth_memory_refresh.py"
+BIWEEKLY = "tests/test_biweekly_deltas.py"
+WATCHLIST = "tests/test_auto_watchlist.py"
 OWNER = "test_refresh_uses_stable_distinct_account_throttles"
 PLAN = "test_billing_downgrade_after_preflight_refunds_before_model[trial]"
 GUARD = "test_refresh_requires_a_real_meter_and_version"
@@ -84,6 +86,54 @@ CASES = [
         "test_save_cancelled_refunds_before_propagating",
     ),
     (REFRESH, 'if calls["calls"] and not calls["fallbacks"]:', "if True:", SAVE + "[cached]"),
+    (
+        REFRESH,
+        "if ANGLE_BY_STRUCTURE.get(item.structure_id) != item.angle:",
+        "if False:",
+        "test_reject_unrelated_hook_without_charging",
+    ),
+    (
+        REFRESH,
+        "if not refs or not set(refs) <= allowed:",
+        "if not refs:",
+        "test_reject_unrelated_hook_without_charging",
+    ),
+    (
+        REFRESH,
+        '"reason": reason,',
+        '"reason": item.reason,',
+        "test_same_line_cannot_borrow_another_concepts_evidence_or_reason",
+    ),
+    (
+        REFRESH,
+        "not campaigns._own_entry(entry)",
+        "False",
+        "test_refresh_uses_only_current_linked_counts_and_accepted_seller_facts",
+    ),
+    (
+        REFRESH,
+        "for row in (prior, current):",
+        "for row in (current,):",
+        BIWEEKLY + "::test_both_weeks_keep_their_own_dates_for_each_watched_site",
+    ),
+    (
+        REFRESH,
+        'or prior.get("source") != "auto"',
+        "or False",
+        BIWEEKLY + "::test_dedup_and_reject_private_unselected_invalid_or_stale_diffs",
+    ),
+    (
+        CRON,
+        "and watchlist_store.confirmed_auto_save(saved, len(rows))",
+        "and True",
+        WATCHLIST + "::test_pause_during_crawl_or_unconfirmed_save_blocks_billing",
+    ),
+    (
+        CRON,
+        'site["url"] in keep_urls',
+        "True",
+        WATCHLIST + "::test_deselected_sites_cannot_trigger_refresh_for_new_seller_evidence",
+    ),
 ]
 
 
@@ -116,9 +166,19 @@ def main() -> None:
             "sys.addaudithook(offline)\n"
         )
 
-        def run(test: str) -> subprocess.CompletedProcess[str]:
+        def run(*tests: str) -> subprocess.CompletedProcess[str]:
             return subprocess.run(
-                [python, "-B", "-m", "pytest", "-p", "no:cacheprovider", "--tb=short", "-q", test],
+                [
+                    python,
+                    "-B",
+                    "-m",
+                    "pytest",
+                    "-p",
+                    "no:cacheprovider",
+                    "--tb=short",
+                    "-q",
+                    *tests,
+                ],
                 cwd=copy,
                 env=env,
                 text=True,
@@ -128,7 +188,9 @@ def main() -> None:
                 check=False,
             )
 
-        baseline = run(TEST)
+        baseline = run(
+            TEST, BIWEEKLY, *sorted({case[-1] for case in CASES if case[-1].startswith(WATCHLIST)})
+        )
         if baseline.returncode or "skipped" in baseline.stdout:
             raise SystemExit(baseline.stdout[-1800:])
         print("Baseline", baseline.stdout.splitlines()[-1], flush=True)
@@ -137,7 +199,7 @@ def main() -> None:
             original = path.read_text()
             if original.count(old) != 1:
                 raise SystemExit(f"Expected one occurrence of {old!r} in {name}")
-            node = f"{TEST}::{test}"
+            node = test if "::" in test else f"{TEST}::{test}"
             try:
                 path.write_text(original.replace(old, new))
                 result = run(node)
