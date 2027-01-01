@@ -722,6 +722,19 @@ def test_setup_market_revisit_remove_site_e2e(monkeypatch: pytest.MonkeyPatch) -
             "version": 3,
             "owner_id": f"revisit-reload-{vp}",
         }
+        # Case C: research uses bare hosts, one saved site has www and one has both aliases.
+        uid = f"revisit-alias-{vp}"
+        aliases = _make_setup_revisit_doc(
+            uid,
+            saved_competitors=[
+                {"name": "Cedar Studio", "url": "https://www.cedarstudio.test/"},
+                {"name": "Quiet Loom", "url": "https://quietloom.test"},
+            ],
+            similar_businesses=similar_items,
+        )
+        aliases["preferences"]["competitor_entries"][1]["url"] = "https://www.quietloom.test"
+        stores[uid] = {"document": aliases, "version": 3, "owner_id": uid}
+
         # Case B: Same-session revisit (starts unsaved -> Continue saves verified -> Back -> remove)
         stores[f"revisit-back-{vp}"] = {
             "document": _make_setup_revisit_doc(
@@ -793,6 +806,40 @@ with sync_playwright() as p:
         assert not errors, (vp_name, errors)
         ctx.close()
 
+        # Case C: an empty result keeps the pending edit on Market. A retry removes the
+        # actual stored addresses, preserving a new selection and another tab's addition.
+        ctx = browser.new_context(viewport={{"width": width, "height": height}})
+        uid = f"revisit-alias-{{vp_name}}"
+        ctx.add_cookies([{{"name": "muse_e2e_user", "value": uid, "url": BASE}}])
+        page = ctx.new_page()
+        page.route(lambda u: not u.startswith(BASE) and not u.startswith("data:"), lambda r: r.abort())
+        page.goto(BASE + "/welcome", wait_until="networkidle", timeout=20000)
+        page.wait_for_selector("#wkScreenMarket:not([hidden])", timeout=15000)
+        for site in ("sim-cedar", "sim-quiet"):
+            watch = page.locator(f'input[data-watch-similar="{{site}}"]')
+            assert watch.is_checked()
+            watch.uncheck()
+        page.locator('input[data-watch-similar="sim-moss"]').check()
+        other = ctx.request.put(BASE + "/api/v1/competitors/saved",
+            headers={{"X-Muse-Owner": uid}},
+            data={{"competitor_url": "https://fogcraft.test", "name": "Fog Craft"}})
+        assert other.ok
+        remove_calls = []
+        put_calls = []
+        page.on("request", on_req)
+        page.route("**/api/v1/competitors/saved/remove",
+                   lambda route: route.fulfill(status=200, json={{"removed": []}}), times=1)
+        page.click("#wkToAudiencesBtn")
+        page.wait_for_selector("#wkMarketError:visible", timeout=5000)
+        assert page.locator("#wkScreenMarket").is_visible()
+        assert put_calls == []
+        page.click("#wkToAudiencesBtn")
+        page.wait_for_selector("#wkScreenAudiences:not([hidden])", timeout=10000)
+        expected = ["https://www.cedarstudio.test/", "https://quietloom.test", "https://www.quietloom.test"]
+        assert remove_calls == [(uid, {{"urls": expected}})] * 2, remove_calls
+        assert [p["competitor_url"] for p in put_calls] == ["https://mossgoods.test"]
+        ctx.close()
+
         # Case B: First visit + same-session Back revisit
         ctx2 = browser.new_context(viewport={{"width": width, "height": height}})
         uid2 = f"revisit-back-{{vp_name}}"
@@ -855,6 +902,15 @@ print("SETUP_REVISIT_REMOVE_E2E_OK")
         )
 
         for vp in ("mobile", "desktop"):
+            doc = stores[f"revisit-alias-{vp}"]["document"]
+            for saved in (
+                doc["onboarding"]["competitors"],
+                doc["preferences"]["competitor_entries"],
+            ):
+                assert sorted(c["url"] for c in saved) == [
+                    "https://fogcraft.test",
+                    "https://mossgoods.test",
+                ]
             for prefix in ("revisit-reload", "revisit-back"):
                 uid = f"{prefix}-{vp}"
                 doc = stores[uid]["document"]
