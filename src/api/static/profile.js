@@ -19,6 +19,7 @@
   let syncSeq = 0;
   let lastModeKey = '';
   let currentUser = null;
+  let loadedOwner = '';
   let workspaceDoc = null;
   let workspaceVersion = 0;
   let profileData = null;
@@ -190,9 +191,9 @@
     node.hidden = !msg;
   }
 
-  function authHeaders() {
+  function authHeaders(ownerId = loadedOwner || currentUser?.id) {
     const h = { 'Content-Type': 'application/json' };
-    if (currentUser?.id) h['X-Muse-Owner'] = currentUser.id;
+    if (ownerId) h['X-Muse-Owner'] = ownerId;
     return h;
   }
 
@@ -206,13 +207,14 @@
     );
   }
 
-  function publishWorkspaceVersion(version, extra = {}) {
+  function publishWorkspaceVersion(version, extra = {}, ownerOverride = null) {
+    const owner = ownerOverride || currentUser?.id;
     const v = Number(version);
-    if (!currentUser?.id || !Number.isFinite(v) || v <= 0) return;
+    if (!owner || currentUser?.id !== owner || !Number.isFinite(v) || v <= 0) return;
     if (v > workspaceVersion) workspaceVersion = v;
     window.dispatchEvent(
       new CustomEvent('muse:workspace-version', {
-        detail: { owner: currentUser.id, version: workspaceVersion, ...extra },
+        detail: { owner, version: workspaceVersion, ...extra },
       })
     );
   }
@@ -646,47 +648,125 @@
     }
   }
 
-  async function removeCompetitors(urls) {
-    if (!currentUser?.id) return { ok: false, detail: 'Sign in first.' };
-    try {
-      const resp = await fetch('/api/v1/competitors/saved/remove', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: authHeaders(),
-        body: JSON.stringify({ urls }),
-      });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        return { ok: false, detail: typeof data?.detail === 'string' ? data.detail : 'We could not remove those sites right now.' };
-      }
-      const removedKeys = new Set(urls.map(compKey));
-      workspaceDoc = workspaceDoc || {};
-      if (data.onboarding) {
-        workspaceDoc.onboarding = data.onboarding;
-      } else if (Array.isArray(workspaceDoc.onboarding?.competitors)) {
-        workspaceDoc.onboarding.competitors = workspaceDoc.onboarding.competitors.filter(
-          (c) => c && typeof c === 'object' && !removedKeys.has(compKey(c.url))
-        );
-      }
-      if (Array.isArray(workspaceDoc.preferences?.competitor_entries)) {
-        workspaceDoc.preferences.competitor_entries = workspaceDoc.preferences.competitor_entries.filter(
-          (c) => c && typeof c === 'object' && !removedKeys.has(compKey(c.url))
-        );
-      }
-      if (Array.isArray(workspaceDoc.preferences?.watch?.competitor_urls)) {
-        workspaceDoc.preferences.watch.competitor_urls = workspaceDoc.preferences.watch.competitor_urls.filter(
-          (u) => !removedKeys.has(compKey(u))
-        );
-      }
-      if (data.version) {
-        publishWorkspaceVersion(data.version, {
-          competitorEntries: workspaceDoc?.preferences?.competitor_entries || null,
-        });
-      }
-      return { ok: true, removed: Array.isArray(data.removed) ? data.removed : [] };
-    } catch (_) {
-      return { ok: false, detail: 'We could not reach the server right now.' };
+  const VALID_COMP_ROLES = new Set(['similar_audience', 'price_reference', 'inspiration']);
+
+  function competitorEntriesForVersion(doc) {
+    const rawEntries = Array.isArray(doc?.preferences?.competitor_entries)
+      ? doc.preferences.competitor_entries.filter((c) => c && typeof c === 'object' && c.url)
+      : [];
+    if (rawEntries.length) {
+      return rawEntries.map((c) => ({
+        ...c,
+        role: VALID_COMP_ROLES.has(c.role) ? c.role : 'similar_audience',
+      }));
     }
+    return mergedCompetitors(doc).map((c) => ({
+      name: c.name || shortHost(c.url),
+      url: c.url,
+      role: VALID_COMP_ROLES.has(c.role) ? c.role : 'similar_audience',
+      rationale: c.rationale || '',
+      reason: c.reason || '',
+      selected: true,
+      ...(c.ad_library_page_id ? { ad_library_page_id: c.ad_library_page_id } : {}),
+    }));
+  }
+
+  async function removeCompetitors(urls, ownerOverride = null) {
+    const ownerAtStart = ownerOverride || loadedOwner || currentUser?.id || '';
+    if (!ownerAtStart) return { ok: false, detail: 'Sign in first.' };
+    const guard = window.museModes?.bindAsyncGuard?.();
+    const isCurrent = () => {
+      if (!ownerAtStart) return false;
+      if (currentUser?.id !== ownerAtStart) return false;
+      if (loadedOwner && loadedOwner !== ownerAtStart) return false;
+      if (guard && (guard.isSample || !guard.isCurrent())) return false;
+      const liveSnap = window.museAccount?.getSnapshot?.();
+      if (liveSnap && (liveSnap.user?.id || '') !== ownerAtStart) return false;
+      if (window.museModes?.isSampleMode?.()) return false;
+      return true;
+    };
+    if (!isCurrent()) return { ok: false, stale: true };
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetch('/api/v1/competitors/saved/remove', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: authHeaders(ownerAtStart),
+          body: JSON.stringify({ urls }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!isCurrent()) return { ok: false, stale: true };
+        if (resp.status === 409 && attempt === 0) {
+          let fresh = null;
+          if (typeof window.museAccount?.loadWorkspace === 'function') {
+            fresh = await window.museAccount.loadWorkspace(ownerAtStart).catch(() => null);
+          } else {
+            const wsResp = await fetch('/api/v1/account/workspace', {
+              credentials: 'same-origin',
+              cache: 'no-store',
+              headers: { 'X-Muse-Owner': ownerAtStart },
+            }).catch(() => null);
+            if (wsResp && wsResp.ok) {
+              fresh = await wsResp.json().catch(() => null);
+            }
+          }
+          if (!isCurrent()) return { ok: false, stale: true };
+          if (fresh && typeof fresh === 'object' && fresh.document) {
+            workspaceDoc = fresh.document;
+            const freshVer = Number(fresh.version);
+            if (Number.isFinite(freshVer) && freshVer > workspaceVersion) {
+              workspaceVersion = freshVer;
+            }
+            continue;
+          }
+        }
+        if (!resp.ok) {
+          return {
+            ok: false,
+            status: resp.status,
+            detail:
+              typeof data?.detail === 'string'
+                ? data.detail
+                : 'We could not remove those sites right now.',
+          };
+        }
+        const removedKeys = new Set(urls.map(compKey));
+        workspaceDoc = workspaceDoc || {};
+        if (data.onboarding) {
+          workspaceDoc.onboarding = data.onboarding;
+        }
+        if (Array.isArray(workspaceDoc.onboarding?.competitors)) {
+          workspaceDoc.onboarding.competitors = workspaceDoc.onboarding.competitors.filter(
+            (c) => c && typeof c === 'object' && !removedKeys.has(compKey(c.url))
+          );
+        }
+        if (Array.isArray(workspaceDoc.preferences?.competitor_entries)) {
+          workspaceDoc.preferences.competitor_entries =
+            workspaceDoc.preferences.competitor_entries.filter(
+              (c) => c && typeof c === 'object' && !removedKeys.has(compKey(c.url))
+            );
+        }
+        if (Array.isArray(workspaceDoc.preferences?.watch?.competitor_urls)) {
+          workspaceDoc.preferences.watch.competitor_urls =
+            workspaceDoc.preferences.watch.competitor_urls.filter(
+              (u) => !removedKeys.has(compKey(u))
+            );
+        }
+        if (data.version) {
+          publishWorkspaceVersion(
+            data.version,
+            { competitorEntries: competitorEntriesForVersion(workspaceDoc) },
+            ownerAtStart
+          );
+        }
+        return { ok: true, removed: Array.isArray(data.removed) ? data.removed : [] };
+      } catch (_) {
+        if (!isCurrent()) return { ok: false, stale: true };
+        return { ok: false, detail: 'We could not reach the server right now.' };
+      }
+    }
+    return { ok: false, detail: 'We could not remove those sites right now.' };
   }
 
   async function saveCompetitorNoteAndRole(comp, nextRationale, nextRole) {
@@ -836,6 +916,7 @@
     const oldNote = $('oldExampleCompetitorsNote');
     if (!listEl || !emptyEl) return;
 
+    const renderedOwner = loadedOwner || currentUser?.id || '';
     const competitors = mergedCompetitors(workspaceDoc);
     const oldExamples = competitors.filter(isOldExampleCompetitor);
     if (oldNote) {
@@ -849,9 +930,13 @@
             : `Remove these ${oldExamples.length} examples`;
         const rmBtn = el('button', { type: 'button', class: 'pf-btn pf-btn-outline pf-btn-sm' }, rmLabel);
         rmBtn.addEventListener('click', async () => {
+          if (!renderedOwner || currentUser?.id !== renderedOwner || (loadedOwner && loadedOwner !== renderedOwner)) {
+            return;
+          }
           rmBtn.disabled = true;
           rmBtn.textContent = 'Removing...';
-          const res = await removeCompetitors(oldExamples.map((c) => c.url));
+          const res = await removeCompetitors(oldExamples.map((c) => c.url), renderedOwner);
+          if (res.stale) return;
           if (res.ok) {
             const removedNames = joinNames(oldExamples.map((c) => c.name || shortHost(c.url)));
             setStatus('pfCompStatus', `Removed ${removedNames} from your watchlist.`);
@@ -951,7 +1036,6 @@
         { type: 'button', class: 'pf-btn pf-btn-outline pf-btn-sm pf-analyze-btn' },
         brief ? 'Re-analyze · 1 run' : 'Analyze competitor · 1 run'
       );
-      const renderedOwner = currentUser?.id;
       analyzeBtn.addEventListener('click', () => {
         if (renderedOwner === currentUser?.id) analyzeCompetitor(comp, analyzeBtn, briefPanel);
       });
@@ -963,6 +1047,38 @@
         comp.rationale ? 'Edit note' : 'Add note'
       );
       actions.appendChild(editNoteBtn);
+
+      const siteName = comp.name || shortHost(comp.url);
+      const removeBtn = el(
+        'button',
+        {
+          type: 'button',
+          class: 'pf-btn pf-btn-quiet pf-btn-sm pf-comp-remove-btn',
+          'aria-label': `Remove ${siteName}`,
+          'data-comp-remove': comp.url,
+        },
+        'Remove'
+      );
+      removeBtn.addEventListener('click', async () => {
+        if (!renderedOwner || currentUser?.id !== renderedOwner || (loadedOwner && loadedOwner !== renderedOwner)) {
+          return;
+        }
+        if (removeBtn.disabled) return;
+        removeBtn.disabled = true;
+        removeBtn.textContent = 'Removing...';
+        const res = await removeCompetitors([comp.url], renderedOwner);
+        if (res.stale) return;
+        if (res.ok) {
+          if (openBriefKey === compKey(comp.url)) openBriefKey = '';
+          setStatus('pfCompStatus', `${siteName} removed from your watchlist.`);
+          renderCompetitors();
+        } else {
+          removeBtn.disabled = false;
+          removeBtn.textContent = 'Remove';
+          setStatus('pfCompStatus', `We couldn't remove ${siteName}. Try again.`, true);
+        }
+      });
+      actions.appendChild(removeBtn);
 
       top.append(info, actions);
       li.appendChild(top);
@@ -1186,6 +1302,7 @@
       }
       lastModeKey = modeKey;
       if (modeState && modeState.isSample) {
+        loadedOwner = '';
         currentUser = null;
         workspaceDoc = null;
         workspaceVersion = 0;
@@ -1199,13 +1316,17 @@
       const prevOwnerId = currentUser?.id || '';
       currentUser = snap?.user || null;
       if (!currentUser?.id) {
+        loadedOwner = '';
         workspaceDoc = null;
         workspaceVersion = 0;
         profileData = null;
         renderGuestOrSample(false);
         return;
       }
-      if (prevOwnerId !== currentUser.id) workspaceVersion = 0;
+      if (prevOwnerId !== currentUser.id) {
+        loadedOwner = '';
+        workspaceVersion = 0;
+      }
 
       const ownerAtStart = currentUser.id;
       const wsPromise =
@@ -1227,6 +1348,7 @@
       // Profile owns its initial workspace read. Reuse it for the setup notice
       // even if the workspace would have loaded before this script ran.
       if (ws) window.museModes?.noteSetup?.(ownerAtStart, ws);
+      loadedOwner = ownerAtStart;
       workspaceDoc = ws?.document || {};
       const loadedVer = Number(prof?.version || ws?.version || 0);
       if (loadedVer > workspaceVersion) workspaceVersion = loadedVer;
@@ -1307,10 +1429,20 @@
     const nextId = nextUser?.id || '';
     const snapId = window.museAccount?.getSnapshot?.()?.user?.id || '';
     if (nextId && snapId === nextId) {
+      if (loadedOwner && loadedOwner !== nextId) {
+        loadedOwner = '';
+        currentUser = nextUser;
+        workspaceDoc = null;
+        workspaceVersion = 0;
+        profileData = null;
+      }
       syncProfilePage({ force: true });
     } else if (!nextId) {
+      loadedOwner = '';
+      currentUser = null;
       lastModeKey = '';
       workspaceDoc = null;
+      workspaceVersion = 0;
       profileData = null;
       window.museCampaignWorkspace?.clear?.();
       window.museVoiceEditor?.clear?.();
@@ -1321,6 +1453,9 @@
   if (window.museModes?.subscribe) {
     window.museModes.subscribe((modeState) => {
       if (!modeState || modeState.isLoading) return;
+      if (modeState.isSample || (loadedOwner && modeState.ownerId !== loadedOwner)) {
+        loadedOwner = '';
+      }
       const key = `${modeState.state || 'anon'}:${modeState.ownerId || ''}:${modeState.isSample ? 's' : 'o'}`;
       if (key !== lastModeKey) syncProfilePage();
     });
