@@ -50,8 +50,8 @@ def test_remove_site_assets_and_copy_guards() -> None:
     welcome_js = (STATIC / "welcome.js").read_text(encoding="utf-8")
 
     assert "profile.js?v=20270101-rm1" in profile_html
-    assert "welcome.js?v=20270101-rm1" in welcome_html
-    assert "welcome.js?v=20270101-rm1" in index_html
+    assert "welcome.js?v=20270101-count1" in welcome_html
+    assert "welcome.js?v=20270101-count1" in index_html
 
     assert "removed from your watchlist." in profile_js
     assert "We couldn't remove ${siteName}. Try again." in profile_js

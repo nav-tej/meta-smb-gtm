@@ -722,10 +722,6 @@ async def run_first_posts(
     )
 
     where = channel_label(cell.channel)
-    log_lines = [
-        f"Picked a post plan for {aud_name} on {where}",
-        f"Drafting 3 posts about {offer_title}",
-    ]
     active_client = client or get_meta_client()
     model_id = getattr(active_client, "spark_model", get_settings().muse_spark_model)
 
@@ -785,11 +781,10 @@ async def run_first_posts(
     )
 
     struct_by_id = {s.id: s for s in cell.structures}
-    raw_drafts = list(raw_out.drafts)
     drafts: list[VerifiedPostDraft] = []
 
-    for idx, slot in enumerate(slots):
-        raw_item = raw_drafts[idx] if idx < len(raw_drafts) else raw_drafts[-1]
+    # A short response still has useful posts. Never fill missing slots by cloning a draft.
+    for idx, (slot, raw_item) in enumerate(zip(slots, raw_out.drafts, strict=False)):
         # Keep the model's structure_id only when it matches this slot, so two drafts never
         # claim the same structure unless their slots share one.
         chosen_sid = (
@@ -855,12 +850,13 @@ async def run_first_posts(
     drafts = draft_variety.dedupe_draft_sentences(drafts)
 
     when = _today_iso()
+    count = "1 draft" if len(drafts) == 1 else f"{len(drafts)} drafts"
     summary_card = SellerMemoryEntry(
         id="setup-run-first-posts",
         key="posts.first_week",
         label="Your first posts",
-        title=f"3 drafts for {aud_name} on {where}"[:200],
-        value=f"3 drafts about {offer_title}"[:800],
+        title=f"{count} for {aud_name} on {where}"[:200],
+        value=f"{count} about {offer_title}"[:800],
         kind="interpretation",
         scope="campaign",
         source="setup_run",
@@ -877,7 +873,12 @@ async def run_first_posts(
             "draft_ids": [d.id for d in drafts],
         },
     )
-    log_lines.append(f"Ready: 3 drafts about {offer_title}")
+    posts = "1 post" if len(drafts) == 1 else f"{len(drafts)} posts"
+    log_lines = [
+        f"Picked a post plan for {aud_name} on {where}",
+        f"Drafting {posts} about {offer_title}",
+        f"Ready: {count} about {offer_title}",
+    ]
 
     resolved_memory_updates = _resolve_memory_refs(raw_out.memory_updates, request.refs)
 
