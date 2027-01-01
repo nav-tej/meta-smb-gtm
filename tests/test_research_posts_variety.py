@@ -354,30 +354,21 @@ def test_dedupe_promotes_caption_sentence_when_hook_repeats_and_enough_sentences
 @pytest.mark.parametrize(
     "sentence",
     [
+        "Each bowl ships safely.",
+        "Ready to start today?",
+        "Small batches sell fast!",
+        'She said, "This bowl holds tea."',
+        "(This bowl holds fourteen ounces.)",
+        "[Each edition is numbered by hand.]",
+        'Buyers ask, "Does this fit?"',
+        "(Read the full guide first!)",
         "Most B2B teams hire sales reps before fixing their pipeline.",
-        "Hiring another rep rarely fixes a broken GTM motion.",
         "Where does your reporting lose visibility between marketing and sales?",
         "I painted this canvas in three quiet layers over the weekend.",
-        "Every mug comes out of the kiln a little different.",
-        "This stoneware bowl holds fourteen ounces of morning tea.",
-        "This painting brings warm color to a quiet entryway.",
-        "We build one GTM plan across sales and marketing.",
-        "Pipeline stalls when marketing and sales track different stages.",
-        "Launches slip when messaging is vague across teams.",
-        "Stop guessing which channel brings in steady client inquiries.",
         "It's easier to sell one clear offer than five vague ones.",
-        "Readers often ask where the lighthouse story first began.",
         "Don't hire a full team before your offer lands.",
-        "I glaze each bowl by hand before the second firing.",
-        "This print fits neatly into a standard oak frame.",
-        "Check your funnel definitions before your next quarterly review.",
-        "My clients asked why their quarterly forecast kept slipping.",
-        "Most founders wait too long to write down their sales process.",
-        "Small teams need one shared pipeline view.",
-        "Buyers look for one clear detail before messaging.",
-        "My readers love quiet mysteries set near the coast.",
-        "This studio prints every edition by hand.",
-        "Every launch needs one clear plan.",
+        "Ce bol en gres tient chaud.",
+        "Esta taza artesanal sale del horno.",
     ],
 )
 def test_is_full_sentence_accepts_real_complete_openings(sentence: str) -> None:
@@ -387,30 +378,27 @@ def test_is_full_sentence_accepts_real_complete_openings(sentence: str) -> None:
 @pytest.mark.parametrize(
     "fragment",
     [
-        "Warm ochre glaze on raw stoneware.",
-        "Hand-painted stoneware bowl in warm gold.",
-        "A quiet gift for a cozy reading corner.",
-        "Fractional Revenue Ops Sprint for B2B teams.",
-        "A common myth about fractional marketing leaders.",
-        "Clear GTM plan for growing software teams.",
-        "Original stoneware mug with matte cream glaze.",
-        "Quick question on your quarterly reporting:",
-        "Why most product launches stall before week two",
+        "",
+        "   ",
+        "Sold.",
+        "Why wait?",
         "I painted it.",
         "Fresh kiln pull.",
-        "Speckled stoneware mug on a wooden table.",
-        "Your next step for predictable B2B leads.",
-        "Print on heavy cotton rag archival paper.",
-        "Behind the scenes in my small ceramic studio.",
-        "A fresh look at your quarterly sales reports.",
-        "Solid oak frame with a warm satin finish.",
-        "One concrete detail about this hand-thrown bowl.",
+        "New in stock!",
+        "Hand-thrown ceramic mug.",
+        "It's ready now.",
+        "Quick question on your quarterly reporting:",
+        "Why most product launches stall before week two",
+        "Why this stoneware bowl warms a quiet morning table",
         "Morning light on fresh glaze...",
-        "New studio prints on archival cotton paper.",
-        "Quarterly sales reports for growing SaaS teams.",
-        "Canvas print for a quiet living room.",
-        "RevOps audit for growing software teams.",
-        "One clear way to fix your sales funnel.",
+        '"Morning light on fresh glaze..."',
+        "Morning light on fresh glaze\u2026",
+        "Most teams lose pipeline clarity,",
+        "Pipeline handoffs for growing SaaS teams;",
+        "New studio prints for quiet rooms)",
+        '"A quick look inside the kiln"',
+        "#stoneware #ceramics #teabowl #pottery.",
+        "Heading without closing punctuation\nThis second line is a complete sentence.",
     ],
 )
 def test_is_full_sentence_rejects_fragments(fragment: str) -> None:
@@ -418,9 +406,9 @@ def test_is_full_sentence_rejects_fragments(fragment: str) -> None:
 
 
 def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
-    # 1. Fragment hook + full-sentence next line + remaining caption prose -> drop fragment.
+    # 1. Under-4-words hook + full-sentence next line + remaining caption prose -> drop fragment.
     hook, cap, flagged = draft_variety.fix_fragment_opening(
-        "Warm ochre glaze on raw stoneware.",
+        "New kiln batch.",
         "I threw this bowl by hand in my studio.\n\nEach coat dries overnight.",
         fallback_hook="Terracotta Tea Bowl",
     )
@@ -428,17 +416,17 @@ def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
     assert hook == "I threw this bowl by hand in my studio."
     assert cap == "Each coat dries overnight."
 
-    # 2. Fragment hook + fragment next line -> keep draft and record fragment_opening.
+    # 2. Fragment hook + unpunctuated next line -> keep draft and record fragment_opening.
     hook2, cap2, flagged2 = draft_variety.fix_fragment_opening(
         "Fresh kiln pull.",
-        "Wheel-thrown clay in warm ochre.\n\nI test every glaze twice.",
+        "Wheel-thrown clay in warm ochre\n\nI test every glaze twice.",
         fallback_hook="Terracotta Tea Bowl",
     )
     assert flagged2 is True
     assert hook2 == "Fresh kiln pull."
-    assert cap2 == "Wheel-thrown clay in warm ochre.\n\nI test every glaze twice."
+    assert cap2 == "Wheel-thrown clay in warm ochre\n\nI test every glaze twice."
 
-    # 3. Fragment hook + only one sentence in caption -> keep draft (caption cannot empty) + flag.
+    # 3. No-closing-punctuation hook + only one sentence in caption -> keep draft + flag.
     hook3, cap3, flagged3 = draft_variety.fix_fragment_opening(
         "Why this bowl warms a room",
         "I threw this tea bowl on the wheel before sunrise.",
@@ -448,9 +436,9 @@ def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
     assert hook3 == "Why this bowl warms a room"
     assert cap3 == "I threw this tea bowl on the wheel before sunrise."
 
-    # 4. Multi-line raw hook with fragment on line 1 and full sentence on line 2 -> drop line 1.
+    # 4. Multi-line raw hook with no closing punctuation before line break -> drop line 1.
     hook4, cap4, flagged4 = draft_variety.fix_fragment_opening(
-        "Morning kiln pull\nI glazed this stoneware bowl before sunrise.",
+        "Why this bowl fits a quiet table\nI glazed this stoneware bowl before sunrise.",
         "Warm ochre pigment softens a quiet table.",
         fallback_hook="Terracotta Tea Bowl",
     )
@@ -469,6 +457,26 @@ def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
     assert flagged5 is True
     assert hook5 == "Fresh kiln pull."
     assert cap5.startswith("I built this detailed stoneware bowl")
+
+    # 6. 4-word opening ending with closing quote or bracket is kept as a complete sentence.
+    hook6, cap6, flagged6 = draft_variety.fix_fragment_opening(
+        'Buyers ask, "Does this fit?"',
+        "Each bowl holds fourteen ounces.\n\nThe matte finish washes easily.",
+        fallback_hook="Terracotta Tea Bowl",
+    )
+    assert flagged6 is False
+    assert hook6 == 'Buyers ask, "Does this fit?"'
+    assert cap6 == "Each bowl holds fourteen ounces.\n\nThe matte finish washes easily."
+
+    # 7. Opening sentence followed by a second line in raw_hook is preserved when line 1 is full.
+    hook7, cap7, flagged7 = draft_variety.fix_fragment_opening(
+        "Each bowl ships safely.\nReady for morning tea",
+        "The matte glaze dries overnight.",
+        fallback_hook="Terracotta Tea Bowl",
+    )
+    assert flagged7 is False
+    assert hook7 == "Each bowl ships safely. Ready for morning tea"
+    assert cap7 == "The matte glaze dries overnight."
 
 
 # ---------- 4. End-to-end Call 2 service on all three synthetic fixture shapes ----------
@@ -567,14 +575,14 @@ async def test_call2_art_shop_fragment_openings_and_three_structure_id_lock() ->
         "gift-idea-cta",
     ]
 
-    # Draft 1: no-verb fragment dropped; next line promoted; hashtags preserved.
+    # Draft 1: under-4-words fragment dropped; next line promoted; hashtags preserved.
     assert result.drafts[0].hook == "I threw this terracotta tea bowl by hand in my garage studio."
     assert result.drafts[0].caption == (
         "The matte finish catches soft light on a kitchen shelf.\n\n#stoneware #ceramics #teabowl"
     )
     assert result.drafts[0].fragment_opening is False
 
-    # Draft 2: short fragment followed by a fragment line -> kept and flagged.
+    # Draft 2: short fragment followed by an unpunctuated line -> kept and flagged.
     assert result.drafts[1].hook == "Fresh kiln pull."
     assert result.drafts[1].fragment_opening is True
 
@@ -595,20 +603,20 @@ def test_setup_posts_step_saves_variety_results_without_extra_call_and_quality_w
 ) -> None:
     case = _load_cases()["services_repeated_sentence"]
     entries = _services_entries(case)
-    # Also include an art-style fragment in draft 1's raw hook with a clean next sentence so both
-    # variety checks exercise through POST /api/v1/setup/posts.
+    # Also include a no-closing-punctuation fragment in draft 1's raw hook with a clean next
+    # sentence so both variety checks exercise through POST /api/v1/setup/posts.
     raw_drafts = json.loads(json.dumps(case["raw_drafts_with_floor"]))
-    raw_drafts[0]["hook"] = "Pipeline handoffs for growing SaaS teams."
+    raw_drafts[0]["hook"] = "Pipeline handoffs for growing SaaS teams"
     raw_drafts[0]["caption"] = (
         "Most seed-stage teams lose pipeline clarity between marketing and sales.\n\n"
         "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\n"
         "We document one stage map before adding another sales rep."
     )
-    # Draft 2 gets an unfixable fragment opening (caption's next line is also a fragment) while
-    # still having enough sentences for dedupe to remove the repeated line.
+    # Draft 2 gets an unfixable fragment opening (caption's next line has no closing punctuation)
+    # while still having enough sentences for dedupe to remove the repeated line.
     raw_drafts[1]["hook"] = "Forecast myth:"
     raw_drafts[1]["caption"] = (
-        "Extra reps without clear stages.\n\n"
+        "Extra reps without clear stages\n\n"
         "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\n"
         "Clean stage definitions make weekly reviews faster without extra headcount."
     )

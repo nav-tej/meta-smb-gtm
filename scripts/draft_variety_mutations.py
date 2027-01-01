@@ -124,17 +124,27 @@ CASES: list[tuple[str, str, str, str, str]] = [
         "tests/test_research_posts_variety.py",
     ),
     (
-        "fragment rule: skip verb requirement when checking full-sentence openings",
+        "fragment rule: weaken 4-word opening floor to 3 words",
         "src/services/draft_variety.py",
-        """    return (
-        word_count(cleaned) >= MIN_OPENING_WORDS
-        and has_closing_punctuation(cleaned)
-        and has_verb(cleaned)
-    )""",
-        """    return (
-        word_count(cleaned) >= MIN_OPENING_WORDS
-        and has_closing_punctuation(cleaned)
-    )""",
+        "MIN_OPENING_WORDS = 4",
+        "MIN_OPENING_WORDS = 3",
+        "tests/test_research_posts_variety.py",
+    ),
+    (
+        "fragment rule: skip closing punctuation check on openings",
+        "src/services/draft_variety.py",
+        "    return word_count(first) >= MIN_OPENING_WORDS and has_closing_punctuation(first)",
+        "    return word_count(first) >= MIN_OPENING_WORDS",
+        "tests/test_research_posts_variety.py",
+    ),
+    (
+        "fragment rule: reject closing quote or bracket after sentence punctuation",
+        "src/services/draft_variety.py",
+        (
+            "_CLOSING_PUNCT_RE = re.compile("
+            'r"(?:(?<!\\.)\\.|[!?])[\\"\'\\u201d\\u2019)\\]\\}\\u00bb]*$")'
+        ),
+        '_CLOSING_PUNCT_RE = re.compile(r"(?:(?<!\\.)\\.|[!?])$")',
         "tests/test_research_posts_variety.py",
     ),
     (

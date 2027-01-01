@@ -13,7 +13,8 @@
 
 2. **Deterministic sentence dedupe and fragment-opening checks (`src/services/draft_variety.py`, `src/models/research_posts.py`, `src/services/research_posts.py`):**
    - Added additive boolean fields `repeated_line: bool = False` and `fragment_opening: bool = False` to `VerifiedPostDraft` (older saved drafts without these fields validate with `False`).
-   - **Full-sentence openings (`fix_fragment_opening`):** detects fragment openings (under four words, no closing sentence punctuation `.` / `!` / `?` before the next line, or no finite verb). When a fragment opening is followed by a complete sentence (either a later line/sentence in the raw hook, or the first prose sentence of the caption while leaving at least one prose sentence in the caption and staying within the 240-character hook limit), the fragment is dropped and the next sentence becomes the opening. Otherwise the draft is kept intact and `fragment_opening=True` is recorded.
+   - **Full-sentence openings (`fix_fragment_opening`):** detects fragment openings under the revision 2 rule: fewer than 4 words, or no closing punctuation (`.`, `!`, `?`, optionally followed by a closing quote or bracket) before the next line. When a fragment opening is followed by a complete sentence (either a later line/sentence in the raw hook, or the first prose sentence of the caption while leaving at least one prose sentence in the caption and staying within the 240-character hook limit), the fragment is dropped and the next sentence becomes the opening. Otherwise the draft is kept intact and `fragment_opening=True` is recorded.
+   - **Revision 2 cleanup (`src/services/draft_variety.py`, 341 lines):** deleted `has_verb`, all hand-written English word lists (`_STRICT_VERBS`, `_VERB_LEANING_*`, `_NOUN_LEANING_*`, `_CONTEXT_VERBS_*`, subject/determiner/preposition/clause/`_NON_VERB_ED` lists), and every helper only they used (`_TOKEN_RE`, `_is_verb_contraction`, `_is_plural_subject`). Kept sentence splitting (including `_ABBREVIATIONS` solely for `split_line_sentences`), normalization, dedupe with its two-sentence floor, `fix_fragment_opening`, and `find_repeated_sentence`.
    - **No sentence twice (`dedupe_draft_sentences`):** normalizes prose sentences across case, spacing, and punctuation (`normalize_sentence`), ignoring hashtag-only lines. A sentence appearing in more than one draft stays in the first draft and is removed from later drafts only when the later draft still has at least two prose sentences remaining (with non-empty hook and caption). Otherwise the draft is kept intact and `repeated_line=True` is recorded.
    - **No extra paid call:** setup still makes at most two calls under the exact same caps, leases, and cost bounds (`test_call2_worst_case_fits_its_setup_lease_and_with_call1_the_ceiling`, `test_estimated_cost_bound_fits_reservation`, and `test_two_attempt_worst_case_fits_setup_reservation_for_both_calls` all pass). No retry is ever made to fix variety. `post_suggestions.validate` is untouched.
 
@@ -21,7 +22,8 @@
    - Reports `repeated_line=True` on `first_posts[i].repeated_line` (showing the repeated sentence matched against earlier drafts) and `fragment_opening=True` on `first_posts[i].fragment_opening` (showing the kept opening) with severity `soft` (warnings), never `hard` (failures).
 
 4. **Tests and fixtures (`tests/fixtures/research_posts/variety_cases.json`, `tests/test_research_posts_variety.py`, `tests/test_research_run_step_b.py`):**
-   - Added synthetic fixtures covering all three shapes (no real seller text): a services seller on a 2-structure cell (`linkedin.post.leads`) repeating a services sentence (both removable and hitting the 2-sentence floor), all five 2-structure cells plus the 3-structure cell, and an art shop (`instagram.feed.sales`) with all three fragment-opening shapes.
+   - Added synthetic fixtures covering all three shapes (no real seller text): a services seller on a 2-structure cell (`linkedin.post.leads`) repeating a services sentence (both removable and hitting the 2-sentence floor), all five 2-structure cells plus the 3-structure cell, and an art shop (`instagram.feed.sales`) with fragment openings.
+   - **Revision 2 fixture and test updates:** removed cases that only the deleted verb test caught (`"Warm ochre glaze on raw stoneware."` and `"Wheel-thrown clay in warm ochre."` in `variety_cases.json`, `"Pipeline handoffs for growing SaaS teams."` and `"Extra reps without clear stages."` in the setup API test, and 18 verbless multi-word noun phrases ending with a period in `test_is_full_sentence_rejects_fragments`). Replaced them with under-4-words and missing-closing-punctuation cases, plus direct checks for the 4-word boundary, closing quotes/brackets, ellipsis/colon/comma/semicolon endings, line breaks, and non-English openings.
    - Updated the single assertion in `tests/test_research_run_step_b.py` that previously expected all three LinkedIn drafts to share only two angles (`client_problem` and `belief_vs_reality`), now asserting all three distinct angles (`client_problem`, `belief_vs_reality`, `question`).
 
 ## Before and after on each synthetic fixture
@@ -58,16 +60,16 @@
 ### Fixture 3: Art shop fragment openings (`art_fragment_openings`, `instagram.feed.sales`, `linenclay.test`)
 
 - **Synthetic input (`raw_drafts`, model also claims `scene-detail-cta` on all three drafts):**
-  - Draft 1: no-verb opening `"Warm ochre glaze on raw stoneware."`, caption starts with `"I threw this terracotta tea bowl by hand in my garage studio."` followed by a second prose sentence and hashtags.
-  - Draft 2: under-four-words opening `"Fresh kiln pull."`, caption starts with another fragment `"Wheel-thrown clay in warm ochre."` followed by a full sentence and hashtags.
+  - Draft 1: under-four-words opening `"New kiln batch."`, caption starts with `"I threw this terracotta tea bowl by hand in my garage studio."` followed by a second prose sentence and hashtags. (Replaced revision 1's verb-only opening `"Warm ochre glaze on raw stoneware."`.)
+  - Draft 2: under-four-words opening `"Fresh kiln pull."`, caption starts with an unpunctuated line `"Wheel-thrown clay in warm ochre"` followed by a full sentence and hashtags. (Updated from revision 1's verb-only `"Wheel-thrown clay in warm ochre."`.)
   - Draft 3: no-closing-punctuation opening `"Why this stoneware bowl warms a quiet morning table"`, caption starts with `"Each bowl sits comfortably in two hands for afternoon tea."` followed by a second prose sentence and hashtags.
 - **Before:**
   - All three drafts kept `structure_id="scene-detail-cta"` (and `lineage_tag["variant_id"]="scene-detail-cta"`).
   - All three drafts kept their fragment openings verbatim with no warning.
 - **After:**
   - Saved `structure_id` and `lineage_tag["variant_id"]` are locked to the three slots: `scene-detail-cta`, `story-proof-cta`, `gift-idea-cta`.
-  - Draft 1 drops `"Warm ochre glaze on raw stoneware."`, promotes `"I threw this terracotta tea bowl by hand in my garage studio."` to `hook`, keeps `"The matte finish catches soft light on a kitchen shelf.\n\n#stoneware #ceramics #teabowl"` as `caption`, and sets `fragment_opening=False`.
-  - Draft 2 sees that the next line (`"Wheel-thrown clay in warm ochre."`) is also a fragment, so it keeps the draft intact and sets `fragment_opening=True`.
+  - Draft 1 drops `"New kiln batch."`, promotes `"I threw this terracotta tea bowl by hand in my garage studio."` to `hook`, keeps `"The matte finish catches soft light on a kitchen shelf.\n\n#stoneware #ceramics #teabowl"` as `caption`, and sets `fragment_opening=False`.
+  - Draft 2 sees that the next line (`"Wheel-thrown clay in warm ochre"`) lacks closing punctuation before the line break, so it keeps the draft intact and sets `fragment_opening=True`.
   - Draft 3 drops `"Why this stoneware bowl warms a quiet morning table"`, promotes `"Each bowl sits comfortably in two hands for afternoon tea."` to `hook`, keeps the second sentence and hashtags in `caption`, and sets `fragment_opening=False`.
   - `scripts/research_quality_check.py` reports `first_posts[2].fragment_opening` with severity `soft` (0 hard failures).
 
@@ -77,25 +79,25 @@
 ```bash
 /Users/nav/meta-smb-gtm/.venv/bin/ruff check . && /Users/nav/meta-smb-gtm/.venv/bin/ruff format --check .
 ```
-Result: `All checks passed!` and `731 files already formatted`.
+Result: `All checks passed!` and `733 files already formatted`.
 
 ### 2. Targeted pytest suites (new tests, `test_research_posts*.py`, setup posts suites, `test_post_suggestions.py`, and tests for every changed file)
 ```bash
 NO_PROXY=127.0.0.1,localhost PYTHONDONTWRITEBYTECODE=1 /Users/nav/meta-smb-gtm/.venv/bin/python -m pytest -q tests/test_research_posts_variety.py tests/test_research_run_step_b.py tests/test_research_run_review.py tests/test_research_quality_check.py tests/test_call2_answers.py tests/test_post_suggestions.py tests/test_draft_angles.py tests/test_setup_billed_failures.py tests/test_setup_daily_pool.py tests/test_setup_per_run_draft_ids.py tests/test_setup_post_posted.py tests/test_setup_run_ledger.py tests/test_setup_smooth.py tests/test_setup_goal.py tests/test_playbooks.py tests/test_campaign_draft_variety.py tests/test_growth_memory_p1_wiring.py
 ```
-Result: `491 passed in 14.77s` (0 failed, 0 skipped).
+Result: `479 passed in 14.50s` (0 failed, 0 skipped).
 
 ### 3. Secrets check
 ```bash
 NO_PROXY=127.0.0.1,localhost PYTHONDONTWRITEBYTECODE=1 /Users/nav/meta-smb-gtm/.venv/bin/python -m pytest -q tests/test_no_secrets_committed.py
 ```
-Result: `3 passed in 1.26s`.
+Result: `3 passed in 1.13s`.
 
 ### 4. Isolated mutation checks (`scripts/draft_variety_mutations.py`)
 ```bash
 NO_PROXY=127.0.0.1,localhost PYTHONDONTWRITEBYTECODE=1 /Users/nav/meta-smb-gtm/.venv/bin/python scripts/draft_variety_mutations.py
 ```
-Result: `Baseline: 63 passed in 0.46s`, **`Caught 10/10 mutations`**:
+Result: `Baseline: 51 passed in 0.45s`, **`Caught 12/12 mutations`**:
 1. `slot shape: reuse slot 1 shape for third draft on two-structure cells` (`src/services/research_posts.py`) -> caught.
 2. `structure_id rule: accept any valid cell structure_id instead of slot match` (`src/services/research_posts.py`) -> caught.
 3. `dedupe: skip cross-draft sentence deduplication` (`src/services/research_posts.py`) -> caught.
@@ -104,8 +106,10 @@ Result: `Baseline: 63 passed in 0.46s`, **`Caught 10/10 mutations`**:
 6. `two-sentence floor: keep draft without recording repeated_line` (`src/services/draft_variety.py`) -> caught.
 7. `two-sentence floor: count hashtags as prose sentences and drop below two sentences` (`src/services/draft_variety.py`) -> caught.
 8. `fragment rule: do not drop fragment opening when next line is a full sentence` (`src/services/draft_variety.py`) -> caught.
-9. `fragment rule: skip verb requirement when checking full-sentence openings` (`src/services/draft_variety.py`) -> caught.
-10. `quality check: emit repeated_line as hard failure instead of soft warning` (`scripts/research_quality_check.py`) -> caught.
+9. `fragment rule: weaken 4-word opening floor to 3 words` (`src/services/draft_variety.py`) -> caught.
+10. `fragment rule: skip closing punctuation check on openings` (`src/services/draft_variety.py`) -> caught.
+11. `fragment rule: reject closing quote or bracket after sentence punctuation` (`src/services/draft_variety.py`) -> caught.
+12. `quality check: emit repeated_line as hard failure instead of soft warning` (`scripts/research_quality_check.py`) -> caught.
 
 Importing `scripts.draft_variety_mutations` does nothing (verified in `test_mutation_script_does_nothing_when_imported`).
 
@@ -114,7 +118,7 @@ Importing `scripts.draft_variety_mutations` does nothing (verified in `test_muta
 - **Full gate (`make check`, browser audits, Node contracts):** left for the coordinator per the brief.
 - **Growth memory seeding on 2-structure cells:** `growth_memory.seed_from_setup` maps setup drafts to initial experiments via `ANGLE_BY_STRUCTURE.get(structure_id)` rather than `draft["angle"]`, so on a 2-structure cell it still seeds 2 starter experiments (preserving `tests/test_growth_memory_p1_wiring.py`). If the coordinator wants draft 3's distinct angle seeded as a third starter experiment, that is a separate growth-memory decision.
 - **Playbook `structure_id` on 2-structure cells:** because `data/playbooks/*.json` and `playbooks.lineage_tag` require a real structure id from the cell, draft 3 on a 2-structure cell still carries `structs[0].id` as its `structure_id` and `lineage_tag["variant_id"]`, while carrying its own distinct `angle`, `structure_name`, `opening_move`, and `steps`. Adding a true third reviewed structure to each 2-structure cell remains a future playbook v3 PR.
-- **Heuristic verb detection limits:** `draft_variety.has_verb` uses a deterministic stdlib English verb/context check (no NLP package). Rare irregular verbs or non-English openings could still be flagged as `fragment_opening` (soft warning only, never blocking or dropping text when the next line is not a full sentence).
+- **Scope of the structural fragment check:** by design (revision 2), the deterministic check flags openings under 4 words or missing closing punctuation before the next line, and does not check English grammar or verbs. A 4+ word verbless caption label ending with a period is left to Call 2's prompt instruction rather than brittle English word lists.
 - **What an approved live check should look for (coordinator asks Nav first; no live calls were run here):**
   1. **Consultant on `linkedin.post.leads` (2-structure cell):** verify all three drafts open with different moves (client problem, myth vs reality, direct question), carry three distinct `angle` values (`client_problem`, `belief_vs_reality`, `question`) and three distinct `structure_name` labels, do not repeat the same services sentence across drafts, and stay at 2 calls total under $0.25 with `post_suggestions` still populated.
   2. **Art shop on `instagram.feed.sales` (3-structure cell):** verify all three drafts carry three distinct `structure_id` values (`scene-detail-cta`, `story-proof-cta`, `gift-idea-cta`), open with complete sentences (no fragment labels), keep hashtags intact, and trigger zero hard flags in `scripts/research_quality_check.py`.
