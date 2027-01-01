@@ -1,0 +1,97 @@
+{
+  "services_repeated_sentence": {
+    "business_name": "Cedar Ops Advisory",
+    "creator_kind": "services",
+    "channel": "linkedin",
+    "goal": "leads",
+    "offer_title": "Fractional Revenue Ops Sprint",
+    "offer_url": "https://cedarops.test/sprint",
+    "audience": {
+      "id": "aud-ops-leaders",
+      "name": "Seed-stage SaaS founders",
+      "what_to_make": "Share a clear teardown of pipeline handoffs",
+      "why_they_buy": "They want reliable reporting before hiring a full team",
+      "fit_signs": ["Runs a B2B software company", "Forecast numbers conflict across tools"],
+      "where_they_are": "LinkedIn",
+      "source_url": "https://cedarops.test/sprint"
+    },
+    "raw_drafts_removable": [
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "Most seed-stage teams lose pipeline clarity between marketing and sales.",
+        "caption": "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\nWe document one stage map before adding another sales rep.",
+        "cta": "If this sounds like your team, message me or book a call (link in my profile)"
+      },
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "Many founders believe hiring another rep fixes a slow forecast.",
+        "caption": "  i run a fractional revenue ops sprint for b2b software founders! \n\nClean stage definitions make weekly reviews faster without extra headcount.",
+        "cta": "If this sounds like your team, message me or book a call (link in my profile)"
+      },
+      {
+        "structure_id": "myth-reality",
+        "hook": "Where does your reporting lose track of qualified buyers?",
+        "caption": "I run a Fractional Revenue Ops Sprint, for B2B software founders?\n\nWrite down one exit rule per stage so everyone reads the same funnel.",
+        "cta": "End with one question readers can answer from experience"
+      }
+    ],
+    "raw_drafts_with_floor": [
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "Most seed-stage teams lose pipeline clarity between marketing and sales.",
+        "caption": "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\nWe document one stage map before adding another sales rep.",
+        "cta": "If this sounds like your team, message me or book a call (link in my profile)"
+      },
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "Many founders believe hiring another rep fixes a slow forecast.",
+        "caption": "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\nClean stage definitions make weekly reviews faster without extra headcount.",
+        "cta": "If this sounds like your team, message me or book a call (link in my profile)"
+      },
+      {
+        "structure_id": "problem-change-lesson",
+        "hook": "Where does your reporting lose track of qualified buyers?",
+        "caption": "I run a Fractional Revenue Ops Sprint for B2B software founders.",
+        "cta": "End with one question readers can answer from experience"
+      }
+    ]
+  },
+  "art_fragment_openings": {
+    "business_name": "Linen Clay Studio",
+    "creator_kind": "art",
+    "channel": "instagram",
+    "goal": "sales",
+    "offer_title": "Terracotta Tea Bowl",
+    "offer_url": "https://linenclay.test/shop/tea-bowl",
+    "photo_url": "https://linenclay.test/images/tea-bowl.webp",
+    "audience": {
+      "id": "aud-home-collectors",
+      "name": "Home ceramic collectors",
+      "what_to_make": "Show the bowl in soft morning kitchen light",
+      "why_they_buy": "They collect handmade pieces they use every day",
+      "fit_signs": ["Enjoys wheel-thrown pottery", "Prefers matte natural glazes"],
+      "where_they_are": "Instagram",
+      "source_url": "https://linenclay.test/shop/tea-bowl"
+    },
+    "raw_drafts": [
+      {
+        "structure_id": "scene-detail-cta",
+        "hook": "New kiln batch.",
+        "caption": "I threw this terracotta tea bowl by hand in my garage studio.\n\nThe matte finish catches soft light on a kitchen shelf.\n\n#stoneware #ceramics #teabowl",
+        "cta": "Shop it: link in bio"
+      },
+      {
+        "structure_id": "scene-detail-cta",
+        "hook": "Fresh kiln pull.",
+        "caption": "Warm ochre clay.\n\nI test every glaze twice before opening a small batch.\n\n#handmadepottery #ceramicstudio",
+        "cta": "Shop it: link in bio"
+      },
+      {
+        "structure_id": "scene-detail-cta",
+        "hook": "Why this stoneware bowl warms a quiet morning table",
+        "caption": "Each bowl sits comfortably in two hands for afternoon tea.\n\nYou can pair it with a matching linen coaster for a housewarming gift.\n\n#potterygift #stonewarebowl",
+        "cta": "Shop it: link in bio"
+      }
+    ]
+  }
+}
