@@ -110,6 +110,201 @@ def test_late_research_response_is_never_rendered_or_saved_for_new_owner() -> No
     subprocess.run(["node", str(Path(__file__).with_name("research_owner.cjs"))], check=True)
 
 
+def test_home_live_brief_binds_owner_and_ignores_late_response_after_switch() -> None:
+    import shutil
+    import socket
+    import sys
+    import textwrap
+    import threading
+    import time
+
+    import uvicorn
+
+    from src.api.main import app as main_app
+
+    python_bin = next(
+        (
+            cand
+            for cand in (sys.executable, "/usr/bin/python3", shutil.which("python3") or "")
+            if cand
+            and Path(cand).exists()
+            and subprocess.run(
+                [cand, "-c", "import playwright.sync_api"],
+                capture_output=True,
+                check=False,
+            ).returncode
+            == 0
+        ),
+        None,
+    )
+    if not python_bin:
+        pytest.skip("Playwright runtime not installed")
+
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    server = uvicorn.Server(
+        uvicorn.Config(main_app, host="127.0.0.1", port=port, log_level="error")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    for _ in range(50):
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                break
+        except OSError:
+            time.sleep(0.05)
+
+    base = f"http://127.0.0.1:{port}"
+    script = textwrap.dedent(
+        f"""
+        import json
+        from playwright.sync_api import sync_playwright
+
+        BASE = {base!r}
+        USER_A = {{"id": "user-a", "email": "a@example.test", "email_verified": True}}
+        USER_B = {{"id": "user-b", "email": "b@example.test", "email_verified": True}}
+        PEER = "https://peer-shared.example"
+
+        def doc_for(name):
+            return {{
+                "onboarding": {{
+                    "business_name": name,
+                    "business_type": "products",
+                    "website_url": "https://" + name.lower().replace(" ", "") + ".example",
+                    "completed_at": "2026-12-20T00:00:00Z",
+                    "competitors": [{{"name": "Peer Shop", "url": PEER}}],
+                }},
+                "preferences": {{
+                    "competitor_entries": [
+                        {{"name": "Peer Shop", "url": PEER, "selected": True}}
+                    ]
+                }},
+            }}
+
+        state = {{"user": USER_A, "analyze_headers": [], "saved_calls": [], "held": []}}
+
+        def reply(route, payload, status=200):
+            route.fulfill(
+                status=status,
+                content_type="application/json",
+                body=json.dumps(payload),
+            )
+
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                ctx = browser.new_context(viewport={{"width": 1440, "height": 900}})
+                page = ctx.new_page()
+                errors = []
+                page.on("pageerror", lambda e: errors.append(str(e)))
+
+                def handle(route):
+                    url = route.request.url
+                    if not url.startswith(BASE + "/"):
+                        return route.abort()
+                    path = url.split("?")[0]
+                    if path.endswith("/api/v1/account/me"):
+                        u = state["user"]
+                        return reply(route, {{
+                            "configured": True,
+                            "user": u,
+                            "live_available": True,
+                            "usage": {{"plan": "starter", "used": 0, "limit": 10, "remaining": 10}},
+                        }})
+                    if path.endswith("/api/v1/account/workspace"):
+                        u = state["user"]
+                        name = "Alpha Studio" if u["id"] == "user-a" else "Beta Workshop"
+                        ws = {{"owner_id": u["id"], "version": 1, "document": doc_for(name)}}
+                        return reply(route, ws)
+                    if path.endswith("/api/v1/daily-brief"):
+                        return reply(route, {{"competitors": [], "recommendations": []}})
+                    if path.endswith("/api/v1/seller-memory"):
+                        return reply(route, {{"entries": [], "version": 1}})
+                    if path.endswith("/api/v1/campaigns"):
+                        return reply(route, {{"campaigns": [], "version": 1}})
+                    if path.endswith("/api/v1/competitors/ads"):
+                        ads = {{"status": "unconfigured", "total_active_ads": 0, "ads": []}}
+                        return reply(route, ads)
+                    if path.endswith("/api/v1/analyze-competitors"):
+                        state["analyze_headers"].append(dict(route.request.headers))
+                        state["held"].append(route)
+                        return
+                    if path.endswith("/api/v1/competitors/saved"):
+                        state["saved_calls"].append((
+                            route.request.headers.get("x-muse-owner"),
+                            json.loads(route.request.post_data or "{{}}"),
+                        ))
+                        return reply(route, {{"ok": True, "competitor": {{"url": PEER}}}})
+                    route.continue_()
+
+                page.route("**/*", handle)
+                page.goto(BASE + "/", wait_until="networkidle")
+                page.wait_for_selector(
+                    "#sellerList .js-live-brief", state="attached", timeout=10000
+                )
+                page.evaluate("document.querySelector('#sellerList .js-live-brief').click()")
+                page.wait_for_function("() => true")
+                deadline = 100
+                while not state["held"] and deadline > 0:
+                    page.wait_for_timeout(50)
+                    deadline -= 1
+                assert len(state["held"]) == 1, "Expected in-flight analyze-competitors request"
+                # Switch to Account B while Account A's live analysis is in flight.
+                state["user"] = USER_B
+                page.evaluate("window.museAccount.refresh()")
+                page.wait_for_function(
+                    "() => window.museAccount?.getSnapshot?.()?.user?.id === 'user-b'",
+                    timeout=10000,
+                )
+                page.wait_for_timeout(200)
+                # Now resolve Account A's late response.
+                reply(state["held"].pop(), {{
+                    "competitor_url": PEER,
+                    "competitor_domain": "peer-shared.example",
+                    "seller_context": "Alpha Studio private context",
+                    "summary": "Private brief for Alpha Studio only",
+                    "actionable_insights": [
+                        {{"title": "Alpha private move", "why": "Alpha reason"}}
+                    ],
+                }})
+                page.wait_for_timeout(400)
+                summary_text = page.locator("#compSummaryText").inner_text()
+                btn_text = page.locator("#sellerList .js-live-brief").first.inner_text()
+                problems = []
+                if state["analyze_headers"][0].get("x-muse-owner") != "user-a":
+                    problems.append(("missing_owner_header", state["analyze_headers"][0]))
+                if state["saved_calls"] != []:
+                    problems.append(("saved_under_wrong_owner", state["saved_calls"]))
+                if "Private brief for Alpha Studio only" in summary_text:
+                    problems.append(("rendered_stale_brief", summary_text))
+                if "View analysis" in btn_text:
+                    problems.append(("poisoned_brief_cache", btn_text))
+                assert problems == [], problems
+                assert errors == [], errors
+                ctx.close()
+            finally:
+                browser.close()
+        print("HOME_BRIEF_OWNER_OK")
+        """
+    )
+    try:
+        res = subprocess.run(
+            [python_bin, "-c", script],
+            capture_output=True,
+            text=True,
+            timeout=45,
+            check=False,
+        )
+        assert res.returncode == 0 and "HOME_BRIEF_OWNER_OK" in res.stdout, (
+            f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
+        )
+    finally:
+        server.should_exit = True
+        thread.join(timeout=3)
+
+
 @pytest.mark.parametrize(
     ("url", "payload"),
     [
