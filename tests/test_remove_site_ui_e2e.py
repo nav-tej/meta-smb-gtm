@@ -49,7 +49,7 @@ def test_remove_site_assets_and_copy_guards() -> None:
     profile_js = (STATIC / "profile.js").read_text(encoding="utf-8")
     welcome_js = (STATIC / "welcome.js").read_text(encoding="utf-8")
 
-    assert "profile.js?v=20270101-rm1" in profile_html
+    assert "profile.js?v=20270101-rm2" in profile_html
     assert "welcome.js?v=20270101-count1" in welcome_html
     assert "welcome.js?v=20270101-count1" in index_html
 

@@ -21,11 +21,11 @@ heads. Never infer a hosted setting from the presence of code.
   on #107. Both passed launch audits (27 account, 20 browser), 11 Node contracts and
   their 34 preview checks. The mutation runs caught 14/14 and 28/28 respectively.
   Antigravity's subsequent review fixes are included in #105.
-- Codex branch `codex/seller-statements-jan01` builds on `claude/rc-jan01b` at `53fe60e`.
-  Keep Claude's newer candidate as the base until it lands in integration. This preserves
-  Antigravity's Remove screens and first-post variety. Avoid merging the older UI from
-  #108 and #109 over those screens. The backend citation and legacy cleanup portions of
-  Antigravity's #108 were adapted from `31f34ff` with tests.
+- Codex branch `codex/seller-statements-jan01` originally built on `claude/rc-jan01b` at `53fe60e`;
+  all 9 commits were rebased onto `aae4403` (`gemini/pr110-rebased-aae4403`) preserving
+  `aae4403`'s revision-3 `draft_variety.py`, `AGENTS.md`, and `profile_remove_and_evidence_mutations.py`,
+  and bumping `profile.js?v=20270101-rm2` for the multi-tab removal fixes. The backend citation and
+  legacy cleanup portions of Antigravity's #108 were adapted from `31f34ff` with tests.
 - Changes here are limited to code, synthetic tests and documentation. Deployment,
   hosted SQL, flags, provider settings, real email and paid runs stay with the coordinator
   and the existing approval process. Verify the actual state of `watchlist_forget.sql`
