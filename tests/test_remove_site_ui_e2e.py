@@ -339,6 +339,9 @@ def test_profile_remove_site_flows_e2e(monkeypatch: pytest.MonkeyPatch) -> None:
             "version": 4,
             "owner_id": f"rm-409-{vp}",
         }
+        # A single Profile row can represent distinct saved addresses in the two lists.
+        prefs = stores[f"rm-409-{vp}"]["document"]["preferences"]
+        prefs["competitor_entries"][0]["url"] = "https://www.pinepress.test/"
         # Mid-request switch accounts
         stores[f"rm-sw-a-{vp}"] = {
             "document": _make_base_profile_doc(
@@ -434,9 +437,20 @@ with sync_playwright() as p:
         assert is_unfilled(page, rm_cedar), f"{{vp_name}} remove button must not be filled"
         assert is_unfilled(page, rm_loom), f"{{vp_name}} remove button must not be filled"
 
+        # Another tab can add a site after this page loaded. The immediate context save
+        # below must not drop that site when adopting the removal's newer version.
+        expected_rows = 1
+        if vp_name == "desktop":
+            other = ctx.request.put(BASE + "/api/v1/competitors/saved",
+                headers={{"X-Muse-Owner": uid}},
+                data={{"competitor_url": "https://westink.test", "name": "West Ink"}})
+            assert other.ok
+            expected_rows = 2
+
         # Click Remove Cedar Studio
         rm_cedar.click()
-        page.wait_for_function("document.querySelectorAll('#pfCompList .pf-comp-card').length === 1", timeout=10000)
+        page.wait_for_function("!document.querySelector('#pfCompList').innerText.includes('Cedar Studio')", timeout=10000)
+        assert page.locator("#pfCompList .pf-comp-card").count() == expected_rows, vp_name
         status_text = page.locator("#pfCompStatus").inner_text().strip()
         assert status_text == "Cedar Studio removed from your watchlist.", (vp_name, status_text)
         assert "muse" not in status_text.lower() and "\u2014" not in status_text
@@ -448,7 +462,7 @@ with sync_playwright() as p:
         assert owner_hdr == uid, (vp_name, owner_hdr)
         assert ct_hdr and "application/json" in ct_hdr.lower(), (vp_name, ct_hdr)
         parsed = json.loads(body_raw or "{{}}")
-        assert parsed == {{"urls": ["https://cedarstudio.test/"]}}, (vp_name, parsed)
+        assert parsed == {{"urls": ["https://cedarstudio.test"]}}, (vp_name, parsed)
 
         # Immediately save context in #smContextPanel -> ZERO 409s
         if page.locator("#smExpandContextBtn").count() and page.locator("#smExpandContextBtn").is_visible():
@@ -462,7 +476,7 @@ with sync_playwright() as p:
         # Reload and confirm Cedar Studio stays removed (was not re-added by context save)
         page.reload(wait_until="networkidle", timeout=20000)
         page.wait_for_selector("#pfCompList .pf-comp-card", timeout=15000)
-        assert page.locator("#pfCompList .pf-comp-card").count() == 1, vp_name
+        assert page.locator("#pfCompList .pf-comp-card").count() == expected_rows, vp_name
         assert "Cedar Studio" not in page.locator("#pfCompList").inner_text()
         assert "Loom Craft" in page.locator("#pfCompList").inner_text()
 
@@ -479,7 +493,7 @@ with sync_playwright() as p:
         page.wait_for_selector("#pfCompStatus.is-error", timeout=10000)
         err_text = page.locator("#pfCompStatus").inner_text().strip()
         assert err_text == "We couldn't remove Loom Craft. Try again.", (vp_name, err_text)
-        assert page.locator("#pfCompList .pf-comp-card").count() == 1, vp_name
+        assert page.locator("#pfCompList .pf-comp-card").count() == expected_rows, vp_name
         assert "Loom Craft" in page.locator("#pfCompList").inner_text()
         assert rm_loom_again.is_enabled(), vp_name
         assert rm_loom_again.inner_text().strip() == "Remove", vp_name
@@ -497,7 +511,17 @@ with sync_playwright() as p:
         p409.goto(BASE + "/profile", wait_until="networkidle", timeout=20000)
         p409.wait_for_selector("#pfCompList .pf-comp-card", timeout=15000)
 
+        # Even a 200 can be a no-op: leave the merged row available for retry.
+        pine = p409.locator("#pfCompList").get_by_role("button", name="Remove Pine Press")
+        p409.route("**/api/v1/competitors/saved/remove",
+                   lambda route: route.fulfill(status=200, json={{"removed": []}}), times=1)
+        pine.click()
+        p409.wait_for_selector("#pfCompStatus.is-error", timeout=3000)
+        assert pine.is_enabled()
+        assert p409.locator("#pfCompList .pf-comp-card").count() == 2
+
         seq = []
+        retry_urls = []
         first_409_done = [False]
 
         def handle_409_once(route):
@@ -508,6 +532,7 @@ with sync_playwright() as p:
                     route.fulfill(status=409, content_type="application/json", body=json.dumps({{"detail": "Workspace changed"}}))
                     return
                 seq.append("remove:retry")
+                retry_urls.extend(route.request.post_data_json["urls"])
             route.continue_()
 
         def track_ws(req):
@@ -519,6 +544,7 @@ with sync_playwright() as p:
         p409.locator("#pfCompList").get_by_role("button", name="Remove Pine Press").click()
         p409.wait_for_function("document.querySelectorAll('#pfCompList .pf-comp-card').length === 1", timeout=10000)
         assert seq == ["remove:409", "workspace:get", "remove:retry"], (vp_name, seq)
+        assert retry_urls == ["https://pinepress.test", "https://www.pinepress.test/"], retry_urls
         assert p409.locator("#pfCompStatus").inner_text().strip() == "Pine Press removed from your watchlist."
         assert not errors409, (vp_name, errors409)
         ctx409.close()
@@ -633,16 +659,21 @@ print("PROFILE_REMOVE_E2E_OK")
         # Verify server-side workspace state & forget_sites calls
         for vp in ("mobile", "desktop"):
             doc_ok = stores[f"rm-ok-{vp}"]["document"]
-            assert [c["url"].rstrip("/") for c in doc_ok["onboarding"]["competitors"]] == [
-                "https://loomcraft.test"
-            ]
-            assert [c["url"].rstrip("/") for c in doc_ok["preferences"]["competitor_entries"]] == [
-                "https://loomcraft.test"
-            ]
+            expected = ["https://loomcraft.test"]
+            if vp == "desktop":
+                expected.append("https://westink.test")
+            assert [c["url"].rstrip("/") for c in doc_ok["onboarding"]["competitors"]] == expected
+            assert [
+                c["url"].rstrip("/") for c in doc_ok["preferences"]["competitor_entries"]
+            ] == expected
             assert doc_ok["preferences"]["goal"] == f"Double direct orders {vp}"
 
             doc_409 = stores[f"rm-409-{vp}"]["document"]
             assert [c["url"].rstrip("/") for c in doc_409["onboarding"]["competitors"]] == [
+                "https://birchstudio.test"
+            ]
+
+            assert [c["url"] for c in doc_409["preferences"]["competitor_entries"]] == [
                 "https://birchstudio.test"
             ]
 
