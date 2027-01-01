@@ -163,9 +163,10 @@ async def save_competitor_to_workspace(
     for attempt in (1, 2):
         ws = await load_workspace(account)
         version = int(ws.get("version") or 0)
+        before_doc = ws.get("document") or {}
         try:
             doc, entry, added = merge_saved_competitor(
-                ws.get("document") or {},
+                before_doc,
                 url=raw_url,
                 name=body.name,
                 brief=body.brief,
@@ -183,6 +184,7 @@ async def save_competitor_to_workspace(
             if err.status_code == 409 and attempt == 1:
                 continue
             raise
+        await watchlist_store.forget_dropped_sites(account.user_id, before_doc, doc)
         return {
             "saved": True,
             "added": added,
@@ -233,12 +235,13 @@ async def remove_competitors_from_workspace(
     for attempt in (1, 2):
         ws = await load_workspace(account)
         version = int(ws.get("version") or 0)
-        doc, removed = remove_saved_competitors(ws.get("document") or {}, urls)
+        before_doc = ws.get("document") or {}
+        doc, removed = remove_saved_competitors(before_doc, urls)
         if not removed:
             return {
                 "removed": [],
                 "version": version,
-                "onboarding": (ws.get("document") or {}).get("onboarding"),
+                "onboarding": before_doc.get("onboarding"),
             }
         try:
             saved = await save_workspace(
@@ -248,6 +251,7 @@ async def remove_competitors_from_workspace(
             if err.status_code == 409 and attempt == 1:
                 continue
             raise
+        await watchlist_store.forget_dropped_sites(account.user_id, before_doc, doc)
         return {
             "removed": removed,
             "version": int(saved.get("version") or version + 1),
@@ -739,24 +743,41 @@ async def check_own_competitors(
         source="manual",
     )
 
-    active_keys = [normalize_competitor_url(item["url"]) for item in selected]
-    active_key_set = set(active_keys)
-    pruned_checks = {k: v for k, v in stored_by_url.items() if k in active_key_set}
-    top_insight = compute_top_insight(results, checked_at)
-
     if use_table:
-        rows = watchlist_store.build_db_check_rows(results, pruned_checks)
+        try:
+            latest_ws = await load_workspace(account)
+        except (SupabaseError, HTTPException) as err:
+            raise HTTPException(
+                status_code=503,
+                detail="We couldn't check your watchlist right now. Try again in a few minutes.",
+            ) from err
+        latest_doc = (
+            latest_ws.get("document") if isinstance(latest_ws.get("document"), dict) else {}
+        )
+        filtered_results, filtered_stored, keep_urls = watchlist_store.filter_results_for_doc(
+            latest_doc, results, stored_by_url
+        )
+        rows = watchlist_store.build_db_check_rows(filtered_results, filtered_stored)
         sched = await watchlist_store.save_checks(
             account.user_id,
             source="manual",
             checks=rows,
-            keep_urls=active_keys,
+            keep_urls=keep_urls,
         )
-        display_checks = {k: watchlist_store.display_check(v) for k, v in pruned_checks.items()}
+        display_checks = {k: watchlist_store.display_check(v) for k, v in filtered_stored.items()}
+        top_insight = (
+            compute_top_insight(filtered_results, checked_at)
+            if filtered_results
+            else {
+                "kind": "empty",
+                "title": "Add competitors to start checking for changes",
+                "body": "Add up to 6 competitor websites in setup or your watchlist.",
+            }
+        )
         return {
             "checked_at": checked_at,
-            "version": ws_version,
-            "competitors": results,
+            "version": int(latest_ws.get("version") or ws_version),
+            "competitors": filtered_results,
             "top_insight": top_insight,
             "competitor_checks": display_checks,
             "auto_check": {
@@ -766,6 +787,10 @@ async def check_own_competitors(
                 "last_auto_check_at": sched.get("last_auto_check_at"),
             },
         }
+
+    active_keys = [normalize_competitor_url(item["url"]) for item in selected]
+    active_key_set = set(active_keys)
+    top_insight = compute_top_insight(results, checked_at)
 
     # Flag off: keep exact legacy workspace persistence behavior.
     merged_legacy = {**legacy_checks, **stored_by_url}
@@ -840,12 +865,15 @@ async def run_scheduled_watchlist_checks(
                 skipped_unconfirmed += 1
                 continue
 
-            doc = await watchlist_store.load_workspace_document(user_id)
-            if doc is None:
-                doc = {
+            loaded_doc = await watchlist_store.load_workspace_document(user_id)
+            doc = (
+                loaded_doc
+                if loaded_doc is not None
+                else {
                     "onboarding": seller.get("onboarding") or {},
                     "preferences": seller.get("preferences") or {},
                 }
+            )
 
             selected = extract_selected_competitors(doc)
             if not selected:
@@ -874,8 +902,15 @@ async def run_scheduled_watchlist_checks(
                 collect_entries_fn=collect_entries,
                 source="auto",
             )
-            keep_urls = [normalize_competitor_url(item["url"]) for item in selected]
-            rows = watchlist_store.build_db_check_rows(results, stored_by_url)
+            latest_doc = await watchlist_store.load_workspace_document(user_id)
+            if latest_doc is None:
+                if loaded_doc is not None:
+                    raise RuntimeError("Watchlist workspace re-read unavailable")
+                latest_doc = doc
+            filtered_results, filtered_stored, keep_urls = watchlist_store.filter_results_for_doc(
+                latest_doc, results, stored_by_url
+            )
+            rows = watchlist_store.build_db_check_rows(filtered_results, filtered_stored)
             await watchlist_store.save_checks(
                 user_id,
                 source="auto",
@@ -907,7 +942,7 @@ async def run_scheduled_watchlist_checks(
                                     user_id,
                                     ws_doc,
                                     plan=plan,
-                                    check_results=results,
+                                    check_results=filtered_results,
                                 )
                             if (
                                 outcome.status == "refreshed"
@@ -938,7 +973,7 @@ async def run_scheduled_watchlist_checks(
                         type(refresh_err).__name__,
                     )
             sellers_checked += 1
-            sites_checked += len(results)
+            sites_checked += len(filtered_results)
         except Exception:
             errors += 1
 

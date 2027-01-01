@@ -16,7 +16,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.api.demo import credit_holder, valid_demo_key
-from src.services import credits
+from src.services import credits, watchlist_store
 from src.services.accounts import (
     load_workspace,
     resolve_account,
@@ -241,6 +241,7 @@ async def complete_onboarding(
                 raise HTTPException(
                     500, "We couldn't save your setup changes. Try saving again in a minute."
                 ) from err
+            await watchlist_store.forget_dropped_sites(account.user_id, doc, next_doc)
             return {
                 "success": True,
                 "charged": False,
@@ -285,6 +286,7 @@ async def complete_onboarding(
                 500, "We couldn't finish saving your setup. Try saving again in a minute."
             ) from err
 
+        await watchlist_store.forget_dropped_sites(account.user_id, doc, next_doc)
         return {
             "success": True,
             "charged": False,
