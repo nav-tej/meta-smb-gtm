@@ -92,6 +92,12 @@ before a successful save. Verify authorization at reservation time, pause handli
 version conflicts and refunds on the shipped code. Watchlist checks have their own
 switch. Confirm the removal and retention behavior in AGENTS.md before rollout.
 
+**Removal deletes stored checks (Jan 1, `claude/rc-jan01`).** Before `WATCHLIST_AUTO_CHECK_ENABLED`:
+release the code, then apply `supabase/migrations/watchlist_forget.sql`
+(`sha256: e2d46b0180cb86c828f92a9f1b40c82761c4696287e147592465c2114926b279`, your OK; one function, no
+tables), check it with the read-only query in `ANTIGRAVITY_WATCHLIST_FORGET_JAN01.md`, then set the
+flag. Rollback: turn the flag off, then apply `watchlist_forget_rollback.sql`.
+
 **Dec 31 status:** items 1 and 2 are done. `watchlist_checks.sql` is applied (migration `20261231210417`, your OK), and the privacy wording you approved ships in `60d96ac` in place of the proposed addition below. Left: items 3 and 4.
 
 1. **You:** run `supabase/migrations/watchlist_checks.sql` (`sha256: 9e4e0fb7477c7ee5faf903cae39550c6de620e2b6c4589ed51d7a386eb57cf6a`) in the Supabase SQL editor. (`account_deletion.sql` already deletes `muse_private.watchlist_checks` and `muse_private.watchlist_schedule`.)

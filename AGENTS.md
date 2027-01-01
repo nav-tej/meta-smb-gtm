@@ -497,7 +497,46 @@ This is a feature branch. Claude coordinates the separate release.
     the next check, manual or weekly, not on removal. Either make removal delete them (a small SQL function) or reword.
   - **Lesson:** a test that logged a result as "2026-12-30" for a post written "now" broke on Dec 31. Pin `now`, or take
     dates from the post's own stamps.
-- Production (`meta-smb-gtm.vercel.app`) runs `a834ebc`, deployment `dpl_3jxHzp8U843u6TbsVpEgbTNecXog` (`meta-smb-r8uyl1nl1`), released Dec 29 (4:09 PM PT) as PR #103 by Antigravity. Nav: "release a834ebc".
+- **Jan 1, release candidate `claude/rc-jan01` (Claude, coordinator; Nav: "keep going ... and assign agy").**
+  - **Contents, on top of `2d9899b` (Release PR #105):**
+    - **Codex's #106** (`ad4c264`): runs bind to the seller who opened the workspace (`src/api/run_owner.py`);
+      only saved drafts and current, linked results teach memory; Market keeps what was seen apart from an
+      interpretation; analytics uses reviewed playbook labels.
+    - **Codex's #107** (`a9edf04`): before the paid refresh spends a run it checks the account, the pause state and
+      the live plan; quota settles after the versioned save; each proposed opening needs a fresh citation; both
+      weeks' dated changes are kept (`CODEX_REFRESH_JAN01.md`).
+    - **Antigravity's stored-check deletion** (`gemini/watchlist-forget-jan01`,
+      `ANTIGRAVITY_WATCHLIST_FORGET_JAN01.md`).
+    - **Antigravity's review of #106 and #107** (`ANTIGRAVITY_REVIEW_106_107_JAN01.md`): 2 high and 4 medium
+      findings, each fixed with a test that fails on `a9edf04`.
+  - **Rule:** when a site leaves the watchlist by any route (remove, `PUT /competitors/saved`, the workspace save,
+    seller memory, the setup edit or preferences), its stored checks are deleted after the workspace save succeeds
+    (`watchlist_store.forget_dropped_sites`). A new route that can drop a site must call it. A check that finishes
+    after a removal re-reads the workspace and drops that site before it saves.
+  - **Rule:** `live_mode` checks `X-Muse-Owner` before it reserves a live run. Pages send the header only in the
+    seller's own workspace with a confirmed email.
+  - **SQL, NOT applied:** `watchlist_forget.sql` (`sha256 e2d46b01...b279`) adds one function and no tables. Until
+    it's applied, a removal logs one warning and the next check prunes the site as before.
+  - **Flags:** `GROWTH_MEMORY_LIVE` stays off until this ships (Codex's Jan 1 note). `WATCHLIST_AUTO_CHECK_ENABLED`
+    waits for the release and the SQL.
+  - **Merge note:** #107 and the deletion fix both changed the weekly run, and both are kept. A site removed during
+    a crawl skips that week's paid refresh, because the saved rows no longer cover every selected site.
+  - **Checks so far:** gate on `a9edf04` (#106 and #107) 3,065 passed and 0 failed, audits 27/27 and 20/20,
+    10 contracts; preview `meta-smb-qjs4di004` 34/34. The release entry has the final commit's numbers.
+  - **Open:**
+    - Profile's "Sites you watch" has no per-site Remove button; today a seller removes a site by editing setup
+      or unticking it in "Your context";
+    - Setup's "Not similar" after Continue doesn't remove a saved site;
+    - `preferences.competitor_checks` keeps a removed site's old summary until the next manual check;
+    - #107's pause-to-reservation window and settlement after a database outage (`CODEX_REFRESH_JAN01.md`).
+- Production (`meta-smb-gtm.vercel.app`) runs `1cf3631`, deployment `dpl_2iVnMWtaUqUQUVnMFgnkZZrU7ar8` (`meta-smb-h9c1b86f0`), released Jan 1 (2:05 AM PT) by Antigravity. Nav: "release 1cf3631 ... enable RESEARCH_RUN_LIVE".
+  - **Before:** PR #104's checks on `4193589` and `1cf3631` (no `src/` difference): the 2 date tests fixed in
+    `1cf3631`, audits 27/27 and 20/20, 10 contracts, mutations 5/5, preview 34/34. Claude's gate on `0747b13`
+    (same `src/`): 2,968 passed.
+  - **After:** `release_check.py --logs --cron on --research on` 35/35 (Antigravity, then Claude at about 2:15 AM),
+    no 5xx. `RESEARCH_RUN_LIVE=true` carries over.
+  - **Rollback:** `vercel rollback meta-smb-dmdn04860-navtejs-6321s-projects.vercel.app --scope navtejs-6321s-projects` (`a834ebc` with research on).
+- Previous: `a834ebc`, deployment `dpl_3jxHzp8U843u6TbsVpEgbTNecXog` (`meta-smb-r8uyl1nl1`), released Dec 29 (4:09 PM PT) as PR #103 by Antigravity, and redeployed Dec 31 with the research flag as `meta-smb-dmdn04860`. Nav: "release a834ebc".
   - **Before, on `a834ebc`:**
     - gate 2,960 passed, 0 failed, 0 skipped (PGlite 0.4.4);
     - audits 27/27 and 20/20;
