@@ -448,8 +448,10 @@ def statement_facts(entries: Iterable[Any], *, offer_title: str | None = None) -
     for entry in entries:
         if (
             _field(entry, "status") != "accepted"
+            # Legacy accepted entries predate source and confidence. The profile
+            # model defaults those fields to user input and confirmed.
             or _field(entry, "source")
-            not in ("shop_scan", "user_input", "voice_transcript", "onboarding_questions")
+            not in (None, "shop_scan", "user_input", "voice_transcript", "onboarding_questions")
             or _field(entry, "kind") in ("interpretation", "goal")
             or _field(entry, "confidence") not in (None, "confirmed", "observed")
         ):

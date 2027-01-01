@@ -608,7 +608,8 @@ async def test_only_a_supported_process_can_appear_in_setup_copy_and_suggestions
     assert len(sent) == 1
     assert "every time" not in first.hook and "always" not in first.cta
     assert valid in first.caption
-    assert (claim in first.caption) is confirmed
+    # The opening repair can promote the first valid caption sentence to the hook.
+    assert (claim in (first.hook + "\n" + first.caption)) is confirmed
     assert (claim in [s.text for s in result.suggestions]) is confirmed
 
 
