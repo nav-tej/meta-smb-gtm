@@ -30,7 +30,7 @@ from src.models.seller import (
     TastePreferences,
 )
 from src.models.voice import VoiceProfile
-from src.services import scan_guard, youtube_channels
+from src.services import scan_guard, watchlist_store, youtube_channels
 from src.services.accounts import (
     AccountSession,
     load_workspace,
@@ -355,8 +355,9 @@ async def save_seller_memory(
     elif not next_pref.competitor_entries and cur_comps:
         next_pref.competitor_entries = cur_comps
 
+    before_doc = ws.get("document") or {}
     merged_pref, merged_voice = _dump_preserving_workspace_extras(ws, next_pref, next_voice)
-    doc = dict(ws.get("document") or {})
+    doc = dict(before_doc)
     doc["preferences"] = merged_pref
     doc["voice_profile"] = merged_voice
 
@@ -371,6 +372,7 @@ async def save_seller_memory(
         expected_version=ws.get("version"),
         expected_owner=account.user_id,
     )
+    await watchlist_store.forget_dropped_sites(account.user_id, before_doc, doc)
     saved_pref = SellerPreferences.model_validate(merged_pref)
     saved_voice = VoiceProfile.model_validate(merged_voice)
     return {

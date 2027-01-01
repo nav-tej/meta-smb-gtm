@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.clients.supabase import SupabaseError, get_supabase_client
 from src.config import get_settings
-from src.services import starter_posts
+from src.services import starter_posts, watchlist_store
 from src.services.accounts import (
     authorize_email_send,
     bind_signup,
@@ -460,4 +460,6 @@ async def update_workspace(
             next_doc["onboarding"]["completed_at"] = existing_doc["onboarding"]["completed_at"]
             next_doc["onboarding"]["completed"] = True
             next_doc["onboarding"]["used_run"] = existing_doc["onboarding"].get("used_run", False)
-    return await save_workspace(account, next_doc, body.expected_version, body.expected_owner)
+    saved = await save_workspace(account, next_doc, body.expected_version, body.expected_owner)
+    await watchlist_store.forget_dropped_sites(account.user_id, existing_doc, next_doc)
+    return saved

@@ -1,14 +1,17 @@
 """Server-only persistence for automatic weekly competitor watchlist checks.
 
-Wraps the four `service_role` RPC functions defined in
-`supabase/migrations/watchlist_checks.sql`. When `WATCHLIST_AUTO_CHECK_ENABLED`
-is off, nothing here calls Supabase.
+Wraps the `service_role` RPC functions defined in
+`supabase/migrations/watchlist_checks.sql` and
+`supabase/migrations/watchlist_forget.sql`. When `WATCHLIST_AUTO_CHECK_ENABLED`
+is off, display reads and scheduled checks stay off, while `forget_sites` still
+deletes stored rows for removed sites if any exist.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Iterable
 from typing import Any, Literal
 
 from src.clients.supabase import SupabaseError, get_supabase_client
@@ -16,6 +19,7 @@ from src.config import get_settings
 from src.services.competitor_checks import (
     MAX_STORED_PAGES_PER_COMPETITOR,
     competitor_lines,
+    extract_selected_competitors,
     normalize_competitor_url,
 )
 
@@ -24,6 +28,96 @@ logger = logging.getLogger(__name__)
 # Margins under SQL's 32,768-byte result cap and 65,536-byte snapshot cap.
 MAX_RESULT_JSON_BYTES = 30_000
 MAX_SNAPSHOT_JSON_BYTES = 60_000
+MAX_FORGET_URLS_PER_CALL = 50
+
+
+def normalize_site_url(raw_url: str) -> str:
+    """Normalize a competitor URL with the same 300-char cap used by watchlist_checks."""
+    site_url = normalize_competitor_url(str(raw_url or ""))[:300]
+    return site_url if len(site_url) >= 8 else ""
+
+
+def _normalize_forget_urls(site_urls: Iterable[str]) -> list[str]:
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for raw in site_urls:
+        site_url = normalize_site_url(str(raw or ""))
+        if not site_url or site_url in seen:
+            continue
+        seen.add(site_url)
+        cleaned.append(site_url)
+    return cleaned
+
+
+def listed_watchlist_urls(doc: Any, *, selected_only: bool = False) -> list[str]:
+    """Normalized site URLs listed in either `preferences.competitor_entries` or
+    `onboarding.competitors`."""
+    if not isinstance(doc, dict):
+        return []
+    prefs = doc.get("preferences") if isinstance(doc.get("preferences"), dict) else {}
+    onb = doc.get("onboarding") if isinstance(doc.get("onboarding"), dict) else {}
+
+    seen: set[str] = set()
+    urls: list[str] = []
+    for raw_list in (prefs.get("competitor_entries"), onb.get("competitors")):
+        if not isinstance(raw_list, list):
+            continue
+        for item in raw_list:
+            if isinstance(item, str):
+                raw_url = item.strip()
+                is_selected = True
+            elif isinstance(item, dict):
+                is_selected = item.get("selected", True) is not False
+                raw_url = str(item.get("url") or "").strip()
+            else:
+                continue
+            if selected_only and not is_selected:
+                continue
+            site_url = normalize_site_url(raw_url)
+            if site_url and site_url not in seen:
+                seen.add(site_url)
+                urls.append(site_url)
+    return urls
+
+
+def dropped_watchlist_urls(before_doc: Any, after_doc: Any) -> list[str]:
+    """Return normalized URLs that left the watchlist across both lists.
+
+    A site removed from one list but still present (and selected, when active) in the
+    other list keeps its check.
+    """
+    before_active = listed_watchlist_urls(before_doc, selected_only=True)
+    after_active_set = set(listed_watchlist_urls(after_doc, selected_only=True))
+    before_all = listed_watchlist_urls(before_doc, selected_only=False)
+    after_all_set = set(listed_watchlist_urls(after_doc, selected_only=False))
+
+    seen: set[str] = set()
+    dropped: list[str] = []
+    for site_url in before_active:
+        if site_url not in after_active_set and site_url not in seen:
+            seen.add(site_url)
+            dropped.append(site_url)
+    for site_url in before_all:
+        if site_url not in after_all_set and site_url not in seen:
+            seen.add(site_url)
+            dropped.append(site_url)
+    return dropped
+
+
+def filter_results_for_doc(
+    doc: Any,
+    results: list[dict[str, Any]],
+    stored_by_url: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]], list[str]]:
+    """Drop crawled results and keep URLs for sites no longer on the current watchlist."""
+    current_selected = extract_selected_competitors(doc if isinstance(doc, dict) else {})
+    keep_urls = _normalize_forget_urls(item["url"] for item in current_selected)
+    keep_set = set(keep_urls)
+    filtered_results = [
+        item for item in results if normalize_site_url(str(item.get("url") or "")) in keep_set
+    ]
+    filtered_stored = {k: v for k, v in stored_by_url.items() if normalize_site_url(k) in keep_set}
+    return filtered_results, filtered_stored, keep_urls
 
 
 def auto_check_enabled() -> bool:
@@ -183,6 +277,46 @@ async def set_paused(user_id: str, paused: bool) -> dict[str, Any]:
     )
 
 
+async def forget_sites(user_id: str, site_urls: Iterable[str]) -> dict[str, Any]:
+    """Delete one account's stored watchlist checks for the given removed site URLs."""
+    if not str(user_id or "").strip():
+        return {"deleted": 0}
+    cleaned = _normalize_forget_urls(site_urls)
+    if not cleaned:
+        return {"deleted": 0}
+    if len(cleaned) <= MAX_FORGET_URLS_PER_CALL:
+        return await get_supabase_client().rpc(
+            "muse_watchlist_forget",
+            {"p_user_id": user_id, "p_site_urls": cleaned},
+        )
+    deleted = 0
+    for offset in range(0, len(cleaned), MAX_FORGET_URLS_PER_CALL):
+        batch = cleaned[offset : offset + MAX_FORGET_URLS_PER_CALL]
+        res = await get_supabase_client().rpc(
+            "muse_watchlist_forget",
+            {"p_user_id": user_id, "p_site_urls": batch},
+        )
+        deleted += int(res.get("deleted") or 0)
+    return {"deleted": deleted}
+
+
+async def forget_dropped_sites(user_id: str, before_doc: Any, after_doc: Any) -> bool:
+    """Best-effort delete for sites that left the watchlist between two workspace docs.
+
+    Logs one warning without URLs or the account id if the RPC fails or is missing so
+    workspace saves still succeed and the next check's prune stays as fallback.
+    """
+    dropped = dropped_watchlist_urls(before_doc, after_doc)
+    if not dropped:
+        return False
+    try:
+        await forget_sites(user_id, dropped)
+    except Exception as err:
+        logger.warning("Watchlist forget_sites skipped (%s)", type(err).__name__)
+        return False
+    return True
+
+
 async def is_email_confirmed(user_id: str) -> bool:
     """Check `email_confirmed_at` via the Supabase Auth admin API (read-only, never logged).
 
@@ -252,8 +386,8 @@ def build_db_check_rows(
     """Format checked competitor items for `muse_watchlist_save` within table size caps."""
     rows: list[dict[str, Any]] = []
     for item in results:
-        site_url = normalize_competitor_url(str(item.get("url") or ""))[:300]
-        if len(site_url) < 8:
+        site_url = normalize_site_url(str(item.get("url") or ""))
+        if not site_url:
             continue
         stored = stored_by_url.get(site_url) or {}
         pages = stored.get("pages") if isinstance(stored.get("pages"), list) else []

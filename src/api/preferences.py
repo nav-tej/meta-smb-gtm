@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from src.models.intel import ActionableInsight
 from src.models.seller import DismissSignal, SellerPreferences
 from src.models.voice import VoiceProfile
+from src.services import watchlist_store
 from src.services.accounts import (
     load_workspace,
     resolve_account,
@@ -69,7 +70,8 @@ async def update_preferences(
     verify_workspace_owner(account, x_muse_owner, require_binding=True)
 
     ws = await load_workspace(account)
-    doc = dict(ws.get("document") or {})
+    before_doc = ws.get("document") or {}
+    doc = dict(before_doc)
     doc["preferences"] = body.model_dump(mode="json")
 
     await save_workspace(
@@ -78,6 +80,7 @@ async def update_preferences(
         expected_version=ws.get("version"),
         expected_owner=account.user_id,
     )
+    await watchlist_store.forget_dropped_sites(account.user_id, before_doc, doc)
     return body
 
 
