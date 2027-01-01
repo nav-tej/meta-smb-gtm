@@ -1,10 +1,9 @@
 """Deterministic draft variety checks for setup's first three posts.
 
 Enforces two post-generation quality rules without any extra model call:
-1. Full-sentence openings: drop a fragment opening (fewer than four words, or no closing
-   punctuation `.`, `!`, `?`, optionally followed by a closing quote or bracket, before the
-   next line) when the next line is a complete sentence and leaves a non-empty caption;
-   otherwise keep the draft and record `fragment_opening=True`.
+1. Fragment openings: drop a fragment opening (fewer than four words) when the next line
+   has at least four words and leaves a non-empty caption; otherwise keep the draft and record
+   `fragment_opening=True`. Headline hooks without a full stop are valid openings.
 2. No sentence twice across the three drafts: normalize sentences by case, spacing, and
    punctuation; keep a repeated sentence in the first draft and remove it from later drafts
    only when the later draft still has at least two prose sentences remaining (and non-empty
@@ -25,7 +24,6 @@ MIN_DRAFT_SENTENCES = 2
 
 _WORD_RE = re.compile(r"[^\W_]+(?:[-'\u2019][^\W_]+)*")
 _HASHTAG_LINE_RE = re.compile(r"^(?:#[^\s#]+(?:\s+|$))+$")
-_CLOSING_PUNCT_RE = re.compile(r"(?:(?<!\.)\.|[!?])[\"'\u201d\u2019)\]\}\u00bb]*$")
 _SENTENCE_BOUNDARY_RE = re.compile(
     r"(?P<punct>[.!?]+)(?P<close>[\"'\u201d\u2019)\]\}\u00bb]*)(?=\s+|$)"
 )
@@ -116,18 +114,12 @@ def word_count(text: str) -> int:
     return len(_WORD_RE.findall(unicodedata.normalize("NFKC", text)))
 
 
-def has_closing_punctuation(text: str) -> bool:
-    """Return True when text ends with `.`, `!`, or `?` (optional closing quote/bracket)."""
-    return bool(_CLOSING_PUNCT_RE.search(text.strip()))
-
-
 def is_full_sentence(text: str) -> bool:
-    """Return True when the opening line has 4+ words and closing punctuation before any break."""
+    """Return True when the opening line has at least 4 words and is not a hashtag line."""
     lines = [" ".join(line.split()) for line in (text or "").splitlines() if line.strip()]
     if not lines or is_hashtag_line(lines[0]):
         return False
-    first = lines[0]
-    return word_count(first) >= MIN_OPENING_WORDS and has_closing_punctuation(first)
+    return word_count(lines[0]) >= MIN_OPENING_WORDS
 
 
 def _clean_hook_lines(raw_hook: str) -> list[str]:
@@ -166,7 +158,7 @@ def fix_fragment_opening(
     fallback_hook: str,
     max_hook_len: int = HOOK_MAX_CHARS,
 ) -> tuple[str, str, bool]:
-    """Drop a fragment opening when the next line is a complete sentence and leaves caption prose.
+    """Drop a fragment opening (< 4 words) when the next line has 4+ words and leaves caption prose.
 
     Returns `(hook, caption, fragment_opening)` where `fragment_opening` is True only when a
     fragment opening had to be kept.

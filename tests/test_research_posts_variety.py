@@ -354,9 +354,15 @@ def test_dedupe_promotes_caption_sentence_when_hook_repeats_and_enough_sentences
 @pytest.mark.parametrize(
     "sentence",
     [
+        "Each bowl ships safely",
         "Each bowl ships safely.",
         "Ready to start today?",
         "Small batches sell fast!",
+        "Why most Series A teams misread their pipeline reports",
+        "Why this stoneware bowl warms a quiet morning table",
+        "Letters left in the lighthouse desk after the storm",
+        "Quick question on your quarterly reporting:",
+        "Heading without closing punctuation\nThis second line is a complete sentence.",
         'She said, "This bowl holds tea."',
         "(This bowl holds fourteen ounces.)",
         "[Each edition is numbered by hand.]",
@@ -367,6 +373,7 @@ def test_dedupe_promotes_caption_sentence_when_hook_repeats_and_enough_sentences
         "I painted this canvas in three quiet layers over the weekend.",
         "It's easier to sell one clear offer than five vague ones.",
         "Don't hire a full team before your offer lands.",
+        "Ce bol en gres tient chaud",
         "Ce bol en gres tient chaud.",
         "Esta taza artesanal sale del horno.",
     ],
@@ -382,23 +389,17 @@ def test_is_full_sentence_accepts_real_complete_openings(sentence: str) -> None:
         "   ",
         "Sold.",
         "Why wait?",
+        "Forecast myth:",
         "I painted it.",
         "Fresh kiln pull.",
+        "Fresh kiln pull",
         "New in stock!",
         "Hand-thrown ceramic mug.",
         "It's ready now.",
-        "Quick question on your quarterly reporting:",
-        "Why most product launches stall before week two",
-        "Why this stoneware bowl warms a quiet morning table",
-        "Morning light on fresh glaze...",
-        '"Morning light on fresh glaze..."',
-        "Morning light on fresh glaze\u2026",
-        "Most teams lose pipeline clarity,",
-        "Pipeline handoffs for growing SaaS teams;",
-        "New studio prints for quiet rooms)",
-        '"A quick look inside the kiln"',
+        "#stoneware #ceramics #teabowl #pottery",
         "#stoneware #ceramics #teabowl #pottery.",
-        "Heading without closing punctuation\nThis second line is a complete sentence.",
+        "Quick note\nThis second line has plenty of words.",
+        "New kiln batch.\nThis second line is a complete sentence.",
     ],
 )
 def test_is_full_sentence_rejects_fragments(fragment: str) -> None:
@@ -406,7 +407,7 @@ def test_is_full_sentence_rejects_fragments(fragment: str) -> None:
 
 
 def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
-    # 1. Under-4-words hook + full-sentence next line + remaining caption prose -> drop fragment.
+    # 1. Under-4-words hook + 4+ word next line + remaining caption prose -> drop fragment.
     hook, cap, flagged = draft_variety.fix_fragment_opening(
         "New kiln batch.",
         "I threw this bowl by hand in my studio.\n\nEach coat dries overnight.",
@@ -416,29 +417,29 @@ def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
     assert hook == "I threw this bowl by hand in my studio."
     assert cap == "Each coat dries overnight."
 
-    # 2. Fragment hook + unpunctuated next line -> keep draft and record fragment_opening.
+    # 2. Under-4-words hook + under-4-words next line -> keep draft and record fragment_opening.
     hook2, cap2, flagged2 = draft_variety.fix_fragment_opening(
         "Fresh kiln pull.",
-        "Wheel-thrown clay in warm ochre\n\nI test every glaze twice.",
+        "Warm ochre clay.\n\nI test every glaze twice.",
         fallback_hook="Terracotta Tea Bowl",
     )
     assert flagged2 is True
     assert hook2 == "Fresh kiln pull."
-    assert cap2 == "Wheel-thrown clay in warm ochre\n\nI test every glaze twice."
+    assert cap2 == "Warm ochre clay.\n\nI test every glaze twice."
 
-    # 3. No-closing-punctuation hook + only one sentence in caption -> keep draft + flag.
+    # 3. Under-4-words hook + only one sentence in caption -> keep draft + flag.
     hook3, cap3, flagged3 = draft_variety.fix_fragment_opening(
-        "Why this bowl warms a room",
+        "New studio bowl.",
         "I threw this tea bowl on the wheel before sunrise.",
         fallback_hook="Terracotta Tea Bowl",
     )
     assert flagged3 is True
-    assert hook3 == "Why this bowl warms a room"
+    assert hook3 == "New studio bowl."
     assert cap3 == "I threw this tea bowl on the wheel before sunrise."
 
-    # 4. Multi-line raw hook with no closing punctuation before line break -> drop line 1.
+    # 4. Multi-line raw hook where line 1 has fewer than 4 words -> drop line 1.
     hook4, cap4, flagged4 = draft_variety.fix_fragment_opening(
-        "Why this bowl fits a quiet table\nI glazed this stoneware bowl before sunrise.",
+        "New kiln pull\nI glazed this stoneware bowl before sunrise.",
         "Warm ochre pigment softens a quiet table.",
         fallback_hook="Terracotta Tea Bowl",
     )
@@ -446,37 +447,70 @@ def test_fix_fragment_opening_drops_or_flags_according_to_next_line() -> None:
     assert hook4 == "I glazed this stoneware bowl before sunrise."
     assert cap4 == "Warm ochre pigment softens a quiet table."
 
-    # 5. Next line over 240 chars -> never chop mid-sentence; keep and flag.
+    # 5. Single-line raw hook with two sentences where sentence 1 has < 4 words -> drop sentence 1.
+    hook5, cap5, flagged5 = draft_variety.fix_fragment_opening(
+        "New kiln pull. I glazed this stoneware bowl before sunrise.",
+        "Warm ochre pigment softens a quiet table.",
+        fallback_hook="Terracotta Tea Bowl",
+    )
+    assert flagged5 is False
+    assert hook5 == "I glazed this stoneware bowl before sunrise."
+    assert cap5 == "Warm ochre pigment softens a quiet table."
+
+    # 6. Headline hook without closing punctuation (4+ words) is kept untouched.
+    hook6, cap6, flagged6 = draft_variety.fix_fragment_opening(
+        "Why most Series A teams misread their pipeline reports",
+        "Software founders often inherit three dashboards.\n\nFix stage definitions first.",
+        fallback_hook="Fractional CMO Advisory",
+    )
+    assert flagged6 is False
+    assert hook6 == "Why most Series A teams misread their pipeline reports"
+    assert (
+        cap6 == "Software founders often inherit three dashboards.\n\nFix stage definitions first."
+    )
+
+    # 7. Exact 4-word opening without closing punctuation is kept untouched.
+    hook7, cap7, flagged7 = draft_variety.fix_fragment_opening(
+        "Each bowl ships safely",
+        "Each bowl holds fourteen ounces.\n\nThe matte finish washes easily.",
+        fallback_hook="Terracotta Tea Bowl",
+    )
+    assert flagged7 is False
+    assert hook7 == "Each bowl ships safely"
+    assert cap7 == "Each bowl holds fourteen ounces.\n\nThe matte finish washes easily."
+
+    # 8. Next line over 240 chars -> never chop mid-sentence; keep and flag.
     long_line = "I built this detailed stoneware bowl " + ("for quiet mornings " * 14) + "at home."
     assert len(long_line) > 240
-    hook5, cap5, flagged5 = draft_variety.fix_fragment_opening(
+    hook8, cap8, flagged8 = draft_variety.fix_fragment_opening(
         "Fresh kiln pull.",
         f"{long_line}\n\nEach glaze comes out slightly different.",
         fallback_hook="Terracotta Tea Bowl",
     )
-    assert flagged5 is True
-    assert hook5 == "Fresh kiln pull."
-    assert cap5.startswith("I built this detailed stoneware bowl")
+    assert flagged8 is True
+    assert hook8 == "Fresh kiln pull."
+    assert cap8.startswith("I built this detailed stoneware bowl")
 
-    # 6. 4-word opening ending with closing quote or bracket is kept as a complete sentence.
-    hook6, cap6, flagged6 = draft_variety.fix_fragment_opening(
-        'Buyers ask, "Does this fit?"',
-        "Each bowl holds fourteen ounces.\n\nThe matte finish washes easily.",
-        fallback_hook="Terracotta Tea Bowl",
-    )
-    assert flagged6 is False
-    assert hook6 == 'Buyers ask, "Does this fit?"'
-    assert cap6 == "Each bowl holds fourteen ounces.\n\nThe matte finish washes easily."
-
-    # 7. Opening sentence followed by a second line in raw_hook is preserved when line 1 is full.
-    hook7, cap7, flagged7 = draft_variety.fix_fragment_opening(
-        "Each bowl ships safely.\nReady for morning tea",
+    # 9. Opening line with 4+ words followed by a second line in raw_hook is preserved.
+    hook9, cap9, flagged9 = draft_variety.fix_fragment_opening(
+        "Why this bowl fits a quiet table\nReady for morning tea",
         "The matte glaze dries overnight.",
         fallback_hook="Terracotta Tea Bowl",
     )
-    assert flagged7 is False
-    assert hook7 == "Each bowl ships safely. Ready for morning tea"
-    assert cap7 == "The matte glaze dries overnight."
+    assert flagged9 is False
+    assert hook9 == "Why this bowl fits a quiet table Ready for morning tea"
+    assert cap9 == "The matte glaze dries overnight."
+
+    # 10. Em dashes in raw_hook are cleaned even when keeping a headline hook.
+    hook10, cap10, flagged10 = draft_variety.fix_fragment_opening(
+        "Why teams\u2014even small ones\u2014miss pipeline clues",
+        "Clean stage definitions keep weekly reviews calm.",
+        fallback_hook="Fractional CMO Advisory",
+    )
+    assert flagged10 is False
+    assert "\u2014" not in hook10
+    assert hook10 == "Why teams, even small ones, miss pipeline clues"
+    assert cap10 == "Clean stage definitions keep weekly reviews calm."
 
 
 # ---------- 4. End-to-end Call 2 service on all three synthetic fixture shapes ----------
@@ -582,13 +616,14 @@ async def test_call2_art_shop_fragment_openings_and_three_structure_id_lock() ->
     )
     assert result.drafts[0].fragment_opening is False
 
-    # Draft 2: short fragment followed by an unpunctuated line -> kept and flagged.
+    # Draft 2: short fragment followed by another under-4-words fragment -> kept and flagged.
     assert result.drafts[1].hook == "Fresh kiln pull."
     assert result.drafts[1].fragment_opening is True
 
-    # Draft 3: no-closing-punctuation opening dropped; next line promoted; hashtags preserved.
-    assert result.drafts[2].hook == "Each bowl sits comfortably in two hands for afternoon tea."
+    # Draft 3: headline hook without closing punctuation (9 words) -> kept untouched.
+    assert result.drafts[2].hook == "Why this stoneware bowl warms a quiet morning table"
     assert result.drafts[2].caption == (
+        "Each bowl sits comfortably in two hands for afternoon tea.\n\n"
         "You can pair it with a matching linen coaster for a housewarming gift.\n\n"
         "#potterygift #stonewarebowl"
     )
@@ -603,20 +638,20 @@ def test_setup_posts_step_saves_variety_results_without_extra_call_and_quality_w
 ) -> None:
     case = _load_cases()["services_repeated_sentence"]
     entries = _services_entries(case)
-    # Also include a no-closing-punctuation fragment in draft 1's raw hook with a clean next
+    # Also include an under-4-words fragment in draft 1's raw hook with a clean next
     # sentence so both variety checks exercise through POST /api/v1/setup/posts.
     raw_drafts = json.loads(json.dumps(case["raw_drafts_with_floor"]))
-    raw_drafts[0]["hook"] = "Pipeline handoffs for growing SaaS teams"
+    raw_drafts[0]["hook"] = "Pipeline handoff notes."
     raw_drafts[0]["caption"] = (
         "Most seed-stage teams lose pipeline clarity between marketing and sales.\n\n"
         "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\n"
         "We document one stage map before adding another sales rep."
     )
-    # Draft 2 gets an unfixable fragment opening (caption's next line has no closing punctuation)
+    # Draft 2 gets an unfixable fragment opening (caption's next line also has fewer than 4 words)
     # while still having enough sentences for dedupe to remove the repeated line.
     raw_drafts[1]["hook"] = "Forecast myth:"
     raw_drafts[1]["caption"] = (
-        "Extra reps without clear stages\n\n"
+        "Adding more reps.\n\n"
         "I run a Fractional Revenue Ops Sprint for B2B software founders.\n\n"
         "Clean stage definitions make weekly reviews faster without extra headcount."
     )
