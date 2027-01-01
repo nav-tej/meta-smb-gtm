@@ -1044,6 +1044,35 @@
     const WHAT_HAPPENS_NEXT_LOG =
       'Marked as posted. Log how it did once you see responses so we can suggest your next post.';
 
+    const savedWatchKeys = new Set();
+    function recordSavedCompetitorsFromDoc(doc) {
+      if (!doc || typeof doc !== 'object') return;
+      [doc.onboarding?.competitors, doc.preferences?.competitor_entries].forEach((arr) => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach((item) => {
+          if (!item || typeof item !== 'object' || item.selected === false) return;
+          const href = safeHttpHref(item.url);
+          if (href) savedWatchKeys.add(compKey(href));
+        });
+      });
+    }
+    recordSavedCompetitorsFromDoc(server.doc);
+
+    function syncSimilarWatchFlags(similarList, { isRevisit = false } = {}) {
+      if (!Array.isArray(similarList)) return;
+      similarList.forEach((site) => {
+        if (!site || typeof site !== 'object') return;
+        const href = safeHttpHref(site.url);
+        const alreadySaved = Boolean(href && savedWatchKeys.has(compKey(href)));
+        site._watchSaved = alreadySaved;
+        if (alreadySaved) {
+          site._watch = true;
+        } else if (isRevisit) {
+          site._watch = false;
+        }
+      });
+    }
+
     function hydrateSavedResearch(data) {
       if (!data || typeof data !== 'object') return;
       if (typeof data.research_run === 'boolean') researchRunLive = data.research_run;
@@ -1055,12 +1084,18 @@
         saved.offer ||
         (Array.isArray(saved.audiences) && saved.audiences.length)
       ) {
+        const similarList = Array.isArray(saved.similar_businesses)
+          ? saved.similar_businesses.map((s) => (s && typeof s === 'object' ? { ...s } : s))
+          : [];
+        const hasPriorWatchDecision =
+          savedWatchKeys.size > 0 ||
+          Boolean(state.completed_at) ||
+          Boolean(saved.posts_completed_at);
+        syncSimilarWatchFlags(similarList, { isRevisit: hasPriorWatchDecision });
         researchData = {
           offer: saved.offer || null,
           buyer_searches: Array.isArray(saved.buyer_searches) ? saved.buyer_searches : [],
-          similar_businesses: Array.isArray(saved.similar_businesses)
-            ? saved.similar_businesses
-            : [],
+          similar_businesses: similarList,
           audiences: Array.isArray(saved.audiences) ? saved.audiences : [],
           presets: saved.presets && typeof saved.presets === 'object' ? saved.presets : {},
           market_completed_at: saved.market_completed_at || null,
@@ -3253,7 +3288,6 @@
             watchInput.dataset.watchSimilar = site.id || site.domain || '';
             watchInput.addEventListener('change', () => {
               site._watch = watchInput.checked;
-              site._watchSaved = false;
             });
             const watchText = document.createElement('span');
             watchText.textContent = 'Watch for changes (free)';
@@ -3788,8 +3822,13 @@
           }
           return null;
         }
+        const similarList = Array.isArray(data.similar_businesses)
+          ? data.similar_businesses.map((s) => (s && typeof s === 'object' ? { ...s } : s))
+          : [];
+        syncSimilarWatchFlags(similarList, { isRevisit: false });
         researchData = {
           ...data,
+          similar_businesses: similarList,
           market_completed_at: data.market_completed_at || new Date().toISOString(),
         };
         workspaceVersion = Number(data.version || workspaceVersion);
@@ -4047,62 +4086,186 @@
       const errEl = document.getElementById('wkMarketError');
       if (errEl) errEl.hidden = true;
       if (!isVerifiedUser(currentUser)) return true;
-      const toSave = (researchData?.similar_businesses || []).filter(
-        (site) => site && !site._dismissed && site._watch === true && !site._watchSaved && safeHttpHref(site.url)
+      const ownerAtStart = currentUser.id;
+      const guard = window.museModes?.bindAsyncGuard?.();
+      const isCurrent = () =>
+        Boolean(ownerAtStart) &&
+        currentUser?.id === ownerAtStart &&
+        (!guard || (!guard.isSample && guard.isCurrent()));
+
+      const allSimilar = Array.isArray(researchData?.similar_businesses)
+        ? researchData.similar_businesses
+        : [];
+      const toRemove = allSimilar.filter(
+        (site) =>
+          site &&
+          site._watchSaved === true &&
+          (site._dismissed === true || site._watch !== true) &&
+          safeHttpHref(site.url)
       );
-      if (!toSave.length) return true;
+      const toSave = allSimilar.filter(
+        (site) =>
+          site &&
+          !site._dismissed &&
+          site._watch === true &&
+          !site._watchSaved &&
+          safeHttpHref(site.url)
+      );
+      if (!toRemove.length && !toSave.length) return true;
 
       const btn = document.getElementById('wkToAudiencesBtn');
       if (btn) btn.disabled = true;
-      let savedAny = false;
+      let changedAny = false;
       let lastVersion = workspaceVersion;
       const errors = [];
       try {
-        for (const site of toSave) {
-          try {
-            const resp = await fetch('/api/v1/competitors/saved', {
-              method: 'PUT',
-              credentials: 'same-origin',
-              headers: authHeaders(),
-              body: JSON.stringify({
-                competitor_url: safeHttpHref(site.url),
-                name: site.name || site.domain || '',
-              }),
-            });
-            const data = await resp.json().catch(() => ({}));
-            if (!resp.ok) {
-              errors.push(
-                typeof data.detail === 'string' && data.detail.trim()
-                  ? data.detail.trim()
-                  : `Could not save ${site.name || site.domain || 'that site'}.`
-              );
-              continue;
+        if (toRemove.length) {
+          const removeGroups = [];
+          const seenKeys = new Set();
+          toRemove.forEach((site) => {
+            const href = safeHttpHref(site.url);
+            const key = compKey(href);
+            if (!href || !key || seenKeys.has(key)) return;
+            seenKeys.add(key);
+            removeGroups.push({ key, url: href, name: site.name || site.domain || href });
+          });
+
+          for (let i = 0; i < removeGroups.length; i += 12) {
+            const chunk = removeGroups.slice(i, i + 12);
+            const chunkUrls = chunk.map((g) => g.url);
+            const chunkKeys = new Set(chunk.map((g) => g.key));
+            let removedChunk = false;
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                const resp = await fetch('/api/v1/competitors/saved/remove', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: {
+                    'Content-Type': 'application/json',
+                    'X-Muse-Owner': ownerAtStart,
+                  },
+                  body: JSON.stringify({ urls: chunkUrls }),
+                });
+                const data = await resp.json().catch(() => ({}));
+                if (!isCurrent()) return false;
+                if (resp.status === 409 && attempt === 0) {
+                  let fresh = null;
+                  if (typeof window.museAccount?.loadWorkspace === 'function') {
+                    fresh = await window.museAccount
+                      .loadWorkspace(ownerAtStart)
+                      .catch(() => null);
+                  } else {
+                    const wsResp = await fetch('/api/v1/account/workspace', {
+                      credentials: 'same-origin',
+                      cache: 'no-store',
+                      headers: { 'X-Muse-Owner': ownerAtStart },
+                    }).catch(() => null);
+                    if (wsResp && wsResp.ok) {
+                      fresh = await wsResp.json().catch(() => null);
+                    }
+                  }
+                  if (!isCurrent()) return false;
+                  if (fresh && typeof fresh === 'object') {
+                    const freshVer = Number(fresh.version);
+                    if (Number.isFinite(freshVer) && freshVer > lastVersion) {
+                      lastVersion = freshVer;
+                      workspaceVersion = freshVer;
+                    }
+                    continue;
+                  }
+                }
+                if (!resp.ok) {
+                  errors.push(
+                    chunk.length === 1
+                      ? `We couldn't remove ${chunk[0].name}. Try again.`
+                      : "We couldn't update your watchlist. Try again."
+                  );
+                  break;
+                }
+                removedChunk = true;
+                changedAny = true;
+                if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
+                  lastVersion = Number(data.version);
+                }
+                allSimilar.forEach((site) => {
+                  const href = safeHttpHref(site?.url);
+                  if (href && chunkKeys.has(compKey(href))) {
+                    site._watchSaved = false;
+                  }
+                });
+                chunkKeys.forEach((key) => savedWatchKeys.delete(key));
+                state.competitors = (
+                  Array.isArray(state.competitors) ? state.competitors : []
+                ).filter((c) => c && typeof c === 'object' && !chunkKeys.has(compKey(c.url)));
+                break;
+              } catch (_) {
+                if (!isCurrent()) return false;
+                errors.push(
+                  chunk.length === 1
+                    ? `We couldn't remove ${chunk[0].name}. Try again.`
+                    : "We couldn't update your watchlist. Try again."
+                );
+                break;
+              }
             }
-            site._watchSaved = true;
-            savedAny = true;
-            if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
-              lastVersion = Number(data.version);
-            }
-            state.competitors = Array.isArray(state.competitors) ? state.competitors : [];
-            const savedUrl = safeHttpHref(site.url);
-            if (!state.competitors.some((c) => c && compKey(c.url) === compKey(savedUrl))) {
-              state.competitors.push({
-                name: site.name || site.domain || deriveBusinessName(savedUrl),
-                url: savedUrl,
-                selected: true,
-              });
-            }
-          } catch (_) {
-            errors.push(`Could not save ${site.name || site.domain || 'that site'} right now.`);
+            if (!removedChunk) break;
           }
         }
-        if (savedAny) {
+
+        if (!errors.length) {
+          for (const site of toSave) {
+            try {
+              const savedUrl = safeHttpHref(site.url);
+              const resp = await fetch('/api/v1/competitors/saved', {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: {
+                  'Content-Type': 'application/json',
+                  'X-Muse-Owner': ownerAtStart,
+                },
+                body: JSON.stringify({
+                  competitor_url: savedUrl,
+                  name: site.name || site.domain || '',
+                }),
+              });
+              const data = await resp.json().catch(() => ({}));
+              if (!isCurrent()) return false;
+              if (!resp.ok) {
+                errors.push(
+                  typeof data.detail === 'string' && data.detail.trim()
+                    ? data.detail.trim()
+                    : `Could not save ${site.name || site.domain || 'that site'}.`
+                );
+                continue;
+              }
+              site._watchSaved = true;
+              savedWatchKeys.add(compKey(savedUrl));
+              changedAny = true;
+              if (Number.isFinite(Number(data.version)) && Number(data.version) > lastVersion) {
+                lastVersion = Number(data.version);
+              }
+              state.competitors = Array.isArray(state.competitors) ? state.competitors : [];
+              if (!state.competitors.some((c) => c && compKey(c.url) === compKey(savedUrl))) {
+                state.competitors.push({
+                  name: site.name || site.domain || deriveBusinessName(savedUrl),
+                  url: savedUrl,
+                  selected: true,
+                });
+              }
+            } catch (_) {
+              if (!isCurrent()) return false;
+              errors.push(`Could not save ${site.name || site.domain || 'that site'} right now.`);
+            }
+          }
+        }
+
+        if (changedAny && isCurrent()) {
           workspaceVersion = lastVersion;
           writeLocalOnboarding(state, currentUser);
-          if (currentUser?.id && Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
+          if (Number.isFinite(workspaceVersion) && workspaceVersion > 0) {
             window.dispatchEvent(
               new CustomEvent('muse:workspace-version', {
-                detail: { owner: currentUser.id, version: workspaceVersion },
+                detail: { owner: ownerAtStart, version: workspaceVersion },
               })
             );
           }
