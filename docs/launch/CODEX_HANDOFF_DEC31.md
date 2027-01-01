@@ -30,7 +30,7 @@ and operator data out of Git.
   for account switches during planning, discovery and analysis. Profile reuses its
   workspace read to avoid an extra request. Only a seller vote on another saved draft
   can bring back a dismissed voice preference. A generic model update cannot do so.
-- The separate Codex follow-up `codex/verified-refresh-dec31` covers paid refresh
+- The [separate Codex follow-up](CODEX_REFRESH_JAN01.md) covers paid refresh
   metering, hook validation and weekly changes for a two-week schedule. Stack it on
   the evidence work, then target integration once the first PR lands.
 
