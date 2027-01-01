@@ -321,6 +321,7 @@ def setup_v2_server(
     import importlib
 
     for mod_name in (
+        "src.services.accounts",  # Bound runs use the same session and workspace.
         "src.api.accounts",
         "src.api.onboarding",
         "src.api.profile",

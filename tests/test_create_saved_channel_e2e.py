@@ -18,6 +18,7 @@ import pytest
 import uvicorn
 
 from src.api.main import app
+from tests.e2e_helpers import install_run_sessions
 
 
 @pytest.fixture(scope="module")
@@ -125,6 +126,7 @@ def copy_current_text(page):
 
 def run(browser, kind, channels, entries=(), first_posts=(), before=None, creator_kind=None):
     ctx = browser.new_context(viewport={"width": WIDTH, "height": 900})
+    ctx.add_cookies([{"name": "muse_e2e_user", "value": USER["id"], "url": BASE}])
     ctx.add_init_script('''Object.defineProperty(navigator, 'clipboard', {
         value: {writeText: async text => {window.copiedCaption = text;}}
     });''')
@@ -400,7 +402,10 @@ with sync_playwright() as p:
 
 
 @pytest.mark.parametrize("width", [375, 1440])
-def test_create_starts_on_the_saved_channel(create_server: str, width: int) -> None:
+def test_create_starts_on_the_saved_channel(
+    create_server: str, width: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_run_sessions(monkeypatch, "saved-channel-owner")
     result = subprocess.run(
         ["/usr/bin/python3", "-c", SCRIPT, create_server, str(width)],
         capture_output=True,

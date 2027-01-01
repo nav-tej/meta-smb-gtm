@@ -153,6 +153,7 @@ def e2e_server(monkeypatch: pytest.MonkeyPatch):
         )
 
     for mod in (
+        "src.services.accounts",  # Bound runs use the same session and workspace.
         "src.api.accounts",
         "src.api.onboarding",
         "src.api.preferences",
