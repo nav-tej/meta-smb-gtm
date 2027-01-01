@@ -107,11 +107,43 @@ async def get_checks(
         "enabled": True,
         "checks": _normalize_table_checks(data.get("checks"), with_snapshots=with_snapshots),
         "schedule": {
-            "paused": bool(sched_raw.get("paused", False)),
+            # The RPC always returns a boolean. Missing or malformed consent
+            # must not be read as permission to start a scheduled check.
+            "paused": sched_raw.get("paused") is not False,
             "next_check_at": sched_raw.get("next_check_at"),
             "last_auto_check_at": sched_raw.get("last_auto_check_at"),
         },
     }
+
+
+def scheduled_snapshots(table_data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """A paid diff can only start from pages saved by the watchlist service.
+
+    A failed first check persists an empty page list. A failed manual check
+    can also carry forward a legacy workspace baseline. Neither establishes
+    what was on a site. Keep any private history across the next first check.
+    """
+    snapshots = {}
+    for url, row in table_data["checks"].items():
+        pages = row.get("pages")
+        if (
+            not isinstance(pages, list)
+            or not pages
+            or (row.get("status") == "error" and row.get("source") == "manual")
+        ):
+            row = {k: v for k, v in row.items() if k != "pages"}
+        snapshots[url] = row
+    return snapshots
+
+
+def confirmed_auto_save(result: Any, expected_count: int) -> bool:
+    """The save RPC returns the schedule state after its atomic upsert."""
+    return (
+        isinstance(result, dict)
+        and result.get("paused") is False
+        and type(result.get("saved")) is int
+        and result["saved"] == expected_count > 0
+    )
 
 
 async def save_checks(
