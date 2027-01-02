@@ -54,8 +54,8 @@ def test_setup_extra_link_version_assets_pinned() -> None:
     index_html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     welcome_js = (STATIC_DIR / "welcome.js").read_text(encoding="utf-8")
 
-    assert "welcome.js?v=20270101-ext1" in welcome_html
-    assert "welcome.js?v=20270101-ext1" in index_html
+    assert "welcome.js?v=20270102-site1" in welcome_html
+    assert "welcome.js?v=20270102-site1" in index_html
     assert (
         "Your profile changed in another tab. We reloaded it; please apply your change again."
         in welcome_js

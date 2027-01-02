@@ -12,6 +12,20 @@ from tempfile import TemporaryDirectory
 # (label, file, old text, replacement, pytest target)
 CASES: list[tuple[str, str, str, str, str]] = [
     (
+        "profile: merge shops with differently capitalized paths",
+        "src/api/static/profile.js",
+        " + parsed.pathname.replace(",
+        " + parsed.pathname.toLowerCase().replace(",
+        "tests/test_remove_site_ui_e2e.py::test_profile_remove_site_flows_e2e",
+    ),
+    (
+        "welcome: remove every shop at a path regardless of query",
+        "src/api/static/welcome.js",
+        " + parsed.search;",
+        ";",
+        "tests/test_remove_site_ui_e2e.py::test_setup_market_revisit_remove_site_e2e",
+    ),
+    (
         "profile: omit publishWorkspaceVersion after remove",
         "src/api/static/profile.js",
         """        if (data.version) {
