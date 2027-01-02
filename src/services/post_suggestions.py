@@ -22,6 +22,7 @@ import json
 import logging
 import re
 import secrets
+import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
@@ -437,13 +438,26 @@ def _grams(text: str, size: int) -> set[tuple[str, ...]]:
 OVERLAP_WORDS = 5
 
 
+def normalized_offer_name(text: str) -> str:
+    """An offer name's words (any script) and its + or &, case and punctuation aside."""
+    # Python's word-character class discards vowel marks in scripts such as Devanagari.
+    normalized = unicodedata.normalize("NFC", (text or "").casefold())
+    chars = []
+    for char in normalized:
+        if char.isalnum() or unicodedata.category(char).startswith("M"):
+            chars.append(char)
+        else:
+            chars.append(f" {char} " if char in "+&" else " ")
+    return " ".join("".join(chars).split())
+
+
 def statement_facts(entries: Iterable[Any], *, offer_title: str | None = None) -> list[str]:
     """Accepted seller statements for this offer, from typed or saved profile entries.
 
     A competitor quote, a goal and the model's reading of an offer are never
     seller statements, even when they appear elsewhere in the same profile.
     """
-    offer = _key(offer_title or "")
+    offer = normalized_offer_name(offer_title or "")
     facts: list[str] = []
     for entry in entries:
         if (
@@ -459,13 +473,16 @@ def statement_facts(entries: Iterable[Any], *, offer_title: str | None = None) -
         key = _clean(_field(entry, "key"), 80)
         if key in ("story.about", "context_note"):
             facts.append(_clean(_field(entry, "value"), 800))
-        elif offer and key.startswith(("offer.item.", "services.", "books.")):
+        elif offer and (
+            key == "offer.entry" or key.startswith(("offer.item.", "services.", "books."))
+        ):
             title = _clean(_field(entry, "title") or _field(entry, "value"), 200)
-            if _key(title) == offer:
+            if normalized_offer_name(title) == offer:
                 facts.extend(
                     (
                         title,
                         _clean(_field(entry, "value"), 800),
+                        _clean(_field(entry, "price"), 60),
                         _clean(_field(_field(entry, "data"), "description"), 2000),
                     )
                 )

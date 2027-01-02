@@ -9,7 +9,8 @@ Runs against a local 127.0.0.1 uvicorn server with Supabase faked, at both 375 x
   X-Muse-Owner set to the owner the page loaded for, removes the row, shows
   "<site name> removed from your watchlist.", publishes muse:workspace-version so the next
   context save has zero 409s and does not resurrect the removed site.
-- A 409 gets one retry after a fresh workspace read.
+- A 409 gets one retry after a fresh workspace read. Both screens remove saved aliases
+  together while preserving different paths and queries on the same host.
 - Any other failure keeps the row and says "We couldn't remove <site name>. Try again."
 - An account or mode switch mid-request ignores the late response and leaves the new view
   untouched.
@@ -49,9 +50,9 @@ def test_remove_site_assets_and_copy_guards() -> None:
     profile_js = (STATIC / "profile.js").read_text(encoding="utf-8")
     welcome_js = (STATIC / "welcome.js").read_text(encoding="utf-8")
 
-    assert "profile.js?v=20270101-rm2" in profile_html
-    assert "welcome.js?v=20270101-ext1" in welcome_html
-    assert "welcome.js?v=20270101-ext1" in index_html
+    assert "profile.js?v=20270102-site1" in profile_html
+    assert "welcome.js?v=20270102-site1" in welcome_html
+    assert "welcome.js?v=20270102-site1" in index_html
 
     assert "removed from your watchlist." in profile_js
     assert "We couldn't remove ${siteName}. Try again." in profile_js
@@ -332,7 +333,10 @@ def test_profile_remove_site_flows_e2e(monkeypatch: pytest.MonkeyPatch) -> None:
                 f"rm-409-{vp}",
                 "Alder Shop",
                 [
-                    {"name": "Pine Press", "url": "https://pinepress.test"},
+                    {"name": "Pine Press", "url": "https://pinepress.test/Shop?ref=East"},
+                    {"name": "Pine Books", "url": "https://pinepress.test/shop?ref=East"},
+                    {"name": "Pine Goods", "url": "https://pinepress.test/Shop?ref=east"},
+                    {"name": "Pine Arts", "url": "https://pinepress.test/Shop?ref=East/"},
                     {"name": "Birch Studio", "url": "https://birchstudio.test"},
                 ],
             ),
@@ -341,7 +345,7 @@ def test_profile_remove_site_flows_e2e(monkeypatch: pytest.MonkeyPatch) -> None:
         }
         # A single Profile row can represent distinct saved addresses in the two lists.
         prefs = stores[f"rm-409-{vp}"]["document"]["preferences"]
-        prefs["competitor_entries"][0]["url"] = "https://www.pinepress.test/"
+        prefs["competitor_entries"][0]["url"] = "https://www.pinepress.test/Shop/?ref=East#top"
         # Mid-request switch accounts
         stores[f"rm-sw-a-{vp}"] = {
             "document": _make_base_profile_doc(
@@ -518,21 +522,21 @@ with sync_playwright() as p:
         pine.click()
         p409.wait_for_selector("#pfCompStatus.is-error", timeout=3000)
         assert pine.is_enabled()
-        assert p409.locator("#pfCompList .pf-comp-card").count() == 2
+        assert p409.locator("#pfCompList .pf-comp-card").count() == 5
 
         seq = []
-        retry_urls = []
+        remove_attempts = []
         first_409_done = [False]
 
         def handle_409_once(route):
             if route.request.method == "POST":
+                remove_attempts.append(route.request.post_data_json["urls"])
                 if not first_409_done[0]:
                     first_409_done[0] = True
                     seq.append("remove:409")
                     route.fulfill(status=409, content_type="application/json", body=json.dumps({{"detail": "Workspace changed"}}))
                     return
                 seq.append("remove:retry")
-                retry_urls.extend(route.request.post_data_json["urls"])
             route.continue_()
 
         def track_ws(req):
@@ -542,10 +546,18 @@ with sync_playwright() as p:
         p409.on("request", track_ws)
         p409.route("**/api/v1/competitors/saved/remove", handle_409_once)
         p409.locator("#pfCompList").get_by_role("button", name="Remove Pine Press").click()
-        p409.wait_for_function("document.querySelectorAll('#pfCompList .pf-comp-card').length === 1", timeout=10000)
+        p409.wait_for_function("document.querySelectorAll('#pfCompList .pf-comp-card').length === 4", timeout=10000)
         assert seq == ["remove:409", "workspace:get", "remove:retry"], (vp_name, seq)
-        assert retry_urls == ["https://pinepress.test", "https://www.pinepress.test/"], retry_urls
+        aliases = ["https://pinepress.test/Shop?ref=East", "https://www.pinepress.test/Shop/?ref=East#top"]
+        assert remove_attempts == [aliases, aliases], remove_attempts
         assert p409.locator("#pfCompStatus").inner_text().strip() == "Pine Press removed from your watchlist."
+        # The next context save rewrites both lists from the page's remaining entries.
+        if p409.locator("#smExpandContextBtn").is_visible():
+            p409.locator("#smExpandContextBtn").click()
+        p409.fill("#smCtxGoal", "Keep separate store pages")
+        with p409.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/seller-memory" in r.url) as saved:
+            p409.locator("#smSaveDefaultBtn").click()
+        assert saved.value.status == 200
         assert not errors409, (vp_name, errors409)
         ctx409.close()
 
@@ -668,13 +680,22 @@ print("PROFILE_REMOVE_E2E_OK")
             ] == expected
             assert doc_ok["preferences"]["goal"] == f"Double direct orders {vp}"
 
-            doc_409 = stores[f"rm-409-{vp}"]["document"]
-            assert [c["url"].rstrip("/") for c in doc_409["onboarding"]["competitors"]] == [
-                "https://birchstudio.test"
-            ]
-
-            assert [c["url"] for c in doc_409["preferences"]["competitor_entries"]] == [
-                "https://birchstudio.test"
+            uid = f"rm-409-{vp}"
+            doc_409 = stores[uid]["document"]
+            assert doc_409["preferences"]["goal"] == "Keep separate store pages"
+            for saved in (
+                doc_409["onboarding"]["competitors"],
+                doc_409["preferences"]["competitor_entries"],
+            ):
+                assert [c["url"] for c in saved] == [
+                    "https://pinepress.test/shop?ref=East",
+                    "https://pinepress.test/Shop?ref=east",
+                    "https://pinepress.test/Shop?ref=East/",
+                    "https://birchstudio.test",
+                ]
+            assert sorted(url for user, urls in forgotten if user == uid for url in urls) == [
+                "https://pinepress.test/Shop?ref=East",
+                "https://www.pinepress.test/Shop?ref=East",
             ]
 
             # Account B was completely untouched (except its own goal save)
@@ -753,17 +774,24 @@ def test_setup_market_revisit_remove_site_e2e(monkeypatch: pytest.MonkeyPatch) -
             "version": 3,
             "owner_id": f"revisit-reload-{vp}",
         }
-        # Case C: research uses bare hosts, one saved site has www and one has both aliases.
+        # Case C: preserve other storefronts on a host even when removing both www aliases.
         uid = f"revisit-alias-{vp}"
+        similar_stores = deepcopy(similar_items)
+        similar_stores[1]["url"] = "https://quietloom.test/Store?item=A"
         aliases = _make_setup_revisit_doc(
             uid,
             saved_competitors=[
                 {"name": "Cedar Studio", "url": "https://www.cedarstudio.test/"},
-                {"name": "Quiet Loom", "url": "https://quietloom.test"},
+                {"name": "Quiet Loom", "url": "https://quietloom.test/Store?item=A"},
+                {"name": "Cedar East", "url": "https://cedarstudio.test/?shop=east"},
+                {"name": "Quiet Craft", "url": "https://quietloom.test/store?item=A"},
+                {"name": "Quiet Yarn", "url": "https://quietloom.test/Store?item=a"},
             ],
-            similar_businesses=similar_items,
+            similar_businesses=similar_stores,
         )
-        aliases["preferences"]["competitor_entries"][1]["url"] = "https://www.quietloom.test"
+        aliases["preferences"]["competitor_entries"][1]["url"] = (
+            "https://www.quietloom.test/Store?item=A"
+        )
         stores[uid] = {"document": aliases, "version": 3, "owner_id": uid}
 
         # Case B: Same-session revisit (starts unsaved -> Continue saves verified -> Back -> remove)
@@ -866,7 +894,7 @@ with sync_playwright() as p:
         assert put_calls == []
         page.click("#wkToAudiencesBtn")
         page.wait_for_selector("#wkScreenAudiences:not([hidden])", timeout=10000)
-        expected = ["https://www.cedarstudio.test/", "https://quietloom.test", "https://www.quietloom.test"]
+        expected = ["https://www.cedarstudio.test/", "https://quietloom.test/Store?item=A", "https://www.quietloom.test/Store?item=A"]
         assert remove_calls == [(uid, {{"urls": expected}})] * 2, remove_calls
         assert [p["competitor_url"] for p in put_calls] == ["https://mossgoods.test"]
         ctx.close()
@@ -933,15 +961,24 @@ print("SETUP_REVISIT_REMOVE_E2E_OK")
         )
 
         for vp in ("mobile", "desktop"):
-            doc = stores[f"revisit-alias-{vp}"]["document"]
+            uid = f"revisit-alias-{vp}"
+            doc = stores[uid]["document"]
             for saved in (
                 doc["onboarding"]["competitors"],
                 doc["preferences"]["competitor_entries"],
             ):
                 assert sorted(c["url"] for c in saved) == [
+                    "https://cedarstudio.test/?shop=east",
                     "https://fogcraft.test",
                     "https://mossgoods.test",
+                    "https://quietloom.test/Store?item=a",
+                    "https://quietloom.test/store?item=A",
                 ]
+            assert sorted(url for user, urls in forgotten if user == uid for url in urls) == [
+                "https://quietloom.test/Store?item=A",
+                "https://www.cedarstudio.test",
+                "https://www.quietloom.test/Store?item=A",
+            ]
             for prefix in ("revisit-reload", "revisit-back"):
                 uid = f"{prefix}-{vp}"
                 doc = stores[uid]["document"]

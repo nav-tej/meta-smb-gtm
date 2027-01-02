@@ -1,6 +1,6 @@
 # Launch assignments
 
-For current work, start with the [January 1 handoff](CODEX_SETUP_JAN01.md).
+For current work, start with the [January 2 handoff](CODEX_CLAIMS_JAN02.md).
 The assignments below are historical.
 
 Updated November 11, 2026. Target November 8, America/Los_Angeles.
