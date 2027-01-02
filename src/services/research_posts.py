@@ -806,7 +806,7 @@ async def run_first_posts(
             380,
         )
         # Validate new model copy before the opening repair can promote a caption sentence.
-        opening = _without_unsupported_promises(raw_item.hook, checks.statement_text)
+        opening = _without_unsupported_promises(raw_item.hook, checks.statement_text, inline=True)
         raw_opening = _clean_text(opening, 240)
         cleaned_caption = (
             _clean_caption(_without_unsupported_promises(raw_item.caption, checks.statement_text))
@@ -830,7 +830,8 @@ async def run_first_posts(
                 angle=slot.angle,
                 caption=caption or fallback,
                 cta=_clean_text(
-                    _without_unsupported_promises(raw_item.cta, checks.statement_text), 240
+                    _without_unsupported_promises(raw_item.cta, checks.statement_text, inline=True),
+                    240,
                 )
                 or cell.cta[0].text,
                 photo_url=photo_url,
@@ -900,24 +901,39 @@ async def run_first_posts(
     )
 
 
-def _without_unsupported_promises(text: str, statements: str) -> str:
+def _without_unsupported_promises(text: str, statements: str, *, inline: bool = False) -> str:
     """Keep valid sentences and paragraph breaks when one generated claim lacks support."""
-    if not post_suggestions.unsupported_absolute(text, statements):
-        return text
-    # Join only the wrapped sentences that need filtering. Keep intended line
-    # breaks elsewhere for the opening repair and the channel's caption format.
-    for sentence in draft_variety.split_line_sentences(text):
-        if "\n" in sentence and post_suggestions.unsupported_absolute(sentence, statements):
-            text = text.replace(sentence, " ".join(sentence.split()))
-    return draft_variety.join_text_blocks(
-        [
+    # The editor flattens hooks and calls to action, even across blank lines.
+    if inline:
+        text = "\n".join(line for line in text.splitlines() if line.strip())
+    # Check each line first. A question on the next line cannot excuse a promise,
+    # and a safe heading shouldn't disappear with an unsupported line below it.
+    if post_suggestions.unsupported_absolute(text, statements):
+        text = draft_variety.join_text_blocks(
             [
-                [s for s in line if not post_suggestions.unsupported_absolute(s, statements)]
-                for line in paragraph
+                [
+                    [s for s in line if not post_suggestions.unsupported_absolute(s, statements)]
+                    for line in paragraph
+                ]
+                for paragraph in draft_variety.split_text_blocks(text)
             ]
-            for paragraph in draft_variety.split_text_blocks(text)
-        ]
-    )
+        )
+    if "\n" not in text:
+        return text
+
+    # A hard wrap can also split one claim across lines. Check the joined wording
+    # within a paragraph, without joining separate facts or discarding a confirmed
+    # standalone line just because the writer followed it with a hashtag.
+    kept: list[str] = []
+    for paragraph in text.replace("\r\n", "\n").split("\n\n"):
+        for sentence in draft_variety.split_line_sentences(paragraph):
+            if "\n" not in sentence or post_suggestions.unsupported_absolute(sentence, ""):
+                continue
+            if post_suggestions.unsupported_absolute(" ".join(sentence.split()), statements):
+                paragraph = paragraph.replace(sentence, "")
+        if paragraph.strip():
+            kept.append(paragraph.strip())
+    return "\n\n".join(kept)
 
 
 def _resolve_memory_refs(

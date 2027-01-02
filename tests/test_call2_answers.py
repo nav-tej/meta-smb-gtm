@@ -655,6 +655,20 @@ async def test_wrapped_promises_are_removed_without_losing_nearby_copy(
     assert result.drafts[1].caption == f"{start}\n\n{end}"
 
 
+@pytest.mark.parametrize("gap", ["\n", "\n\n"])
+def test_line_breaks_keep_separate_headings_questions_and_confirmed_copy(gap: str) -> None:
+    clean = research_posts._without_unsupported_promises
+    promise = "I start every engagement with a GTM audit"
+    heading = "A plan for founders"
+    question = "Want to talk?"
+    assert clean(f"I start{gap}every engagement with a GTM audit.", "", inline=True) == ""
+    assert clean(f"Clear plans beat rushed hires every{gap}time.", "", inline=True) == ""
+    assert clean(f"{heading}{gap}{promise}.", "") == heading
+    assert clean(f"{promise}{gap}#GTM", f"{promise}.") == f"{promise}{gap}#GTM"
+    raw = f"What happens next{gap}We beat rushed hires every time{gap}{question}"
+    assert clean(raw, "") == f"What happens next{gap}{question}"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("source", ["audience", "bullet", "seller"])
 async def test_suggestions_require_seller_evidence_for_awards_and_numbers(

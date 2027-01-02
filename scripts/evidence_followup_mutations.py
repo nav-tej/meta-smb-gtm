@@ -103,9 +103,9 @@ CASES = [
         "tests/test_call2_answers.py",
     ),
     (
-        "src/services/post_suggestions.py",
-        "for sentence in draft_variety.split_line_sentences(text):",
-        "for sentence in _sentences(text):",
+        "src/services/research_posts.py",
+        'if post_suggestions.unsupported_absolute(" ".join(sentence.split()), statements):',
+        "if False:",
         "tests/test_call2_answers.py",
     ),
     (
@@ -122,8 +122,8 @@ CASES = [
     ),
     (
         "src/services/research_posts.py",
-        "if not post_suggestions.unsupported_absolute(text, statements):",
-        "if True:",
+        "if post_suggestions.unsupported_absolute(text, statements):",
+        "if False:",
         "tests/test_call2_answers.py",
     ),
     (

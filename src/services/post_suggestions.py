@@ -634,9 +634,7 @@ def _sentences(text: str) -> Iterable[str]:
 
 def unsupported_absolute(text: str, statement_text: str) -> bool:
     """Match the complete claim to a seller statement, never scattered words or a question."""
-    # A line wrap in generated text is not a sentence boundary. Seller facts,
-    # however, are stored one per line and must not combine to prove a claim.
-    for sentence in draft_variety.split_line_sentences(text):
+    for sentence in _sentences(text):
         key = _key(sentence)
         if sentence.endswith("?") and _QUESTION.match(key):
             continue
