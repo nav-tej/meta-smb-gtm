@@ -457,7 +457,14 @@ def r2r_server() -> Iterator[dict[str, Any]]:
     async def _wrapped_run_posts(*args: Any, **kwargs: Any) -> Any:
         uid = str(kwargs.get("user_id") or "")
         biz = _business_key_for_user(uid)
-        client = call2_clients.setdefault(uid, _FakeCall2Client(call2_payloads[biz]))
+        replies = deepcopy(call2_payloads[biz])
+        if biz == "services":
+            # The unmodified fixture is the copy we expect to keep, including paragraph breaks.
+            # Challenge the actual setup route and the older draft reopened after a rerun.
+            replies["run1"]["drafts"][1]["caption"] += (
+                "\n\nClear plans beat rushed hires every time. I start every engagement with a GTM audit."
+            )
+        client = call2_clients.setdefault(uid, _FakeCall2Client(replies))
         return await real_run_posts(*args, **kwargs, client=client)
 
     async def _no_crawl(*_args: Any, **_kwargs: Any) -> tuple[list[Any], list[str]]:
@@ -689,7 +696,20 @@ with sync_playwright() as p:
                 page.wait_for_selector("#wkAudiencesGrid .wk-audience-card", timeout=10000)
                 check_no_overflow(page, f"{{spec['key']}} welcome-audiences", width)
 
-                page.click("#wkStartPostsBtn")
+                # Follow the reviewed, saved words across screens. The raw reply may have
+                # a fragment promoted from the caption or an unsupported promise removed.
+                with page.expect_response(
+                    lambda r: r.url.endswith("/api/v1/setup/posts") and r.request.method == "POST",
+                    timeout=15000,
+                ) as first_response:
+                    page.click("#wkStartPostsBtn")
+                assert first_response.value.status == 200
+                reviewed = first_response.value.json()["drafts"]
+                assert len(reviewed) == 3
+                if spec["key"] == "services":
+                    assert reviewed[1]["caption"] == spec["run1_draft2_caption"]
+                    for phrase in ("beat rushed hires", "every engagement"):
+                        assert phrase not in json.dumps(reviewed)
                 actions.append("Write my first 3 posts")
                 page.wait_for_selector("#wkScreenPosts:not([hidden])", timeout=15000)
                 page.wait_for_selector("#wkPostsList .wk-post-card", timeout=10000)
@@ -698,6 +718,7 @@ with sync_playwright() as p:
                     "els => els.map(e => e.dataset.postId)"
                 )
                 assert len(run1_ids) == 3 and all(run1_ids), run1_ids
+                assert run1_ids == [d["id"] for d in reviewed]
                 check_no_overflow(page, f"{{spec['key']}} welcome-posts", width)
 
                 # Open Home so we use the shared header stage bar to open Market
@@ -953,6 +974,9 @@ with sync_playwright() as p:
                     page.input_value("#postHook"),
                     spec["run1_draft2_hook"],
                 )
+                if spec["key"] == "services":
+                    assert "beat rushed hires" not in page.input_value("#postCaption")
+                    assert "every engagement" not in page.input_value("#postCaption")
                 assert spec["run1_draft2_caption"] in page.input_value("#postCaption"), (
                     page.input_value("#postCaption"),
                     spec["run1_draft2_caption"],

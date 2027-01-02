@@ -131,9 +131,18 @@
   // memory save newer notes, roles and Ad Library pages on each competitor, and newer step 4
   // answers, in the workspace preferences. An edit starts from those, so saving setup never puts
   // older answers back.
+  // Match watched_site_key on the server. Two shops can differ only in path case
+  // or a query value. Only group aliases for the same page when removing a site.
   function compKey(url) {
-    return String(url || '').trim().toLowerCase()
-      .replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    try {
+      const parsed = new URL(raw.includes('://') ? raw : `https://${raw}`);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return '';
+      return parsed.host.replace(/^www\./, '') + parsed.pathname.replace(/\/+$/, '') + parsed.search;
+    } catch (_) {
+      return '';
+    }
   }
   function withSavedContext(onboarding, doc) {
     const prefs = doc && doc.preferences && typeof doc.preferences === 'object' ? doc.preferences : {};
@@ -1049,6 +1058,7 @@
     const savedWatchUrls = new Map();
     function rememberWatchUrl(href) {
       const key = compKey(href);
+      if (!key) return;
       if (!savedWatchUrls.has(key)) savedWatchUrls.set(key, new Set());
       savedWatchUrls.get(key).add(href);
     }

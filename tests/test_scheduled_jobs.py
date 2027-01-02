@@ -22,7 +22,7 @@ from src.api import monitor as monitor_api
 from src.api.main import app
 from src.clients import email
 from src.config import get_settings
-from src.services import alerts, digest_email, watchlist_store
+from src.services import digest_email, watchlist_store
 
 ROOT = Path(__file__).resolve().parents[1]
 OFF = "Scheduled jobs are off until the cron secret is set."
@@ -93,7 +93,7 @@ def test_forged_cron_agent_without_secret_never_runs_job(
     forbidden.assert_not_awaited()
 
 
-@pytest.mark.parametrize("path", ["confirmation", "weekly", "alert"])
+@pytest.mark.parametrize("path", ["confirmation", "weekly"])
 @pytest.mark.asyncio
 async def test_missing_postal_address_refuses_mail_before_any_work(
     monkeypatch: pytest.MonkeyPatch,
@@ -103,7 +103,6 @@ async def test_missing_postal_address_refuses_mail_before_any_work(
     monkeypatch.setenv("EMAIL_POSTAL_ADDRESS", " ")
     monkeypatch.setenv("RESEND_API_KEY", "fictional-test-key")
     monkeypatch.setenv("EMAIL_TOKEN_SECRET", "fictional-test-key")
-    monkeypatch.setenv("ALERT_EMAIL", "operator@example.invalid")
     get_settings.cache_clear()
     monkeypatch.setattr(digest_email, "configured", lambda: True)
     send = AsyncMock(side_effect=AssertionError("Mail must not send"))
@@ -117,10 +116,8 @@ async def test_missing_postal_address_refuses_mail_before_any_work(
             )
             is False
         )
-    elif path == "weekly":
-        assert (await digest_email.run_weekly())["sent"] == 0
     else:
-        assert await alerts.alert("Fixture alert", "Fixture detail") is False
+        assert (await digest_email.run_weekly())["sent"] == 0
     send.assert_not_awaited()
     rpc.assert_not_awaited()
     assert "EMAIL_POSTAL_ADDRESS is not set" in caplog.text

@@ -35,14 +35,18 @@
     return node;
   }
 
+  // Match watched_site_key on the server. Two shops can differ only in path case
+  // or a query value. Only group aliases for the same page when removing a site.
   function compKey(url) {
-    return String(url || '')
-      .trim()
-      .toLowerCase()
-      .replace(/^https?:\/\//, '')
-      .replace(/^www\./, '')
-      .replace(/[?#].*$/, '')
-      .replace(/\/+$/, '');
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    try {
+      const parsed = new URL(raw.includes('://') ? raw : `https://${raw}`);
+      if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) return '';
+      return parsed.host.replace(/^www\./, '') + parsed.pathname.replace(/\/+$/, '') + parsed.search;
+    } catch (_) {
+      return '';
+    }
   }
 
   function normalizeHttpUrl(raw) {
@@ -470,6 +474,7 @@
       const url = normalizeHttpUrl(raw.url);
       if (!url) return;
       const key = compKey(url);
+      if (!key) return;
       const existing = byKey.get(key);
       if (!existing) {
         const item = {
@@ -672,7 +677,8 @@
   }
 
   async function removeCompetitors(displayUrls, ownerOverride = null) {
-    const removedKeys = new Set(displayUrls.map(compKey));
+    const removedKeys = new Set(displayUrls.map(compKey).filter(Boolean));
+    if (!removedKeys.size) return { ok: false };
     const ownerAtStart = ownerOverride || loadedOwner || currentUser?.id || '';
     if (!ownerAtStart) return { ok: false, detail: 'Sign in first.' };
     const guard = window.museModes?.bindAsyncGuard?.();
