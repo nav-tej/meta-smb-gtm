@@ -614,6 +614,83 @@ async def test_only_a_supported_process_can_appear_in_setup_copy_and_suggestions
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "title",
+    ["Clear plans beat rushed hires every time.", "I start every engagement with a GTM audit."],
+)
+async def test_a_model_only_offer_cannot_restore_a_removed_promise(
+    monkeypatch: pytest.MonkeyPatch, title: str
+) -> None:
+    # A site can have an About page and an audience but no observed service title.
+    entries = [e for e in _seller_entries() if not e.key.startswith("services.")]
+    reply = json.loads(_valid_call2_json([f"s1: {title}"]))
+    reply["drafts"][0].update(hook=title, caption=title, cta=title)
+    client, sent = _client_with_replies(monkeypatch, [_make_completion(json.dumps(reply))])
+    result = await _first_posts(
+        client, entries=entries, research_meta={"offer": {"title": title, "title_observed": False}}
+    )
+    assert len(sent) == 1
+    draft = result.drafts[0]
+    for line in (draft.hook, draft.caption, draft.cta):
+        assert line.strip() and title.rstrip(".") not in line
+    assert result.suggestions == []
+
+
+@pytest.mark.asyncio
+async def test_wrapped_promises_are_removed_without_losing_nearby_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    reply = json.loads(_valid_call2_json())
+    reply["drafts"][0].update(
+        hook="Clear plans beat rushed hires every\ntime.",
+        cta="I start\nevery engagement with a GTM audit.",
+    )
+    start = "I look for gaps between teams."
+    end = "A shared checklist can help."
+    reply["drafts"][1]["caption"] = f"{start} I start\nevery engagement with a GTM audit.\n\n{end}"
+    client, _ = _client_with_replies(monkeypatch, [_make_completion(json.dumps(reply))])
+    result = await _first_posts(client)
+    assert "beat rushed hires" not in result.drafts[0].hook
+    assert "GTM audit" not in result.drafts[0].cta
+    assert result.drafts[1].caption == f"{start}\n\n{end}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("source", ["audience", "bullet", "seller"])
+async def test_suggestions_require_seller_evidence_for_awards_and_numbers(
+    monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    award = "Award-winning support for founders."
+    number = "GTM audits for 500 founders."
+    copy = f"{award} {number}"
+    entries = _seller_entries()
+    meta: dict[str, Any] = {}
+    if source == "audience":
+        meta["audiences"] = [{"id": "aud-1", "name": "SaaS founders", "why_they_buy": copy}]
+    elif source == "bullet":
+        meta["offer"] = {
+            "title": entries[0].title,
+            "bullets": [{"text": copy, "source_url": entries[0].source_url}],
+        }
+    else:
+        entries[0] = entries[0].model_copy(update={"value": copy})
+    reply = _valid_call2_json([f"s1: {award}", f"s2: {number}"])
+    client, _ = _client_with_replies(monkeypatch, [_make_completion(reply)])
+    result = await _first_posts(client, entries=entries, research_meta=meta)
+    assert [s.text for s in result.suggestions] == ([award, number] if source == "seller" else [])
+
+
+@pytest.mark.parametrize(
+    "other, selected", [("Development in C++", "Development in C"), ("कला", "कली")]
+)
+def test_statement_facts_keep_offer_names_distinct(other: str, selected: str) -> None:
+    claim = "I start every engagement with a GTM audit."
+    entry = _seller_entries()[0].model_copy(update={"title": other, "value": claim})
+    assert claim in post_suggestions.statement_facts([entry], offer_title=other)
+    assert claim not in post_suggestions.statement_facts([entry], offer_title=selected)
+
+
+@pytest.mark.asyncio
 async def test_call2_answers_after_one_empty_answer_cut_at_the_cap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

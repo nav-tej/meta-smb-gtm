@@ -685,19 +685,6 @@ async def run_first_posts(
     # Escaped like the site block, so a seller's page text can't close this block either.
     payload_json = seller_block_json(payload)
     retry_json = seller_block_json({**payload, "lines_to_write": smaller.prompts})
-    # The seller's own words, as sent: the only data that may allow a number, a quote or a
-    # claim in a suggestion. Never the playbook's words, never a similar business's.
-    seller_facts = [
-        payload["business_name"],
-        offer_title,
-        offer_price,
-        *offer_bullets,
-        *payload["offer"]["other_active_offers"],
-        *(v for k, v in payload["audience"].items() if k != "fit_signs"),
-        *payload["audience"]["fit_signs"],
-        *confirmed_traits,
-        *(voice_guide.get("sample_lines") or []),
-    ]
     block = post_suggestions.competitor_block(examples)
 
     def user_message(seller_json: str) -> str:
@@ -764,8 +751,13 @@ async def run_first_posts(
             5,
         )
     statements = post_suggestions.statement_facts(active_entries, offer_title=offer_title)
+    # Keep research, audience guesses and examples in the prompt. They cannot
+    # substantiate a number, a quote or a claim in a suggested line.
     checks = post_suggestions.Checks.build(
-        seller_facts, examples, voice_profile=effective_voice, statement_facts=statements
+        [payload["business_name"], *statements],
+        examples,
+        voice_profile=effective_voice,
+        statement_facts=statements,
     )
     suggestions = post_suggestions.validate(
         post_suggestions.parse_lines(raw_out.suggestions, smaller if cut_retry.used else request),
@@ -782,6 +774,14 @@ async def run_first_posts(
 
     struct_by_id = {s.id: s for s in cell.structures}
     drafts: list[VerifiedPostDraft] = []
+
+    # The offer reference must stay stable for campaign matching. The title may
+    # itself be generated, so check it before using it as customer-facing copy.
+    fallback = (
+        _without_unsupported_promises(offer_title, checks.statement_text)
+        or _without_unsupported_promises(payload["business_name"], checks.statement_text)
+        or "What we offer"
+    )
 
     # A short response still has useful posts. Never fill missing slots by cloning a draft.
     for idx, (slot, raw_item) in enumerate(zip(slots, raw_out.drafts, strict=False)):
@@ -810,12 +810,12 @@ async def run_first_posts(
         raw_opening = _clean_text(opening, 240)
         cleaned_caption = (
             _clean_caption(_without_unsupported_promises(raw_item.caption, checks.statement_text))
-            or offer_title
+            or fallback
         )
         hook, caption, fragment_opening = draft_variety.fix_fragment_opening(
             opening,
             cleaned_caption,
-            fallback_hook=offer_title,
+            fallback_hook=fallback,
         )
         drafts.append(
             VerifiedPostDraft(
@@ -825,10 +825,10 @@ async def run_first_posts(
                 structure_name=slot.structure_name,
                 channel=cell.channel,
                 format=cell.format,
-                hook=hook or offer_title,
-                hook_source="suggestion" if (raw_opening or hook != offer_title) else None,
+                hook=hook or fallback,
+                hook_source="suggestion" if (raw_opening or hook != fallback) else None,
                 angle=slot.angle,
-                caption=caption or offer_title,
+                caption=caption or fallback,
                 cta=_clean_text(
                     _without_unsupported_promises(raw_item.cta, checks.statement_text), 240
                 )
@@ -904,6 +904,11 @@ def _without_unsupported_promises(text: str, statements: str) -> str:
     """Keep valid sentences and paragraph breaks when one generated claim lacks support."""
     if not post_suggestions.unsupported_absolute(text, statements):
         return text
+    # Join only the wrapped sentences that need filtering. Keep intended line
+    # breaks elsewhere for the opening repair and the channel's caption format.
+    for sentence in draft_variety.split_line_sentences(text):
+        if "\n" in sentence and post_suggestions.unsupported_absolute(sentence, statements):
+            text = text.replace(sentence, " ".join(sentence.split()))
     return draft_variety.join_text_blocks(
         [
             [

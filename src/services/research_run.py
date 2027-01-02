@@ -17,7 +17,6 @@ import asyncio
 import copy
 import logging
 import math
-import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
@@ -443,19 +442,6 @@ def filter_presets(raw: MarketResearchLLMOutput, allowed_map: dict[str, str]) ->
     )
 
 
-def _norm_offer_key(text: str) -> str:
-    """An offer name's words (any script) and its + or &, case and punctuation aside."""
-    # Python's word-character class discards vowel marks in scripts such as Devanagari.
-    normalized = unicodedata.normalize("NFC", (text or "").casefold())
-    chars = []
-    for char in normalized:
-        if char.isalnum() or unicodedata.category(char).startswith("M"):
-            chars.append(char)
-        else:
-            chars.append(f" {char} " if char in "+&" else " ")
-    return " ".join("".join(chars).split())
-
-
 def _scanned_offer_entries(entries: list[SellerMemoryEntry]) -> list[SellerMemoryEntry]:
     """Non-dismissed scanned or seller-edited offer/service/book entries (never setup_run)."""
     offers = [
@@ -498,14 +484,14 @@ def reconcile_offer(
     candidates: list[tuple[SellerMemoryEntry, str, str]] = []
     for entry in scanned:
         title = _entry_offer_title(entry)
-        norm = _norm_offer_key(title)
+        norm = post_suggestions.normalized_offer_name(title)
         if title and norm:
             candidates.append((entry, title, norm))
     if not candidates:
         return offer
 
     raw_title = _clean_text(offer.title, 180)
-    raw_norm = _norm_offer_key(raw_title)
+    raw_norm = post_suggestions.normalized_offer_name(raw_title)
 
     # 1. Exact normalized match against a single scanned offer: keep the seller's exact casing.
     for entry, title, norm in candidates:
@@ -535,7 +521,9 @@ def reconcile_offer(
     chosen_src = offer.source_url or best_entry.source_url or best_entry.url
     reading = (
         raw_title
-        if raw_title and _norm_offer_key(raw_title) != _norm_offer_key(best_title)
+        if raw_title
+        and post_suggestions.normalized_offer_name(raw_title)
+        != post_suggestions.normalized_offer_name(best_title)
         else None
     )
     return offer.model_copy(

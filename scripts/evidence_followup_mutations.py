@@ -37,7 +37,7 @@ CASES = [
     ),
     (
         "src/services/research_posts.py",
-        'hook_source="suggestion" if (raw_opening or hook != offer_title) else None,',
+        'hook_source="suggestion" if (raw_opening or hook != fallback) else None,',
         "hook_source=None,",
         "tests/test_research_run_step_b.py::test_call2_excludes_dismissed_cards_uses_step1_photos_and_lineage_tags",
     ),
@@ -96,6 +96,30 @@ CASES = [
         "tests/test_voice_fit_and_feedback.py",
     ),
     # January 1 setup and watched-site regressions
+    (
+        "src/services/research_posts.py",
+        "_without_unsupported_promises(offer_title, checks.statement_text)",
+        "offer_title",
+        "tests/test_call2_answers.py",
+    ),
+    (
+        "src/services/post_suggestions.py",
+        "for sentence in draft_variety.split_line_sentences(text):",
+        "for sentence in _sentences(text):",
+        "tests/test_call2_answers.py",
+    ),
+    (
+        "src/services/research_posts.py",
+        '[payload["business_name"], *statements],',
+        '[payload["business_name"], *offer_bullets, *statements],',
+        "tests/test_call2_answers.py",
+    ),
+    (
+        "src/services/post_suggestions.py",
+        "if normalized_offer_name(title) == offer:",
+        "if _key(title) == _key(offer):",
+        "tests/test_call2_answers.py",
+    ),
     (
         "src/services/research_posts.py",
         "if not post_suggestions.unsupported_absolute(text, statements):",
