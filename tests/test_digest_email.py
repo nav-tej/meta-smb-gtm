@@ -301,6 +301,17 @@ async def test_alerts_are_throttled_per_kind(mail: list[dict[str, Any]]) -> None
     assert [m["to"] for m in mail] == ["help@nplusalpha.com", "help@nplusalpha.com"]
 
 
+@pytest.mark.asyncio
+async def test_operator_alerts_do_not_wait_for_a_postal_address(
+    monkeypatch: pytest.MonkeyPatch, mail: list[dict[str, Any]]
+) -> None:
+    monkeypatch.setenv("EMAIL_POSTAL_ADDRESS", " ")
+    get_settings.cache_clear()
+    assert digest_email.postal_address_ready() is False  # customer mail still waits
+    assert await alerts.alert("Stripe webhook not recorded", "evt_1 failed")
+    assert [m["to"] for m in mail] == ["help@nplusalpha.com"]
+
+
 def test_digest_sql_on_local_postgres() -> None:
     pglite = os.environ.get("BILLING_PGLITE_DIR", "")
     node = shutil.which("node")
